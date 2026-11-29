@@ -332,5 +332,63 @@ export default {
 	},
 	"attribution": {
 		"youtube": "Developed with YouTube"
+	},
+	"programme": {
+		"title": "Programme",
+		"switchOn": "Switch on",
+		"playsOnYouTube": "Plays in the YouTube player",
+		"now": "On now",
+		"until": "until {time}",
+		"next": "Next",
+		"today": "Today",
+		"ended": "The programme is over. Plan the next block.",
+		"pausedHere": "You paused. The programme goes on.",
+		"backToLive": "Back to the programme",
+		"edit": "Edit",
+		"saving": "Saving…",
+		"runningLocked": "The block is running. You can change it when it is over, or stop it now.",
+		"name": "Name",
+		"namePlaceholder": "90s block",
+		"date": "Date",
+		"time": "Start",
+		"linksPlaceholder": "Paste YouTube links, one per line",
+		"add": "Add",
+		"notALink": "That is not a YouTube link.",
+		"empty": "No videos yet. Paste a YouTube link above.",
+		"total": "{length} in total, ends at {time}",
+		"stop": "Stop the block",
+		"delete": "Delete programme",
+		"confirmDelete": "Delete the programme?",
+		"cancel": "Cancel",
+		"checking": "Checking…",
+		"from": "From",
+		"to": "To",
+		"toEnd": "end",
+		"badTime": "Use minutes:seconds, like 1:30.",
+		"moveUp": "Move up",
+		"moveDown": "Move down",
+		"remove": "Remove",
+		"status": {
+			"ok": "Playable",
+			"missing": "Not available on YouTube",
+			"not_embeddable": "Plays only on YouTube itself",
+			"age_restricted": "Has an age limit",
+			"region_blocked": "Blocked in your country",
+			"live": "Live stream",
+			"unknown": "Could not be checked"
+		},
+		"problems": {
+			"noStart": "Choose a start.",
+			"startInPast": "The start is in the past.",
+			"badCut": "An entry ends before it starts."
+		},
+		"errors": {
+			"PROGRAMME_INVALID": "The programme could not be saved.",
+			"PROGRAMME_UNAVAILABLE": "Only private channels can have a programme.",
+			"PROGRAMME_RUNNING": "The block is running. Stop it before you change it.",
+			"PROGRAMME_IN_PAST": "The start is in the past.",
+			"PROGRAMME_TOO_FAR": "The start is too far ahead. Plan at most 60 days ahead.",
+			"PROGRAMME_BAD_CUT": "An entry ends before it starts."
+		}
 	}
 };

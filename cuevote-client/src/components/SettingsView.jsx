@@ -121,6 +121,8 @@ export function SettingsView({
 	pendingCount,
 	suggestionMode,
 	onManageRequests,
+	// Private YouTube channels: opens the programme editor (ProgrammePage).
+	onOpenProgramme,
 	onUpdateSettings,
 	suggestionsEnabled,
 	autoApproveKnown,
@@ -206,6 +208,18 @@ export function SettingsView({
 
 					{/* Column 2: Queue & Playback */}
 					<Section title={t('header.queuePlayback')}>
+						{onOpenProgramme && (
+							<button
+								onClick={(e) => {
+									e.stopPropagation();
+									onOpenProgramme();
+								}}
+								className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2.5 text-left text-sm font-medium text-ink transition-colors duration-150 hover:bg-raised"
+							>
+								<span>{t('programme.title')}</span>
+							</button>
+						)}
+
 						{!isAppleRoom && (
 							<Row label={t('header.musicOnly')}>
 								{(id) => <Toggle on={musicOnly} onChange={set('musicOnly')} labelledBy={id} />}
@@ -370,6 +384,7 @@ SettingsView.propTypes = {
 	pendingCount: PropTypes.number,
 	suggestionMode: PropTypes.string,
 	onManageRequests: PropTypes.func,
+	onOpenProgramme: PropTypes.func,
 	onUpdateSettings: PropTypes.func,
 	suggestionsEnabled: PropTypes.bool,
 	autoApproveKnown: PropTypes.bool,

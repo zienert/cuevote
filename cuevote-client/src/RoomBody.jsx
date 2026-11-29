@@ -16,6 +16,9 @@ import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { roomPositionNow } from "./utils/roomPosition";
+import { isProgrammeEntry } from "./utils/programme";
+import { ProgrammePage } from "./components/ProgrammePage";
+import { ProgrammeStrip } from "./components/ProgrammeStrip";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -200,10 +203,24 @@ function RoomBody() {
     appleStorefront = null,
     waitingForHost = false,
     seeks,
+    programme = null,
+    programmeAvailable = false,
   } = serverState || {};
   // Apple Music rooms play only on the owner's device (MusicKit needs the
   // host's own subscription); everyone else gets the playlist view.
   const isAppleRoom = provider === 'apple';
+
+  // A block of the room's programme plays (cuevote-server/programme.js). An
+  // entry plays only on a device someone switched on during this visit
+  // (Developer Policies III.C.2: the user starts the playback), and the next
+  // one starts only while the player is in view (see playerVisible below).
+  const programmeEntry = isProgrammeEntry(currentTrack);
+  const [switchedOn, setSwitchedOn] = useState(false);
+  const [showProgrammePage, setShowProgrammePage] = useState(false);
+  useEffect(() => {
+    setSwitchedOn(false);
+    setShowProgrammePage(false);
+  }, [activeRoomId]);
 
   // Calculate set of ALL videoIds currently in the queue or playing for suggestion "Added" check
   const queueVideoIds = useMemo(() => {
@@ -753,7 +770,8 @@ function RoomBody() {
 
       // Allow "Back", "Escape", or "ArrowLeft" on TV to exit Cinema Mode
       if (e.key === 'Escape' || e.key === 'Backspace' || (deviceDetection.isTV() && e.key === 'ArrowLeft')) {
-        if (showPendingPage) setShowPendingPage(false);
+        if (showProgrammePage) setShowProgrammePage(false);
+        else if (showPendingPage) setShowPendingPage(false);
         else if (showBannedPage) setShowBannedPage(false);
         else if (showSuggest) setShowSuggest(false);
         else if (showQRModal) setShowQRModal(false);
@@ -766,7 +784,7 @@ function RoomBody() {
 
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [showPendingPage, showBannedPage, showSuggest, showQRModal, showPasswordModal, isCinemaMode]);
+  }, [showProgrammePage, showPendingPage, showBannedPage, showSuggest, showQRModal, showPasswordModal, isCinemaMode]);
 
   // Auth: Resume Session logic moved to Provider
 
@@ -782,6 +800,39 @@ function RoomBody() {
   const isMutedRef = useLatestRef(isMuted);
   const isPlayingRef = useLatestRef(isPlaying); // Latest server state, for event handlers bound once
   const isOwnerRef = useLatestRef(isOwner);
+  const programmeEntryRef = useLatestRef(programmeEntry);
+  const switchedOnRef = useLatestRef(switchedOn);
+
+  // YouTube, Required Minimum Functionality, "Autoplay and scripted
+  // playbacks": a script may start a video only while more than half of the
+  // player is in view. A block's next entry is such a start, so it waits
+  // while the page is hidden or the player scrolled away, and loads at the
+  // block's position once the player is back.
+  const [playerArea, setPlayerArea] = useState(null);
+  const [playerInView, setPlayerInView] = useState(true);
+  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+  useEffect(() => {
+    const onVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  useEffect(() => {
+    if (!playerArea || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => setPlayerInView(entry.intersectionRatio > 0.5),
+      { threshold: [0, 0.25, 0.5, 0.51, 0.75, 1] }
+    );
+    observer.observe(playerArea);
+    return () => observer.disconnect();
+  }, [playerArea]);
+  const playerVisible = pageVisible && playerInView;
+  const playerVisibleRef = useLatestRef(playerVisible);
+
+  // Where the block is now: the position the server last told, counted on.
+  const livePosition = useCallback(
+    () => roomPositionNow(progressRef, progressAtRef, isPlayingRef.current),
+    [progressRef, progressAtRef, isPlayingRef]
+  );
 
 
 
@@ -913,6 +964,12 @@ function RoomBody() {
               setNetworkThrottle(null);
               setPlaybackError(null);
 
+              // YouTube's own start button on a block's entry: someone
+              // switched this device on, as with our own button.
+              if (programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current) {
+                setSwitchedOn(true);
+              }
+
               // Only set override if the SERVER is not currently playing.
               // If Server IS playing, then this event is likely just a sync result, so we are synced (local=false).
               // If Server is PAUSED (!isPlaying), and we play, it's a manual override.
@@ -925,8 +982,9 @@ function RoomBody() {
               // Never report a preview's duration: the server writes the
               // payload into currentTrack.duration and would cut the room's
               // track short (or hold it open) for everyone.
+              // A block's entry ends at its own end point, not the video's.
               const duration = event.target.getDuration();
-              if (duration && duration > 0 && !previewTrackRef.current) {
+              if (duration && duration > 0 && !previewTrackRef.current && !programmeEntryRef.current) {
                 sendMessage({ type: "UPDATE_DURATION", payload: duration });
               }
             } else if (state === YouTubeState.PAUSED) {
@@ -996,7 +1054,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1032,6 +1090,8 @@ function RoomBody() {
     if (isPlayerReady && playerRef.current && targetTrack) {
       const currentVideoIdInPlayer = playerRef.current.getVideoData?.()?.video_id;
       if (targetTrack.videoId !== currentVideoIdInPlayer) {
+        // A block's entries load in the effect below.
+        if (!previewTrack && isProgrammeEntry(targetTrack)) return;
         const startTime = previewTrack ? 0 : progressRef.current;
         playerRef.current.loadVideoById?.(targetTrack.videoId, startTime);
       }
@@ -1040,11 +1100,40 @@ function RoomBody() {
     }
   }, [isPlayerReady, currentTrack, previewTrack, progressRef]);
 
+  // Loads a block's entry at the block's position, to stop at the entry's end.
+  const loadEntry = useCallback((track) => {
+    const player = playerRef.current;
+    if (!player || !isProgrammeEntry(track)) return;
+    player.loadVideoById?.({ videoId: track.videoId, startSeconds: livePosition(), endSeconds: track.end });
+  }, [livePosition]);
+
+  // A block's entries. Not switched on, the player only shows the entry,
+  // still, with YouTube's own start button. Switched on, the next entry
+  // starts by script, so only with the player in view (see playerVisible);
+  // out of view, the entry that ended stays ended until the player is back.
+  useEffect(() => {
+    if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
+    const player = playerRef.current;
+    if (player.getVideoData?.()?.video_id === currentTrack.videoId) return;
+    if (!switchedOn) {
+      player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(livePosition()) });
+      return;
+    }
+    if (!playerVisible) return;
+    loadEntry(currentTrack);
+  }, [isPlayerReady, currentTrack, previewTrack, switchedOn, playerVisible, livePosition, loadEntry]);
+
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
+  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || showProgrammePage || tvUnmuteVisible;
 
   useEffect(() => {
     if (isPlayerReady && playerRef.current) {
+      // A block's entry on a device nobody switched on stays still, and one
+      // that has not loaded yet (out of view) is left to the effect above:
+      // playing the ended entry would start it again from the top.
+      const entryWaits = programmeEntry && (!switchedOn
+        || playerRef.current.getVideoData?.()?.video_id !== currentTrack?.videoId);
+      if (entryWaits && !previewTrack) return;
       if (hasFullscreenOverlay) {
         playerRef.current.pauseVideo?.();
       } else if (previewTrack) {
@@ -1055,19 +1144,24 @@ function RoomBody() {
         playerRef.current.pauseVideo?.();
       }
     }
-  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay]);
+  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay, programmeEntry, switchedOn]);
 
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
       if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
+      // A seek on a cued video starts it: a block's entry nobody switched on
+      // stays still, and one still waiting to load is not this video.
+      const track = currentTrackRef.current;
+      if (isProgrammeEntry(track) && (!switchedOnRef.current
+        || playerRef.current?.getVideoData?.()?.video_id !== track.videoId)) return;
       const localProgress = playerRef.current?.getCurrentTime?.();
       if (localProgress && Math.abs(localProgress - progressRef.current) > 3) {
         playerRef.current?.seekTo?.(progressRef.current);
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef]);
+  }, [isPlayerReady, isPlaying, previewTrack, progressRef, switchedOnRef]);
 
   // Infinite Load Guard (Stall Detection)
   const stallRetriesRef = useRef(0); // Track number of stall retries
@@ -1087,6 +1181,10 @@ function RoomBody() {
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
+        // A block's entry: the entry effect loads it once the player is in
+        // view, and a device nobody switched on is not nudged at all.
+        const entryWaits = programmeEntry && (!switchedOn
+          || playerRef.current?.getVideoData?.()?.video_id !== currentTrack?.videoId);
         if (
           isPlayerReady
           && playerRef.current
@@ -1095,6 +1193,7 @@ function RoomBody() {
           && !isLocallyPaused
           && !hasFullscreenOverlay
           && !previewTrack
+          && !entryWaits
         ) {
           const state = playerRef.current.getPlayerState?.();
           // Nudge any non-PLAYING state EXCEPT ENDED. CUED (autoplay-
@@ -1115,7 +1214,7 @@ function RoomBody() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn]);
 
   useEffect(() => {
     // Reset retries when track changes
@@ -1133,6 +1232,10 @@ function RoomBody() {
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
+      // A block's entry reloads only on a device switched on, with the player
+      // in view: a reload is a start by script.
+      const entry = currentTrackRef.current;
+      if (isProgrammeEntry(entry) && (!switchedOnRef.current || !playerVisibleRef.current)) return;
       const state = playerRef.current.getPlayerState?.();
       if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
         stallRetriesRef.current += 1;
@@ -1170,7 +1273,11 @@ function RoomBody() {
           console.warn("[Player] Force-reloading video...");
         }
         const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
-        playerRef.current.loadVideoById?.(currentTrackRef.current?.videoId, currentTime);
+        if (isProgrammeEntry(entry)) {
+          playerRef.current.loadVideoById?.({ videoId: entry.videoId, startSeconds: currentTime, endSeconds: entry.end });
+        } else {
+          playerRef.current.loadVideoById?.(currentTrackRef.current?.videoId, currentTime);
+        }
       } else {
         if (state === YouTubeState.PLAYING) {
           stallRetriesRef.current = 0;
@@ -1179,7 +1286,7 @@ function RoomBody() {
     }, 8000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, playerVisibleRef]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
@@ -1223,6 +1330,14 @@ function RoomBody() {
     const interval = setInterval(() => {
       if (document.hidden) return;
       if (stuckReportedRef.current) return;
+      // A block's entry that waits is not stuck: nobody switched this device
+      // on, or the player is out of view and the entry has not loaded yet.
+      const entry = currentTrackRef.current;
+      if (isProgrammeEntry(entry) && (!switchedOnRef.current
+        || playerRef.current?.getVideoData?.()?.video_id !== entry.videoId)) {
+        lastSuccessfulPlayRef.current = Date.now();
+        return;
+      }
       const state = playerRef.current?.getPlayerState?.();
       if (
         state === YouTubeState.PLAYING
@@ -1269,12 +1384,19 @@ function RoomBody() {
       }
     }, 2000);
     return () => clearInterval(interval);
-  }, [hasConsent, currentTrack, isPlayerReady, isPlaying, isLocallyPaused, previewTrack, hasFullscreenOverlay, isOwner, sendMessage, isThrottleDismissActive]);
+  }, [hasConsent, currentTrack, isPlayerReady, isPlaying, isLocallyPaused, previewTrack, hasFullscreenOverlay, isOwner, sendMessage, isThrottleDismissActive, switchedOnRef]);
 
   // Progress bar update (polls ref to avoid re-renders from progress messages)
   useEffect(() => {
     if (!isPlayerReady) return;
     const update = () => {
+      // A block's entry: how far through its own part of the video.
+      const entry = currentTrackRef.current;
+      if (isProgrammeEntry(entry) && entry.end > entry.start) {
+        const share = (progressRef.current - entry.start) / (entry.end - entry.start);
+        setProgress(Math.max(0, Math.min(100, share * 100)));
+        return;
+      }
       const duration = playerRef.current?.getDuration?.() || 0;
       if (duration > 0) {
         setProgress((progressRef.current / duration) * 100);
@@ -1334,7 +1456,37 @@ function RoomBody() {
 
   // Event Handlers
 
+  // "Einschalten": the tap that lets this device play the block. The user
+  // starts the playback (Developer Policies III.C.2), and inside the tap the
+  // browser also lets the sound come on.
+  const switchOn = useCallback(() => {
+    setSwitchedOn(true);
+    setIsLocallyPaused(false);
+    setIsLocallyPlaying(false);
+    setIsMuted(false);
+    const player = playerRef.current;
+    if (!player) return;
+    player.unMute?.();
+    player.setVolume?.(volumeRef.current);
+    loadEntry(currentTrackRef.current);
+  }, [loadEntry, volumeRef]);
+
+  // A guest paused a block's entry on this device: back to where the block is.
+  const resumeLive = useCallback(() => {
+    setIsLocallyPaused(false);
+    setIsLocallyPlaying(false);
+    const player = playerRef.current;
+    if (!player) return;
+    player.seekTo?.(livePosition(), true);
+    player.playVideo?.();
+  }, [livePosition]);
+
   const handlePlayPause = () => {
+    // The play button on a device nobody switched on switches it on.
+    if (programmeEntry && !switchedOn) {
+      switchOn();
+      return;
+    }
     const isEffectivelyPlaying = (isPlaying || isLocallyPlaying) && !isLocallyPaused;
 
     if (isOwner) {
@@ -1709,6 +1861,22 @@ function RoomBody() {
     </StatusBar>
   ) : null;
 
+  // The room's programme under the player (or over the playlist): what runs,
+  // what comes, and on a device that shows the player the button that
+  // switches it on.
+  const programmeStrip = (
+    <ProgrammeStrip
+      programme={programme}
+      currentTrack={currentTrack}
+      isOwner={isOwner}
+      needsSwitchOn={programmeEntry && !switchedOn && !isAnyPlaylistView && playerConsent}
+      onSwitchOn={switchOn}
+      pausedHere={programmeEntry && switchedOn && isLocallyPaused && !isOwner}
+      onResume={resumeLive}
+      onEdit={isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined}
+    />
+  );
+
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
     <SuggestSongForm
@@ -1940,9 +2108,23 @@ function RoomBody() {
         />
       )}
 
+      {showProgrammePage && isOwner && programmeAvailable && (
+        <ProgrammePage
+          programme={programme}
+          onSave={(plan) => sendMessage({ type: "PROGRAMME_SAVE", payload: plan })}
+          onStop={() => sendMessage({ type: "PROGRAMME_STOP" })}
+          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE" })}
+          onClose={() => setShowProgrammePage(false)}
+          errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
+          errorAt={lastErrorTimestamp}
+          isConnected={isConnected}
+        />
+      )}
+
 
 
       <div
+        ref={setPlayerArea}
         className={isCinemaMode
           ? "fixed inset-0 z-40 bg-black"
           : (isAnyPlaylistView
@@ -1988,6 +2170,7 @@ function RoomBody() {
             {isAppleRoom && waitingForHost && !(isOwner && isForcedVenueMode) && (
               <StatusBar icon={CirclePause}>{t('appleMusic.waitingForHost')}</StatusBar>
             )}
+            {programmeStrip}
             <div className="flex-1 min-h-0 overflow-hidden">
             <PlaylistView
               history={history}
@@ -2080,6 +2263,8 @@ function RoomBody() {
         )}
       </div>
 
+      {!isAnyPlaylistView && !isCinemaMode && programmeStrip}
+
       {!isAnyPlaylistView && !isCinemaMode && (
         <div className={`min-h-0 ${isQueueMinimized ? "flex-none" : `pb-4 flex-1 ${isPhoneLayout ? "overflow-y-auto" : ""}`}`}>
           <Queue
@@ -2166,7 +2351,7 @@ function RoomBody() {
         ) : (
           !isAnyPlaylistView && !showPendingPage && playerConsent && (
             <PlaybackControls
-              isPlaying={(isPlaying || isLocallyPlaying) && !isLocallyPaused}
+              isPlaying={(isPlaying || isLocallyPlaying) && !isLocallyPaused && !(programmeEntry && !switchedOn)}
               onPlayPause={handlePlayPause}
               progress={progress}
               currentTrack={currentTrack}
@@ -2182,7 +2367,8 @@ function RoomBody() {
               onToggleCinemaMode={() => setIsCinemaMode(!isCinemaMode)}
               onVisibilityChange={handleVisibilityChange}
               isOwner={isOwner}
-              onSeek={handleSeek}
+              // A running block goes by the clock: nobody moves its position.
+              onSeek={programmeEntry ? undefined : handleSeek}
               onHeightChange={handleControlsHeightChange}
               canShowControls={canShowControls}
               docked={isPhoneLayout}
@@ -2220,6 +2406,10 @@ function RoomBody() {
               setShowPendingPage(true);
               setShowSettings(false);
             }}
+            onOpenProgramme={programmeAvailable ? () => {
+              setShowProgrammePage(true);
+              setShowSettings(false);
+            } : undefined}
             onUpdateSettings={handleUpdateSettings}
             suggestionsEnabled={suggestionsEnabled}
             autoApproveKnown={autoApproveKnown}
@@ -2249,6 +2439,11 @@ function RoomBody() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <button
             onClick={() => {
+              // On a TV this button is how a block gets switched on.
+              if (programmeEntry && !switchedOn) {
+                switchOn();
+                return;
+              }
               handleMuteToggle();
               const isEffectivelyPlaying = (isPlaying || isLocallyPlaying) && !isLocallyPaused;
               if (!isEffectivelyPlaying) {
@@ -2259,7 +2454,7 @@ function RoomBody() {
           >
             <div className="absolute inset-0 rounded-full bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
             <VolumeX size={48} />
-            {t('app.tapToUnmute')}
+            {programmeEntry && !switchedOn ? t('programme.switchOn') : t('app.tapToUnmute')}
           </button>
         </div>
       )}

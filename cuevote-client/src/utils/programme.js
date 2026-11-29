@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// The programme on the client: reading what the host types into the editor,
+// and the plan the editor shows while a change is on its way to the server.
+// The server (cuevote-server/programme.js) decides what plays and when.
+
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
+// The limits the server checks (schemas.ProgrammeSavePayload).
+export const PROGRAMME_LIMITS = Object.freeze({
+	title: 60,
+	items: 100,
+	seconds: 12 * 60 * 60,
+	pastSlackMs: 60 * 1000,
+});
+
+/** The YouTube video id in a link, or a bare id. Null for anything else. */
+export function parseVideoId(input) {
+	const text = String(input ?? '').trim();
+	if (VIDEO_ID.test(text)) return text;
+	let url;
+	try {
+		url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+	} catch {
+		return null;
+	}
+	const host = url.hostname.toLowerCase().replace(/^(?:www|m|music)\./, '');
+	let id = null;
+	if (host === 'youtu.be') {
+		id = url.pathname.split('/')[1] || null;
+	} else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+		if (url.pathname === '/watch') id = url.searchParams.get('v');
+		else id = (url.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/]+)/) || [])[1] || null;
+	}
+	return id && VIDEO_ID.test(id) ? id : null;
+}
+
+/**
+ * The video ids in pasted text, one link per line or with spaces between
+ * them, and how many pieces were not a YouTube link.
+ */
+export function parseVideoList(text) {
+	const pieces = String(text ?? '').split(/\s+/).filter(Boolean);
+	const ids = [];
+	let rejected = 0;
+	for (const piece of pieces) {
+		const id = parseVideoId(piece);
+		if (id) ids.push(id);
+		else rejected += 1;
+	}
+	return { ids, rejected };
+}
+
+/**
+ * Seconds in "83", "1:23" or "1:02:03". Null for an empty field, NaN for
+ * anything that is not a time.
+ */
+export function parseTime(text) {
+	const value = String(text ?? '').trim();
+	if (!value) return null;
+	if (!/^\d{1,5}(?::\d{1,2}){0,2}$/.test(value)) return NaN;
+	const parts = value.split(':').map(Number);
+	if (parts.slice(1).some(part => part >= 60)) return NaN;
+	return parts.reduce((total, part) => total * 60 + part, 0);
+}
+
+/** "1:23", or "1:02:03" from an hour on. */
+export function formatTime(seconds) {
+	const total = Math.max(0, Math.floor(Number(seconds) || 0));
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor((total % 3600) / 60);
+	const rest = String(total % 60).padStart(2, '0');
+	return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+/** The next full hour after `now`, as the start of a new block. */
+export function nextFullHour(now = Date.now()) {
+	const date = new Date(now);
+	date.setMinutes(0, 0, 0);
+	date.setHours(date.getHours() + 1);
+	return date.getTime();
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+
+/** The value of an <input type="date"> for `ms`, in the device's time zone. */
+export function toDateInput(ms) {
+	const date = new Date(ms);
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** The value of an <input type="time"> for `ms`, in the device's time zone. */
+export function toTimeInput(ms) {
+	const date = new Date(ms);
+	return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** The moment a date and a time field name together, or null. */
+export function fromDateTimeInputs(dateValue, timeValue) {
+	const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateValue || '');
+	const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeValue || '');
+	if (!dateMatch || !timeMatch) return null;
+	const [, y, mo, d] = dateMatch.map(Number);
+	const [, h, mi] = timeMatch.map(Number);
+	const date = new Date(y, mo - 1, d, h, mi, 0, 0);
+	return Number.isNaN(date.getTime()) ? null : date.getTime();
+}
+
+/**
+ * How many seconds an entry runs, the same rule as the server's entryLength:
+ * from its start to its end or to the end of the video, 0 when it cannot play.
+ * `info` is what the check said about the video (an item of the server's
+ * programme), or null while YouTube has not answered.
+ */
+export function entryLength(entry, info) {
+	if (!info || info.status !== 'ok') return 0;
+	const videoEnd = info.duration > 0 ? info.duration : null;
+	const end = entry.end != null ? (videoEnd ? Math.min(entry.end, videoEnd) : entry.end) : videoEnd;
+	if (!end || end <= entry.start) return 0;
+	return end - entry.start;
+}
+
+/**
+ * When each entry begins, for the plan the host is editing: `infoByVideo`
+ * maps a video id to what the check said. Entries the check has not answered
+ * for yet count with no length, as on the server.
+ */
+export function planEntries(startsAt, entries, infoByVideo) {
+	let at = startsAt;
+	const planned = entries.map(entry => {
+		const info = infoByVideo.get(entry.videoId) || null;
+		const length = entryLength(entry, info);
+		const item = { ...entry, info, length, startsAt: at };
+		at += length * 1000;
+		return item;
+	});
+	return { entries: planned, endsAt: at };
+}
+
+/** What a server-side programme says about each of its videos, by id. */
+export function infoByVideo(programme) {
+	const map = new Map();
+	for (const item of programme?.items || []) {
+		if (item.status != null && !map.has(item.videoId)) map.set(item.videoId, item);
+	}
+	return map;
+}
+
+/** Whether the room's current track is an entry of a block. */
+export function isProgrammeEntry(track) {
+	return !!(track && track.programmeId);
+}

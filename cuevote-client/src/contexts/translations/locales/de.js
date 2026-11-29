@@ -332,5 +332,63 @@ export default {
 	},
 	"attribution": {
 		"youtube": "Entwickelt mit YouTube"
+	},
+	"programme": {
+		"title": "Programm",
+		"switchOn": "Einschalten",
+		"playsOnYouTube": "Spielt im Player von YouTube",
+		"now": "Jetzt im Programm",
+		"until": "bis {time}",
+		"next": "Danach",
+		"today": "Heute",
+		"ended": "Das Programm ist vorbei. Plane den nächsten Block.",
+		"pausedHere": "Du hast angehalten. Das Programm läuft weiter.",
+		"backToLive": "Zur laufenden Stelle",
+		"edit": "Bearbeiten",
+		"saving": "Wird gespeichert …",
+		"runningLocked": "Der Block läuft. Du kannst ihn nach dem Ende ändern oder jetzt beenden.",
+		"name": "Name",
+		"namePlaceholder": "90er-Block",
+		"date": "Datum",
+		"time": "Beginn",
+		"linksPlaceholder": "YouTube-Links einfügen, einer pro Zeile",
+		"add": "Hinzufügen",
+		"notALink": "Das ist kein YouTube-Link.",
+		"empty": "Noch keine Videos. Füge oben einen YouTube-Link ein.",
+		"total": "Insgesamt {length}, Ende um {time}",
+		"stop": "Block beenden",
+		"delete": "Programm löschen",
+		"confirmDelete": "Programm löschen?",
+		"cancel": "Abbrechen",
+		"checking": "Wird geprüft …",
+		"from": "Ab",
+		"to": "Bis",
+		"toEnd": "Ende",
+		"badTime": "Schreib Minuten:Sekunden, zum Beispiel 1:30.",
+		"moveUp": "Nach oben",
+		"moveDown": "Nach unten",
+		"remove": "Entfernen",
+		"status": {
+			"ok": "Spielbar",
+			"missing": "Auf YouTube nicht verfügbar",
+			"not_embeddable": "Spielt nur auf YouTube selbst",
+			"age_restricted": "Hat eine Altersgrenze",
+			"region_blocked": "In deinem Land gesperrt",
+			"live": "Livestream",
+			"unknown": "Konnte nicht geprüft werden"
+		},
+		"problems": {
+			"noStart": "Wähle einen Beginn.",
+			"startInPast": "Der Beginn liegt in der Vergangenheit.",
+			"badCut": "Ein Eintrag endet, bevor er beginnt."
+		},
+		"errors": {
+			"PROGRAMME_INVALID": "Das Programm konnte nicht gespeichert werden.",
+			"PROGRAMME_UNAVAILABLE": "Nur private Kanäle können ein Programm haben.",
+			"PROGRAMME_RUNNING": "Der Block läuft. Beende ihn, bevor du ihn änderst.",
+			"PROGRAMME_IN_PAST": "Der Beginn liegt in der Vergangenheit.",
+			"PROGRAMME_TOO_FAR": "Der Beginn liegt zu weit in der Zukunft. Plane höchstens 60 Tage voraus.",
+			"PROGRAMME_BAD_CUT": "Ein Eintrag endet, bevor er beginnt."
+		}
 	}
 };
