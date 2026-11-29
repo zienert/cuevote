@@ -139,6 +139,20 @@ const ApplePlayAsSongPayload = z.object({
   trackId: z.string().min(1).max(100).optional(),
 });
 
+// The owner's whole programme, sent again after every change in the editor
+// (programme.js). Points within a video are whole seconds; `end` null plays
+// the video to its end. Times are ms since the epoch.
+const ProgrammeSeconds = z.number().int().min(0).max(12 * 60 * 60);
+const ProgrammeSavePayload = z.object({
+  title: z.string().max(60),
+  startsAt: z.number().int().positive(),
+  items: z.array(z.object({
+    videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
+    start: ProgrammeSeconds,
+    end: ProgrammeSeconds.min(1).nullable(),
+  })).max(100),
+});
+
 // Remote DJ MCP: the web consent page sends this (over the user's authenticated
 // socket) to approve an OAuth authorization. The server adds the user id and
 // finalizes with the MCP server-to-server, so the finalize secret never reaches
@@ -184,6 +198,7 @@ module.exports = {
   ApplePlayerStatusPayload,
   ApplePlayAsSongPayload,
   PlayPausePayload,
+  ProgrammeSavePayload,
   McpAuthorizePayload,
   GuestSessionPayload,
   WebSocketMessage,

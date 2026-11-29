@@ -111,6 +111,16 @@ const runDailyCleanupTx = db.transaction(() => {
     logger.info(`[DB Worker Cleanup] Cleared ${s6.changes} stale lobby preview(s).`);
   }
 
+  // A programme's lengths come partly from YouTube (an entry without an end
+  // runs as long as the video): cleared 28 days after the block began.
+  const s7 = db.prepare(`
+    UPDATE room_programmes SET lengths_json = NULL
+    WHERE lengths_json IS NOT NULL AND starts_at < ?
+  `).run(twentyEightDays * 1000);
+  if (s7.changes > 0) {
+    logger.info(`[DB Worker Cleanup] Cleared the lengths of ${s7.changes} past programme(s).`);
+  }
+
   // Dormancy guard mirrors db.js cleanupEmptyRooms: rooms in active use can
   // legitimately have an empty room_history (nothing played through yet, or
   // library cleared) — only delete when last_active_at is also stale.

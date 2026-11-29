@@ -506,6 +506,42 @@ module.exports = {
     transaction();
   },
 
+  // A room's programme (migrations/012): one list block, or undefined.
+  getRoomProgramme: (roomId) => db.prepare('SELECT * FROM room_programmes WHERE room_id = ?').get(roomId),
+
+  saveRoomProgramme: (row) => {
+    db.prepare(`
+      INSERT INTO room_programmes (room_id, id, title, starts_at, items_json, lengths_json, ended_at, region, updated_at)
+      VALUES (@room_id, @id, @title, @starts_at, @items_json, @lengths_json, @ended_at, @region, unixepoch())
+      ON CONFLICT(room_id) DO UPDATE SET
+        id = excluded.id,
+        title = excluded.title,
+        starts_at = excluded.starts_at,
+        items_json = excluded.items_json,
+        lengths_json = excluded.lengths_json,
+        ended_at = excluded.ended_at,
+        region = excluded.region,
+        updated_at = unixepoch()
+    `).run(row);
+  },
+
+  deleteRoomProgramme: (roomId) => db.prepare('DELETE FROM room_programmes WHERE room_id = ?').run(roomId),
+
+  // YouTube API TOS: a block's lengths are fixed when it starts, and an entry
+  // without an end runs as long as YouTube says the video is. Clear them 28
+  // days after the start; the block is long over by then.
+  cleanupStaleProgrammeLengths: () => {
+    const threshold = Date.now() - (28 * 24 * 60 * 60 * 1000);
+    const result = db.prepare(`
+      UPDATE room_programmes SET lengths_json = NULL
+      WHERE lengths_json IS NOT NULL AND starts_at < ?
+    `).run(threshold);
+    if (result.changes > 0) {
+      logger.info(`[DB Cleanup] Cleared the lengths of ${result.changes} past programme(s).`);
+    }
+    return result.changes;
+  },
+
   cleanupRoomHistory: () => {
     // No-op: room_history stores room-video associations (application data),
     // not cached YouTube metadata. TOS compliance is handled by
@@ -607,6 +643,7 @@ module.exports = {
       module.exports.cleanupSearchCache();
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
+      module.exports.cleanupStaleProgrammeLengths();
       module.exports.cleanupEmptyRooms();
     });
     transaction();

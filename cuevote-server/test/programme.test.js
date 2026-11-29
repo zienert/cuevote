@@ -1,0 +1,535 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+const { describe, it, before, after, beforeEach, afterEach, mock } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const programmes = require('../programme');
+
+const MIN = 60 * 1000;
+const T0 = Date.UTC(2026, 11, 5, 19, 0, 0); // Saturday 5 December 2026, 20:00 in Amsterdam
+
+// A videos.list item as YouTube sends it.
+function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', upload = 'processed', age = false, live = 'none', region = null, title } = {}) {
+  return {
+    id,
+    snippet: {
+      title: title || `Title ${id}`,
+      channelTitle: `Channel ${id}`,
+      liveBroadcastContent: live,
+      categoryId: '10',
+      thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } },
+    },
+    status: { privacyStatus: privacy, uploadStatus: upload, embeddable },
+    contentDetails: {
+      duration: `PT${Math.floor(seconds / 60)}M${seconds % 60}S`,
+      ...(age ? { contentRating: { ytRating: 'ytAgeRestricted' } } : {}),
+      ...(region ? { regionRestriction: region } : {}),
+    },
+  };
+}
+
+const okCheck = (seconds, extra = {}) => ({ status: 'ok', duration: seconds, title: 't', artist: 'a', thumbnail: null, ...extra });
+
+describe('programme.js', () => {
+  describe('parseDuration', () => {
+    it('reads YouTube durations, days included', () => {
+      assert.equal(programmes.parseDuration('PT4M5S'), 245);
+      assert.equal(programmes.parseDuration('PT1H'), 3600);
+      assert.equal(programmes.parseDuration('P1DT2S'), 86402);
+      assert.equal(programmes.parseDuration('P0D'), 0);
+      assert.equal(programmes.parseDuration('nonsense'), 0);
+      assert.equal(programmes.parseDuration(undefined), 0);
+    });
+  });
+
+  describe('readCheck', () => {
+    it('passes a public, embeddable video and keeps its title and length', () => {
+      const check = programmes.readCheck(ytItem('aaaaaaaaaaa', { seconds: 236 }), 'nl');
+      assert.equal(check.status, 'ok');
+      assert.equal(check.duration, 236);
+      assert.equal(check.title, 'Title aaaaaaaaaaa');
+      assert.equal(check.artist, 'Channel aaaaaaaaaaa');
+    });
+
+    it('names why a video cannot play', () => {
+      const id = 'bbbbbbbbbbb';
+      assert.equal(programmes.readCheck(ytItem(id, { privacy: 'private' })).status, 'missing');
+      assert.equal(programmes.readCheck(ytItem(id, { upload: 'rejected' })).status, 'missing');
+      assert.equal(programmes.readCheck(ytItem(id, { embeddable: false })).status, 'not_embeddable');
+      assert.equal(programmes.readCheck(ytItem(id, { age: true })).status, 'age_restricted');
+      assert.equal(programmes.readCheck(ytItem(id, { live: 'live' })).status, 'live');
+      assert.equal(programmes.readCheck(ytItem(id, { seconds: 0 })).status, 'live');
+    });
+
+    it('checks the region in both directions, and only with a region', () => {
+      const blocked = ytItem('ccccccccccc', { region: { blocked: ['NL'] } });
+      assert.equal(programmes.readCheck(blocked, 'nl').status, 'region_blocked');
+      assert.equal(programmes.readCheck(blocked, 'de').status, 'ok');
+      const allowed = ytItem('ccccccccccc', { region: { allowed: ['US'] } });
+      assert.equal(programmes.readCheck(allowed, 'nl').status, 'region_blocked');
+      assert.equal(programmes.readCheck(allowed, null).status, 'ok');
+    });
+  });
+
+  describe('entryLength', () => {
+    it('runs from start to end, or to the end of the video', () => {
+      assert.equal(programmes.entryLength({ start: 0, end: null }, okCheck(240)), 240);
+      assert.equal(programmes.entryLength({ start: 12, end: 221 }, okCheck(240)), 209);
+      assert.equal(programmes.entryLength({ start: 30, end: null }, okCheck(240)), 210);
+    });
+
+    it('stops at the end of the video, and is 0 when nothing can play', () => {
+      assert.equal(programmes.entryLength({ start: 0, end: 900 }, okCheck(240)), 240);
+      assert.equal(programmes.entryLength({ start: 300, end: null }, okCheck(240)), 0);
+      assert.equal(programmes.entryLength({ start: 0, end: null }, { status: 'not_embeddable', duration: 240 }), 0);
+      assert.equal(programmes.entryLength({ start: 0, end: null }, undefined), 0);
+    });
+  });
+
+  describe('schedule and programmeAt', () => {
+    const programme = {
+      id: 'p1',
+      startsAt: T0,
+      items: [
+        { videoId: 'aaaaaaaaaaa', start: 0, end: null },
+        { videoId: 'bbbbbbbbbbb', start: 0, end: null },
+        { videoId: 'ccccccccccc', start: 60, end: 120 },
+      ],
+      lengths: null,
+      endedAt: null,
+    };
+    const checks = new Map([
+      ['aaaaaaaaaaa', okCheck(240)],
+      ['bbbbbbbbbbb', { status: 'not_embeddable', duration: 200 }],
+      ['ccccccccccc', okCheck(300)],
+    ]);
+
+    it('lays the entries end to end and leaves out what cannot play', () => {
+      const plan = programmes.schedule(programme, checks);
+      assert.deepEqual(plan.lengths, [240, 0, 60]);
+      assert.deepEqual(plan.entries.map(e => e.startsAt), [T0, T0 + 4 * MIN, T0 + 4 * MIN]);
+      assert.equal(plan.endsAt, T0 + 5 * MIN);
+    });
+
+    it('says where the block stands at any moment', () => {
+      assert.equal(programmes.programmeAt(programme, checks, T0 - 1).phase, 'upcoming');
+      const first = programmes.programmeAt(programme, checks, T0 + 66 * 1000);
+      assert.equal(first.phase, 'running');
+      assert.equal(first.index, 0);
+      assert.equal(first.offset, 66);
+      const third = programmes.programmeAt(programme, checks, T0 + 4 * MIN + 10 * 1000);
+      assert.equal(third.index, 2);
+      assert.equal(third.offset, 10);
+      assert.equal(programmes.programmeAt(programme, checks, T0 + 5 * MIN).phase, 'ended');
+    });
+
+    it('keeps the lengths fixed at the start, whatever YouTube says later', () => {
+      const fixed = { ...programme, lengths: [240, 0, 60] };
+      const later = new Map([['aaaaaaaaaaa', { status: 'missing', duration: 0 }]]);
+      const at = programmes.programmeAt(fixed, later, T0 + 4 * MIN + 30 * 1000);
+      assert.equal(at.phase, 'running');
+      assert.equal(at.index, 2);
+    });
+
+    it('ends a stopped block at once', () => {
+      const stopped = { ...programme, endedAt: T0 + MIN };
+      assert.equal(programmes.programmeAt(stopped, checks, T0 + 2 * MIN).phase, 'ended');
+      assert.equal(programmes.schedule(stopped, checks).endsAt, T0 + MIN);
+    });
+  });
+
+  describe('entryTrack', () => {
+    it('counts the clock from the video\'s zero, so the position is the second of the video', () => {
+      const programme = { id: 'p1', startsAt: T0, items: [{ videoId: 'ccccccccccc', start: 60, end: 120 }], lengths: [60] };
+      const entry = programmes.schedule(programme, new Map()).entries[0];
+      const track = programmes.entryTrack(programme, entry, okCheck(300, { title: 'Torn' }));
+      assert.equal(track.id, 'p:p1:0:ccccccccccc');
+      assert.equal(track.programmeId, 'p1');
+      assert.equal(track.start, 60);
+      assert.equal(track.end, 120);
+      assert.equal(track.duration, 120);
+      assert.equal(track.startedAt, T0 - 60 * 1000);
+      assert.equal(track.title, 'Torn');
+    });
+  });
+
+  describe('planProblem', () => {
+    const now = T0 - 30 * MIN;
+    it('accepts a plan for later today, and "now"', () => {
+      assert.equal(programmes.planProblem({ startsAt: T0, items: [] }, now), null);
+      assert.equal(programmes.planProblem({ startsAt: now - 10 * 1000, items: [] }, now), null);
+    });
+    it('refuses a start in the past, one too far ahead, and a cut that ends before it starts', () => {
+      assert.equal(programmes.planProblem({ startsAt: now - 5 * MIN, items: [] }, now), 'PROGRAMME_IN_PAST');
+      assert.equal(programmes.planProblem({ startsAt: now + 61 * 24 * 60 * MIN, items: [] }, now), 'PROGRAMME_TOO_FAR');
+      assert.equal(programmes.planProblem({ startsAt: T0, items: [{ videoId: 'x', start: 90, end: 30 }] }, now), 'PROGRAMME_BAD_CUT');
+    });
+  });
+
+  describe('rows', () => {
+    it('round-trips a programme through its database row', () => {
+      const programme = {
+        id: 'p1', title: '90er-Block', startsAt: T0,
+        items: [{ videoId: 'aaaaaaaaaaa', start: 0, end: null }, { videoId: 'bbbbbbbbbbb', start: 12, end: 221 }],
+        lengths: [240, 209], endedAt: null, region: 'nl',
+      };
+      const row = programmes.programmeToRow('room-1', programme);
+      assert.equal(row.room_id, 'room-1');
+      assert.deepEqual(programmes.programmeFromRow(row), programme);
+    });
+
+    it('drops lengths that do not fit the list, and rows that make no sense', () => {
+      const row = programmes.programmeToRow('room-1', {
+        id: 'p1', title: '', startsAt: T0, items: [{ videoId: 'aaaaaaaaaaa', start: 0, end: null }],
+        lengths: [1, 2], endedAt: null, region: null,
+      });
+      assert.equal(programmes.programmeFromRow(row).lengths, null);
+      assert.equal(programmes.programmeFromRow({ ...row, items_json: 'not json' }), null);
+      assert.equal(programmes.programmeFromRow(undefined), null);
+    });
+  });
+});
+
+describe('Room with a programme', () => {
+  let Room;
+  let db;
+  let workDir;
+  let originalCwd;
+  let originalFetch;
+  let apiCalls;
+  // What the fake videos.list knows: id -> options for ytItem, or absent.
+  let youtube;
+
+  function mockWs(user = null, country = 'nl') {
+    const messages = [];
+    return {
+      id: 'mock-' + Math.random().toString(36).slice(2),
+      readyState: 1,
+      user,
+      country,
+      send(data) { messages.push(JSON.parse(data)); },
+      close() { this.readyState = 3; },
+      _messages: messages,
+    };
+  }
+
+  const owner = () => mockWs({ id: 'owner-1', name: 'Owner' });
+  const guest = () => mockWs({ id: 'guest-1', name: 'Guest' });
+  let roomCount = 0;
+
+  function makeRoom({ isPublic = 0, provider = 'youtube', apiKey = 'test-key' } = {}) {
+    roomCount += 1;
+    const id = `programme-room-${roomCount}`;
+    db.createRoom({ id, name: 'WG Kanalstraße', description: '', owner_id: 'owner-1', color: 'x', is_public: isPublic, password: null, provider });
+    return new Room(id, 'WG Kanalstraße', apiKey, { owner_id: 'owner-1', is_public: isPublic, provider });
+  }
+
+  // Lets the async check (a stubbed fetch) finish.
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+
+  async function save(room, ws, plan) {
+    await room.handleMessage(ws, { type: 'PROGRAMME_SAVE', payload: plan });
+    for (let i = 0; i < 5; i++) await settle();
+  }
+
+  function queueTrack(room, id = 'queued-1', videoId = 'qqqqqqqqqqq') {
+    const track = { id, videoId, title: 'Queued', artist: 'Someone', duration: 200, score: 0, voters: {}, startedAt: Date.now() };
+    room.state.queue = [track];
+    room.state.currentTrack = track;
+    room.state.isPlaying = true;
+    return track;
+  }
+
+  before(() => {
+    process.env.NODE_ENV = 'test';
+    originalCwd = process.cwd();
+    workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-programme-'));
+    process.chdir(workDir);
+    for (const mod of ['../db', '../Room', '../logger', '../migrator']) delete require.cache[require.resolve(mod)];
+    db = require('../db');
+    Room = require('../Room');
+    db.upsertUser({ id: 'owner-1', email: 'owner@example.com', name: 'Owner', picture: '' });
+    db.upsertUser({ id: 'guest-1', email: 'guest@example.com', name: 'Guest', picture: '' });
+    originalFetch = globalThis.fetch;
+  });
+
+  after(() => {
+    globalThis.fetch = originalFetch;
+    try { require('../db-async').shutdown(); } catch { /* never started */ }
+    process.chdir(originalCwd);
+    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch { /* left for the OS */ }
+  });
+
+  beforeEach(() => {
+    mock.timers.enable({ apis: ['Date'], now: T0 - 30 * MIN });
+    apiCalls = [];
+    youtube = {
+      aaaaaaaaaaa: { seconds: 240, title: '...Baby One More Time' },
+      bbbbbbbbbbb: { seconds: 245, title: 'Torn' },
+      ccccccccccc: { seconds: 300, title: 'Macarena' },
+      nnnnnnnnnnn: { seconds: 200, embeddable: false },
+      rrrrrrrrrrr: { seconds: 200, region: { blocked: ['NL'] } },
+    };
+    globalThis.fetch = async (url) => {
+      apiCalls.push(String(url));
+      const ids = new URL(url).searchParams.get('id').split(',');
+      return {
+        ok: true,
+        json: async () => ({ items: ids.filter(id => youtube[id]).map(id => ytItem(id, youtube[id])) }),
+      };
+    };
+  });
+
+  afterEach(() => {
+    mock.timers.reset();
+  });
+
+  const plan = (items, extra = {}) => ({ title: '90er-Block', startsAt: T0, items, ...extra });
+  const item = (videoId, start = 0, end = null) => ({ videoId, start, end });
+
+  it('saves a programme in a private YouTube room and shows what the check found', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('nnnnnnnnnnn'), item('rrrrrrrrrrr'), item('zzzzzzzzzzz')]));
+
+    const shown = room.state.programme;
+    assert.equal(shown.title, '90er-Block');
+    assert.equal(shown.phase, 'upcoming');
+    assert.equal(shown.checking, false);
+    assert.deepEqual(shown.items.map(i => i.status), ['ok', 'not_embeddable', 'region_blocked', 'missing']);
+    assert.equal(shown.items[0].title, '...Baby One More Time');
+    assert.equal(shown.endsAt, T0 + 4 * MIN);
+    assert.equal(apiCalls.length, 1, 'one videos.list call for all four');
+    assert.match(apiCalls[0], /part=snippet,status,contentDetails/);
+
+    const row = db.getRoomProgramme(room.id);
+    assert.equal(row.title, '90er-Block');
+    assert.equal(row.lengths_json, null, 'no YouTube lengths on disk before the start');
+    assert.ok(!/Baby One More Time/.test(JSON.stringify(row)), 'no titles on disk');
+    room.destroy();
+  });
+
+  it('refuses a programme in a public room, an Apple room and from a guest', async () => {
+    const publicRoom = makeRoom({ isPublic: 1 });
+    const ws = owner();
+    await save(publicRoom, ws, plan([item('aaaaaaaaaaa')]));
+    assert.equal(publicRoom.state.programme, null);
+    assert.equal(publicRoom.state.programmeAvailable, false);
+    assert.equal(ws._messages.find(m => m.type === 'error').code, 'PROGRAMME_UNAVAILABLE');
+    publicRoom.destroy();
+
+    const appleRoom = makeRoom({ provider: 'apple' });
+    await save(appleRoom, owner(), plan([item('aaaaaaaaaaa')]));
+    assert.equal(appleRoom.state.programme, null);
+    appleRoom.destroy();
+
+    const room = makeRoom();
+    assert.equal(room.state.programmeAvailable, true);
+    await save(room, guest(), plan([item('aaaaaaaaaaa')]));
+    assert.equal(room.state.programme, null);
+    room.destroy();
+  });
+
+  it('refuses a start in the past', async () => {
+    const room = makeRoom();
+    const ws = owner();
+    await save(room, ws, plan([item('aaaaaaaaaaa')], { startsAt: T0 - 60 * MIN }));
+    assert.equal(room.state.programme, null);
+    assert.equal(ws._messages.find(m => m.type === 'error').code, 'PROGRAMME_IN_PAST');
+    room.destroy();
+  });
+
+  it('takes over at the start, plays the entries in turn and gives the room back to the queue', async () => {
+    const room = makeRoom();
+    const queued = queueTrack(room);
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('ccccccccccc', 60, 120)]));
+
+    room.tick();
+    assert.equal(room.state.currentTrack.id, queued.id, 'the queue plays until the start');
+
+    mock.timers.tick(30 * MIN + 5 * 1000);
+    room.tick();
+    const first = room.state.currentTrack;
+    assert.equal(first.programmeId, room.programme.id);
+    assert.equal(first.videoId, 'aaaaaaaaaaa');
+    assert.equal(first.title, '...Baby One More Time');
+    assert.equal(room.currentPosition(), 5);
+    assert.equal(room.state.isPlaying, true);
+    assert.equal(room.state.queue[0].id, queued.id, 'the interrupted track waits at the head');
+    assert.equal(room.state.programme.phase, 'running');
+    assert.equal(room.state.programme.current, 0);
+    assert.deepEqual(JSON.parse(db.getRoomProgramme(room.id).lengths_json), [240, 60], 'lengths fixed at the start');
+
+    mock.timers.tick(4 * MIN);
+    room.tick();
+    const second = room.state.currentTrack;
+    assert.equal(second.videoId, 'ccccccccccc');
+    assert.equal(second.start, 60);
+    assert.equal(second.end, 120);
+    assert.equal(room.currentPosition(), 65, 'the room\'s position is the second of the video');
+    assert.equal(room.state.programme.current, 1);
+
+    mock.timers.tick(MIN);
+    room.tick();
+    assert.equal(room.state.currentTrack.id, queued.id, 'the queue plays again after the block');
+    assert.equal(room.currentPosition(), 0);
+    assert.equal(room.state.programme.phase, 'ended');
+    room.destroy();
+  });
+
+  it('starts a block a late viewer joins at the right spot', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    mock.timers.tick(30 * MIN + 4 * MIN + 66 * 1000);
+    room.tick();
+    assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    assert.equal(room.currentPosition(), 66);
+    room.destroy();
+  });
+
+  it('lands on the same spot after a restart during the block', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    room.destroy();
+
+    // YouTube now says the first video is gone: the running block must not move.
+    delete youtube.aaaaaaaaaaa;
+    mock.timers.tick(4 * MIN);
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    for (let i = 0; i < 5; i++) await settle();
+    again.tick();
+    assert.equal(again.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    assert.equal(again.currentPosition(), 10);
+    again.destroy();
+  });
+
+  it('skips an entry the host skips, and moves the rest up', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    mock.timers.tick(30 * MIN + 20 * 1000);
+    room.tick();
+    await room.handleMessage(owner(), { type: 'NEXT_TRACK' });
+    assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    assert.equal(room.currentPosition(), 0);
+    assert.equal(room.state.programme.endsAt, T0 + 20 * 1000 + 245 * 1000);
+    room.destroy();
+  });
+
+  it('keeps the block on its clock: no seeking, no foreign duration, no takeover by a suggestion', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    mock.timers.tick(30 * MIN + 20 * 1000);
+    room.tick();
+    const entry = room.state.currentTrack;
+
+    mock.timers.tick(3000); // past SEEK_AFTER_CHANGE_MS
+    await room.handleMessage(owner(), { type: 'SEEK_TO', payload: 200 });
+    await room.handleMessage(owner(), { type: 'UPDATE_DURATION', payload: 999 });
+    assert.equal(room.currentPosition(), 23);
+    assert.equal(room.state.currentTrack.duration, 240);
+
+    room.queueSuggestion(guest(), { id: 'new-1', videoId: 'ccccccccccc', title: 'Macarena', duration: 300, score: 0, voters: {} }, {});
+    assert.equal(room.state.currentTrack.id, entry.id);
+    assert.equal(room.state.queue[0].id, 'new-1', 'the suggestion waits at the head');
+    room.destroy();
+  });
+
+  it('holds still while the owner pauses, and joins the plan again on play', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: false });
+    mock.timers.tick(5 * MIN);
+    room.tick();
+    assert.equal(room.state.isPlaying, false);
+    assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa', 'nothing moves while paused');
+
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: true });
+    room.tick();
+    assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    assert.equal(room.currentPosition(), 70);
+    room.destroy();
+  });
+
+  it('stops a running block for good, and deletes a programme', async () => {
+    const room = makeRoom();
+    const queued = queueTrack(room);
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    assert.ok(room.isProgrammePlaying());
+
+    await room.handleMessage(owner(), { type: 'PROGRAMME_STOP' });
+    assert.equal(room.state.currentTrack.id, queued.id);
+    assert.equal(room.state.programme.phase, 'ended');
+    room.tick();
+    assert.equal(room.state.currentTrack.id, queued.id, 'a stopped block does not come back');
+
+    await room.handleMessage(owner(), { type: 'PROGRAMME_DELETE' });
+    assert.equal(room.state.programme, null);
+    assert.equal(db.getRoomProgramme(room.id), undefined);
+    room.destroy();
+  });
+
+  it('refuses changes while the block runs', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    const ws = owner();
+    await save(room, ws, plan([item('bbbbbbbbbbb')], { startsAt: Date.now() }));
+    assert.equal(ws._messages.find(m => m.type === 'error').code, 'PROGRAMME_RUNNING');
+    assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa');
+    room.destroy();
+  });
+
+  it('reuses an answer while the host edits, and asks again shortly before the start', async () => {
+    const room = makeRoom();
+    const later = { startsAt: T0 + 30 * MIN };
+    await save(room, owner(), plan([item('aaaaaaaaaaa')], later));
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], later));
+    assert.equal(apiCalls.length, 2);
+    assert.match(apiCalls[1], /id=bbbbbbbbbbb&/, 'only the new video');
+
+    mock.timers.tick(30 * MIN); // 30 minutes before the start: no check yet
+    room.tick();
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(apiCalls.length, 2);
+
+    mock.timers.tick(25 * MIN); // 5 minutes before the start
+    room.tick();
+    for (let i = 0; i < 5; i++) await settle();
+    assert.equal(apiCalls.length, 3, 'the check shortly before the start');
+    assert.match(apiCalls[2], /id=aaaaaaaaaaa,bbbbbbbbbbb&/, 'all videos in one call');
+    room.destroy();
+  });
+
+  it('clears the lengths of a block 28 days after its start', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    room.destroy();
+    assert.ok(db.getRoomProgramme(room.id).lengths_json);
+
+    mock.timers.tick(27 * 24 * 60 * MIN);
+    db.cleanupStaleProgrammeLengths();
+    assert.ok(db.getRoomProgramme(room.id).lengths_json, 'kept within 28 days');
+    mock.timers.tick(2 * 24 * 60 * MIN);
+    db.cleanupStaleProgrammeLengths();
+    assert.equal(db.getRoomProgramme(room.id).lengths_json, null);
+  });
+
+  it('goes with the room when the room is deleted', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    room.destroy();
+    db.deleteRoom(room.id);
+    assert.equal(db.getRoomProgramme(room.id), undefined);
+  });
+});
