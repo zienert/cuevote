@@ -1393,7 +1393,8 @@ class Room {
         const maxAge = fresh ? PROGRAMME_PRECHECK_FRESH_MS : PROGRAMME_CHECK_REUSE_MS;
         const ids = [...new Set(programme.items.map(item => item.videoId))].filter(id => {
             const known = this.programmeChecks.get(id);
-            return !known || now - known.checkedAt > maxAge;
+            // An answer that did not come from YouTube is asked for again.
+            return !known || known.status === 'unknown' || known.unverified || now - known.checkedAt > maxAge;
         });
         if (ids.length > 0) {
             this.programmeChecking = true;

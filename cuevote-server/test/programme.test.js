@@ -509,6 +509,29 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('asks again after YouTube did not answer, and plays a cached video unchecked meanwhile', async () => {
+    const room = makeRoom();
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({}) }; };
+    try {
+      db.upsertVideo({ id: 'kkkkkkkkkkk', title: 'Cached title', artist: 'Cached', thumbnail: null, duration: 240, category_id: '10', language: null });
+      youtube.kkkkkkkkkkk = { seconds: 240, title: 'Insomnia' };
+      youtube.uuuuuuuuuuu = { seconds: 200, title: 'Killing Me Softly' };
+      await save(room, owner(), plan([item('kkkkkkkkkkk'), item('uuuuuuuuuuu')]));
+      assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'unknown']);
+      assert.equal(room.state.programme.items[0].title, 'Cached title');
+      assert.equal(room.state.programme.endsAt, T0 + 4 * MIN, 'the cached length counts');
+
+      globalThis.fetch = working;
+      await save(room, owner(), plan([item('kkkkkkkkkkk'), item('uuuuuuuuuuu')]));
+      assert.match(apiCalls[apiCalls.length - 1], /id=kkkkkkkkkkk,uuuuuuuuuuu&/, 'both asked again');
+      assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'ok']);
+      assert.equal(room.state.programme.items[0].title, 'Insomnia');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('clears the lengths of a block 28 days after its start', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));
