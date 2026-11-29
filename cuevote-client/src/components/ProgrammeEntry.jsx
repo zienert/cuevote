@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+import React, { useState } from 'react';
+import PropTypes from 'prop-types';
+import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, VideoOff, X } from 'lucide-react';
+import { Language } from '../contexts/LanguageContext';
+import { Consent } from '../contexts/ConsentContext';
+import { CoverImage } from './CoverImage';
+import { Skeleton } from './Skeleton';
+import { Spinner } from './Spinner';
+import { PROGRAMME_LIMITS, formatTime } from '../utils/programme';
+
+// A still of the video, 16:9, as YouTube serves it for every video.
+const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+
+// What the check can say about a video that does not play in a block.
+const REASONS = new Set(['missing', 'not_embeddable', 'age_restricted', 'region_blocked', 'live', 'unknown']);
+
+// What the host types for a start or an end. The digits fill from the right,
+// as on a kitchen timer ("130" is 1:30), so the number pad of a phone, which
+// has no colon, is enough. Six digits reach the twelve hours the server takes.
+function maskTime(text) {
+	const digits = String(text).replace(/\D/g, '').replace(/^0+/, '').slice(0, 6);
+	if (!digits) return '';
+	const padded = digits.padStart(3, '0');
+	const seconds = padded.slice(-2);
+	const minutes = padded.slice(0, -2).slice(-2);
+	const hours = padded.slice(0, -4);
+	return hours ? `${hours}:${minutes.padStart(2, '0')}:${seconds}` : `${Number(minutes)}:${seconds}`;
+}
+
+// The seconds a field stands for, null for an empty one. Seconds above 59
+// count on: "0:90" is a minute and a half.
+function secondsOf(text) {
+	if (!text) return null;
+	const seconds = text.split(':').map(Number).reduce((total, part) => total * 60 + part, 0);
+	return Math.min(seconds, PROGRAMME_LIMITS.seconds);
+}
+
+// Why a start and an end leave nothing of this video to play, or null.
+function cutProblem(start, end, duration) {
+	if (end != null && end <= start) return 'ends';
+	if (duration > 0 && start >= duration) return 'outside';
+	return null;
+}
+
+// The two fields of an entry's part. What is typed goes to the plan as soon
+// as it makes a part; what does not stays in the fields, and says why once
+// the host has left them, not while a time is half typed.
+function useCut(entry, duration, onCut) {
+	const [from, setFrom] = useState(entry.start > 0 ? formatTime(entry.start) : '');
+	const [to, setTo] = useState(entry.end != null ? formatTime(entry.end) : '');
+	const [inside, setInside] = useState(false);
+	const start = secondsOf(from) ?? 0;
+	const end = secondsOf(to);
+
+	const type = (field, raw) => {
+		const text = maskTime(raw);
+		const nextFrom = field === 'from' ? text : from;
+		const nextTo = field === 'to' ? text : to;
+		setFrom(nextFrom);
+		setTo(nextTo);
+		const nextStart = secondsOf(nextFrom) ?? 0;
+		const nextEnd = secondsOf(nextTo);
+		if (!cutProblem(nextStart, nextEnd, duration)) onCut({ start: nextStart, end: nextEnd });
+	};
+
+	return {
+		from,
+		to,
+		type,
+		problem: inside ? null : cutProblem(start, end, duration),
+		enter: () => setInside(true),
+		// Leaving writes both times the way the app writes a time.
+		leave: () => {
+			setInside(false);
+			setFrom(start > 0 ? formatTime(start) : '');
+			setTo(end != null ? formatTime(end) : '');
+		},
+	};
+}
+
+// The part of the video that plays, in words, or null for the whole video.
+function partOf(entry, t) {
+	if (entry.end != null) return t('programme.cutRange', { from: formatTime(entry.start), to: formatTime(entry.end) });
+	if (entry.start > 0) return t('programme.cutFrom', { from: formatTime(entry.start) });
+	return null;
+}
+
+function Still({ entry, dimmed }) {
+	const { hasConsent } = Consent.useConsent();
+	const info = entry.info;
+	const shape = 'h-9 w-16 flex-none rounded-md';
+	// Until YouTube has answered nothing says whether there is a video to show.
+	if (!info) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
+	if (!info.title || !hasConsent) {
+		return (
+			<div className={`flex items-center justify-center bg-raised ${shape}`} aria-hidden="true">
+				<VideoOff size={16} className="text-ink-3" />
+			</div>
+		);
+	}
+	return (
+		<CoverImage
+			src={info.thumbnail ?? stillOf(entry.videoId)}
+			className={`${shape} ${dimmed ? 'opacity-50' : ''}`}
+			loading="lazy"
+		/>
+	);
+}
+
+Still.propTypes = {
+	entry: PropTypes.object.isRequired,
+	dimmed: PropTypes.bool,
+};
+
+// Start and end of the part, as two fields. In the run sheet of a computer
+// they sit in the row and look like text until the pointer or the keyboard
+// reaches them; on a phone they are two full fields under the row.
+function CutFields({ cut, compact, name }) {
+	const { t } = Language.useLanguage();
+	const field = compact
+		? 'h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70'
+		: 'h-8 w-[4.5rem] flex-none rounded-lg border border-transparent bg-transparent px-2 text-center text-sm tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line focus:border-transparent focus:bg-page focus:outline-none focus:ring-2 focus:ring-accent/70';
+	const label = compact ? 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2' : 'contents';
+	const leaveField = (event) => { if (event.key === 'Enter') event.currentTarget.blur(); };
+
+	return (
+		<div
+			role="group"
+			aria-label={`${t('programme.cut')}: ${name}`}
+			onFocus={cut.enter}
+			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) cut.leave(); }}
+			className={compact ? 'grid grid-cols-2 gap-3' : 'flex w-44 flex-none items-center gap-1'}
+		>
+			<label className={label}>
+				<span className={compact ? '' : 'sr-only'}>{t('programme.from')}</span>
+				<input
+					value={cut.from}
+					onChange={(event) => cut.type('from', event.target.value)}
+					onKeyDown={leaveField}
+					inputMode="numeric"
+					autoComplete="off"
+					enterKeyHint="done"
+					placeholder="0:00"
+					className={field}
+				/>
+			</label>
+			{!compact && <span className="flex-none text-[13px] text-ink-3" aria-hidden="true">{t('programme.cutTo')}</span>}
+			<label className={label}>
+				<span className={compact ? '' : 'sr-only'}>{t('programme.to')}</span>
+				<input
+					value={cut.to}
+					onChange={(event) => cut.type('to', event.target.value)}
+					onKeyDown={leaveField}
+					inputMode="numeric"
+					autoComplete="off"
+					enterKeyHint="done"
+					placeholder={t('programme.toEnd')}
+					className={field}
+				/>
+			</label>
+		</div>
+	);
+}
+
+CutFields.propTypes = {
+	cut: PropTypes.object.isRequired,
+	compact: PropTypes.bool,
+	name: PropTypes.string.isRequired,
+};
+
+// A small round-cornered button with a line icon, for what can be done with
+// a row. A fingertip gets 44 px through cv-hit.
+function RowButton({ label, tone = 'quiet', className = '', children, ...props }) {
+	return (
+		<button
+			type="button"
+			title={label}
+			aria-label={label}
+			className={`cv-hit flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-colors duration-150 disabled:pointer-events-none disabled:opacity-30 ${tone === 'danger' ? 'hover:bg-red-500/10 hover:text-red-400' : 'hover:bg-raised hover:text-ink'} ${className}`}
+			{...props}
+		>
+			{children}
+		</button>
+	);
+}
+
+RowButton.propTypes = {
+	label: PropTypes.string.isRequired,
+	tone: PropTypes.oneOf(['quiet', 'danger']),
+	className: PropTypes.string,
+	children: PropTypes.node,
+};
+
+/**
+ * One entry of the run sheet: when it begins, the video, the part of it that
+ * plays (start and end, as the YouTube player's own start and end), how long
+ * that part runs, and, where a video does not play, why not.
+ *
+ * `time` is the begin time as text, null for an entry that does not play.
+ * `compact` is the phone: no still, the part and the row's buttons open under
+ * the row with a tap, as in the room's playlist.
+ */
+export function ProgrammeEntry({
+	entry,
+	time,
+	index,
+	count,
+	compact = false,
+	editable = false,
+	playing = false,
+	past = false,
+	onMove,
+	onRemove,
+	onCut,
+}) {
+	const { t } = Language.useLanguage();
+	const [open, setOpen] = useState(false);
+	const info = entry.info;
+	const status = info ? info.status : null;
+	const checking = status == null;
+	const duration = info && info.duration > 0 ? info.duration : null;
+	const cut = useCut(entry, duration, onCut);
+	const plays = entry.length > 0;
+	// Out of the block: the check is in, and nothing of this video plays.
+	const skipped = !checking && !plays;
+	const name = info?.title || `youtu.be/${entry.videoId}`;
+	const part = partOf(entry, t);
+
+	// Why the entry does not play, in the order the host can do something
+	// about it: the check's answer first, then the part chosen here.
+	let problem = null;
+	if (!checking && status !== 'ok') problem = t(`programme.status.${REASONS.has(status) ? status : 'unknown'}`);
+	else if (cut.problem === 'ends') problem = t('programme.cutEnds');
+	else if (cut.problem === 'outside') problem = t('programme.cutOutside', { length: formatTime(duration) });
+
+	const surface = `relative rounded-xl bg-card ${playing
+		// What plays now: a green outline with a little light around it.
+		? 'ring-1 ring-inset ring-green-500 shadow-[0_0_14px_rgb(34_197_94/0.3)]'
+		: ''} ${past ? 'opacity-60' : ''}`;
+
+	const title = info?.title ? (
+		<span
+			dir="auto"
+			title={info.title}
+			className={`cv-bidi line-clamp-2 break-words text-[15px] font-medium leading-5 ${skipped ? 'text-ink-2' : 'text-ink'}`}
+		>
+			{info.title}
+		</span>
+	) : (
+		// No title yet, or none to be had: the link, which is what the host pasted.
+		<span dir="ltr" className="block truncate text-left text-[15px] leading-5 text-ink-2">{name}</span>
+	);
+
+	const note = checking ? (
+		<span className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
+			<Spinner className="h-3 w-3" />
+			{t('programme.checking')}
+		</span>
+	) : problem ? (
+		<span className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
+			<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
+			<span className="min-w-0">{problem}</span>
+		</span>
+	) : (
+		<span className="flex min-w-0 items-center gap-x-2 text-[13px] leading-5 text-ink-2">
+			{info?.artist && <span dir="auto" className="cv-bidi min-w-0 truncate">{info.artist}</span>}
+			{/* The phone has no column for the part: it stands here. */}
+			{compact && part && (
+				<span className="flex flex-none items-center gap-1 text-xs tabular-nums text-ink-3">
+					<Scissors size={12} aria-hidden="true" />
+					{part}
+				</span>
+			)}
+		</span>
+	);
+
+	const begins = (
+		<span className="w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2">
+			{time ? (
+				<>
+					<span className="sr-only">{t('programme.start')} </span>
+					{time}
+				</>
+			) : checking ? <Skeleton className="my-1 h-3 w-9" /> : null}
+		</span>
+	);
+
+	const runs = (
+		<span className="w-[var(--len)] flex-none text-right text-[13px] leading-5 tabular-nums text-ink-2">
+			{plays ? (
+				<>
+					<span className="sr-only">{t('programme.length')} </span>
+					{formatTime(entry.length)}
+				</>
+			) : checking ? <Skeleton className="my-1 ml-auto h-3 w-7" /> : null}
+		</span>
+	);
+
+	if (!compact) {
+		return (
+			<div role="listitem" data-reorder-id={entry.key} className={`${surface} flex items-center gap-3 px-3 py-2`}>
+				{begins}
+				<Still entry={entry} dimmed={skipped} />
+				<div className="min-w-0 flex-1">
+					{title}
+					{note}
+				</div>
+				{/* A video that does not play has no part to choose. */}
+				{editable && (checking || status === 'ok')
+					? <CutFields cut={cut} name={name} />
+					: <span className="w-44 flex-none text-[13px] leading-5 tabular-nums text-ink-2">{editable ? null : part}</span>}
+				{runs}
+				{editable && (
+					<div className="flex w-24 flex-none items-center justify-end">
+						<RowButton label={t('programme.moveUp')} disabled={index === 0} onClick={(event) => onMove(-1, event.currentTarget)}>
+							<ArrowUp size={16} aria-hidden="true" />
+						</RowButton>
+						<RowButton label={t('programme.moveDown')} disabled={index === count - 1} onClick={(event) => onMove(1, event.currentTarget)}>
+							<ArrowDown size={16} aria-hidden="true" />
+						</RowButton>
+						<RowButton label={t('programme.remove')} tone="danger" onClick={onRemove}>
+							<X size={16} aria-hidden="true" />
+						</RowButton>
+					</div>
+				)}
+			</div>
+		);
+	}
+
+	const head = (
+		<>
+			{begins}
+			<span className="block min-w-0 flex-1">
+				{title}
+				{note}
+			</span>
+			{/* An entry that does not play has no length: its reason gets the room. */}
+			{(plays || checking) && runs}
+		</>
+	);
+
+	// A row that cannot be changed has nothing to open.
+	if (!editable) {
+		return (
+			<div role="listitem" data-reorder-id={entry.key} className={`${surface} flex items-start gap-2.5 px-3 py-2.5`}>
+				{head}
+			</div>
+		);
+	}
+
+	return (
+		<div role="listitem" data-reorder-id={entry.key} className={surface}>
+			<button
+				type="button"
+				aria-expanded={open}
+				onClick={() => setOpen(value => !value)}
+				className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-left focus-visible:-outline-offset-2"
+			>
+				{head}
+				<ChevronDown
+					size={16}
+					className={`mt-0.5 flex-none text-ink-3 transition-transform duration-200 ease-cv motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+					aria-hidden="true"
+				/>
+			</button>
+			{/* The part and what can be done with the row open under it: the row
+			    grows to their height instead of snapping open. */}
+			<div className={`grid transition-[grid-template-rows] duration-200 ease-cv motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+				<div className="min-h-0 overflow-hidden" inert={!open}>
+					<div className="space-y-3 border-t border-line px-3 pb-3 pt-3">
+						<CutFields cut={cut} compact name={name} />
+						{duration && <p className="text-[13px] leading-5 text-ink-3">{t('programme.videoLength', { length: formatTime(duration) })}</p>}
+						<div className="flex items-center gap-2">
+							<RowButton label={t('programme.moveUp')} disabled={index === 0} className="h-10 w-11 border border-line" onClick={(event) => onMove(-1, event.currentTarget)}>
+								<ArrowUp size={18} aria-hidden="true" />
+							</RowButton>
+							<RowButton label={t('programme.moveDown')} disabled={index === count - 1} className="h-10 w-11 border border-line" onClick={(event) => onMove(1, event.currentTarget)}>
+								<ArrowDown size={18} aria-hidden="true" />
+							</RowButton>
+							<button
+								type="button"
+								onClick={onRemove}
+								className="cv-btn ml-auto h-10 px-3 text-red-400 hover:bg-red-500/10"
+							>
+								<X size={18} aria-hidden="true" />
+								{t('programme.remove')}
+							</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+ProgrammeEntry.propTypes = {
+	entry: PropTypes.object.isRequired,
+	time: PropTypes.string,
+	index: PropTypes.number.isRequired,
+	count: PropTypes.number.isRequired,
+	compact: PropTypes.bool,
+	editable: PropTypes.bool,
+	playing: PropTypes.bool,
+	past: PropTypes.bool,
+	onMove: PropTypes.func,
+	onRemove: PropTypes.func,
+	onCut: PropTypes.func,
+};

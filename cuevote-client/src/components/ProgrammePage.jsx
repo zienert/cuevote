@@ -1,257 +1,614 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { ChevronLeft, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { CalendarClock, Check, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
+import { ProgrammeEntry } from './ProgrammeEntry';
+import { ReorderList } from './ReorderList';
+import { Skeleton } from './Skeleton';
+import { Spinner } from './Spinner';
 import { useProgrammeDraft } from '../hooks/useProgrammeDraft';
-import { formatTime, fromDateTimeInputs, parseTime, parseVideoList, toDateInput, toTimeInput } from '../utils/programme';
+import { useMediaQuery } from '../hooks/useMediaQuery';
+import {
+	PROGRAMME_LIMITS, formatTime, fromDateTimeInputs, nextFullHour, parseVideoId, toDateInput, toTimeInput,
+} from '../utils/programme';
+import { isSameDay, programmeClock, programmeLongDay } from './programmeFormat';
 
-// One entry of the list: its place, the video, the part of it that plays
-// (start and end, as the YouTube player's own start and end), when it begins
-// and what the check said about it.
-function EntryRow({ entry, index, count, editable, locale, onMove, onRemove, onCut }) {
-	const { t } = Language.useLanguage();
-	const [start, setStart] = useState(formatTime(entry.start));
-	const [end, setEnd] = useState(entry.end != null ? formatTime(entry.end) : '');
-	const [invalid, setInvalid] = useState(false);
-	const info = entry.info;
-	const status = info ? info.status : null;
+// The server's answers to a save, each with its own words.
+const SAVE_ERRORS = new Set([
+	'PROGRAMME_INVALID', 'PROGRAMME_UNAVAILABLE', 'PROGRAMME_RUNNING',
+	'PROGRAMME_IN_PAST', 'PROGRAMME_TOO_FAR', 'PROGRAMME_BAD_CUT',
+]);
 
-	const commit = (nextStart, nextEnd) => {
-		const s = parseTime(nextStart);
-		const e = parseTime(nextEnd);
-		const bad = Number.isNaN(s) || Number.isNaN(e) || (e != null && e <= (s ?? 0));
-		setInvalid(bad);
-		if (!bad) onCut({ start: s ?? 0, end: e });
-	};
+const FIELD = 'h-11 min-w-0 rounded-xl border border-line bg-card px-3 text-base font-normal text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 [color-scheme:dark] focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 disabled:opacity-60';
 
+// A word to the host at the top of the page. `lit` frames the one thing the
+// page is about right now: the orange outline, the icon as an orange line,
+// the title in orange. Everything else is a quiet line with its icon.
+function Notice({ icon, title, lit = false, tone = 'quiet', role, actions, children }) {
+	const Icon = icon;
 	return (
-		<li className="flex items-start gap-3 rounded-xl bg-card px-3 py-2.5">
-			<span className="w-12 flex-none pt-0.5 text-[13px] tabular-nums text-ink-2">
-				{entry.length > 0 ? new Date(entry.startsAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : ''}
-			</span>
-			<div className="min-w-0 flex-1">
-				<p dir="auto" className="cv-bidi truncate text-[15px] font-medium text-ink">
-					{info?.title || entry.videoId}
-				</p>
-				<p className="text-[13px] text-ink-2">
-					{status == null ? t('programme.checking') : t(`programme.status.${status}`)}
-					{entry.length > 0 && <span className="tabular-nums"> · {formatTime(entry.length)}</span>}
-				</p>
-				<div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
-					<label className="flex items-center gap-1.5">
-						{t('programme.from')}
-						<input
-							value={start}
-							disabled={!editable}
-							onChange={(e) => { setStart(e.target.value); commit(e.target.value, end); }}
-							inputMode="numeric"
-							className="w-20 rounded-lg border border-line bg-page px-2 py-1 tabular-nums text-ink"
-						/>
-					</label>
-					<label className="flex items-center gap-1.5">
-						{t('programme.to')}
-						<input
-							value={end}
-							disabled={!editable}
-							placeholder={t('programme.toEnd')}
-							onChange={(e) => { setEnd(e.target.value); commit(start, e.target.value); }}
-							inputMode="numeric"
-							className="w-20 rounded-lg border border-line bg-page px-2 py-1 tabular-nums text-ink"
-						/>
-					</label>
-					{invalid && <span className="text-red-400">{t('programme.badTime')}</span>}
+		<div
+			role={role}
+			className={lit
+				? 'rounded-2xl border border-accent bg-card p-4 ring-2 ring-accent/50'
+				: 'rounded-xl border border-line bg-card px-3 py-2.5'}
+		>
+			<div className="flex items-start gap-3">
+				<Icon
+					size={lit ? 20 : 18}
+					strokeWidth={lit ? 1.75 : 2}
+					className={`mt-px flex-none ${lit ? 'text-accent' : tone === 'problem' ? 'text-red-400' : 'text-ink-2'}`}
+					aria-hidden="true"
+				/>
+				<div className="min-w-0 flex-1">
+					{title && <h2 className="text-[15px] font-semibold leading-5 text-accent">{title}</h2>}
+					<p className={`text-sm leading-relaxed ${title ? 'mt-1 text-ink-2' : 'text-ink'}`}>{children}</p>
+					{actions && <div className="mt-3">{actions}</div>}
 				</div>
 			</div>
-			{editable && (
-				<div className="flex flex-none items-center gap-1">
-					<button onClick={() => onMove(-1)} disabled={index === 0} aria-label={t('programme.moveUp')} className="cv-hit flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-raised disabled:opacity-30">
-						<ChevronUp size={16} aria-hidden="true" />
-					</button>
-					<button onClick={() => onMove(1)} disabled={index === count - 1} aria-label={t('programme.moveDown')} className="cv-hit flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-raised disabled:opacity-30">
-						<ChevronDown size={16} aria-hidden="true" />
-					</button>
-					<button onClick={onRemove} aria-label={t('programme.remove')} className="cv-hit flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-raised">
-						<X size={16} aria-hidden="true" />
-					</button>
-				</div>
-			)}
-		</li>
+		</div>
 	);
 }
 
-EntryRow.propTypes = {
-	entry: PropTypes.object.isRequired,
-	index: PropTypes.number.isRequired,
-	count: PropTypes.number.isRequired,
-	editable: PropTypes.bool,
-	locale: PropTypes.string,
-	onMove: PropTypes.func.isRequired,
-	onRemove: PropTypes.func.isRequired,
-	onCut: PropTypes.func.isRequired,
+Notice.propTypes = {
+	icon: PropTypes.elementType.isRequired,
+	title: PropTypes.string,
+	lit: PropTypes.bool,
+	tone: PropTypes.oneOf(['quiet', 'problem']),
+	role: PropTypes.string,
+	actions: PropTypes.node,
+	children: PropTypes.node,
 };
 
-/**
- * The programme editor, for the owner of a private YouTube channel: one
- * list block at a fixed time. Every change goes to the server a moment later
- * (useProgrammeDraft); the server checks each video with YouTube and sends
- * back what it found.
- */
-export function ProgrammePage({ programme, onSave, onStop, onDelete, onClose, errorCode, errorAt, isConnected = true }) {
+// A question before something that cannot be taken back, in place of the
+// button that asked it: the way out first, the deed in red.
+function Confirm({ question, confirmLabel, onConfirm, onCancel }) {
+	const { t } = Language.useLanguage();
+	return (
+		<div className="animate-fadeIn space-y-3">
+			<p className="text-sm leading-relaxed text-ink">{question}</p>
+			<div className="flex gap-2">
+				<button type="button" autoFocus onClick={onCancel} className="cv-btn cv-btn-quiet h-11 flex-1 sm:h-10 sm:flex-none">
+					{t('programme.cancel')}
+				</button>
+				<button
+					type="button"
+					onClick={onConfirm}
+					className="cv-btn h-11 flex-1 border border-red-500/50 bg-red-500/10 text-red-400 hover:bg-red-500/20 sm:h-10 sm:flex-none"
+				>
+					{confirmLabel}
+				</button>
+			</div>
+		</div>
+	);
+}
+
+Confirm.propTypes = {
+	question: PropTypes.string.isRequired,
+	confirmLabel: PropTypes.string.isRequired,
+	onConfirm: PropTypes.func.isRequired,
+	onCancel: PropTypes.func.isRequired,
+};
+
+// Where the last change stands. There is no save button, so this line is the
+// only word the host gets about it.
+function SaveState({ state }) {
+	const { t } = Language.useLanguage();
+	return (
+		<p role="status" className="flex flex-none items-center gap-1.5 text-[13px] text-ink-3">
+			{state === 'saving' && (
+				<>
+					<Spinner className="h-3 w-3" />
+					{t('programme.saving')}
+				</>
+			)}
+			{state === 'saved' && (
+				<>
+					<Check size={14} aria-hidden="true" />
+					{t('programme.saved')}
+				</>
+			)}
+			{state === 'notSaved' && <span className="text-red-400">{t('programme.notSaved')}</span>}
+		</p>
+	);
+}
+
+SaveState.propTypes = {
+	state: PropTypes.oneOf(['saving', 'saved', 'notSaved']),
+};
+
+// What the check says about the whole list, in one line: twelve times
+// "playable" down a column would say less.
+function CheckSummary({ checking, skipped, total }) {
+	const { t } = Language.useLanguage();
+	if (checking) {
+		return (
+			<p role="status" className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
+				<Spinner className="h-3 w-3" />
+				{t('programme.checking')}
+			</p>
+		);
+	}
+	if (skipped > 0) {
+		return (
+			<p role="status" className="flex items-start gap-1.5 text-[13px] leading-5 text-ink-2">
+				<CircleAlert size={14} className="mt-[3px] flex-none text-red-400" aria-hidden="true" />
+				<span>{t('programme.skipped', { count: skipped, total })}</span>
+			</p>
+		);
+	}
+	return (
+		<p role="status" className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-3">
+			<Check size={14} aria-hidden="true" />
+			{t('programme.checkOk')}
+		</p>
+	);
+}
+
+CheckSummary.propTypes = {
+	checking: PropTypes.bool,
+	skipped: PropTypes.number.isRequired,
+	total: PropTypes.number.isRequired,
+};
+
+function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
-	const locale = language === 'sr' ? 'sr-Latn' : language;
 	const running = programme?.phase === 'running';
+	const ended = programme?.phase === 'ended';
 	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected });
 	const { draft } = editor;
+	// The same width at which the room turns into its phone layout.
+	const compact = useMediaQuery('(max-width: 767px)');
 	const [links, setLinks] = useState('');
-	const [linkProblem, setLinkProblem] = useState(false);
+	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest'
+	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
 	const [openedAt] = useState(() => Date.now());
-	const [confirmDelete, setConfirmDelete] = useState(false);
-	const showError = errorCode && errorAt && errorAt > openedAt;
+	const page = useRef(null);
+	const addBox = useRef(null);
 
+	useEffect(() => {
+		page.current?.focus({ preventScroll: true });
+	}, []);
 	useEffect(() => () => editor.flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-	const addLinks = () => {
-		const { ids, rejected } = parseVideoList(links);
-		setLinkProblem(rejected > 0 && ids.length === 0);
-		if (ids.length > 0) {
-			editor.addVideos(ids);
-			setLinks('');
+	// Where the last change stands: on its way (until the server shows the
+	// block it made of it, which has a new id), saved, or refused.
+	const programmeId = programme?.id ?? null;
+	const [changedAt, setChangedAt] = useState(0);
+	const [sent, setSent] = useState(null); // { before }: the block's id before the change that went out
+	const changing = useRef(null); // { before } while a change waits to go out
+	useEffect(() => {
+		if (editor.pending) {
+			if (!changing.current) {
+				changing.current = { before: programmeId };
+				setChangedAt(Date.now());
+			}
+		} else if (changing.current) {
+			if (!editor.problem) setSent(changing.current);
+			changing.current = null;
+		}
+	}, [editor.pending, editor.problem, programmeId]);
+
+	// An answer to a save from this visit, until the host changes something again.
+	const refused = !!errorCode && !!errorAt && errorAt > openedAt && errorAt > changedAt;
+	let saveState;
+	if (running) saveState = undefined;
+	else if (refused || (editor.problem && changedAt > 0)) saveState = 'notSaved';
+	else if (editor.pending || (sent && sent.before === programmeId)) saveState = 'saving';
+	else if (sent) saveState = 'saved';
+
+	const clock = (ms) => programmeClock(ms, language);
+
+	// While the block runs the list is the server's: its begin times follow
+	// what was skipped, which the plan in the editor does not know.
+	const rows = useMemo(() => (running
+		? programme.items.map((item, index) => ({
+			key: `at-${index}`,
+			videoId: item.videoId,
+			start: item.start,
+			end: item.end,
+			info: item.status != null ? item : null,
+			length: item.length,
+			startsAt: item.startsAt,
+		}))
+		: editor.entries), [running, programme, editor.entries]);
+	const endsAt = running ? programme.endsAt : editor.endsAt;
+	const total = running
+		? Math.max(0, Math.round((programme.endsAt - programme.startsAt) / 1000))
+		: editor.totalSeconds;
+	const unchecked = rows.filter(row => !row.info).length;
+	const skipped = rows.filter(row => row.info && row.length === 0).length;
+	const checking = unchecked > 0 || !!programme?.checking;
+
+	// The begin times stand in one column, as wide as the longest of them
+	// ("20:04" here, "10:04 PM" elsewhere). So do the lengths ("3:56", or
+	// "1:30:00" for a part of hours), with their sum under them.
+	const times = rows.map(row => (row.length > 0 ? clock(row.startsAt) : null));
+	const endTime = total > 0 ? clock(endsAt) : null;
+	const railWidth = Math.max(5, ...[...times, endTime].map(time => (time ? time.length : 0)));
+	const lengthWidth = Math.max(4, formatTime(total).length, ...rows.map(row => formatTime(row.length).length));
+
+	const close = () => {
+		editor.flush();
+		onClose();
+	};
+
+	// Escape leaves what is innermost first: a question, then a field. Only
+	// from the page itself does it reach the room, which closes the page.
+	const onKeyDown = (event) => {
+		if (event.key !== 'Escape') return;
+		if (confirm) {
+			event.stopPropagation();
+			setConfirm(null);
+			return;
+		}
+		const tag = event.target.tagName;
+		if (tag === 'INPUT' || tag === 'TEXTAREA') {
+			event.stopPropagation();
+			page.current?.focus({ preventScroll: true });
 		}
 	};
 
+	const setStart = (dateValue, timeValue) => {
+		const ms = fromDateTimeInputs(dateValue, timeValue);
+		if (ms) editor.setStartsAt(ms);
+	};
 	const dateValue = toDateInput(draft.startsAt);
 	const timeValue = toTimeInput(draft.startsAt);
 
+	// The links in the field, and what else stands there.
+	const pieces = links.split(/\s+/).filter(Boolean);
+	const found = pieces.filter(piece => parseVideoId(piece)).length;
+
+	const addLinks = () => {
+		const ids = [];
+		const rest = [];
+		for (const piece of pieces) {
+			const id = parseVideoId(piece);
+			if (id) ids.push(id);
+			else rest.push(piece);
+		}
+		if (ids.length > 0) editor.addVideos(ids);
+		// What was no link stays in the field: nothing the host pasted is lost.
+		setLinks(rest.join('\n'));
+		setLinkNote(rest.length === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
+		// The new rows push the field down: it stays in view, the last of them above it.
+		if (ids.length > 0) requestAnimationFrame(() => addBox.current?.scrollIntoView({ block: 'nearest' }));
+	};
+
+	const move = (key, delta, button) => {
+		const hadFocus = document.activeElement === button;
+		editor.move(key, delta);
+		if (!hadFocus) return;
+		// A row that moves down is taken out of the page and put back in, and
+		// loses the focus on the way. At the end of the list the button it was
+		// on is switched off: the one next to it takes over.
+		requestAnimationFrame(() => {
+			const target = button.disabled ? button.parentElement?.querySelector('button:not(:disabled)') : button;
+			target?.focus({ preventScroll: true });
+		});
+	};
+
+	// The block that is over, planned again as it stands here. A start that
+	// has passed meanwhile moves to the next full hour.
+	const planAgain = () => editor.setStartsAt(draft.startsAt > Date.now() ? draft.startsAt : nextFullHour());
+
+	const startLine = isSameDay(draft.startsAt)
+		? t('programme.startsToday', { time: clock(draft.startsAt) })
+		: t('programme.startsOn', { date: programmeLongDay(draft.startsAt, language), time: clock(draft.startsAt) });
+
 	return (
-		<div className="fixed inset-0 z-[60] flex flex-col bg-page text-ink animate-in fade-in duration-200">
+		<div
+			ref={page}
+			tabIndex={-1}
+			onKeyDown={onKeyDown}
+			// Above the room's playback bar: the page covers the room, its bar included.
+			className="fixed inset-0 z-[75] flex flex-col bg-page text-ink outline-none animate-in fade-in duration-200"
+		>
 			<div className="flex items-center gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
 				<button
-					onClick={() => { editor.flush(); onClose(); }}
+					type="button"
+					onClick={close}
 					className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
 				>
 					<ChevronLeft size={18} aria-hidden="true" />
 					{t('header.back')}
 				</button>
 				<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
-				<div className="min-w-0">
-					<h1 className="text-base font-semibold text-ink">{t('programme.title')}</h1>
+				<div className="min-w-0 flex-1">
+					{/* The word about saving shares the line of the short title, so
+					    that on a narrow phone it never runs into the line below. */}
+					<div className="flex items-center justify-between gap-3">
+						<h1 className="truncate text-base font-semibold text-ink">{t('programme.title')}</h1>
+						<SaveState state={saveState} />
+					</div>
 					<YouTubeBrandSubtitle />
 				</div>
-				<span className="ml-auto text-[13px] text-ink-3">
-					{editor.pending ? t('programme.saving') : ''}
-				</span>
 			</div>
 
-			<div className="custom-scrollbar flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6">
-				<div className="mx-auto w-full max-w-3xl space-y-4">
-					{running && <p className="rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-ink-2">{t('programme.runningLocked')}</p>}
-					{showError && <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">{t(`programme.errors.${errorCode}`)}</p>}
-					{editor.problem && !running && <p className="text-sm text-red-300">{t(`programme.problems.${editor.problem}`)}</p>}
-
-					<div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto]">
-						<label className="flex flex-col gap-1 text-[13px] text-ink-2">
-							{t('programme.name')}
-							<input
-								value={draft.title}
-								disabled={!editor.editable}
-								onChange={(e) => editor.setTitle(e.target.value)}
-								placeholder={t('programme.namePlaceholder')}
-								className="rounded-lg border border-line bg-card px-3 py-2 text-[15px] text-ink"
-							/>
-						</label>
-						<label className="flex flex-col gap-1 text-[13px] text-ink-2">
-							{t('programme.date')}
-							<input
-								type="date"
-								value={dateValue}
-								disabled={!editor.editable}
-								onChange={(e) => {
-									const ms = fromDateTimeInputs(e.target.value, timeValue);
-									if (ms) editor.setStartsAt(ms);
-								}}
-								className="rounded-lg border border-line bg-card px-3 py-2 text-[15px] text-ink"
-							/>
-						</label>
-						<label className="flex flex-col gap-1 text-[13px] text-ink-2">
-							{t('programme.time')}
-							<input
-								type="time"
-								value={timeValue}
-								disabled={!editor.editable}
-								onChange={(e) => {
-									const ms = fromDateTimeInputs(dateValue, e.target.value);
-									if (ms) editor.setStartsAt(ms);
-								}}
-								className="rounded-lg border border-line bg-card px-3 py-2 text-[15px] text-ink"
-							/>
-						</label>
-					</div>
-
-					{editor.editable && !editor.full && (
-						<div className="flex flex-col gap-2 sm:flex-row">
-							<textarea
-								value={links}
-								onChange={(e) => { setLinks(e.target.value); setLinkProblem(false); }}
-								placeholder={t('programme.linksPlaceholder')}
-								rows={2}
-								className="min-w-0 flex-1 rounded-lg border border-line bg-card px-3 py-2 text-[15px] text-ink"
-							/>
-							<button onClick={addLinks} disabled={!links.trim()} className="cv-btn cv-btn-accent cv-hit h-10 rounded-full px-5 font-semibold disabled:opacity-40">
-								{t('programme.add')}
-							</button>
-						</div>
+			<div className="custom-scrollbar flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6">
+				{/* Wider than the app's other pages: a run sheet has columns, and
+				    the titles of videos are long. */}
+				<div className="mx-auto w-full max-w-4xl space-y-6">
+					{!isConnected && (
+						<Notice icon={WifiOff} role="status">{t('programme.offline')}</Notice>
 					)}
-					{linkProblem && <p className="text-sm text-red-300">{t('programme.notALink')}</p>}
 
-					{draft.entries.length === 0 ? (
-						<p className="py-10 text-center text-sm text-ink-2">{t('programme.empty')}</p>
-					) : (
-						<ol className="space-y-1">
-							{editor.entries.map((entry, index) => (
-								<EntryRow
-									key={entry.key}
-									entry={entry}
-									index={index}
-									count={editor.entries.length}
-									editable={editor.editable}
-									locale={locale}
-									onMove={(delta) => editor.move(entry.key, delta)}
-									onRemove={() => editor.remove(entry.key)}
-									onCut={(cut) => editor.setCut(entry.key, cut)}
+					{running && (
+						<Notice
+							icon={Lock}
+							lit
+							title={t('programme.runningTitle')}
+							actions={confirm === 'stop' ? (
+								<Confirm
+									question={t('programme.confirmStop')}
+									confirmLabel={t('programme.stop')}
+									onConfirm={() => { setConfirm(null); onStop(); }}
+									onCancel={() => setConfirm(null)}
 								/>
-							))}
-						</ol>
-					)}
-
-					{draft.entries.length > 0 && (
-						<p className="text-[13px] tabular-nums text-ink-2">
-							{t('programme.total', { length: formatTime(editor.totalSeconds), time: new Date(editor.endsAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) })}
-						</p>
-					)}
-
-					{programme && (
-						<div className="flex flex-wrap gap-2 border-t border-line pt-4">
-							{running && (
-								<button onClick={onStop} className="cv-btn cv-btn-quiet cv-hit h-10 rounded-full px-4">{t('programme.stop')}</button>
-							)}
-							{confirmDelete ? (
-								<>
-									<span className="self-center text-sm text-ink-2">{t('programme.confirmDelete')}</span>
-									<button onClick={() => { setConfirmDelete(false); onDelete(); onClose(); }} className="cv-btn cv-hit h-10 rounded-full bg-red-500/15 px-4 text-red-300">{t('programme.delete')}</button>
-									<button onClick={() => setConfirmDelete(false)} className="cv-btn cv-btn-quiet cv-hit h-10 rounded-full px-4">{t('programme.cancel')}</button>
-								</>
 							) : (
-								<button onClick={() => setConfirmDelete(true)} className="cv-btn cv-btn-quiet cv-hit h-10 rounded-full px-4">{t('programme.delete')}</button>
+								<button type="button" disabled={!isConnected} onClick={() => setConfirm('stop')} className="cv-btn cv-btn-quiet h-11 sm:h-10">
+									{t('programme.stop')}
+								</button>
 							)}
+						>
+							{total > 0 ? t('programme.runningText', { time: clock(endsAt) }) : t('programme.runningTextOpen')}
+						</Notice>
+					)}
+
+					{ended && isConnected && (
+						<Notice
+							icon={CalendarClock}
+							lit
+							title={t('programme.endedTitle')}
+							actions={(
+								<button type="button" onClick={planAgain} className="cv-btn cv-btn-accent h-11 px-5 font-semibold sm:h-10">
+									{t('programme.planBlock')}
+								</button>
+							)}
+						>
+							{t('programme.endedText')}
+						</Notice>
+					)}
+
+					{refused && (
+						<Notice icon={CircleAlert} tone="problem" role="alert">
+							{t(`programme.errors.${SAVE_ERRORS.has(errorCode) ? errorCode : 'PROGRAMME_INVALID'}`)}
+						</Notice>
+					)}
+
+					<section className="space-y-2">
+						<div className="grid grid-cols-2 gap-3 md:grid-cols-[minmax(0,1fr)_11rem_8rem]">
+							<label className="col-span-2 flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2 md:col-span-1">
+								{t('programme.name')}
+								<input
+									value={draft.title}
+									maxLength={PROGRAMME_LIMITS.title}
+									disabled={!editor.editable}
+									onChange={(event) => editor.setTitle(event.target.value)}
+									placeholder={t('programme.namePlaceholder')}
+									enterKeyHint="done"
+									className={FIELD}
+								/>
+							</label>
+							<label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2">
+								{t('programme.date')}
+								<input
+									type="date"
+									value={dateValue}
+									min={toDateInput(openedAt)}
+									disabled={!editor.editable}
+									onChange={(event) => setStart(event.target.value, timeValue)}
+									className={`${FIELD} tabular-nums`}
+								/>
+							</label>
+							<label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2">
+								{t('programme.start')}
+								<input
+									type="time"
+									value={timeValue}
+									disabled={!editor.editable}
+									onChange={(event) => setStart(dateValue, event.target.value)}
+									className={`${FIELD} tabular-nums`}
+								/>
+							</label>
 						</div>
+						{/* The start in words, with its weekday, and what is wrong with
+						    it right where it is set. */}
+						{!running && (editor.problem ? (
+							<p role="alert" className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
+								<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
+								<span>{t(`programme.problems.${editor.problem}`)}</span>
+							</p>
+						) : (
+							<p className="text-[13px] leading-5 tabular-nums text-ink-2">{startLine}</p>
+						))}
+					</section>
+
+					{rows.length > 0 && (
+						<section style={{ '--rail': `calc(${railWidth}ch + 0.25rem)`, '--len': `calc(${lengthWidth}ch + 0.25rem)` }}>
+							<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 pb-2">
+								<h2 className="flex items-baseline gap-2 text-[13px] font-medium text-ink-2">
+									{t('programme.list')}
+									<span className="font-normal tabular-nums text-ink-3">{rows.length}</span>
+								</h2>
+								{!running && <CheckSummary checking={checking} skipped={skipped} total={rows.length} />}
+							</div>
+
+							{/* The heads of the run sheet's columns. A phone has no room for
+							    them, and its rows say what they hold. */}
+							{!compact && (
+								<div aria-hidden="true" className="flex items-center gap-3 px-3 pb-1.5 text-xs text-ink-3">
+									<span className="w-[var(--rail)] flex-none text-[13px] leading-4"><span className="text-xs">{t('programme.start')}</span></span>
+									<span className="min-w-0 flex-1">{t('programme.video')}</span>
+									<span className={`w-44 flex-none ${editor.editable ? 'px-2' : ''}`}>{t('programme.cut')}</span>
+									<span className="w-[var(--len)] flex-none text-right text-[13px] leading-4"><span className="text-xs">{t('programme.length')}</span></span>
+									{editor.editable && <span className="w-24 flex-none" />}
+								</div>
+							)}
+
+							<div role="list">
+								<ReorderList order={rows.map(row => row.key).join(' ')} className="space-y-1">
+									{rows.map((row, index) => (
+										<ProgrammeEntry
+											key={row.key}
+											entry={row}
+											time={times[index]}
+											index={index}
+											count={rows.length}
+											compact={compact}
+											editable={editor.editable}
+											playing={running && index === programme.current}
+											past={running && programme.current >= 0 && index < programme.current}
+											onMove={(delta, button) => move(row.key, delta, button)}
+											onRemove={() => editor.remove(row.key)}
+											onCut={(cut) => editor.setCut(row.key, cut)}
+										/>
+									))}
+								</ReorderList>
+							</div>
+
+							{/* The last line of the run sheet: when the block ends, in the
+							    column of the begin times, the lengths added up in theirs,
+							    and what the room plays after it. */}
+							{(total > 0 || unchecked > 0) && (
+								<div className={`flex px-3 pt-3 ${compact ? 'items-start gap-2.5' : 'items-center gap-3'}`}>
+									<span className="w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2">
+										{unchecked > 0 ? <Skeleton className="my-1 h-3 w-9" /> : endTime}
+									</span>
+									{!compact && <span className="w-16 flex-none" aria-hidden="true" />}
+									<div className="min-w-0 flex-1">
+										<p className="text-[15px] leading-5 text-ink-2">{t('programme.end')}</p>
+										<p className="text-[13px] leading-5 text-ink-3">{t('programme.thenQueue')}</p>
+									</div>
+									<span className="w-[var(--len)] flex-none text-right text-[13px] leading-5 tabular-nums text-ink-2">
+										{unchecked > 0 ? <Skeleton className="my-1 ml-auto h-3 w-7" /> : (
+											<>
+												<span className="sr-only">{t('programme.total')} </span>
+												{formatTime(total)}
+											</>
+										)}
+									</span>
+									{editor.editable && <span className={`flex-none ${compact ? 'w-4' : 'w-24'}`} aria-hidden="true" />}
+								</div>
+							)}
+						</section>
+					)}
+
+					{editor.editable && (editor.full ? (
+						<p className="px-3 text-[13px] leading-5 text-ink-2">{t('programme.full', { count: PROGRAMME_LIMITS.items })}</p>
+					) : (
+						// Where the list grows: new videos land right above this field.
+						// It is the page's lit frame, unless a notice above already is.
+						<section
+							ref={addBox}
+							className={`scroll-mb-4 rounded-2xl border bg-card p-3 sm:p-4 ${ended ? 'border-line' : 'border-accent ring-2 ring-accent/50'}`}
+						>
+							<h2 className="flex items-center gap-2 text-[15px] font-semibold leading-5 text-accent">
+								<ListPlus size={20} strokeWidth={1.75} className="flex-none" aria-hidden="true" />
+								{t('programme.addTitle')}
+							</h2>
+							{rows.length === 0 && <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{t('programme.empty')}</p>}
+							<div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+								<textarea
+									value={links}
+									onChange={(event) => { setLinks(event.target.value); setLinkNote(null); }}
+									onKeyDown={(event) => {
+										if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && found > 0) addLinks();
+									}}
+									aria-label={t('programme.addTitle')}
+									placeholder={t('programme.linksPlaceholder')}
+									rows={compact ? 3 : 2}
+									autoCapitalize="none"
+									autoCorrect="off"
+									spellCheck={false}
+									className="min-h-[4.25rem] min-w-0 flex-1 resize-none rounded-xl border border-line bg-page px-3 py-2.5 text-base leading-snug text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 sm:resize-y"
+								/>
+								<button
+									type="button"
+									onClick={addLinks}
+									disabled={pieces.length === 0}
+									className="cv-btn cv-btn-accent h-11 flex-none px-5 font-semibold sm:h-10"
+								>
+									{found > 1 ? t('programme.addCount', { count: found }) : t('programme.add')}
+								</button>
+							</div>
+							{linkNote && (
+								<p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
+									<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
+									<span>{t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
+								</p>
+							)}
+						</section>
+					))}
+
+					{programme && isConnected && (
+						<section className="border-t border-line pt-4">
+							{confirm === 'delete' ? (
+								<Confirm
+									question={t(running ? 'programme.confirmDeleteRunning' : 'programme.confirmDelete')}
+									confirmLabel={t('programme.delete')}
+									onConfirm={() => {
+										setConfirm(null);
+										// What still waits to be saved goes first, so that it
+										// cannot bring the block back after it is gone.
+										editor.flush();
+										onDelete();
+										onClose();
+									}}
+									onCancel={() => setConfirm(null)}
+								/>
+							) : (
+								<button
+									type="button"
+									onClick={() => setConfirm('delete')}
+									className="cv-btn -ml-1 h-11 px-3 text-red-400 hover:bg-red-500/10 sm:h-10"
+								>
+									<Trash2 size={18} aria-hidden="true" />
+									{t('programme.delete')}
+								</button>
+							)}
+						</section>
 					)}
 				</div>
 			</div>
 		</div>
 	);
+}
+
+ProgrammeEditor.propTypes = {
+	programme: PropTypes.object,
+	onSave: PropTypes.func.isRequired,
+	onStop: PropTypes.func.isRequired,
+	onDelete: PropTypes.func.isRequired,
+	onClose: PropTypes.func.isRequired,
+	errorCode: PropTypes.string,
+	errorAt: PropTypes.number,
+	isConnected: PropTypes.bool,
+};
+
+/**
+ * The programme editor, for the owner of a private YouTube channel: one list
+ * block at a fixed time, laid out as a run sheet (when each video begins,
+ * which part of it plays, how long that runs, when the block ends). Every
+ * change goes to the server a moment later (useProgrammeDraft); the server
+ * checks each video with YouTube and sends back what it found.
+ */
+export function ProgrammePage({ programme, isConnected = true, ...props }) {
+	// A block that ends while the page is open leaves a plan with a start in
+	// the past. The editor starts over then, as it does when it opens on a
+	// block that is over: the same list, the next full hour.
+	const phase = programme?.phase;
+	const [seen, setSeen] = useState(phase);
+	const [round, setRound] = useState(0);
+	if (phase !== seen) {
+		setSeen(phase);
+		if (seen === 'running' && phase === 'ended') setRound(round + 1);
+	}
+	return <ProgrammeEditor key={round} programme={programme} isConnected={isConnected} {...props} />;
 }
 
 ProgrammePage.propTypes = {

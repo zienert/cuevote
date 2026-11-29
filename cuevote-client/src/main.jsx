@@ -20,6 +20,8 @@ const AppleMusicLab = import.meta.env.DEV ? lazy(() => import('./components/__Ap
 const LobbyPreview = import.meta.env.DEV ? lazy(() => import('./components/__LobbyPreview.jsx')) : null;
 // DEV-only: a room with mock data (YouTube or Apple Music, guest or host), no backend needed.
 const RoomPreview = import.meta.env.DEV ? lazy(() => import('./components/__RoomPreview.jsx')) : null;
+// DEV-only: the programme's strip, editor and settings row with mock data, no backend needed.
+const ProgrammePreview = import.meta.env.DEV ? lazy(() => import('./components/__ProgrammePreview.jsx')) : null;
 
 import { Consent } from './contexts/ConsentContext.jsx';
 import { Language } from './contexts/LanguageContext.jsx';
@@ -48,6 +50,9 @@ createRoot(document.getElementById('root')).render(
                   ) : null}
                   {import.meta.env.DEV && RoomPreview ? (
                     <Route path="/__room-preview" element={<Suspense fallback={null}><RoomPreview /></Suspense>} />
+                  ) : null}
+                  {import.meta.env.DEV && ProgrammePreview ? (
+                    <Route path="/__programme-preview" element={<Suspense fallback={null}><ProgrammePreview /></Suspense>} />
                   ) : null}
                   <Route path="/room/:roomId" element={<Suspense fallback={<SpinnerScreen />}><App /></Suspense>} />
                   <Route path="/legal" element={<Suspense fallback={<SpinnerScreen />}><LegalPage /></Suspense>} />
