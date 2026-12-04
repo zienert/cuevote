@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "節目單",
 		"settingsHint": "在設定時間播放的影片列表",
-		"switchOn": "開啟",
-		"playsOnYouTube": "在 YouTube 播放器中播放",
 		"now": "進行中",
 		"nowUntil": "進行中，{time} 結束",
 		"next": "接下來",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "節目單：{date} {time} 開始",
 		"ended": "時段已結束",
 		"planNext": "安排下一個時段",
-		"pausedHere": "你已暫停。節目單照常進行。",
-		"backToLive": "回到節目單",
 		"edit": "編輯",
 		"saving": "正在儲存…",
 		"saved": "已儲存",

@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Belirlenen saatte bir video listesi",
-		"switchOn": "Aç",
-		"playsOnYouTube": "YouTube oynatıcısında çalar",
 		"now": "Şimdi çalıyor",
 		"nowUntil": "Şimdi çalıyor, {time} saatine kadar",
 		"next": "Sıradaki",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Program: {date}, saat {time}",
 		"ended": "Blok bitti",
 		"planNext": "Sonrakini planla",
-		"pausedHere": "Duraklattınız. Program devam ediyor.",
-		"backToLive": "Programa dön",
 		"edit": "Düzenle",
 		"saving": "Kaydediliyor…",
 		"saved": "Kaydedildi",

@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "프로그램",
 		"settingsHint": "정해진 시간에 재생하는 동영상 목록",
-		"switchOn": "켜기",
-		"playsOnYouTube": "YouTube 플레이어에서 재생됩니다",
 		"now": "진행 중",
 		"nowUntil": "{time}까지 진행 중",
 		"next": "다음",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "{date} {time}에 프로그램 시작",
 		"ended": "블록이 끝났습니다",
 		"planNext": "다음 블록 계획하기",
-		"pausedHere": "일시정지했습니다. 프로그램은 계속 진행됩니다.",
-		"backToLive": "프로그램으로 돌아가기",
 		"edit": "편집",
 		"saving": "저장 중…",
 		"saved": "저장됨",

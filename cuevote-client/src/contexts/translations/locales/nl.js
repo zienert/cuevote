@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Programma",
 		"settingsHint": "Een lijst met video's op een vast tijdstip",
-		"switchOn": "Aanzetten",
-		"playsOnYouTube": "Speelt in de YouTube-speler",
 		"now": "Loopt nu",
 		"nowUntil": "Loopt nu tot {time}",
 		"next": "Volgende",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Programma op {date} om {time}",
 		"ended": "Het blok is voorbij",
 		"planNext": "Volgende plannen",
-		"pausedHere": "Je hebt gepauzeerd. Het programma loopt door.",
-		"backToLive": "Terug naar het programma",
 		"edit": "Bewerken",
 		"saving": "Opslaan…",
 		"saved": "Opgeslagen",

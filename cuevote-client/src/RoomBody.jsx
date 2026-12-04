@@ -318,23 +318,11 @@ function RoomBody() {
   }, [isVenueMode]);
 
   // A device that shows the player, during a block nobody switched on here.
-  // Its button sits in the strip under the player. Cinema mode shows the
-  // player alone, and nothing may lie over the player (YouTube, Required
-  // Minimum Functionality, "Overlays and frames"): the room leaves cinema
-  // mode until the device is switched on or the block is over, then goes
-  // back to it.
+  // The Play button of the player bar switches it on: the user starts the
+  // playback (Developer Policies III.C.2). In cinema mode the bar stays
+  // shown until then; it does not lie over the player, whose box ends above
+  // the bar.
   const needsSwitchOn = programmeEntry && !switchedOn && !isAnyPlaylistView && playerConsent;
-  const needsSwitchOnRef = useLatestRef(needsSwitchOn);
-  const leftCinemaRef = useRef(false);
-  useEffect(() => {
-    if (needsSwitchOn && isCinemaMode) {
-      leftCinemaRef.current = true;
-      setIsCinemaMode(false);
-    } else if (!needsSwitchOn && leftCinemaRef.current) {
-      leftCinemaRef.current = false;
-      if (!isAnyPlaylistView) setIsCinemaMode(true);
-    }
-  }, [needsSwitchOn, isCinemaMode, isAnyPlaylistView]);
 
   // Phones (below md, where the header switches to its phone layout) get the
   // room laid out for one hand: the suggest field sits at the bottom of the
@@ -742,10 +730,9 @@ function RoomBody() {
     const handleOrientationChange = (e) => {
       const isLandscape = e.matches;
 
-      // Auto-Enter Cinema Mode in Landscape, but not while a block waits to
-      // be switched on here: its button is not shown in cinema mode.
+      // Auto-Enter Cinema Mode in Landscape
       if (isLandscape) {
-        if (!needsSwitchOnRef.current) setIsCinemaMode(true);
+        setIsCinemaMode(true);
       }
       // Auto-Exit Cinema Mode in Portrait
       else {
@@ -755,14 +742,14 @@ function RoomBody() {
 
     // Check initially
     // We manually trigger it based on current matches to set initial state correctly
-    if (mediaQuery.matches && !isCinemaMode && !needsSwitchOn) {
+    if (mediaQuery.matches && !isCinemaMode) {
       setIsCinemaMode(true);
     }
 
     // Add Listener
     mediaQuery.addEventListener("change", handleOrientationChange);
     return () => mediaQuery.removeEventListener("change", handleOrientationChange);
-  }, [isCinemaMode, needsSwitchOn, needsSwitchOnRef]); // Dependency mainly for access to current state if needed, though media query is robust
+  }, [isCinemaMode]); // Dependency mainly for access to current state if needed, though media query is robust
 
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
@@ -853,6 +840,7 @@ function RoomBody() {
     () => roomPositionNow(progressRef, progressAtRef, isPlayingRef.current),
     [progressRef, progressAtRef, isPlayingRef]
   );
+  const livePositionRef = useLatestRef(livePosition);
 
 
 
@@ -985,9 +973,11 @@ function RoomBody() {
               setPlaybackError(null);
 
               // YouTube's own start button on a block's entry: someone
-              // switched this device on, as with our own button.
+              // switched this device on, as with the Play button, and the
+              // entry goes on where the block is now, not where it was cued.
               if (programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current) {
                 setSwitchedOn(true);
+                event.target.seekTo?.(livePositionRef.current(), true);
               }
 
               // Only set override if the SERVER is not currently playing.
@@ -1074,7 +1064,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, livePositionRef]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1137,7 +1127,7 @@ function RoomBody() {
 
   // A block's entries. Not switched on, or paused here by the viewer, the
   // player only shows the entry, still, with YouTube's own start button; the
-  // viewer's pause holds until "back to the programme" (resumeLive). Switched
+  // viewer's pause holds until they press Play again (resumeLive). Switched
   // on, the next entry starts by script, so only with the player in view (see
   // playerVisible); out of view, the entry that ended stays ended until the
   // player is back.
@@ -1158,8 +1148,8 @@ function RoomBody() {
     loadEntry(currentTrack);
   }, [isPlayerReady, currentTrack, previewTrack, switchedOn, isLocallyPaused, playerVisible, livePosition, loadEntry, entryLoaded]);
 
-  // Not for a block nobody switched on here: that is the strip's button, and
-  // this overlay would lie over the player.
+  // Not for a block nobody switched on here: the Play button of the player
+  // bar does that, and this overlay would lie over the player.
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || showProgrammePage || tvUnmuteVisible;
 
@@ -1489,9 +1479,9 @@ function RoomBody() {
 
   // Event Handlers
 
-  // "Einschalten": the tap that lets this device play the block. The user
-  // starts the playback (Developer Policies III.C.2), and inside the tap the
-  // browser also lets the sound come on.
+  // The Play button on a device nobody switched on: the tap that lets this
+  // device play the block. The user starts the playback (Developer Policies
+  // III.C.2), and inside the tap the browser also lets the sound come on.
   const switchOn = useCallback(() => {
     setSwitchedOn(true);
     setIsLocallyPaused(false);
@@ -1518,6 +1508,11 @@ function RoomBody() {
     // The play button on a device nobody switched on switches it on.
     if (programmeEntry && !switchedOn) {
       switchOn();
+      return;
+    }
+    // A guest who paused a block's entry here goes on where the block is now.
+    if (programmeEntry && !isOwner && isLocallyPaused) {
+      resumeLive();
       return;
     }
     const isEffectivelyPlaying = (isPlaying || isLocallyPlaying) && !isLocallyPaused;
@@ -1894,18 +1889,14 @@ function RoomBody() {
     </StatusBar>
   ) : null;
 
-  // The room's programme under the player (or over the playlist): what runs,
-  // what comes, and on a device that shows the player the button that
-  // switches it on.
+  // The room's programme as the first row of its list: what runs and what
+  // comes. Only where the list is (above the open queue, over the playlist),
+  // never in the video view.
   const programmeStrip = (
     <ProgrammeStrip
       programme={programme}
       currentTrack={currentTrack}
       isOwner={isOwner}
-      needsSwitchOn={needsSwitchOn}
-      onSwitchOn={switchOn}
-      pausedHere={programmeEntry && switchedOn && isLocallyPaused && !isOwner}
-      onResume={resumeLive}
       onEdit={isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined}
     />
   );
@@ -2296,7 +2287,7 @@ function RoomBody() {
         )}
       </div>
 
-      {!isAnyPlaylistView && !isCinemaMode && programmeStrip}
+      {!isAnyPlaylistView && !isCinemaMode && !isQueueMinimized && programmeStrip}
 
       {!isAnyPlaylistView && !isCinemaMode && (
         <div className={`min-h-0 ${isQueueMinimized ? "flex-none" : `pb-4 flex-1 ${isPhoneLayout ? "overflow-y-auto" : ""}`}`}>
@@ -2404,6 +2395,8 @@ function RoomBody() {
               onSeek={programmeEntry ? undefined : handleSeek}
               onHeightChange={handleControlsHeightChange}
               canShowControls={canShowControls}
+              // A block waits for this device's Play: the bar stays shown.
+              stayShown={needsSwitchOn}
               docked={isPhoneLayout}
               showVolume={showVolume}
             />

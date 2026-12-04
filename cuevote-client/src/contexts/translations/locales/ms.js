@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "Atur cara",
 		"settingsHint": "Senarai video pada masa yang ditetapkan",
-		"switchOn": "Hidupkan",
-		"playsOnYouTube": "Dimainkan dalam pemain YouTube",
 		"now": "Sedang berlangsung",
 		"nowUntil": "Sedang berlangsung hingga pukul {time}",
 		"next": "Seterusnya",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "Atur cara pada {date} pukul {time}",
 		"ended": "Slot sudah tamat",
 		"planNext": "Rancang yang seterusnya",
-		"pausedHere": "Anda menjeda. Atur cara terus berjalan.",
-		"backToLive": "Kembali ke atur cara",
 		"edit": "Edit",
 		"saving": "Menyimpan…",
 		"saved": "Disimpan",

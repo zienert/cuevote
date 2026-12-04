@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Програма",
 		"settingsHint": "Списък с видеа в определен час",
-		"switchOn": "Включи",
-		"playsOnYouTube": "Свири в плейъра на YouTube",
 		"now": "Сега в програмата",
 		"nowUntil": "Сега в програмата до {time}",
 		"next": "Следващо",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Програма {date} в {time}",
 		"ended": "Блокът приключи",
 		"planNext": "Планирай следващия",
-		"pausedHere": "Поставихте на пауза. Програмата продължава.",
-		"backToLive": "Обратно към програмата",
 		"edit": "Редактирай",
 		"saving": "Запазване…",
 		"saved": "Запазено",

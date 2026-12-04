@@ -344,8 +344,6 @@ export default {
 	"programme": {
 		"title": "البرنامج",
 		"settingsHint": "قائمة مقاطع فيديو في وقت محدد",
-		"switchOn": "تفعيل",
-		"playsOnYouTube": "يعمل في مشغّل YouTube",
 		"now": "قيد التشغيل الآن",
 		"nowUntil": "قيد التشغيل الآن حتى الساعة {time}",
 		"next": "التالي",
@@ -354,8 +352,6 @@ export default {
 		"upcomingOn": "البرنامج يوم {date} الساعة {time}",
 		"ended": "انتهت الفقرة",
 		"planNext": "تخطيط الفقرة التالية",
-		"pausedHere": "أوقفت التشغيل مؤقتًا. البرنامج مستمر.",
-		"backToLive": "العودة إلى البرنامج",
 		"edit": "تعديل",
 		"saving": "جارٍ الحفظ…",
 		"saved": "تم الحفظ",

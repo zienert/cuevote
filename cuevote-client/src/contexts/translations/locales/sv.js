@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "En lista med videor vid en bestämd tid",
-		"switchOn": "Slå på",
-		"playsOnYouTube": "Spelas upp i YouTube-spelaren",
 		"now": "Pågår nu",
 		"nowUntil": "Pågår till kl. {time}",
 		"next": "Nästa",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Program {date} kl. {time}",
 		"ended": "Blocket är slut",
 		"planNext": "Planera nästa",
-		"pausedHere": "Du pausade. Programmet fortsätter.",
-		"backToLive": "Tillbaka till programmet",
 		"edit": "Redigera",
 		"saving": "Sparar…",
 		"saved": "Sparat",

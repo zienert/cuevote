@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Programm",
 		"settingsHint": "Eine Videoliste zu einer festen Zeit",
-		"switchOn": "Einschalten",
-		"playsOnYouTube": "Spielt im Player von YouTube",
 		"now": "Jetzt im Programm",
 		"nowUntil": "Jetzt im Programm bis {time}",
 		"next": "Danach",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Programm am {date} um {time}",
 		"ended": "Der Block ist vorbei",
 		"planNext": "Nächsten planen",
-		"pausedHere": "Du hast angehalten. Das Programm läuft weiter.",
-		"backToLive": "Zur laufenden Stelle",
 		"edit": "Bearbeiten",
 		"saving": "Speichert …",
 		"saved": "Gespeichert",

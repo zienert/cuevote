@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "Chương trình",
 		"settingsHint": "Danh sách video vào giờ đã định",
-		"switchOn": "Bật",
-		"playsOnYouTube": "Phát trong trình phát YouTube",
 		"now": "Đang diễn ra",
 		"nowUntil": "Đang diễn ra đến {time}",
 		"next": "Tiếp theo",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "Chương trình vào {date} lúc {time}",
 		"ended": "Phần này đã kết thúc",
 		"planNext": "Lên kế hoạch cho phần tiếp theo",
-		"pausedHere": "Bạn đã tạm dừng. Chương trình vẫn tiếp tục.",
-		"backToLive": "Quay lại chương trình",
 		"edit": "Chỉnh sửa",
 		"saving": "Đang lưu…",
 		"saved": "Đã lưu",

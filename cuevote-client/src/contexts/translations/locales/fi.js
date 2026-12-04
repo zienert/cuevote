@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Ohjelma",
 		"settingsHint": "Videolista tiettyyn aikaan",
-		"switchOn": "Kytke päälle",
-		"playsOnYouTube": "Toistuu YouTube-soittimessa",
 		"now": "Käynnissä nyt",
 		"nowUntil": "Käynnissä klo {time} asti",
 		"next": "Seuraava",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Ohjelma {date} klo {time}",
 		"ended": "Osio on päättynyt",
 		"planNext": "Suunnittele seuraava",
-		"pausedHere": "Keskeytit toiston. Ohjelma jatkuu.",
-		"backToLive": "Takaisin ohjelmaan",
 		"edit": "Muokkaa",
 		"saving": "Tallennetaan…",
 		"saved": "Tallennettu",

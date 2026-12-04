@@ -340,8 +340,6 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Zoznam videí v určený čas",
-		"switchOn": "Zapnúť",
-		"playsOnYouTube": "Hrá v prehrávači YouTube",
 		"now": "Teraz v programe",
 		"nowUntil": "Teraz v programe do {time}",
 		"next": "Ďalšie",
@@ -350,8 +348,6 @@ export default {
 		"upcomingOn": "Program {date} o {time}",
 		"ended": "Blok sa skončil",
 		"planNext": "Naplánovať ďalší",
-		"pausedHere": "Pozastavili ste. Program beží ďalej.",
-		"backToLive": "Späť do programu",
 		"edit": "Upraviť",
 		"saving": "Ukladá sa…",
 		"saved": "Uložené",

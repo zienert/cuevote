@@ -338,8 +338,6 @@ export default {
 	"programme": {
 		"title": "Programme",
 		"settingsHint": "Une liste de vidéos à une heure fixe",
-		"switchOn": "Activer",
-		"playsOnYouTube": "Lecture dans le lecteur YouTube",
 		"now": "En cours",
 		"nowUntil": "En cours jusqu'à {time}",
 		"next": "À suivre",
@@ -348,8 +346,6 @@ export default {
 		"upcomingOn": "Programme le {date} à {time}",
 		"ended": "Le bloc est terminé",
 		"planNext": "Planifier le suivant",
-		"pausedHere": "Vous êtes en pause. Le programme continue.",
-		"backToLive": "Retour au programme",
 		"edit": "Modifier",
 		"saving": "Enregistrement…",
 		"saved": "Enregistré",

@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Programa",
 		"settingsHint": "Listahan ng mga video sa takdang oras",
-		"switchOn": "I-on",
-		"playsOnYouTube": "Nagpe-play sa YouTube player",
 		"now": "Nagaganap ngayon",
 		"nowUntil": "Nagaganap ngayon hanggang {time}",
 		"next": "Susunod",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Programa sa {date} nang {time}",
 		"ended": "Tapos na ang block",
 		"planNext": "Planuhin ang susunod",
-		"pausedHere": "Nag-pause ka. Tuloy ang programa.",
-		"backToLive": "Bumalik sa programa",
 		"edit": "I-edit",
 		"saving": "Sine-save…",
 		"saved": "Na-save",

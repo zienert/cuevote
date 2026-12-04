@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "कार्यक्रम",
 		"settingsHint": "तय समय पर वीडियो की सूची",
-		"switchOn": "चालू करें",
-		"playsOnYouTube": "YouTube प्लेयर में चलता है",
 		"now": "अभी चल रहा है",
 		"nowUntil": "अभी {time} तक चल रहा है",
 		"next": "अगला",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "कार्यक्रम {date} को {time} पर",
 		"ended": "सेगमेंट खत्म हो गया",
 		"planNext": "अगले की योजना बनाएं",
-		"pausedHere": "आपने रोक दिया है। कार्यक्रम जारी है।",
-		"backToLive": "कार्यक्रम पर वापस जाएँ",
 		"edit": "संपादित करें",
 		"saving": "सहेजा जा रहा है…",
 		"saved": "सहेजा गया",

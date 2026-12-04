@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Programme",
 		"settingsHint": "A list of videos at a set time",
-		"switchOn": "Switch on",
-		"playsOnYouTube": "Plays in the YouTube player",
 		"now": "On now",
 		"nowUntil": "On now until {time}",
 		"next": "Next",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Programme on {date} at {time}",
 		"ended": "The block is over",
 		"planNext": "Plan the next one",
-		"pausedHere": "You paused. The programme goes on.",
-		"backToLive": "Back to the programme",
 		"edit": "Edit",
 		"saving": "Saving…",
 		"saved": "Saved",

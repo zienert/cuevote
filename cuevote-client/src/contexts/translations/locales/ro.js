@@ -338,8 +338,6 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "O listă de videoclipuri la o oră stabilită",
-		"switchOn": "Activează",
-		"playsOnYouTube": "Se redă în playerul YouTube",
 		"now": "Acum în program",
 		"nowUntil": "Acum în program, până la {time}",
 		"next": "Urmează",
@@ -348,8 +346,6 @@ export default {
 		"upcomingOn": "Program {date}, la {time}",
 		"ended": "Blocul s-a încheiat",
 		"planNext": "Planifică următorul",
-		"pausedHere": "Ai pus pauză. Programul continuă.",
-		"backToLive": "Înapoi la program",
 		"edit": "Editează",
 		"saving": "Se salvează…",
 		"saved": "Salvat",

@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "Acara",
 		"settingsHint": "Daftar video pada waktu yang ditentukan",
-		"switchOn": "Aktifkan",
-		"playsOnYouTube": "Diputar di pemutar YouTube",
 		"now": "Sedang berlangsung",
 		"nowUntil": "Sedang berlangsung sampai pukul {time}",
 		"next": "Berikutnya",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "Acara pada {date} pukul {time}",
 		"ended": "Blok sudah selesai",
 		"planNext": "Rencanakan yang berikutnya",
-		"pausedHere": "Anda menjeda. Acara tetap berjalan.",
-		"backToLive": "Kembali ke acara",
 		"edit": "Edit",
 		"saving": "Menyimpan…",
 		"saved": "Tersimpan",

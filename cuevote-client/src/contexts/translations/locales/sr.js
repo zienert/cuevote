@@ -338,8 +338,6 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Lista video snimaka u zadato vreme",
-		"switchOn": "Uključi",
-		"playsOnYouTube": "Svira u YouTube plejeru",
 		"now": "Sada u programu",
 		"nowUntil": "Sada u programu do {time}",
 		"next": "Sledeće",
@@ -348,8 +346,6 @@ export default {
 		"upcomingOn": "Program {date} u {time}",
 		"ended": "Blok se završio",
 		"planNext": "Isplaniraj sledeći",
-		"pausedHere": "Pauzirali ste. Program ide dalje.",
-		"backToLive": "Nazad na program",
 		"edit": "Izmeni",
 		"saving": "Čuvanje…",
 		"saved": "Sačuvano",

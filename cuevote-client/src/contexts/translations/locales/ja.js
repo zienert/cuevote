@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "プログラム",
 		"settingsHint": "決まった時刻に再生する動画のリスト",
-		"switchOn": "オンにする",
-		"playsOnYouTube": "YouTubeプレーヤーで再生します",
 		"now": "進行中",
 		"nowUntil": "{time} まで進行中",
 		"next": "次",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "プログラムは {date} {time} から",
 		"ended": "ブロックは終了しました",
 		"planNext": "次のブロックを計画",
-		"pausedHere": "一時停止しました。プログラムは続いています。",
-		"backToLive": "プログラムに戻る",
 		"edit": "編集",
 		"saving": "保存中…",
 		"saved": "保存しました",

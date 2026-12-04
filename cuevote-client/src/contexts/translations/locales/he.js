@@ -338,8 +338,6 @@ export default {
 	"programme": {
 		"title": "תוכנית",
 		"settingsHint": "רשימת סרטונים בשעה קבועה",
-		"switchOn": "הפעלה",
-		"playsOnYouTube": "מתנגן בנגן YouTube",
 		"now": "מתנגן עכשיו",
 		"nowUntil": "מתנגן עכשיו עד {time}",
 		"next": "הבא",
@@ -348,8 +346,6 @@ export default {
 		"upcomingOn": "התוכנית ב{date} בשעה {time}",
 		"ended": "הבלוק הסתיים",
 		"planNext": "תכנון הבלוק הבא",
-		"pausedHere": "השהית. התוכנית ממשיכה.",
-		"backToLive": "חזרה לתוכנית",
 		"edit": "עריכה",
 		"saving": "שומרים…",
 		"saved": "נשמר",

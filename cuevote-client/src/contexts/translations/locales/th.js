@@ -334,8 +334,6 @@ export default {
 	"programme": {
 		"title": "กำหนดการ",
 		"settingsHint": "รายการวิดีโอในเวลาที่กำหนด",
-		"switchOn": "เปิดใช้",
-		"playsOnYouTube": "เล่นในเครื่องเล่น YouTube",
 		"now": "กำลังเล่นอยู่",
 		"nowUntil": "กำลังเล่นจนถึง {time}",
 		"next": "ถัดไป",
@@ -344,8 +342,6 @@ export default {
 		"upcomingOn": "กำหนดการ {date} เวลา {time}",
 		"ended": "ชุดนี้จบแล้ว",
 		"planNext": "วางแผนชุดถัดไป",
-		"pausedHere": "คุณหยุดชั่วคราวไว้ กำหนดการยังดำเนินต่อไป",
-		"backToLive": "กลับไปที่กำหนดการ",
 		"edit": "แก้ไข",
 		"saving": "กำลังบันทึก…",
 		"saved": "บันทึกแล้ว",

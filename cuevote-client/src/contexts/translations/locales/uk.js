@@ -340,8 +340,6 @@ export default {
 	"programme": {
 		"title": "Програма",
 		"settingsHint": "Список відео в заданий час",
-		"switchOn": "Увімкнути",
-		"playsOnYouTube": "Відтворюється в плеєрі YouTube",
 		"now": "Зараз триває",
 		"nowUntil": "Зараз триває до {time}",
 		"next": "Далі",
@@ -350,8 +348,6 @@ export default {
 		"upcomingOn": "Програма: {date}, о {time}",
 		"ended": "Блок завершено",
 		"planNext": "Запланувати наступний",
-		"pausedHere": "Ви поставили на паузу. Програма триває.",
-		"backToLive": "Повернутися до програми",
 		"edit": "Редагувати",
 		"saving": "Збереження…",
 		"saved": "Збережено",

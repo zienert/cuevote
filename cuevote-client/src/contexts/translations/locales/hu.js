@@ -336,8 +336,6 @@ export default {
 	"programme": {
 		"title": "Műsor",
 		"settingsHint": "Videók listája megadott időpontban",
-		"switchOn": "Bekapcsolás",
-		"playsOnYouTube": "A YouTube-lejátszóban szól",
 		"now": "Most műsoron",
 		"nowUntil": "Most műsoron {time}-ig",
 		"next": "Következő",
@@ -346,8 +344,6 @@ export default {
 		"upcomingOn": "Műsor {date}, {time}-kor",
 		"ended": "A blokk véget ért",
 		"planNext": "Következő tervezése",
-		"pausedHere": "Szüneteltetted. A műsor megy tovább.",
-		"backToLive": "Vissza a műsorhoz",
 		"edit": "Szerkesztés",
 		"saving": "Mentés…",
 		"saved": "Mentve",

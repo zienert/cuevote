@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 // DEV-ONLY preview (route /__programme-preview, gated by import.meta.env.DEV in
-// main.jsx, not bundled in production). The programme's strip, its editor and
-// its row in the settings, with mock data and no backend: a mock server holds
-// the block, takes what the editor saves and answers with made-up checks.
-// Nothing is loaded from YouTube: the player is a still stand-in, and the
-// stills of the videos are generated SVG.
+// main.jsx, not bundled in production). The programme's row in the room's
+// list, its editor and its row in the settings, with mock data and no backend:
+// a mock server holds the block, takes what the editor saves and answers with
+// made-up checks. Nothing is loaded from YouTube: the player is a still
+// stand-in, and the stills of the videos are generated SVG.
 //
 // Query parameters (the switch at the bottom sets them too):
 //   ?state=...     which state, see STATES below (default editor-mixed)
@@ -14,8 +14,11 @@
 //                  cannot break, other scripts, right-to-left, emoji, text
 //                  that looks like markup, missing fields, lengths and parts
 //                  of hours, every answer of the check
-//   ?owner=1|0     the strip as the owner or as a guest sees it (default: as
+//   ?owner=1|0     the room as the owner or as a guest sees it (default: as
 //                  the state needs it)
+//   ?list=open|min the room's list open or minimised (default: as the state
+//                  needs it). The programme's row shows only with the list
+//                  open; minimised, the room is the video and the player bar
 //   ?lang=de       the language
 //   ?chrome=0      without the switch, for screenshots
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -41,15 +44,18 @@ const STATES = [
 	['editor-error', 'Editor: error from the server'],
 	['editor-ended', 'Editor: the last block is over'],
 	['editor-offline', 'Editor: no connection'],
-	['strip-today', 'Strip: upcoming today'],
-	['strip-later', 'Strip: upcoming another day'],
-	['strip-switch-on', 'Strip: runs, switch on'],
-	['strip-on', 'Strip: runs, switched on'],
-	['strip-paused', 'Strip: a guest paused'],
-	['strip-venue', 'Strip: venue view, no player'],
-	['strip-ended', 'Strip: ended, for the owner'],
+	['strip-today', 'Row: upcoming today'],
+	['strip-later', 'Row: upcoming another day'],
+	['strip-switch-on', 'Video view: block runs, Play waits'],
+	['strip-on', 'Row: block runs, switched on'],
+	['strip-venue', 'Row: venue view, no player'],
+	['strip-ended', 'Row: ended, for the owner'],
 	['settings', 'Settings: the programme row'],
 ];
+// A room of the preview opens with its list open, where the programme's row
+// is (the real room opens with the list minimised). Only this state opens as
+// the video view: a device nobody switched on yet.
+const LIST_MINIMISED = 'strip-switch-on';
 
 const read = () => new URLSearchParams(window.location.search);
 
@@ -183,7 +189,6 @@ function world(state, data, lang) {
 		case 'strip-later': return { ...base, plan: plan(at(4, 20)) };
 		case 'strip-switch-on': return { ...base, plan: plan(at(0, 20)), mode: 'running' };
 		case 'strip-on': return { ...base, plan: plan(at(0, 20)), mode: 'running', switchedOn: true };
-		case 'strip-paused': return { ...base, plan: plan(at(0, 20)), mode: 'running', switchedOn: true, paused: true };
 		case 'strip-venue': return { ...base, plan: plan(at(0, 20)), mode: 'running', venue: true };
 		case 'strip-ended': return { ...base, plan: plan(at(0, 18)), mode: 'ended', owner: true };
 		default: return base;
@@ -242,13 +247,14 @@ const QUEUE = [
 
 const PLAYER_STILL = 'radial-gradient(120% 90% at 20% 15%, #3b1d5e 0%, transparent 60%), radial-gradient(110% 90% at 85% 90%, #7c2d12 0%, transparent 55%), #0b0b10';
 
-// A room around the strip, laid out as RoomBody lays it out: the player, the
-// strip, the queue, the playback bar; on a phone the bar is part of the
-// column and the suggest field sits under it.
-function Room({ scene, programme, set }) {
+// A room around the programme's row, laid out as RoomBody lays it out: the
+// player, the queue with the row above it once the list is open, the playback
+// bar; on a phone the bar is part of the column and the suggest field sits
+// under it. With the list minimised the room is the video and the bar.
+function Room({ scene, programme, set, listOpen, onToggleList }) {
 	const { t } = Language.useLanguage();
 	const phone = useMediaQuery('(max-width: 767px)');
-	const [minimized, setMinimized] = useState(true);
+	const minimized = !listOpen;
 	const [barHeight, setBarHeight] = useState(0);
 	const [expanded, setExpanded] = useState(null);
 
@@ -271,10 +277,6 @@ function Room({ scene, programme, set }) {
 			programme={programme}
 			currentTrack={currentTrack}
 			isOwner={scene.owner}
-			needsSwitchOn={!!entry && !scene.switchedOn && !scene.venue}
-			onSwitchOn={() => set({ switchedOn: true, paused: false })}
-			pausedHere={!!entry && scene.switchedOn && scene.paused && !scene.owner}
-			onResume={() => set({ paused: false })}
 			onEdit={scene.owner ? () => set({ view: 'editor' }) : undefined}
 		/>
 	);
@@ -327,7 +329,8 @@ function Room({ scene, programme, set }) {
 				className={`relative w-full min-w-[200px] min-h-[200px] ${minimized ? 'min-h-0 flex-1' : 'aspect-video max-h-[60vh] flex-shrink-0'}`}
 				style={{ background: PLAYER_STILL }}
 			/>
-			{strip}
+			{/* As in RoomBody: the programme's row only where the list is. */}
+			{!minimized && strip}
 			<div className={`min-h-0 ${minimized ? 'flex-none' : `flex-1 pb-4 ${phone ? 'overflow-y-auto' : ''}`}`}>
 				<Queue
 					tracks={[currentTrack, ...upcoming]}
@@ -341,8 +344,9 @@ function Room({ scene, programme, set }) {
 			</div>
 			{/* As in RoomBody: the editor's page hides the playback bar. */}
 			{scene.view !== 'editor' && <PlaybackControls
-				isPlaying={entry ? scene.switchedOn && !scene.paused : true}
-				// The play button on a device nobody switched on switches it on.
+				// A block's entry on a device nobody switched on: Play waits.
+				isPlaying={(!entry || scene.switchedOn) && !scene.paused}
+				// Pressed there, it switches the device on.
 				onPlayPause={() => set(entry && !scene.switchedOn ? { switchedOn: true, paused: false } : { paused: !scene.paused })}
 				progress={34}
 				currentTrack={currentTrack}
@@ -352,7 +356,7 @@ function Room({ scene, programme, set }) {
 				volume={80}
 				onVolumeChange={() => {}}
 				isQueueMinimized={minimized}
-				onQueueToggle={() => setMinimized(value => !value)}
+				onQueueToggle={onToggleList}
 				upcomingCount={upcoming.length}
 				onToggleCinemaMode={() => {}}
 				isOwner={scene.owner}
@@ -372,10 +376,12 @@ Room.propTypes = {
 	scene: PropTypes.object.isRequired,
 	programme: PropTypes.object,
 	set: PropTypes.func.isRequired,
+	listOpen: PropTypes.bool.isRequired,
+	onToggleList: PropTypes.func.isRequired,
 };
 
 // One state, with its mock server.
-function Scene({ state, data, lang, owner }) {
+function Scene({ state, data, lang, owner, listOpen, onToggleList }) {
 	const { t } = Language.useLanguage();
 	const [scene, setScene] = useState(() => {
 		const start = world(state, data, lang);
@@ -469,7 +475,7 @@ function Scene({ state, data, lang, owner }) {
 
 	return (
 		<>
-			<Room scene={scene} programme={programme} set={set} />
+			<Room scene={scene} programme={programme} set={set} listOpen={listOpen} onToggleList={onToggleList} />
 			{scene.view === 'editor' && (
 				<ProgrammePage
 					programme={programme}
@@ -491,6 +497,8 @@ Scene.propTypes = {
 	data: PropTypes.string.isRequired,
 	lang: PropTypes.string,
 	owner: PropTypes.bool,
+	listOpen: PropTypes.bool.isRequired,
+	onToggleList: PropTypes.func.isRequired,
 };
 
 const CHROME = {
@@ -519,6 +527,7 @@ export default function ProgrammePreview() {
 			state: STATES.some(([value]) => value === state) ? state : 'editor-mixed',
 			data: query.get('data') === 'worst' ? 'worst' : 'demo',
 			owner: query.has('owner') ? query.get('owner') === '1' : null,
+			list: ['open', 'min'].includes(query.get('list')) ? query.get('list') : null,
 			lang: query.get('lang'),
 			chrome: query.get('chrome') !== '0',
 		};
@@ -537,6 +546,8 @@ export default function ProgrammePreview() {
 		else url.searchParams.delete('data');
 		if (merged.owner == null) url.searchParams.delete('owner');
 		else url.searchParams.set('owner', merged.owner ? '1' : '0');
+		if (merged.list) url.searchParams.set('list', merged.list);
+		else url.searchParams.delete('list');
 		if (merged.lang) url.searchParams.set('lang', merged.lang);
 		window.history.replaceState(null, '', url);
 		setParams(merged);
@@ -551,8 +562,11 @@ export default function ProgrammePreview() {
 	const consent = useMemo(() => ({ ...outerConsent, hasConsent: true, showBanner: false, askForConsent: () => {} }), [outerConsent]);
 
 	const inRoom = params.state.startsWith('strip');
-	// Who looks at the strip unless the switch says otherwise.
+	// Who looks at the room unless the switch says otherwise.
 	const owner = params.owner ?? params.state === 'strip-ended';
+	// The list is no part of the scene's key: opening it keeps the mock as it is.
+	const listOpen = params.list ? params.list === 'open' : params.state !== LIST_MINIMISED;
+	const toggleList = () => change({ list: listOpen ? 'min' : 'open' });
 	return (
 		<ConsentContext.Provider value={consent}>
 			<Scene
@@ -561,13 +575,15 @@ export default function ProgrammePreview() {
 				data={params.data}
 				lang={language}
 				owner={params.owner == null ? undefined : params.owner}
+				listOpen={listOpen}
+				onToggleList={toggleList}
 			/>
 			{params.chrome && createPortal(
 				<div role="group" aria-label="Preview state" style={CHROME.bar}>
 					<select
 						aria-label="State"
 						value={params.state}
-						onChange={(event) => change({ state: event.target.value, owner: null })}
+						onChange={(event) => change({ state: event.target.value, owner: null, list: null })}
 						style={CHROME.select}
 					>
 						{STATES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -578,6 +594,12 @@ export default function ProgrammePreview() {
 					{inRoom && (
 						<button type="button" aria-pressed={owner} onClick={() => change({ owner: !owner })} style={CHROME.button(owner)}>
 							Owner
+						</button>
+					)}
+					{/* The venue view is the list: nothing to open there. */}
+					{inRoom && params.state !== 'strip-venue' && (
+						<button type="button" aria-pressed={listOpen} onClick={toggleList} style={CHROME.button(listOpen)}>
+							List open
 						</button>
 					)}
 					<button type="button" onClick={() => change({ lang: language === 'de' ? 'en' : 'de' })} style={CHROME.button(false)}>
