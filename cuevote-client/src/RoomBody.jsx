@@ -1180,13 +1180,17 @@ function RoomBody() {
       // stays still, and one still waiting to load is not this video.
       const track = currentTrackRef.current;
       if (isProgrammeEntry(track) && (!switchedOnRef.current || !entryLoaded(track))) return;
+      // A block's entry goes by the room's clock, counted on from what the
+      // server told last: the told position itself is up to five seconds old,
+      // and seeking to it pulled the entry back.
+      const wanted = isProgrammeEntry(track) ? livePositionRef.current() : progressRef.current;
       const localProgress = playerRef.current?.getCurrentTime?.();
-      if (localProgress && Math.abs(localProgress - progressRef.current) > 3) {
-        playerRef.current?.seekTo?.(progressRef.current);
+      if (localProgress && Math.abs(localProgress - wanted) > 3) {
+        playerRef.current?.seekTo?.(wanted);
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef, switchedOnRef, entryLoaded]);
+  }, [isPlayerReady, isPlaying, previewTrack, progressRef, switchedOnRef, entryLoaded, livePositionRef]);
 
   // Infinite Load Guard (Stall Detection)
   const stallRetriesRef = useRef(0); // Track number of stall retries
