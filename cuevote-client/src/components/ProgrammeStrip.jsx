@@ -49,6 +49,9 @@ export function ProgrammeStrip({
 	const { phase } = programme;
 	// A block that is over says nothing to guests; the owner may plan the next.
 	if (phase === 'ended' && !isOwner) return null;
+	// Nor does a coming block in which nothing can play: YouTube has answered,
+	// and it would end the moment it begins.
+	if (phase === 'upcoming' && !isOwner && !programme.checking && programme.endsAt <= programme.startsAt) return null;
 
 	const clock = (ms) => programmeClock(ms, language);
 	const running = phase === 'running';

@@ -7,13 +7,19 @@
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
-// The limits the server checks (schemas.ProgrammeSavePayload).
+// The limits the server checks (schemas.ProgrammeSavePayload, programme.js).
 export const PROGRAMME_LIMITS = Object.freeze({
 	title: 60,
 	items: 100,
 	seconds: 12 * 60 * 60,
 	pastSlackMs: 60 * 1000,
+	// How far ahead a block may be planned.
+	leadMs: 60 * 24 * 60 * 60 * 1000,
 });
+
+// How long a new block stays ahead of now at least: a first link pasted at
+// 19:58 must not plan a block for 20:00.
+const FIRST_START_LEAD_MS = 30 * 60 * 1000;
 
 /** The YouTube video id in a link, or a bare id. Null for anything else. */
 export function parseVideoId(input) {
@@ -36,35 +42,6 @@ export function parseVideoId(input) {
 	return id && VIDEO_ID.test(id) ? id : null;
 }
 
-/**
- * The video ids in pasted text, one link per line or with spaces between
- * them, and how many pieces were not a YouTube link.
- */
-export function parseVideoList(text) {
-	const pieces = String(text ?? '').split(/\s+/).filter(Boolean);
-	const ids = [];
-	let rejected = 0;
-	for (const piece of pieces) {
-		const id = parseVideoId(piece);
-		if (id) ids.push(id);
-		else rejected += 1;
-	}
-	return { ids, rejected };
-}
-
-/**
- * Seconds in "83", "1:23" or "1:02:03". Null for an empty field, NaN for
- * anything that is not a time.
- */
-export function parseTime(text) {
-	const value = String(text ?? '').trim();
-	if (!value) return null;
-	if (!/^\d{1,5}(?::\d{1,2}){0,2}$/.test(value)) return NaN;
-	const parts = value.split(':').map(Number);
-	if (parts.slice(1).some(part => part >= 60)) return NaN;
-	return parts.reduce((total, part) => total * 60 + part, 0);
-}
-
 /** "1:23", or "1:02:03" from an hour on. */
 export function formatTime(seconds) {
 	const total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -74,12 +51,17 @@ export function formatTime(seconds) {
 	return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
 }
 
-/** The next full hour after `now`, as the start of a new block. */
+/** The next full hour after `now`. */
 export function nextFullHour(now = Date.now()) {
 	const date = new Date(now);
 	date.setMinutes(0, 0, 0);
 	date.setHours(date.getHours() + 1);
 	return date.getTime();
+}
+
+/** The start a new block gets: the first full hour at least 30 minutes ahead. */
+export function firstStart(now = Date.now()) {
+	return nextFullHour(now + FIRST_START_LEAD_MS);
 }
 
 const pad = (n) => String(n).padStart(2, '0');

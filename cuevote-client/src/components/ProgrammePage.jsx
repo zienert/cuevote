@@ -12,7 +12,7 @@ import { Spinner } from './Spinner';
 import { useProgrammeDraft } from '../hooks/useProgrammeDraft';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
-	PROGRAMME_LIMITS, formatTime, fromDateTimeInputs, nextFullHour, parseVideoId, toDateInput, toTimeInput,
+	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, parseVideoId, toDateInput, toTimeInput,
 } from '../utils/programme';
 import { isSameDay, programmeClock, programmeLongDay } from './programmeFormat';
 
@@ -312,7 +312,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 
 	// The block that is over, planned again as it stands here. A start that
 	// has passed meanwhile moves to the next full hour.
-	const planAgain = () => editor.setStartsAt(draft.startsAt > Date.now() ? draft.startsAt : nextFullHour());
+	const planAgain = () => (draft.startsAt > Date.now() ? editor.save() : editor.setStartsAt(firstStart()));
 
 	const startLine = isSameDay(draft.startsAt)
 		? t('programme.startsToday', { time: clock(draft.startsAt) })
@@ -419,6 +419,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 									type="date"
 									value={dateValue}
 									min={toDateInput(openedAt)}
+									max={toDateInput(openedAt + PROGRAMME_LIMITS.leadMs)}
 									disabled={!editor.editable}
 									onChange={(event) => setStart(event.target.value, timeValue)}
 									className={`${FIELD} tabular-nums`}

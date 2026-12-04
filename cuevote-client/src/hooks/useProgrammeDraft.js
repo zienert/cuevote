@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PROGRAMME_LIMITS, infoByVideo, nextFullHour, planEntries } from '../utils/programme';
+import { PROGRAMME_LIMITS, firstStart, infoByVideo, planEntries } from '../utils/programme';
 import { useLatestRef } from './useLatestRef';
 
 let nextKey = 0;
@@ -12,7 +12,7 @@ function draftFrom(programme) {
 		// A block that is over is the start of the next one: same list, new time.
 		return {
 			title: programme?.title || '',
-			startsAt: nextFullHour(),
+			startsAt: firstStart(),
 			entries: (programme?.items || []).map(item => ({ key: newKey(), videoId: item.videoId, start: item.start, end: item.end })),
 		};
 	}
@@ -90,6 +90,12 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const flush = useCallback(() => {
 		if (timerRef.current) send();
 	}, [send]);
+
+	// Sends the plan as it stands, changed or not: a block that is over,
+	// planned again with its start still ahead.
+	const saveNow = useCallback(() => {
+		if (editable) send();
+	}, [editable, send]);
 	useEffect(() => () => {
 		if (timerRef.current) send();
 	}, [send]);
@@ -134,5 +140,6 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 				: entry)),
 		})),
 		flush,
+		save: saveNow,
 	};
 }
