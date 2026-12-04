@@ -349,7 +349,7 @@ export default {
 		"pausedHere": "Du hast angehalten. Das Programm läuft weiter.",
 		"backToLive": "Zur laufenden Stelle",
 		"edit": "Bearbeiten",
-		"saving": "Wird gespeichert …",
+		"saving": "Speichert …",
 		"saved": "Gespeichert",
 		"notSaved": "Nicht gespeichert",
 		"offline": "Keine Verbindung. Du kannst wieder ändern, sobald sie steht.",
@@ -373,7 +373,7 @@ export default {
 		"length": "Dauer",
 		"end": "Ende",
 		"total": "Gesamt",
-		"checking": "Wird geprüft …",
+		"checking": "Prüfung läuft …",
 		"checkOk": "Geprüft und spielbar",
 		"skipped": {
 			"one": "{count} von {total} spielt nicht. Der Block überspringt es.",
@@ -392,8 +392,8 @@ export default {
 		"moveDown": "Nach unten",
 		"remove": "Entfernen",
 		"addTitle": "Videos hinzufügen",
-		"empty": "Noch keine Videos. Füge hier Links ein. Der Block spielt sie in dieser Reihenfolge.",
-		"linksPlaceholder": "YouTube-Links einfügen, einer pro Zeile",
+		"empty": "Noch keine Videos. Füge hier Links ein, einen pro Zeile. Der Block spielt sie in dieser Reihenfolge.",
+		"linksPlaceholder": "YouTube-Links einfügen",
 		"add": "Hinzufügen",
 		"addCount": {
 			"one": "{count} Video hinzufügen",
@@ -412,7 +412,7 @@ export default {
 			"age_restricted": "Hat eine Altersgrenze",
 			"region_blocked": "In deinem Land gesperrt",
 			"live": "Livestream ohne festes Ende",
-			"unknown": "Konnte nicht geprüft werden"
+			"unknown": "Noch nicht geprüft"
 		},
 		"problems": {
 			"noStart": "Wähle Datum und Beginn.",
@@ -420,7 +420,7 @@ export default {
 			"badCut": "Ein Ausschnitt endet, bevor er beginnt. Korrigiere seine Zeiten."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Der Block wurde nicht gespeichert. Lade die Seite neu und versuche es noch einmal.",
+			"PROGRAMME_INVALID": "Das Speichern hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.",
 			"PROGRAMME_UNAVAILABLE": "Nur private Kanäle können ein Programm haben.",
 			"PROGRAMME_RUNNING": "Der Block läuft. Beende ihn, bevor du ihn änderst.",
 			"PROGRAMME_IN_PAST": "Der Beginn liegt in der Vergangenheit. Wähle eine spätere Zeit.",

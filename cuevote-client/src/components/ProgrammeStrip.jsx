@@ -109,7 +109,7 @@ export function ProgrammeStrip({
 						)}
 
 						{action === 'resume' ? (
-							<p className="text-[13px] leading-5 text-ink-2">{t('programme.pausedHere')}</p>
+							<p className="text-balance text-[13px] leading-5 text-ink-2">{t('programme.pausedHere')}</p>
 						) : next ? (
 							// On a phone the button to switch on stands in for this line.
 							<div className={`flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-ink-2 ${lit ? 'max-sm:hidden' : ''}`}>

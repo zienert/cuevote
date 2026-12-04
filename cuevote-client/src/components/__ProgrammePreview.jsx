@@ -100,7 +100,7 @@ const WORST = [
 	['تملي معاك', 'عمرو دياب', 284, 'ok'],
 	['<b>Bold</b> &amp; Beautiful **live** <script>alert(1)</script>', 'Tom & Jerry <i>feat.</i> "Quotes"', 173, 'not_embeddable'],
 	['🔥🔥🔥 90s MEGA MIX 🔥🔥🔥 Best Of Eurodance | Pop | Rock (Official Video) [4K]', null, 7200, 'ok'],
-	[null, null, 0, null],
+	['Mr. Vain', 'Culture Beat', 257, null],
 	[null, 'A channel whose video lost its title', 211, 'ok'],
 	['Đừng Làm Trái Tim Anh Đau', 'Sơn Tùng M-TP', 275, 'age_restricted'],
 	['Intro', 'The xx', 127, 'ok'],
@@ -339,7 +339,8 @@ function Room({ scene, programme, set }) {
 					isMinimized={minimized}
 				/>
 			</div>
-			<PlaybackControls
+			{/* As in RoomBody: the editor's page hides the playback bar. */}
+			{scene.view !== 'editor' && <PlaybackControls
 				isPlaying={entry ? scene.switchedOn && !scene.paused : true}
 				// The play button on a device nobody switched on switches it on.
 				onPlayPause={() => set(entry && !scene.switchedOn ? { switchedOn: true, paused: false } : { paused: !scene.paused })}
@@ -357,7 +358,7 @@ function Room({ scene, programme, set }) {
 				isOwner={scene.owner}
 				onHeightChange={setBarHeight}
 				docked={phone}
-			/>
+			/>}
 			{phone && (
 				<div className="z-[55] flex-none border-t border-line bg-page/95 px-3 pb-2 pt-2">
 					<div className="flex h-11 items-center rounded-full border border-line bg-card px-4 text-base text-ink-3">{t('suggest.placeholder')}</div>

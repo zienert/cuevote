@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
-import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, VideoOff, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, Video, VideoOff, X } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
 import { Consent } from '../contexts/ConsentContext';
 import { CoverImage } from './CoverImage';
@@ -93,10 +93,13 @@ function Still({ entry, dimmed }) {
 	const shape = 'h-9 w-16 flex-none rounded-md';
 	// Until YouTube has answered nothing says whether there is a video to show.
 	if (!info) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
+	// No picture: the video is gone, has lost its title for now, or this
+	// device has not agreed to load anything from YouTube.
 	if (!info.title || !hasConsent) {
+		const Icon = info.status === 'ok' ? Video : VideoOff;
 		return (
 			<div className={`flex items-center justify-center bg-raised ${shape}`} aria-hidden="true">
-				<VideoOff size={16} className="text-ink-3" />
+				<Icon size={16} className="text-ink-3" />
 			</div>
 		);
 	}
@@ -121,7 +124,8 @@ function CutFields({ cut, compact, name }) {
 	const { t } = Language.useLanguage();
 	const field = compact
 		? 'h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70'
-		: 'h-8 w-[4.5rem] flex-none rounded-lg border border-transparent bg-transparent px-2 text-center text-sm tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line focus:border-transparent focus:bg-page focus:outline-none focus:ring-2 focus:ring-accent/70';
+		// A tablet shows the run sheet too: under a finger the fields are taller.
+		: 'h-8 w-[4.5rem] flex-none rounded-lg border border-transparent bg-transparent px-2 text-center text-sm tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line focus:border-transparent focus:bg-page focus:outline-none focus:ring-2 focus:ring-accent/70 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:border-line';
 	const label = compact ? 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2' : 'contents';
 	const leaveField = (event) => { if (event.key === 'Enter') event.currentTarget.blur(); };
 
@@ -178,7 +182,7 @@ function RowButton({ label, tone = 'quiet', className = '', children, ...props }
 			type="button"
 			title={label}
 			aria-label={label}
-			className={`cv-hit flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-colors duration-150 disabled:pointer-events-none disabled:opacity-30 ${tone === 'danger' ? 'hover:bg-red-500/10 hover:text-red-400' : 'hover:bg-raised hover:text-ink'} ${className}`}
+			className={`cv-hit flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-[background-color,color,transform] duration-150 ease-cv active:scale-95 disabled:pointer-events-none disabled:opacity-30 ${tone === 'danger' ? 'hover:bg-red-500/10 hover:text-red-400' : 'hover:bg-raised hover:text-ink'} ${className}`}
 			{...props}
 		>
 			{children}
@@ -234,6 +238,8 @@ export function ProgrammeEntry({
 	if (!checking && status !== 'ok') problem = t(`programme.status.${REASONS.has(status) ? status : 'unknown'}`);
 	else if (cut.problem === 'ends') problem = t('programme.cutEnds');
 	else if (cut.problem === 'outside') problem = t('programme.cutOutside', { length: formatTime(duration) });
+	// Nothing plays and nothing above says why: no row stays without a word.
+	else if (skipped) problem = t('programme.status.unknown');
 
 	const surface = `relative rounded-xl bg-card ${playing
 		// What plays now: a green outline with a little light around it.
@@ -278,6 +284,8 @@ export function ProgrammeEntry({
 
 	const begins = (
 		<span className="w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2">
+			{/* The green outline, in words. */}
+			{playing && <span className="sr-only">{t('playlist.nowPlaying')}: </span>}
 			{time ? (
 				<>
 					<span className="sr-only">{t('programme.start')} </span>
@@ -300,7 +308,7 @@ export function ProgrammeEntry({
 
 	if (!compact) {
 		return (
-			<div role="listitem" data-reorder-id={entry.key} className={`${surface} flex items-center gap-3 px-3 py-2`}>
+			<div role="listitem" aria-current={playing || undefined} data-reorder-id={entry.key} className={`${surface} flex items-center gap-3 px-3 py-2`}>
 				{begins}
 				<Still entry={entry} dimmed={skipped} />
 				<div className="min-w-0 flex-1">
@@ -344,14 +352,14 @@ export function ProgrammeEntry({
 	// A row that cannot be changed has nothing to open.
 	if (!editable) {
 		return (
-			<div role="listitem" data-reorder-id={entry.key} className={`${surface} flex items-start gap-2.5 px-3 py-2.5`}>
+			<div role="listitem" aria-current={playing || undefined} data-reorder-id={entry.key} className={`${surface} flex items-start gap-2.5 px-3 py-2.5`}>
 				{head}
 			</div>
 		);
 	}
 
 	return (
-		<div role="listitem" data-reorder-id={entry.key} className={surface}>
+		<div role="listitem" aria-current={playing || undefined} data-reorder-id={entry.key} className={surface}>
 			<button
 				type="button"
 				aria-expanded={open}

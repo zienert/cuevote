@@ -45,7 +45,7 @@ function Notice({ icon, title, lit = false, tone = 'quiet', role, actions, child
 				/>
 				<div className="min-w-0 flex-1">
 					{title && <h2 className="text-[15px] font-semibold leading-5 text-accent">{title}</h2>}
-					<p className={`text-sm leading-relaxed ${title ? 'mt-1 text-ink-2' : 'text-ink'}`}>{children}</p>
+					<p className={`text-balance text-sm leading-relaxed ${title ? 'mt-1 text-ink-2' : 'text-ink'}`}>{children}</p>
 					{actions && <div className="mt-3">{actions}</div>}
 				</div>
 			</div>
@@ -69,7 +69,7 @@ function Confirm({ question, confirmLabel, onConfirm, onCancel }) {
 	const { t } = Language.useLanguage();
 	return (
 		<div className="animate-fadeIn space-y-3">
-			<p className="text-sm leading-relaxed text-ink">{question}</p>
+			<p className="text-balance text-sm leading-relaxed text-ink">{question}</p>
 			<div className="flex gap-2">
 				<button type="button" autoFocus onClick={onCancel} className="cv-btn cv-btn-quiet h-11 flex-1 sm:h-10 sm:flex-none">
 					{t('programme.cancel')}
@@ -154,6 +154,27 @@ CheckSummary.propTypes = {
 	total: PropTypes.number.isRequired,
 };
 
+// How many videos the list holds. The number ticks when it changes (cv-tick
+// in index.css), as a vote count does: what was just added stands at the end
+// of the list, which may be out of sight.
+function Count({ value }) {
+	const [shown, setShown] = useState(value);
+	const [tick, setTick] = useState(null); // 'up' | 'down' once it has changed
+	if (value !== shown) {
+		setShown(value);
+		setTick(value > shown ? 'up' : 'down');
+	}
+	return (
+		<span key={value} className={`font-normal tabular-nums text-ink-3 ${tick === 'up' ? 'cv-tick' : tick === 'down' ? 'cv-tick cv-tick-down' : ''}`}>
+			{value}
+		</span>
+	);
+}
+
+Count.propTypes = {
+	value: PropTypes.number.isRequired,
+};
+
 function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
@@ -167,7 +188,6 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
 	const [openedAt] = useState(() => Date.now());
 	const page = useRef(null);
-	const addBox = useRef(null);
 
 	useEffect(() => {
 		page.current?.focus({ preventScroll: true });
@@ -275,8 +295,6 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 		// What was no link stays in the field: nothing the host pasted is lost.
 		setLinks(rest.join('\n'));
 		setLinkNote(rest.length === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
-		// The new rows push the field down: it stays in view, the last of them above it.
-		if (ids.length > 0) requestAnimationFrame(() => addBox.current?.scrollIntoView({ block: 'nearest' }));
 	};
 
 	const move = (key, delta, button) => {
@@ -305,8 +323,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 			ref={page}
 			tabIndex={-1}
 			onKeyDown={onKeyDown}
-			// Above the room's playback bar: the page covers the room, its bar included.
-			className="fixed inset-0 z-[75] flex flex-col bg-page text-ink outline-none animate-in fade-in duration-200"
+			className="fixed inset-0 z-[60] flex flex-col bg-page text-ink outline-none animate-in fade-in duration-200"
 		>
 			<div className="flex items-center gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
 				<button
@@ -390,6 +407,8 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 									disabled={!editor.editable}
 									onChange={(event) => editor.setTitle(event.target.value)}
 									placeholder={t('programme.namePlaceholder')}
+									// "Name" is the block's, not the host's: nothing to fill in for the browser.
+									autoComplete="off"
 									enterKeyHint="done"
 									className={FIELD}
 								/>
@@ -428,12 +447,65 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 						))}
 					</section>
 
+					{editor.editable && (editor.full ? (
+						<p className="px-3 text-[13px] leading-5 text-ink-2">{t('programme.full', { count: PROGRAMME_LIMITS.items })}</p>
+					) : (
+						// Where the list grows. It is the page's lit frame, unless a
+						// notice above already is: the orange outline, the icon as an
+						// orange line, the title in orange. With videos in the list it
+						// is one line high and grows with what is pasted.
+						<section className={`rounded-2xl border bg-card p-3 sm:p-4 ${ended ? 'border-line' : 'border-accent ring-2 ring-accent/50'}`}>
+							<h2 className={`flex items-center gap-2 text-[15px] font-semibold leading-5 ${ended ? 'text-ink' : 'text-accent'}`}>
+								<ListPlus size={20} strokeWidth={1.75} className={`flex-none ${ended ? 'text-ink-2' : ''}`} aria-hidden="true" />
+								{t('programme.addTitle')}
+							</h2>
+							{rows.length === 0 && <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{t('programme.empty')}</p>}
+							<div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+								<textarea
+									value={links}
+									onChange={(event) => { setLinks(event.target.value); setLinkNote(null); }}
+									onKeyDown={(event) => {
+										// Enter adds, as in a field of one line; with Shift it
+										// starts the next line.
+										if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+										event.preventDefault();
+										if (pieces.length > 0) addLinks();
+									}}
+									aria-label={t('programme.addTitle')}
+									placeholder={t('programme.linksPlaceholder')}
+									rows={Math.min(6, Math.max(compact || rows.length === 0 ? 2 : 1, links.split('\n').length))}
+									enterKeyHint="done"
+									autoCapitalize="none"
+									autoCorrect="off"
+									spellCheck={false}
+									className="min-w-0 flex-1 resize-none rounded-xl border border-line bg-page px-3 py-[9px] text-base leading-6 text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70"
+								/>
+								<button
+									type="button"
+									onClick={addLinks}
+									disabled={pieces.length === 0}
+									// Orange once there is something to add; until then a
+									// quiet button, so that the frame is the only light.
+									className="cv-btn cv-btn-accent h-11 flex-none px-5 font-semibold disabled:bg-raised disabled:text-ink-3 disabled:opacity-100"
+								>
+									{found > 1 ? t('programme.addCount', { count: found }) : t('programme.add')}
+								</button>
+							</div>
+							{linkNote && (
+								<p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
+									<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
+									<span>{t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
+								</p>
+							)}
+						</section>
+					))}
+
 					{rows.length > 0 && (
 						<section style={{ '--rail': `calc(${railWidth}ch + 0.25rem)`, '--len': `calc(${lengthWidth}ch + 0.25rem)` }}>
 							<div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-3 pb-2">
 								<h2 className="flex items-baseline gap-2 text-[13px] font-medium text-ink-2">
 									{t('programme.list')}
-									<span className="font-normal tabular-nums text-ink-3">{rows.length}</span>
+									<Count value={rows.length} />
 								</h2>
 								{!running && <CheckSummary checking={checking} skipped={skipped} total={rows.length} />}
 							</div>
@@ -497,53 +569,6 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 							)}
 						</section>
 					)}
-
-					{editor.editable && (editor.full ? (
-						<p className="px-3 text-[13px] leading-5 text-ink-2">{t('programme.full', { count: PROGRAMME_LIMITS.items })}</p>
-					) : (
-						// Where the list grows: new videos land right above this field.
-						// It is the page's lit frame, unless a notice above already is.
-						<section
-							ref={addBox}
-							className={`scroll-mb-4 rounded-2xl border bg-card p-3 sm:p-4 ${ended ? 'border-line' : 'border-accent ring-2 ring-accent/50'}`}
-						>
-							<h2 className="flex items-center gap-2 text-[15px] font-semibold leading-5 text-accent">
-								<ListPlus size={20} strokeWidth={1.75} className="flex-none" aria-hidden="true" />
-								{t('programme.addTitle')}
-							</h2>
-							{rows.length === 0 && <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{t('programme.empty')}</p>}
-							<div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
-								<textarea
-									value={links}
-									onChange={(event) => { setLinks(event.target.value); setLinkNote(null); }}
-									onKeyDown={(event) => {
-										if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && found > 0) addLinks();
-									}}
-									aria-label={t('programme.addTitle')}
-									placeholder={t('programme.linksPlaceholder')}
-									rows={compact ? 3 : 2}
-									autoCapitalize="none"
-									autoCorrect="off"
-									spellCheck={false}
-									className="min-h-[4.25rem] min-w-0 flex-1 resize-none rounded-xl border border-line bg-page px-3 py-2.5 text-base leading-snug text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 sm:resize-y"
-								/>
-								<button
-									type="button"
-									onClick={addLinks}
-									disabled={pieces.length === 0}
-									className="cv-btn cv-btn-accent h-11 flex-none px-5 font-semibold sm:h-10"
-								>
-									{found > 1 ? t('programme.addCount', { count: found }) : t('programme.add')}
-								</button>
-							</div>
-							{linkNote && (
-								<p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
-									<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-									<span>{t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
-								</p>
-							)}
-						</section>
-					))}
 
 					{programme && isConnected && (
 						<section className="border-t border-line pt-4">

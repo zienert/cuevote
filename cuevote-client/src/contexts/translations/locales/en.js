@@ -392,8 +392,8 @@ export default {
 		"moveDown": "Move down",
 		"remove": "Remove",
 		"addTitle": "Add videos",
-		"empty": "No videos yet. Paste links here. The block plays them in this order.",
-		"linksPlaceholder": "Paste YouTube links, one per line",
+		"empty": "No videos yet. Paste links here, one per line. The block plays them in this order.",
+		"linksPlaceholder": "Paste YouTube links",
 		"add": "Add",
 		"addCount": {
 			"one": "Add {count} video",
@@ -412,7 +412,7 @@ export default {
 			"age_restricted": "Has an age limit",
 			"region_blocked": "Blocked in your country",
 			"live": "Live stream without a fixed end",
-			"unknown": "Could not be checked"
+			"unknown": "Not checked yet"
 		},
 		"problems": {
 			"noStart": "Choose a date and a start.",
@@ -420,7 +420,7 @@ export default {
 			"badCut": "One part ends before it starts. Correct its times."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "The block was not saved. Reload the page and try again.",
+			"PROGRAMME_INVALID": "The save did not go through. Reload the page and try again.",
 			"PROGRAMME_UNAVAILABLE": "Only private channels can have a programme.",
 			"PROGRAMME_RUNNING": "The block is running. End it before you change it.",
 			"PROGRAMME_IN_PAST": "The start is in the past. Choose a later time.",
