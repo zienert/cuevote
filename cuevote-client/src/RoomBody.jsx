@@ -317,6 +317,25 @@ function RoomBody() {
     }
   }, [isVenueMode]);
 
+  // A device that shows the player, during a block nobody switched on here.
+  // Its button sits in the strip under the player. Cinema mode shows the
+  // player alone, and nothing may lie over the player (YouTube, Required
+  // Minimum Functionality, "Overlays and frames"): the room leaves cinema
+  // mode until the device is switched on or the block is over, then goes
+  // back to it.
+  const needsSwitchOn = programmeEntry && !switchedOn && !isAnyPlaylistView && playerConsent;
+  const needsSwitchOnRef = useLatestRef(needsSwitchOn);
+  const leftCinemaRef = useRef(false);
+  useEffect(() => {
+    if (needsSwitchOn && isCinemaMode) {
+      leftCinemaRef.current = true;
+      setIsCinemaMode(false);
+    } else if (!needsSwitchOn && leftCinemaRef.current) {
+      leftCinemaRef.current = false;
+      if (!isAnyPlaylistView) setIsCinemaMode(true);
+    }
+  }, [needsSwitchOn, isCinemaMode, isAnyPlaylistView]);
+
   // Phones (below md, where the header switches to its phone layout) get the
   // room laid out for one hand: the suggest field sits at the bottom of the
   // screen, always there, and the playback controls sit right above it.
@@ -723,9 +742,10 @@ function RoomBody() {
     const handleOrientationChange = (e) => {
       const isLandscape = e.matches;
 
-      // Auto-Enter Cinema Mode in Landscape
+      // Auto-Enter Cinema Mode in Landscape, but not while a block waits to
+      // be switched on here: its button is not shown in cinema mode.
       if (isLandscape) {
-        setIsCinemaMode(true);
+        if (!needsSwitchOnRef.current) setIsCinemaMode(true);
       }
       // Auto-Exit Cinema Mode in Portrait
       else {
@@ -735,14 +755,14 @@ function RoomBody() {
 
     // Check initially
     // We manually trigger it based on current matches to set initial state correctly
-    if (mediaQuery.matches && !isCinemaMode) {
+    if (mediaQuery.matches && !isCinemaMode && !needsSwitchOn) {
       setIsCinemaMode(true);
     }
 
     // Add Listener
     mediaQuery.addEventListener("change", handleOrientationChange);
     return () => mediaQuery.removeEventListener("change", handleOrientationChange);
-  }, [isCinemaMode]); // Dependency mainly for access to current state if needed, though media query is robust
+  }, [isCinemaMode, needsSwitchOn, needsSwitchOnRef]); // Dependency mainly for access to current state if needed, though media query is robust
 
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
@@ -1138,7 +1158,9 @@ function RoomBody() {
     loadEntry(currentTrack);
   }, [isPlayerReady, currentTrack, previewTrack, switchedOn, isLocallyPaused, playerVisible, livePosition, loadEntry, entryLoaded]);
 
-  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
+  // Not for a block nobody switched on here: that is the strip's button, and
+  // this overlay would lie over the player.
+  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || showProgrammePage || tvUnmuteVisible;
 
   useEffect(() => {
@@ -1880,7 +1902,7 @@ function RoomBody() {
       programme={programme}
       currentTrack={currentTrack}
       isOwner={isOwner}
-      needsSwitchOn={programmeEntry && !switchedOn && !isAnyPlaylistView && playerConsent}
+      needsSwitchOn={needsSwitchOn}
       onSwitchOn={switchOn}
       pausedHere={programmeEntry && switchedOn && isLocallyPaused && !isOwner}
       onResume={resumeLive}
@@ -2446,15 +2468,10 @@ function RoomBody() {
       )}
 
       {/* TV Unmute Overlay - only when video is visible (not in playlist-only view) */}
-      {deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && (
+      {tvUnmuteVisible && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <button
             onClick={() => {
-              // On a TV this button is how a block gets switched on.
-              if (programmeEntry && !switchedOn) {
-                switchOn();
-                return;
-              }
               handleMuteToggle();
               const isEffectivelyPlaying = (isPlaying || isLocallyPlaying) && !isLocallyPaused;
               if (!isEffectivelyPlaying) {
@@ -2465,7 +2482,7 @@ function RoomBody() {
           >
             <div className="absolute inset-0 rounded-full bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
             <VolumeX size={48} />
-            {programmeEntry && !switchedOn ? t('programme.switchOn') : t('app.tapToUnmute')}
+            {t('app.tapToUnmute')}
           </button>
         </div>
       )}
