@@ -1345,6 +1345,15 @@ class Room {
         return !!(this.state.currentTrack && this.state.currentTrack.programmeId);
     }
 
+    // Until when a running block keeps guests from adding titles to the
+    // queue (ms), or null when they may add now (programme.queueOpensAt).
+    queueClosedUntil(now = Date.now()) {
+        if (!this.programme) return null;
+        const at = programmes.programmeAt(this.programme, this.programmeChecks, now);
+        const opensAt = programmes.queueOpensAt(at, this.programme.startsAt);
+        return opensAt != null && now < opensAt ? opensAt : null;
+    }
+
     loadProgramme() {
         if (!this.programmeAvailable()) return;
         let row;
@@ -1788,6 +1797,14 @@ class Room {
 
         if (!this.state.suggestionsEnabled && !canBypass) {
             ws.send(JSON.stringify({ type: "error", message: "Suggestions are currently disabled by the room owner." }));
+            return;
+        }
+
+        // While a block runs, guests add titles only in its last minutes; the
+        // owner always can. The client shows the time from the programme.
+        const closedUntil = isUserOwner ? null : this.queueClosedUntil();
+        if (closedUntil != null) {
+            ws.send(JSON.stringify({ type: "error", code: "QUEUE_OPENS_LATER", opensAt: closedUntil, message: "Guests can suggest songs again shortly before the programme block ends." }));
             return;
         }
 

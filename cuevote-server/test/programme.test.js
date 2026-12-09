@@ -139,6 +139,19 @@ describe('programme.js', () => {
       assert.equal(programmes.programmeAt(stopped, checks, T0 + 2 * MIN).phase, 'ended');
       assert.equal(programmes.schedule(stopped, checks).endsAt, T0 + MIN);
     });
+
+    it('opens the queue to guests ten minutes before a block ends, on a full minute', () => {
+      // 20 minutes 30 seconds: ten minutes before the end is 10:30 into the
+      // block, and the queue opens at 10:00.
+      const long = { ...programme, lengths: [1230, 0, 0] };
+      const opensAt = (at) => programmes.queueOpensAt(programmes.programmeAt(long, checks, at), long.startsAt);
+      assert.equal(opensAt(T0 + MIN), T0 + 10 * MIN);
+      assert.equal(opensAt(T0 - 1), null, 'not before the block');
+      assert.equal(opensAt(T0 + 21 * MIN), null, 'not after it');
+      // A block of ten minutes or less never closes the queue.
+      const short = { ...programme, lengths: [600, 0, 0] };
+      assert.equal(programmes.queueOpensAt(programmes.programmeAt(short, checks, T0 + MIN), short.startsAt), null);
+    });
   });
 
   describe('entryTrack', () => {
@@ -435,6 +448,36 @@ describe('Room with a programme', () => {
     room.queueSuggestion(guest(), { id: 'new-1', videoId: 'ccccccccccc', title: 'Macarena', duration: 300, score: 0, voters: {} }, {});
     assert.equal(room.state.currentTrack.id, entry.id);
     assert.equal(room.state.queue[0].id, 'new-1', 'the suggestion waits at the head');
+    room.destroy();
+  });
+
+  it('lets guests add to the queue only in the last ten minutes of a block, the owner always', async () => {
+    youtube.ddddddddddd = { seconds: 900, title: 'Long Mix' };
+    youtube.eeeeeeeeeee = { seconds: 200, title: 'Suggested' };
+    const room = makeRoom();
+    await save(room, owner(), plan([item('ddddddddddd'), item('ccccccccccc')]));
+    mock.timers.tick(30 * MIN + 5 * 1000);
+    room.tick();
+    // 15 and 5 minutes: guests may add again 10 minutes in.
+    assert.equal(room.state.programme.queueOpensAt, T0 + 10 * MIN);
+
+    const suggest = async (ws, videoId) => {
+      await room.handleMessage(ws, { type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${videoId}` } });
+      for (let i = 0; i < 5; i++) await settle();
+      return ws._messages.find(m => m.type === 'error' && m.code === 'QUEUE_OPENS_LATER') || null;
+    };
+
+    const refused = await suggest(guest(), 'eeeeeeeeeee');
+    assert.equal(refused?.opensAt, T0 + 10 * MIN);
+    assert.equal(room.state.queue.length, 0);
+
+    assert.equal(await suggest(owner(), 'eeeeeeeeeee'), null, 'the owner is never held back');
+    assert.equal(room.state.queue.length, 1);
+
+    mock.timers.tick(10 * MIN);
+    room.tick();
+    assert.equal(await suggest(guest(), 'aaaaaaaaaaa'), null, 'open in the last ten minutes');
+    assert.equal(room.state.queue.length, 2);
     room.destroy();
   });
 

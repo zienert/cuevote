@@ -28,6 +28,12 @@ const LIMITS = Object.freeze({
 // The video may play in the block. Every other status says why not.
 const PLAYABLE = 'ok';
 
+// While a block runs, guests add titles to the queue again this long before it
+// ends. What they add then plays right after the block, and a long evening
+// does not leave a jam of old suggestions behind it.
+const QUEUE_WINDOW_MS = 10 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+
 // Upload states of a video that is gone for good.
 const GONE_UPLOADS = new Set(['deleted', 'failed', 'rejected']);
 
@@ -139,6 +145,18 @@ function programmeAt(programme, checks, now) {
 }
 
 /**
+ * When a running block lets guests add titles to the queue again (ms), or
+ * null: no block runs, or it is too short to close the queue at all. On a
+ * full minute, so the queue opens at the time the room names. The owner is
+ * never held back (Room.handleSuggestSong).
+ */
+function queueOpensAt(at, startsAt) {
+    if (at.phase !== 'running') return null;
+    const opensAt = Math.floor((at.endsAt - QUEUE_WINDOW_MS) / MINUTE_MS) * MINUTE_MS;
+    return opensAt > startsAt ? opensAt : null;
+}
+
+/**
  * The room's current track for a running entry. Its clock (`startedAt`)
  * counts from the video's own zero, so the room's position is the second of
  * the video, as for any other track. The entry ends at `end`, which is also
@@ -184,6 +202,7 @@ function projectProgramme(programme, checks, now, { checking = false } = {}) {
         endsAt: at.endsAt,
         phase: at.phase,
         current: at.index,
+        queueOpensAt: queueOpensAt(at, programme.startsAt),
         checking,
         items: programme.items.map((item, index) => {
             const check = checks.get(item.videoId) || null;
@@ -257,6 +276,7 @@ module.exports = {
     entryLength,
     schedule,
     programmeAt,
+    queueOpensAt,
     entryTrack,
     planProblem,
     projectProgramme,
