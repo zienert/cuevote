@@ -62,6 +62,15 @@ const STUCK_DEADLINE_MS = 15 * 1000;
 // the previous track. The server ignores such seeks as well (Room.js).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// A computer's list stands in a column beside the video when the window is
+// wide enough for both and the video loses nothing by it: beside the column it
+// is at least as wide as above the list, where it is 16 to 9 on 60 % of the
+// window's height. The column is about as wide as a phone, so that its rows
+// are a phone's rows, and a little wider on a big screen.
+const BESIDE_FROM = 1200;
+const columnWidth = (width) => Math.round(Math.min(440, Math.max(380, 0.28 * width)));
+const fitsBeside = (width, height) => width >= BESIDE_FROM && width - columnWidth(width) >= 0.6 * height * 16 / 9;
+
 function RoomBody() {
   const [CookieBlockedPlaceholderComponent, setCookieBlockedPlaceholder] = useState(null);
   const [pendingRequestsExports, setPendingRequestsExports] = useState(null);
@@ -706,10 +715,12 @@ function RoomBody() {
 
   // Monitor Window Size for TOS Compliance & Reactive Layout
   const [windowHeight, setWindowHeight] = useState(window.innerHeight);
+  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
 
   useEffect(() => {
     const handleResize = () => {
       setWindowHeight(window.innerHeight);
+      setWindowWidth(window.innerWidth);
 
       let tooSmall = false;
       if (isCinemaMode) {
@@ -765,6 +776,8 @@ function RoomBody() {
   // Smart Bar Logic: Reactive constraints
   // If isCinemaMode, we only allow controls if window is tall enough (200px + bar height)
   const canShowControls = !isCinemaMode || (windowHeight >= 200 + controlsHeight);
+  // The room's list in a column beside the video, or under it.
+  const isBeside = !isPhoneLayout && !isCinemaMode && !isAnyPlaylistView && fitsBeside(windowWidth, windowHeight);
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -1926,13 +1939,13 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || isBeside || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
       // parts share that height; elsewhere the playback controls float over
       // the bottom edge and the room leaves them room.
       style={isPhoneLayout
         ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }
-        : (isQueueMinimized && !isCinemaMode && !isAnyPlaylistView ? { paddingBottom: `${controlsHeight}px` } : undefined)}
+        : ((isQueueMinimized || isBeside) && !isCinemaMode && !isAnyPlaylistView ? { paddingBottom: `${controlsHeight}px` } : undefined)}
     >
       {ipBlockDetected && !throttleDismissed && (
         <div className="fixed inset-0 z-[100] bg-[#050505] text-white flex items-center justify-center p-6 overflow-hidden">
@@ -2148,18 +2161,22 @@ function RoomBody() {
 
 
 
+      {/* The player and the room's list: one under the other, or side by side
+          on a wide window. Always there, so that the player keeps its place in
+          the page when the window changes: a new parent loads YouTube again. */}
+      <div className={isBeside ? "flex min-h-0 flex-1" : "contents"}>
       <div
         ref={setPlayerArea}
         className={isCinemaMode
           ? "fixed inset-0 z-40 bg-black"
           : (isAnyPlaylistView
             ? "flex-1 w-full relative group min-h-0"
-            : `w-full relative group min-w-[200px] min-h-[200px] bg-black ${isQueueMinimized ? "flex-1 min-h-0" : "h-[min(56.25vw,60vh)] flex-[1_0_auto]"}`
+            : `relative group min-w-[200px] min-h-[200px] bg-black ${isBeside ? "flex-1" : `w-full ${isQueueMinimized ? "flex-1 min-h-0" : "h-[min(56.25vw,60vh)] flex-[1_0_auto]"}`}`
           )
         }
         style={{
           bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
-          ...(!isCinemaMode && !isAnyPlaylistView && !isQueueMinimized && showThrottleBar
+          ...(!isCinemaMode && !isAnyPlaylistView && !isQueueMinimized && !isBeside && showThrottleBar
             ? { height: 'min(56.25vw, calc(60vh - 1.75rem))' }
             : {})
         }}
@@ -2293,7 +2310,14 @@ function RoomBody() {
       {!isAnyPlaylistView && !isCinemaMode && (
         // The open list is as high as what it holds. On a phone it scrolls in
         // the room it gets; on a computer the page scrolls once it is longer.
-        <div className={`min-h-0 ${isQueueMinimized ? "flex-none" : isPhoneLayout ? "flex-[0_1_auto] overflow-y-auto overscroll-contain pb-4" : "flex-none pb-4"}`}>
+        // Beside the video it is a column as high as the room that scrolls by
+        // itself, so the video stays in sight.
+        <div
+          className={`min-h-0 ${isBeside
+            ? (isQueueMinimized ? "hidden" : "custom-scrollbar flex-none overflow-y-auto overscroll-contain border-l border-line")
+            : isQueueMinimized ? "flex-none" : isPhoneLayout ? "flex-[0_1_auto] overflow-y-auto overscroll-contain pb-4" : "flex-none pb-4"}`}
+          style={isBeside ? { width: `${columnWidth(windowWidth)}px` } : undefined}
+        >
           <Queue
             tracks={queue}
             currentTrack={currentTrack}
@@ -2314,10 +2338,11 @@ function RoomBody() {
             programme={programme}
             block={block}
             onEditProgramme={editProgramme}
-            layout={isPhoneLayout ? "phone" : "below"}
+            layout={isPhoneLayout ? "phone" : isBeside ? "beside" : "below"}
           />
         </div>
       )}
+      </div>
 
       {
         previewTrack ? (

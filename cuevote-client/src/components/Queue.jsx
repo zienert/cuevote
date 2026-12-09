@@ -10,7 +10,9 @@ import { BlockGroup, BlockLine, ListHeading } from './ProgrammeList';
 // The room's list: the block of the programme, if there is one for this
 // viewer, then the titles of the queue that wait. `block` is programmeBlock()
 // (utils/programme.js). `layout`: "phone" has the block as a group; "below",
-// a computer's list under the video, names it in one line.
+// a computer's list under the video, names it in one line; "beside", the list
+// in a column next to the video, has a phone's rows and the same words in two
+// short lines.
 export function Queue({
   tracks,
   currentTrack,
@@ -39,17 +41,18 @@ export function Queue({
   // While an entry of a block plays, all of the queue waits for the block.
   const blockRuns = !!block?.entryPlays;
   const phone = layout === "phone";
+  const column = layout === "beside";
 
   return (
     <div
-      className={`relative mx-auto w-full max-w-3xl transition-[opacity,transform] duration-300 ease-cv ${isMinimized
+      className={`relative w-full transition-[opacity,transform] duration-300 ease-cv ${column ? "" : "mx-auto max-w-3xl"} ${isMinimized
         ? "max-h-0 translate-y-3 overflow-hidden opacity-0"
-        : `translate-y-0 px-3 py-4 opacity-100 sm:px-4 ${phone ? "space-y-6" : "space-y-3"}`
+        : `translate-y-0 px-3 py-4 opacity-100 ${column ? "" : "sm:px-4"} ${phone ? "space-y-6" : "space-y-3"}`
         }`}
     >
       {!isMinimized && block && (phone
         ? <BlockGroup programme={programme} block={block} onEdit={onEditProgramme} />
-        : <BlockLine programme={programme} block={block} onEdit={onEditProgramme} />)}
+        : <BlockLine programme={programme} block={block} onEdit={onEditProgramme} stacked={column} />)}
 
       <ReorderList order={visibleTracks.map(track => track.id).join(' ')} className="relative space-y-1">
         {/* The titles keep their votes while they wait for a block, and their
@@ -75,6 +78,7 @@ export function Queue({
               suggestions={suggestions}
               isFetchingSuggestions={isFetchingSuggestions}
               queueVideoIds={queueVideoIds}
+              narrow={column}
             />
           </div>
         ))}
@@ -106,5 +110,5 @@ Queue.propTypes = {
   programme: PropTypes.object,
   block: PropTypes.object,
   onEditProgramme: PropTypes.func,
-  layout: PropTypes.oneOf(["phone", "below"]),
+  layout: PropTypes.oneOf(["phone", "below", "beside"]),
 };
