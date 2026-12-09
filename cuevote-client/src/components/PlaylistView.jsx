@@ -8,6 +8,7 @@ import { Language } from '../contexts/LanguageContext';
 import { Track } from "./Track";
 import { ChannelLibrary } from "./ChannelLibrary";
 import { ReorderList } from "./ReorderList";
+import { BlockGroup, ListHeading } from "./ProgrammeList";
 
 export function PlaylistView({
     history,
@@ -28,6 +29,9 @@ export function PlaylistView({
     onLibraryDelete,
     activeTab = "playlist",
     appFooterPresent = false,
+    programme = null,
+    block = null,
+    onEditProgramme,
 }) {
     const scrollRef = useRef(null);
     const [expandedTrackId, setExpandedTrackId] = useState(null);
@@ -116,6 +120,9 @@ export function PlaylistView({
     }, [currentTrack?.id, activeTab]);
 
     const filteredQueue = queue.filter(t => t.id !== currentTrack?.id);
+    // While an entry of a block plays, the block is what runs, and all of the
+    // queue waits for it.
+    const blockRuns = !!block?.entryPlays;
 
     const isLibrary = activeTab === "library";
 
@@ -174,7 +181,12 @@ export function PlaylistView({
                             </div>
                         )}
 
-                        {/* Current Track */}
+                        {/* Current Track: the block, when one of its entries plays. Its
+                            head stands where "Now playing" stands, and its first row
+                            is the entry that plays. */}
+                        {blockRuns ? (
+                            <BlockGroup programme={programme} block={block} onEdit={onEditProgramme} withCurrent currentId="playlist-current-track" />
+                        ) : (<>
                         {currentTrack && (
                             <div id="playlist-current-track" className="space-y-1">
                                 <div className="px-3 pb-1">
@@ -199,14 +211,13 @@ export function PlaylistView({
                                 />
                             </div>
                         )}
+                        {block && <BlockGroup programme={programme} block={block} onEdit={onEditProgramme} />}
+                        </>)}
 
                         {/* Queue */}
                         {filteredQueue.length > 0 ? (
                             <ReorderList className="relative space-y-1" order={filteredQueue.map(track => track.id).join(' ')}>
-                                <div className="flex items-baseline gap-2 px-3 pb-1">
-                                    <span className="text-[13px] font-medium text-ink-2">{t('playlist.upNext')}</span>
-                                    <span className="text-[13px] tabular-nums text-ink-3">{filteredQueue.length}</span>
-                                </div>
+                                <ListHeading label={blockRuns ? t('programme.thenQueue') : t('playlist.upNext')} count={filteredQueue.length} />
                                 {filteredQueue.map((track) => (
                                     <div key={track.id} data-reorder-id={track.id} className="relative">
                                     <Track
@@ -230,6 +241,8 @@ export function PlaylistView({
                                     </div>
                                 ))}
                             </ReorderList>
+                        ) : blockRuns ? (
+                            <ListHeading label={t('programme.thenQueue')} />
                         ) : (
                             !currentTrack && (
                                 <div className="flex h-64 w-full items-center justify-center text-ink-2">
@@ -284,4 +297,7 @@ PlaylistView.propTypes = {
     disableFloatingUI: PropTypes.bool,
     onLibraryDelete: PropTypes.func,
     activeTab: PropTypes.string,
+    programme: PropTypes.object,
+    block: PropTypes.object,
+    onEditProgramme: PropTypes.func,
 };

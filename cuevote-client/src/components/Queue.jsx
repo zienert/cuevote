@@ -5,7 +5,12 @@ import PropTypes from "prop-types";
 import { Track } from "./Track";
 import { Language } from '../contexts/LanguageContext';
 import { ReorderList } from './ReorderList';
+import { BlockGroup, BlockLine, ListHeading } from './ProgrammeList';
 
+// The room's list: the block of the programme, if there is one for this
+// viewer, then the titles of the queue that wait. `block` is programmeBlock()
+// (utils/programme.js). `layout`: "phone" has the block as a group; "below",
+// a computer's list under the video, names it in one line.
 export function Queue({
   tracks,
   currentTrack,
@@ -22,50 +27,63 @@ export function Queue({
   activeSuggestionId,
   suggestions,
   isFetchingSuggestions,
-  queueVideoIds
+  queueVideoIds,
+  programme = null,
+  block = null,
+  onEditProgramme,
+  layout = "below",
 }) {
   const { t } = Language.useLanguage();
-  // Filter out current track as it is shown in the bottom bar
-  const visibleTracks = tracks.filter(t => t.id !== currentTrack?.id);
+  // The current track is in the player bar, not in the list.
+  const visibleTracks = tracks.filter(track => track.id !== currentTrack?.id);
+  // While an entry of a block plays, all of the queue waits for the block.
+  const blockRuns = !!block?.entryPlays;
+  const phone = layout === "phone";
 
   return (
-    <ReorderList
-      order={visibleTracks.map(track => track.id).join(' ')}
+    <div
       className={`relative mx-auto w-full max-w-3xl transition-[opacity,transform] duration-300 ease-cv ${isMinimized
         ? "max-h-0 translate-y-3 overflow-hidden opacity-0"
-        : "translate-y-0 space-y-1 px-3 py-4 opacity-100 sm:px-4"
+        : `translate-y-0 px-3 py-4 opacity-100 sm:px-4 ${phone ? "space-y-6" : "space-y-3"}`
         }`}
     >
-      {!isMinimized && visibleTracks.length > 0 && (
-        <div className="flex items-baseline gap-2 px-3 pb-1">
-          <span className="text-[13px] font-medium text-ink-2">{t('playlist.upNext')}</span>
-          <span className="text-[13px] tabular-nums text-ink-3">{visibleTracks.length}</span>
-        </div>
-      )}
-      {visibleTracks.map((track) => (
-        <div key={track.id} id={`track-${track.id}`} data-reorder-id={track.id} className="relative">
-          <Track
-            track={track}
-            isActive={false} // Never active in this list
-            isExpanded={expandedTrackId === track.id}
-            vote={votes[track.id]}
-            onVote={onVote}
-            onToggleExpand={onToggleExpand}
-            onPreview={onPreview}
-            votesEnabled={votesEnabled}
-            onDelete={onDelete}
-            onRecommend={onRecommend}
-            onAdd={onAdd}
-            activeSuggestionId={activeSuggestionId}
-            suggestions={suggestions}
-            isFetchingSuggestions={isFetchingSuggestions}
-            queueVideoIds={queueVideoIds}
-          />
-        </div>
-      ))}
+      {!isMinimized && block && (phone
+        ? <BlockGroup programme={programme} block={block} onEdit={onEditProgramme} />
+        : <BlockLine programme={programme} block={block} onEdit={onEditProgramme} />)}
 
-      {/* "Back to Now" removed as current track is not in list */}
-    </ReorderList>
+      <ReorderList order={visibleTracks.map(track => track.id).join(' ')} className="relative space-y-1">
+        {/* The titles keep their votes while they wait for a block, and their
+            heading says that they play again after it. */}
+        {!isMinimized && (visibleTracks.length > 0 || blockRuns) && (
+          <ListHeading label={blockRuns ? t('programme.thenQueue') : t('playlist.upNext')} count={visibleTracks.length} />
+        )}
+        {visibleTracks.map((track) => (
+          <div key={track.id} id={`track-${track.id}`} data-reorder-id={track.id} className="relative">
+            <Track
+              track={track}
+              isActive={false} // Never active in this list
+              isExpanded={expandedTrackId === track.id}
+              vote={votes[track.id]}
+              onVote={onVote}
+              onToggleExpand={onToggleExpand}
+              onPreview={onPreview}
+              votesEnabled={votesEnabled}
+              onDelete={onDelete}
+              onRecommend={onRecommend}
+              onAdd={onAdd}
+              activeSuggestionId={activeSuggestionId}
+              suggestions={suggestions}
+              isFetchingSuggestions={isFetchingSuggestions}
+              queueVideoIds={queueVideoIds}
+            />
+          </div>
+        ))}
+      </ReorderList>
+
+      {!isMinimized && visibleTracks.length === 0 && !blockRuns && (
+        <p className="px-3 text-[15px] leading-5 text-ink-2">{t('playlist.queueEmpty')}</p>
+      )}
+    </div>
   );
 }
 
@@ -85,4 +103,8 @@ Queue.propTypes = {
   activeSuggestionId: PropTypes.string,
   suggestions: PropTypes.array,
   isFetchingSuggestions: PropTypes.bool,
+  programme: PropTypes.object,
+  block: PropTypes.object,
+  onEditProgramme: PropTypes.func,
+  layout: PropTypes.oneOf(["phone", "below"]),
 };

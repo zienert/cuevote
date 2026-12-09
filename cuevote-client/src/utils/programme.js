@@ -133,3 +133,34 @@ export function infoByVideo(programme) {
 export function isProgrammeEntry(track) {
 	return !!(track && track.programmeId);
 }
+
+// How many entries of a running block the room's list names before it counts
+// the rest. With three, the first title of the queue is still on a phone's
+// screen below them, in the room and in the playlist view.
+const SHOWN_ENTRIES = 3;
+
+/**
+ * What the room's list shows of the programme to this viewer, or null.
+ * `entryPlays`: the room's current track is an entry of this block, and
+ * `current` is that entry. `shown` are the entries after it the list names,
+ * `more` how many it only counts, `linedUp` all that are still to come.
+ */
+export function programmeBlock(programme, currentTrack, isOwner) {
+	if (!programme) return null;
+	const { phase } = programme;
+	// A block that is over says nothing to guests; the owner may plan the next.
+	if (phase === 'ended' && !isOwner) return null;
+	// Nor does a coming block in which nothing can play: YouTube has answered,
+	// and it would end the moment it begins.
+	if (phase === 'upcoming' && !isOwner && !programme.checking && programme.endsAt <= programme.startsAt) return null;
+	// Only while an entry is the room's current track does `current` say where
+	// the block is.
+	const entryPlays = phase === 'running' && currentTrack?.programmeId === programme.id;
+	const current = entryPlays ? programme.items[programme.current] : null;
+	// An entry that cannot play has no length: the block skips it.
+	const rest = entryPlays ? programme.items.slice(programme.current + 1).filter(item => item.length > 0) : [];
+	// One entry more than that is named too: a line that counts a single video
+	// takes the room of the video's own row.
+	const shown = rest.length <= SHOWN_ENTRIES + 1 ? rest : rest.slice(0, SHOWN_ENTRIES);
+	return { entryPlays, current, shown, more: rest.length - shown.length, linedUp: rest.length };
+}

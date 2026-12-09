@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Videotitel eingeben",
 		"disabledPlaceholder": "Vorschläge deaktiviert",
+		"opensAt": "Vorschläge ab {time}",
 		"submit": "Senden",
 		"adding": "Hinzufügen...",
 		"added": "Hinzugefügt",
@@ -338,10 +339,17 @@ export default {
 		"settingsHint": "Eine Videoliste zu einer festen Zeit",
 		"now": "Jetzt im Programm",
 		"nowUntil": "Jetzt im Programm bis {time}",
+		"until": "bis {time}",
 		"next": "Danach",
+		"moreVideos": {
+			"one": "und {count} weiteres Video",
+			"other": "und {count} weitere Videos"
+		},
 		"thenQueue": "Danach spielt wieder die Warteschlange",
 		"upcomingToday": "Programm heute um {time}",
 		"upcomingOn": "Programm am {date} um {time}",
+		"todayAt": "heute um {time}",
+		"onDayAt": "am {date} um {time}",
 		"ended": "Der Block ist vorbei",
 		"planNext": "Nächsten planen",
 		"edit": "Bearbeiten",

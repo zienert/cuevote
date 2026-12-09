@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Type a video name",
 		"disabledPlaceholder": "Suggestions disabled by owner",
+		"opensAt": "Suggestions open at {time}",
 		"submit": "Submit",
 		"adding": "Adding...",
 		"added": "Added",
@@ -338,10 +339,17 @@ export default {
 		"settingsHint": "A list of videos at a set time",
 		"now": "On now",
 		"nowUntil": "On now until {time}",
+		"until": "until {time}",
 		"next": "Next",
+		"moreVideos": {
+			"one": "and {count} more video",
+			"other": "and {count} more videos"
+		},
 		"thenQueue": "Then the queue plays again",
 		"upcomingToday": "Programme today at {time}",
 		"upcomingOn": "Programme on {date} at {time}",
+		"todayAt": "today at {time}",
+		"onDayAt": "on {date} at {time}",
 		"ended": "The block is over",
 		"planNext": "Plan the next one",
 		"edit": "Edit",

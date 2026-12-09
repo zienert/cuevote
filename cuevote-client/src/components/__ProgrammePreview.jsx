@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 // DEV-ONLY preview (route /__programme-preview, gated by import.meta.env.DEV in
-// main.jsx, not bundled in production). The programme's row in the room's
-// list, its editor and its row in the settings, with mock data and no backend:
+// main.jsx, not bundled in production). The programme in the room's list,
+// its editor and its row in the settings, with mock data and no backend:
 // a mock server holds the block, takes what the editor saves and answers with
 // made-up checks. Nothing is loaded from YouTube: the player is a still
 // stand-in, and the stills of the videos are generated SVG.
@@ -17,8 +17,8 @@
 //   ?owner=1|0     the room as the owner or as a guest sees it (default: as
 //                  the state needs it)
 //   ?list=open|min the room's list open or minimised (default: as the state
-//                  needs it). The programme's row shows only with the list
-//                  open; minimised, the room is the video and the player bar
+//                  needs it). The programme shows only with the list open;
+//                  minimised, the room is the video and the player bar
 //   ?lang=de       the language
 //   ?chrome=0      without the switch, for screenshots
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -28,13 +28,12 @@ import { ConsentContext } from '../contexts/ConsentContextValue';
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-import { planEntries } from '../utils/programme';
+import { planEntries, programmeBlock } from '../utils/programme';
 import { ProgrammePage } from './ProgrammePage';
-import { ProgrammeStrip } from './ProgrammeStrip';
 import { SettingsView } from './SettingsView';
 import { PlaybackControls } from './PlaybackControls';
+import { PlaylistView } from './PlaylistView';
 import { Queue } from './Queue';
-import { Track } from './Track';
 
 const STATES = [
 	['editor-empty', 'Editor: empty'],
@@ -44,16 +43,16 @@ const STATES = [
 	['editor-error', 'Editor: error from the server'],
 	['editor-ended', 'Editor: the last block is over'],
 	['editor-offline', 'Editor: no connection'],
-	['strip-today', 'Row: upcoming today'],
-	['strip-later', 'Row: upcoming another day'],
+	['strip-today', 'List: upcoming today'],
+	['strip-later', 'List: upcoming another day'],
 	['strip-switch-on', 'Video view: block runs, Play waits'],
-	['strip-on', 'Row: block runs, switched on'],
-	['strip-venue', 'Row: venue view, no player'],
-	['strip-ended', 'Row: ended, for the owner'],
+	['strip-on', 'List: block runs, switched on'],
+	['strip-venue', 'List: venue view, no player'],
+	['strip-ended', 'List: ended, for the owner'],
 	['settings', 'Settings: the programme row'],
 ];
-// A room of the preview opens with its list open, where the programme's row
-// is (the real room opens with the list minimised). Only this state opens as
+// A room of the preview opens with its list open, where the programme is (the
+// real room opens with the list minimised). Only this state opens as
 // the video view: a device nobody switched on yet.
 const LIST_MINIMISED = 'strip-switch-on';
 
@@ -247,10 +246,10 @@ const QUEUE = [
 
 const PLAYER_STILL = 'radial-gradient(120% 90% at 20% 15%, #3b1d5e 0%, transparent 60%), radial-gradient(110% 90% at 85% 90%, #7c2d12 0%, transparent 55%), #0b0b10';
 
-// A room around the programme's row, laid out as RoomBody lays it out: the
-// player, the queue with the row above it once the list is open, the playback
-// bar; on a phone the bar is part of the column and the suggest field sits
-// under it. With the list minimised the room is the video and the bar.
+// A room around the programme, laid out as RoomBody lays it out under the
+// video: the player, the list once it is open, the playback bar; on a phone
+// the bar is part of the column and the suggest field sits under it. With the
+// list minimised the room is the video and the bar.
 function Room({ scene, programme, set, listOpen, onToggleList }) {
 	const { t } = Language.useLanguage();
 	const phone = useMediaQuery('(max-width: 767px)');
@@ -272,14 +271,8 @@ function Room({ scene, programme, set, listOpen, onToggleList }) {
 	const currentTrack = entry || QUEUE[0];
 	const upcoming = entry ? QUEUE : QUEUE.slice(1);
 
-	const strip = (
-		<ProgrammeStrip
-			programme={programme}
-			currentTrack={currentTrack}
-			isOwner={scene.owner}
-			onEdit={scene.owner ? () => set({ view: 'editor' }) : undefined}
-		/>
-	);
+	const block = programmeBlock(programme, currentTrack, scene.owner);
+	const edit = scene.owner ? () => set({ view: 'editor' }) : undefined;
 
 	const header = (
 		<div className="sticky top-0 z-[55] flex h-14 flex-none items-center justify-between border-b border-line bg-page/95 px-4 backdrop-blur-md">
@@ -296,23 +289,17 @@ function Room({ scene, programme, set, listOpen, onToggleList }) {
 		return (
 			<div className="flex h-[100dvh] flex-col overflow-hidden bg-page text-ink">
 				{header}
-				{strip}
-				<div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24">
-					<div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-4">
-						<div className="space-y-1">
-							<div className="px-3 pb-1"><span className="text-[13px] font-medium text-accent">{t('playlist.nowPlaying')}</span></div>
-							<Track track={currentTrack} isActive isExpanded={false} vote={null} onVote={() => {}} onToggleExpand={() => {}} readOnly />
-						</div>
-						<div className="space-y-1">
-							<div className="flex items-baseline gap-2 px-3 pb-1">
-								<span className="text-[13px] font-medium text-ink-2">{t('playlist.upNext')}</span>
-								<span className="text-[13px] tabular-nums text-ink-3">{upcoming.length}</span>
-							</div>
-							{upcoming.map(track => (
-								<Track key={track.id} track={track} isActive={false} isExpanded={false} vote={null} onVote={() => {}} onToggleExpand={() => {}} />
-							))}
-						</div>
-					</div>
+				<div className="min-h-0 flex-1 overflow-hidden">
+					<PlaylistView
+						history={[]}
+						currentTrack={currentTrack}
+						queue={QUEUE}
+						onVote={() => {}}
+						votes={{}}
+						programme={programme}
+						block={block}
+						onEditProgramme={edit}
+					/>
 				</div>
 			</div>
 		);
@@ -326,20 +313,22 @@ function Room({ scene, programme, set, listOpen, onToggleList }) {
 			{header}
 			{/* The stand-in for the player. Nothing lies over it. */}
 			<div
-				className={`relative w-full min-w-[200px] min-h-[200px] ${minimized ? 'min-h-0 flex-1' : 'aspect-video max-h-[60vh] flex-shrink-0'}`}
+				className={`relative w-full min-w-[200px] min-h-[200px] ${minimized ? 'min-h-0 flex-1' : 'h-[min(56.25vw,60vh)] flex-[1_0_auto]'}`}
 				style={{ background: PLAYER_STILL }}
 			/>
-			{/* As in RoomBody: the programme's row only where the list is. */}
-			{!minimized && strip}
-			<div className={`min-h-0 ${minimized ? 'flex-none' : `flex-1 pb-4 ${phone ? 'overflow-y-auto' : ''}`}`}>
+			<div className={`min-h-0 ${minimized ? 'flex-none' : phone ? 'flex-[0_1_auto] overflow-y-auto overscroll-contain pb-4' : 'flex-none pb-4'}`}>
 				<Queue
-					tracks={[currentTrack, ...upcoming]}
+					tracks={QUEUE}
 					currentTrack={currentTrack}
 					expandedTrackId={expanded}
 					votes={{}}
 					onVote={() => {}}
 					onToggleExpand={(id) => setExpanded(value => (value === id ? null : id))}
 					isMinimized={minimized}
+					programme={programme}
+					block={block}
+					onEditProgramme={edit}
+					layout={phone ? 'phone' : 'below'}
 				/>
 			</div>
 			{/* As in RoomBody: the editor's page hides the playback bar. */}
@@ -357,7 +346,7 @@ function Room({ scene, programme, set, listOpen, onToggleList }) {
 				onVolumeChange={() => {}}
 				isQueueMinimized={minimized}
 				onQueueToggle={onToggleList}
-				upcomingCount={upcoming.length}
+				upcomingCount={upcoming.length + (phone ? (block?.linedUp || 0) : 0)}
 				onToggleCinemaMode={() => {}}
 				isOwner={scene.owner}
 				onHeightChange={setBarHeight}

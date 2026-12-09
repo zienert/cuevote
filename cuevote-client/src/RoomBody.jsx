@@ -16,9 +16,8 @@ import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { roomPositionNow } from "./utils/roomPosition";
-import { isProgrammeEntry } from "./utils/programme";
+import { isProgrammeEntry, programmeBlock } from "./utils/programme";
 import { ProgrammePage } from "./components/ProgrammePage";
-import { ProgrammeStrip } from "./components/ProgrammeStrip";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -234,17 +233,6 @@ function RoomBody() {
     return ids;
   }, [queue, currentTrack]);
 
-  const upcomingCount = useMemo(
-    () => queue.filter(t => t.id !== currentTrack?.id).length,
-    [queue, currentTrack]
-  );
-
-  useEffect(() => {
-    if (upcomingCount === 0) {
-      setIsQueueMinimized(true);
-    }
-  }, [upcomingCount]);
-
   // The server tells each viewer whether it owns the room and sends the owner's
   // id to the owner alone. A server from before `isOwner` sent the id to
   // everyone, and the client compared it.
@@ -328,6 +316,27 @@ function RoomBody() {
   // room laid out for one hand: the suggest field sits at the bottom of the
   // screen, always there, and the playback controls sit right above it.
   const isPhoneLayout = useMediaQuery('(max-width: 767px)') && !isCinemaMode;
+
+  // What the room's list shows of the programme to this viewer
+  // (utils/programme.js), and how the owner reaches the editor from it.
+  const block = useMemo(() => programmeBlock(programme, currentTrack, isOwner), [programme, currentTrack, isOwner]);
+  const editProgramme = isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined;
+
+  // The number at the list's button: the rows the list holds. On a phone
+  // those are the block's entries still to come and the titles that wait; on
+  // a computer, whose list names the block in one line, the titles that wait.
+  // With nothing to count the list folds.
+  const queueCount = useMemo(
+    () => queue.filter(t => t.id !== currentTrack?.id).length,
+    [queue, currentTrack]
+  );
+  const upcomingCount = queueCount + (isPhoneLayout ? (block?.linedUp || 0) : 0);
+
+  useEffect(() => {
+    if (upcomingCount === 0) {
+      setIsQueueMinimized(true);
+    }
+  }, [upcomingCount]);
   // A state, not a ref: the bar mounts only once the room has loaded.
   const [bottomBar, setBottomBar] = useState(null);
 
@@ -1893,18 +1902,6 @@ function RoomBody() {
     </StatusBar>
   ) : null;
 
-  // The room's programme as the first row of its list: what runs and what
-  // comes. Only where the list is (above the open queue, over the playlist),
-  // never in the video view.
-  const programmeStrip = (
-    <ProgrammeStrip
-      programme={programme}
-      currentTrack={currentTrack}
-      isOwner={isOwner}
-      onEdit={isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined}
-    />
-  );
-
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
     <SuggestSongForm
@@ -2157,13 +2154,13 @@ function RoomBody() {
           ? "fixed inset-0 z-40 bg-black"
           : (isAnyPlaylistView
             ? "flex-1 w-full relative group min-h-0"
-            : `w-full relative group min-w-[200px] min-h-[200px] bg-black ${isQueueMinimized ? "flex-1 min-h-0" : "flex-shrink-0 aspect-video max-h-[60vh]"}`
+            : `w-full relative group min-w-[200px] min-h-[200px] bg-black ${isQueueMinimized ? "flex-1 min-h-0" : "h-[min(56.25vw,60vh)] flex-[1_0_auto]"}`
           )
         }
         style={{
           bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
           ...(!isCinemaMode && !isAnyPlaylistView && !isQueueMinimized && showThrottleBar
-            ? { maxHeight: 'calc(60vh - 1.75rem)' }
+            ? { height: 'min(56.25vw, calc(60vh - 1.75rem))' }
             : {})
         }}
       >
@@ -2198,7 +2195,6 @@ function RoomBody() {
             {isAppleRoom && waitingForHost && !(isOwner && isForcedVenueMode) && (
               <StatusBar icon={CirclePause}>{t('appleMusic.waitingForHost')}</StatusBar>
             )}
-            {programmeStrip}
             <div className="flex-1 min-h-0 overflow-hidden">
             <PlaylistView
               history={history}
@@ -2229,6 +2225,9 @@ function RoomBody() {
               onLibraryDelete={isOwner ? handleRemoveFromLibrary : undefined}
               activeTab={playlistActiveTab}
               appFooterPresent={showAppFooter}
+              programme={programme}
+              block={block}
+              onEditProgramme={editProgramme}
             />
             </div>
             {showAppFooter && <AppPromoFooter />}
@@ -2291,10 +2290,10 @@ function RoomBody() {
         )}
       </div>
 
-      {!isAnyPlaylistView && !isCinemaMode && !isQueueMinimized && programmeStrip}
-
       {!isAnyPlaylistView && !isCinemaMode && (
-        <div className={`min-h-0 ${isQueueMinimized ? "flex-none" : `pb-4 flex-1 ${isPhoneLayout ? "overflow-y-auto" : ""}`}`}>
+        // The open list is as high as what it holds. On a phone it scrolls in
+        // the room it gets; on a computer the page scrolls once it is longer.
+        <div className={`min-h-0 ${isQueueMinimized ? "flex-none" : isPhoneLayout ? "flex-[0_1_auto] overflow-y-auto overscroll-contain pb-4" : "flex-none pb-4"}`}>
           <Queue
             tracks={queue}
             currentTrack={currentTrack}
@@ -2312,6 +2311,10 @@ function RoomBody() {
             suggestions={manualSuggestions}
             isFetchingSuggestions={isFetchingSuggestions}
             queueVideoIds={queueVideoIds}
+            programme={programme}
+            block={block}
+            onEditProgramme={editProgramme}
+            layout={isPhoneLayout ? "phone" : "below"}
           />
         </div>
       )}
