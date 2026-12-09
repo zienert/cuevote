@@ -30,6 +30,8 @@ export function participationErrorKey(code) {
 		case 'APPLE_MUSIC_LINK_UNSUPPORTED': return 'errors.appleMusicLinkUnsupported';
 		case 'APPLE_MUSIC_NOT_IN_STOREFRONT': return 'errors.appleMusicNotInStorefront';
 		case 'APPLE_MUSIC_CATALOG_ERROR': return 'errors.appleMusicCatalogError';
+		// Needs the time guests can add again: { time } (RoomBody).
+		case 'QUEUE_OPENS_LATER': return 'suggest.opensAt';
 		default: return null;
 	}
 }

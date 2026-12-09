@@ -17,6 +17,8 @@ import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { roomPositionNow } from "./utils/roomPosition";
 import { isProgrammeEntry, programmeBlock } from "./utils/programme";
+import { programmeClock } from "./components/programmeFormat";
+import { useQueueWindow } from "./hooks/useQueueWindow";
 import { ProgrammePage } from "./components/ProgrammePage";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
@@ -91,7 +93,7 @@ function RoomBody() {
   // const [hasConsent, setHasConsent] = useState(() => !!localStorage.getItem("cuevote_cookie_consent"));
   const consent = Consent.useConsent();
   const { hasConsent, hasAppleConsent, giveAppleConsent } = consent;
-  const { t } = Language.useLanguage();
+  const { t, language } = Language.useLanguage();
 
   // console.log("App Component MOUNTED, Room:", activeRoomId);
 
@@ -329,6 +331,11 @@ function RoomBody() {
   // What the room's list shows of the programme to this viewer
   // (utils/programme.js), and how the owner reaches the editor from it.
   const block = useMemo(() => programmeBlock(programme, currentTrack, isOwner), [programme, currentTrack, isOwner]);
+  // While a block runs, guests add titles only in its last ten minutes. Until
+  // then the way to suggest says when they can: the header's button on a
+  // computer, the field at the bottom of a phone.
+  const queueOpensAt = useQueueWindow(programme, { isOwner, suggestionsEnabled });
+  const queueLock = queueOpensAt != null ? t('suggest.opensAt', { time: programmeClock(queueOpensAt, language) }) : null;
   const editProgramme = isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined;
 
   // The number at the list's button: the rows the list holds. On a phone
@@ -555,6 +562,11 @@ function RoomBody() {
   const [expandedTrackId, setExpandedTrackId] = useState(null);
   const [isMuted, setIsMuted] = useState(true);
   const [showSuggest, setShowSuggest] = useState(false);
+  // A form left open under the header closes when the window shuts, so that
+  // it does not open again by itself ten minutes before the block ends.
+  useEffect(() => {
+    if (queueLock && !isPhoneLayout) setShowSuggest(false);
+  }, [queueLock, isPhoneLayout]);
   // Set to true the first time onStateChange fires PLAYING. Used to gate the
   // owner-side stall-detection escalation so a slow first-load can't be
   // misreported as a stall.
@@ -587,6 +599,20 @@ function RoomBody() {
 
   const [toast, setToast] = useState(null);
 
+  // A refusal the server sent, in this viewer's language where it has a code.
+  // "Suggestions open at 20:21" takes its time from the programme, through a
+  // ref: a new programme must not show an old refusal again.
+  const queueOpensAtRef = useLatestRef(programme?.queueOpensAt);
+  const refusalText = useCallback((code, fallback) => {
+    const key = participationErrorKey(code);
+    if (!key) return fallback;
+    if (code === 'QUEUE_OPENS_LATER') {
+      const opensAt = queueOpensAtRef.current;
+      return Number.isFinite(opensAt) ? t(key, { time: programmeClock(opensAt, language) }) : fallback;
+    }
+    return t(key);
+  }, [t, language, queueOpensAtRef]);
+
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
     if (showSuggestRef.current) return;
@@ -595,13 +621,10 @@ function RoomBody() {
       // The server answers in English. Where it also sends a code, show the
       // translated string instead — this room has 35 languages and its refusals
       // should not be the one place that ignores them.
-      const key = participationErrorKey(lastErrorCode);
-      const errorMessage = key
-        ? t(key)
-        : (typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
+      const errorMessage = refusalText(lastErrorCode, typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
       setToast({ message: errorMessage, type: "error" });
     }
-  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, t]);
+  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, refusalText]);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts
@@ -1631,6 +1654,9 @@ function RoomBody() {
     }
     return handleSongSuggested(`https://www.youtube.com/watch?v=${videoId}`);
   }, [handleSongSuggested]);
+  // While the queue window is shut for this guest, nothing in the room offers
+  // to add a title: no plus on a related video, in the history or the library.
+  const addToQueue = queueLock ? undefined : handleLibraryAdd;
 
   const handleRemoveFromLibrary = useCallback((videoId) => {
     if (import.meta.env.DEV) {
@@ -1920,10 +1946,11 @@ function RoomBody() {
     <SuggestSongForm
       onSongSuggested={handleSongSuggested}
       onShowSuggest={setShowSuggest}
-      serverError={participationErrorKey(lastErrorCode) ? t(participationErrorKey(lastErrorCode)) : lastError}
+      serverError={refusalText(lastErrorCode, lastError)}
       serverMessage={lastMessage}
       isOwner={isOwner && ownerBypass}
       suggestionsEnabled={suggestionsEnabled}
+      lock={queueLock}
       suggestionMode={suggestionMode}
       isConnected={isConnected}
       isAppleRoom={isAppleRoom}
@@ -2042,6 +2069,7 @@ function RoomBody() {
             } : null}
             showSuggest={showSuggest}
             suggestionsEnabled={suggestionsEnabled}
+            suggestLock={queueLock}
             ownerBypass={ownerBypass}
             playlistViewMode={playlistViewMode}
             onFullscreenOverlay={setHeaderOverlay}
@@ -2072,7 +2100,7 @@ function RoomBody() {
               </div>
             </div>
           )}
-          {showSuggest && !isPhoneLayout && (
+          {showSuggest && !isPhoneLayout && !queueLock && (
             <div className="px-4 pb-3">
               {suggestForm(false)}
             </div>
@@ -2232,7 +2260,7 @@ function RoomBody() {
               onPreview={prelistenEnabled ? handlePreviewTrack : null}
               onDelete={isOwner ? handleDeleteSong : null}
               onRecommend={isAppleRoom ? undefined : handleFetchSuggestions} // Passed handler
-              onAdd={handleLibraryAdd}
+              onAdd={addToQueue}
               // Suggestions Props
               activeSuggestionId={activeSuggestionId}
               suggestions={manualSuggestions}
@@ -2330,7 +2358,7 @@ function RoomBody() {
             votesEnabled={serverState?.votesEnabled ?? true}
             onDelete={isOwner ? handleDeleteSong : null}
             onRecommend={isAppleRoom ? undefined : handleFetchSuggestions}
-            onAdd={handleLibraryAdd}
+            onAdd={addToQueue}
             activeSuggestionId={activeSuggestionId}
             suggestions={manualSuggestions}
             isFetchingSuggestions={isFetchingSuggestions}

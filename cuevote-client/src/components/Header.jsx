@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { GoogleAuthButton } from "./GoogleAuthButton";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Lock } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
@@ -37,6 +37,7 @@ export function Header({
   onClosePlaylist,
   showSuggest,
   suggestionsEnabled,
+  suggestLock,
   ownerBypass,
   playlistViewMode,
   onFullscreenOverlay,
@@ -201,7 +202,17 @@ export function Header({
 
   const isPlaylistMode = mode === "playlist" || mode === "library";
 
-  const renderPills = ({ includeSuggest = !isTouchDevice } = {}) => {
+  // While guests cannot add titles, the suggest button gives way to the time
+  // they can again. It follows the row of buttons but stands outside it, so
+  // the time stays in sight when the row scrolls.
+  const suggestLockButton = suggestLock && (
+    <button type="button" disabled className="-ml-0.5 flex h-8 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium tabular-nums text-ink-2">
+      <Lock size={16} className="text-ink-3" aria-hidden="true" />
+      <span>{suggestLock}</span>
+    </button>
+  );
+
+  const renderPills = ({ includeSuggest = !isTouchDevice && !suggestLock } = {}) => {
     if (isPlaylistMode) {
       return (
         <>
@@ -347,11 +358,16 @@ export function Header({
 
         <div
           ref={pillsRef}
-          className={`flex-1 overflow-x-auto no-scrollbar overscroll-x-contain touch-pan-x touch-pan-y flex items-center gap-1.5 min-w-0 select-none ${isPillDragging ? "cursor-grabbing" : "cursor-grab"}`}
+          className={`${suggestLock ? "flex-initial" : "flex-1"} overflow-x-auto no-scrollbar overscroll-x-contain touch-pan-x touch-pan-y flex items-center gap-1.5 min-w-0 select-none ${isPillDragging ? "cursor-grabbing" : "cursor-grab"}`}
         >
           {renderPills()}
         </div>
-        {isTouchDevice && (
+        {suggestLock ? (
+          <>
+            {suggestLockButton}
+            <div className="flex-1" />
+          </>
+        ) : isTouchDevice && (
           <div className="flex-shrink-0">
             {suggestButton}
           </div>
@@ -637,6 +653,7 @@ Header.propTypes = {
   onClosePlaylist: PropTypes.func,
   showSuggest: PropTypes.bool,
   suggestionsEnabled: PropTypes.bool,
+  suggestLock: PropTypes.string,
   ownerBypass: PropTypes.bool,
   playlistViewMode: PropTypes.bool,
   showYouTubeAttribution: PropTypes.bool,

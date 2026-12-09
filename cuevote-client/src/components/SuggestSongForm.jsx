@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useCallback, useState, useEffect, useRef } from "react";
 import PropTypes from "prop-types";
-import { CheckCircle, Send, Clock } from "lucide-react";
+import { CheckCircle, Send, Clock, Lock } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
 import { useLatestRef } from '../hooks/useLatestRef';
 
 // `docked`: the form as the room's bar at the bottom of a phone. It is always
 // there, one row with a round send button, and under it it shows only the
 // server's answer to its own entry: a refused vote is the room's notice, not
-// this field's.
-export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, serverMessage, isOwner, suggestionsEnabled, isConnected = true, isAppleRoom = false, docked = false }) {
+// this field's. `lock`: this guest cannot add a title now; the sentence says
+// when they can again, in the place of the words that ask for a title.
+export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, serverMessage, isOwner, suggestionsEnabled, lock = null, isConnected = true, isAppleRoom = false, docked = false }) {
   const [songSuggestion, setSongSuggestion] = useState("");
   const [submissionSuccess, setSubmissionSuccess] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
@@ -153,7 +154,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
     if (docked) onShowSuggest(isSubmittingSuggestion || submissionSuccess);
   }, [docked, isSubmittingSuggestion, submissionSuccess, onShowSuggest]);
 
-  const isDisabled = !suggestionsEnabled && !isOwner;
+  const isDisabled = (!suggestionsEnabled && !isOwner) || !!lock;
   const activeError = suggestionError || (docked ? answerError : serverError);
   // One colour in every state: the icon and the words say what happened.
   const submitColor = "bg-accent text-accent-ink hover:bg-[#fb8b3c]";
@@ -161,6 +162,14 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
   return (
     <div className={`keep-open w-full max-w-5xl mx-auto ${docked ? "" : "mt-3 animate-fadeIn space-y-2"}`}>
       <div className="keep-open flex items-center gap-2">
+        {lock ? (
+          // The time is what the sentence is for, so nothing cuts it off: a
+          // sentence too long for the narrowest phones takes a second line.
+          <div className={`keep-open flex min-w-0 flex-1 items-center gap-2 rounded-[22px] border border-line bg-card px-4 py-1 text-base leading-5 text-ink-2 ${docked ? "min-h-11" : "min-h-10"}`}>
+            <Lock size={18} className="flex-none text-ink-3" aria-hidden="true" />
+            <span className="min-w-0 text-balance tabular-nums">{lock}</span>
+          </div>
+        ) : (
         <input
           type="text"
           value={songSuggestion}
@@ -172,6 +181,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
           disabled={isSubmittingSuggestion || isDisabled}
           className={`keep-open flex-1 min-w-0 px-4 rounded-full bg-card text-ink placeholder:text-ink-3 border border-line transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 text-base disabled:opacity-60 disabled:cursor-not-allowed ${docked ? "h-11" : "h-10"}`}
         />
+        )}
         {docked ? (
           <button
             type="button"
@@ -240,6 +250,7 @@ SuggestSongForm.propTypes = {
   serverMessage: PropTypes.object,
   isOwner: PropTypes.bool,
   suggestionsEnabled: PropTypes.bool,
+  lock: PropTypes.string,
   suggestionMode: PropTypes.string,
   isConnected: PropTypes.bool,
   isAppleRoom: PropTypes.bool,
