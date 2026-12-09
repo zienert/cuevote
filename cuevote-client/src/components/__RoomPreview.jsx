@@ -42,6 +42,10 @@
 //   ?data=...         a stress test (see __previewData.js): worst (the
 //                     realistic worst case for every value), empty, one, many
 //                     (300 titles); a switch at the bottom changes it
+//   ?programme=...    a block of the programme, as the server projects it:
+//                     locked (it runs; guests add titles again in its last ten
+//                     minutes), soon (that time comes at the next full
+//                     minute), open (it has come), upcoming (later today)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RoomBody from '../RoomBody';
 import { WebSocketContext } from '../contexts/WebSocketContext';
@@ -131,7 +135,68 @@ function track(provider, index, extra = {}) {
 	};
 }
 
-// queue[0] mirrors currentTrack, as in a live room.
+// A block of six videos of six minutes, with the fields the server's
+// projection has (programme.js on the server). "locked" began 8 minutes ago,
+// "open" 31, "soon" ends ten minutes after the next full minute, "upcoming"
+// begins at the next full hour but one.
+const PROGRAMME_ID = 'preview-programme';
+const ENTRY_SECONDS = 360;
+const PROGRAMME_SONGS = [
+	['Midnight City', 'M83'], ['Electric Feel', 'MGMT'], ['Breathe', 'Télépopmusik'],
+	['Teardrop', 'Massive Attack'], ['Porcelain', 'Moby'], ['Strobe', 'deadmau5'],
+];
+function previewProgramme(kind) {
+	const minute = 60 * 1000;
+	const now = Date.now();
+	const length = PROGRAMME_SONGS.length * ENTRY_SECONDS * 1000;
+	const startsAt = kind === 'upcoming'
+		? Math.ceil(now / (60 * minute)) * 60 * minute + 60 * minute
+		: kind === 'soon'
+			? Math.ceil((now + 1000) / minute) * minute + 10 * minute + 1000 - length
+			: now - (kind === 'open' ? 31 : 8) * minute;
+	const items = PROGRAMME_SONGS.map(([title, artist], index) => ({
+		videoId: `prgm${String(index).padStart(7, '0')}`,
+		start: 0,
+		end: null,
+		status: 'ok',
+		title,
+		artist,
+		duration: ENTRY_SECONDS,
+		length: ENTRY_SECONDS,
+		startsAt: startsAt + index * ENTRY_SECONDS * 1000,
+	}));
+	const endsAt = startsAt + length;
+	const running = kind !== 'upcoming';
+	const opensAt = Math.floor((endsAt - 10 * minute) / minute) * minute;
+	return {
+		id: PROGRAMME_ID,
+		title: 'Sunday warm-up',
+		startsAt,
+		endsAt,
+		phase: running ? 'running' : 'upcoming',
+		current: running ? Math.min(items.length - 1, Math.floor((now - startsAt) / (ENTRY_SECONDS * 1000))) : 0,
+		queueOpensAt: running && opensAt > startsAt ? opensAt : null,
+		checking: false,
+		items,
+	};
+}
+
+// The entry of a running block that plays, as the room's current track.
+function programmeEntryTrack(programme) {
+	const item = programme.items[programme.current];
+	return {
+		id: `p:${programme.id}:${programme.current}:${item.videoId}`,
+		videoId: item.videoId,
+		title: item.title,
+		artist: item.artist,
+		thumbnail: cover(20 + programme.current),
+		duration: item.length,
+		programmeId: programme.id,
+	};
+}
+
+// queue[0] mirrors currentTrack, as in a live room. While an entry of a block
+// plays, it is the current track and the whole queue waits.
 function initialRoom(provider, { owner, empty, waiting, requireLogin, pending }) {
 	const now = Date.now();
 	// How many titles were played, and the scores of the upcoming ones, per
@@ -143,8 +208,10 @@ function initialRoom(provider, { owner, empty, waiting, requireLogin, pending })
 		many: Array.from({ length: 300 }, (_, i) => Math.max(0, 40 - Math.floor(i / 3))),
 	}[DATA] || [6, 4, 3, 2, 1, 0, 0];
 	const history = empty ? [] : Array.from({ length: played }, (_, i) => track(provider, i, { id: `played-${i}`, playedAt: now - (played * 4 - i * 4) * 60000 }));
+	const programme = PARAMS.get('programme') ? previewProgramme(PARAMS.get('programme')) : null;
+	const entryPlays = programme?.phase === 'running';
 	const queue = empty ? [] : [
-		track(provider, 3),
+		...(entryPlays ? [] : [track(provider, 3)]),
 		...scores.map((score, i) => track(provider, 4 + i, { score, myVote: i === 1 ? 'up' : undefined })),
 	];
 	return {
@@ -155,8 +222,9 @@ function initialRoom(provider, { owner, empty, waiting, requireLogin, pending })
 		...(owner ? { ownerId: OWNER.id } : {}),
 		provider,
 		queue,
-		currentTrack: queue[0] || null,
-		isPlaying: queue.length > 0,
+		currentTrack: entryPlays ? programmeEntryTrack(programme) : (queue[0] || null),
+		isPlaying: entryPlays || queue.length > 0,
+		programme,
 		progress: queue.length > 0 ? 47 : 0,
 		history,
 		suggestionsEnabled: true,
@@ -364,7 +432,8 @@ export default function RoomPreview() {
 					});
 					setRoom(current => {
 						const queue = [...current.queue, entry];
-						return { ...current, queue, currentTrack: queue[0], isPlaying: true };
+						// An entry of a block keeps playing; the title waits for it.
+						return { ...current, queue, currentTrack: current.currentTrack?.programmeId ? current.currentTrack : queue[0], isPlaying: true };
 					});
 					setLastMessage({ type: 'success', message: 'Added' });
 				}, 400);
@@ -372,7 +441,7 @@ export default function RoomPreview() {
 			case 'DELETE_SONG':
 				setRoom(current => {
 					const queue = current.queue.filter(entry => entry.id !== payload.trackId);
-					return { ...current, queue, currentTrack: queue[0] || null };
+					return { ...current, queue, currentTrack: current.currentTrack?.programmeId ? current.currentTrack : (queue[0] || null) };
 				});
 				break;
 			case 'PLAY_PAUSE':
