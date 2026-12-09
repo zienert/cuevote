@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Upišite naslov...",
 		"disabledPlaceholder": "Prijedlozi onemogućeni",
+		"opensAt": "Prijedlozi od {time}",
 		"submit": "Pošalji",
 		"adding": "Dodavanje...",
 		"added": "Dodano",
@@ -340,10 +341,17 @@ export default {
 		"settingsHint": "Popis videa u zadano vrijeme",
 		"now": "Sada u programu",
 		"nowUntil": "Sada u programu do {time}",
-		"next": "Sljedeće",
+		"until": "do {time}",
+		"moreVideos": {
+			"one": "i još {count} video",
+			"few": "i još {count} videa",
+			"other": "i još {count} videa"
+		},
 		"thenQueue": "Zatim ponovno svira red",
 		"upcomingToday": "Program danas u {time}",
 		"upcomingOn": "Program {date} u {time}",
+		"todayAt": "danas u {time}",
+		"onDayAt": "{date} u {time}",
 		"ended": "Blok je završio",
 		"planNext": "Isplaniraj sljedeći",
 		"edit": "Uredi",
@@ -391,8 +399,8 @@ export default {
 		"moveDown": "Pomakni dolje",
 		"remove": "Ukloni",
 		"addTitle": "Dodaj videe",
-		"empty": "Još nema videa. Zalijepite poveznice ovdje. Blok ih reproducira ovim redoslijedom.",
-		"linksPlaceholder": "Zalijepite YouTube poveznice, jednu po retku",
+		"empty": "Još nema videa. Zalijepite poveznice ovdje, jednu po retku. Blok ih reproducira ovim redoslijedom.",
+		"linksPlaceholder": "Zalijepite YouTube poveznice",
 		"add": "Dodaj",
 		"addCount": {
 			"one": "Dodaj {count} video",
@@ -412,7 +420,7 @@ export default {
 			"age_restricted": "Ima dobno ograničenje",
 			"region_blocked": "Blokirano u vašoj zemlji",
 			"live": "Prijenos uživo bez fiksnog kraja",
-			"unknown": "Nije bilo moguće provjeriti"
+			"unknown": "Još nije provjereno"
 		},
 		"problems": {
 			"noStart": "Odaberite datum i početak.",
@@ -420,7 +428,7 @@ export default {
 			"badCut": "Jedan isječak završava prije nego što počne. Ispravite njegova vremena."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blok nije spremljen. Ponovno učitajte stranicu i pokušajte još jednom.",
+			"PROGRAMME_INVALID": "Spremanje nije uspjelo. Ponovno učitajte stranicu i pokušajte još jednom.",
 			"PROGRAMME_UNAVAILABLE": "Samo privatni kanali mogu imati program.",
 			"PROGRAMME_RUNNING": "Blok je u tijeku. Završite ga prije nego što ga promijenite.",
 			"PROGRAMME_IN_PAST": "Početak je u prošlosti. Odaberite kasnije vrijeme.",

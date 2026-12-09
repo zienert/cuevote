@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "제목 입력...",
 		"disabledPlaceholder": "신청 비활성화됨",
+		"opensAt": "{time}부터 신청 가능",
 		"submit": "제출",
 		"adding": "추가 중...",
 		"added": "추가됨",
@@ -336,10 +337,15 @@ export default {
 		"settingsHint": "정해진 시간에 재생하는 동영상 목록",
 		"now": "진행 중",
 		"nowUntil": "{time}까지 진행 중",
-		"next": "다음",
+		"until": "{time}까지",
+		"moreVideos": {
+			"other": "외 동영상 {count}개"
+		},
 		"thenQueue": "그다음 대기열이 다시 재생됩니다",
 		"upcomingToday": "오늘 {time}에 프로그램 시작",
 		"upcomingOn": "{date} {time}에 프로그램 시작",
+		"todayAt": "오늘 {time} 시작",
+		"onDayAt": "{date} {time} 시작",
 		"ended": "블록이 끝났습니다",
 		"planNext": "다음 블록 계획하기",
 		"edit": "편집",
@@ -385,8 +391,8 @@ export default {
 		"moveDown": "아래로 이동",
 		"remove": "제거",
 		"addTitle": "동영상 추가",
-		"empty": "아직 동영상이 없습니다. 여기에 링크를 붙여넣으세요. 블록은 이 순서대로 재생합니다.",
-		"linksPlaceholder": "YouTube 링크를 한 줄에 하나씩 붙여넣으세요",
+		"empty": "아직 동영상이 없습니다. 여기에 링크를 한 줄에 하나씩 붙여넣으세요. 블록은 이 순서대로 재생합니다.",
+		"linksPlaceholder": "YouTube 링크를 붙여넣으세요",
 		"add": "추가",
 		"addCount": {
 			"other": "동영상 {count}개 추가"
@@ -404,7 +410,7 @@ export default {
 			"age_restricted": "연령 제한 있음",
 			"region_blocked": "해당 국가에서 차단됨",
 			"live": "종료 시간이 정해지지 않은 라이브 스트림",
-			"unknown": "확인할 수 없음"
+			"unknown": "아직 확인되지 않음"
 		},
 		"problems": {
 			"noStart": "날짜와 시작 시간을 선택하세요.",
@@ -412,7 +418,7 @@ export default {
 			"badCut": "시작하기 전에 끝나는 구간이 있습니다. 그 시간을 수정하세요."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "블록이 저장되지 않았습니다. 페이지를 새로고침하고 다시 시도하세요.",
+			"PROGRAMME_INVALID": "저장되지 않았습니다. 페이지를 새로고침하고 다시 시도하세요.",
 			"PROGRAMME_UNAVAILABLE": "프로그램은 비공개 채널에서만 설정할 수 있습니다.",
 			"PROGRAMME_RUNNING": "블록이 진행 중입니다. 변경하기 전에 종료하세요.",
 			"PROGRAMME_IN_PAST": "시작 시간이 이미 지났습니다. 더 늦은 시간을 선택하세요.",

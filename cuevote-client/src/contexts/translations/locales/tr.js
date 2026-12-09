@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Bir başlık yazın...",
 		"disabledPlaceholder": "Öneriler devre dışı",
+		"opensAt": "Öneriler saat {time} itibarıyla",
 		"submit": "Gönder",
 		"adding": "Ekleniyor...",
 		"added": "Eklendi",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "Belirlenen saatte bir video listesi",
 		"now": "Şimdi çalıyor",
 		"nowUntil": "Şimdi çalıyor, {time} saatine kadar",
-		"next": "Sıradaki",
+		"until": "{time} saatine kadar",
+		"moreVideos": {
+			"one": "ve {count} video daha",
+			"other": "ve {count} video daha"
+		},
 		"thenQueue": "Ardından kuyruk yeniden çalar",
 		"upcomingToday": "Program: bugün saat {time}",
 		"upcomingOn": "Program: {date}, saat {time}",
+		"todayAt": "bugün saat {time}",
+		"onDayAt": "{date}, saat {time}",
 		"ended": "Blok bitti",
 		"planNext": "Sonrakini planla",
 		"edit": "Düzenle",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Aşağı taşı",
 		"remove": "Kaldır",
 		"addTitle": "Video ekle",
-		"empty": "Henüz video yok. Bağlantıları buraya yapıştırın. Blok onları bu sırayla çalar.",
-		"linksPlaceholder": "YouTube bağlantılarını yapıştırın, her satıra bir tane",
+		"empty": "Henüz video yok. Bağlantıları buraya yapıştırın, her satıra bir tane. Blok onları bu sırayla çalar.",
+		"linksPlaceholder": "YouTube bağlantılarını yapıştırın",
 		"add": "Ekle",
 		"addCount": {
 			"one": "{count} video ekle",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Yaş sınırı var",
 			"region_blocked": "Ülkenizde engellenmiş",
 			"live": "Belirli bir sonu olmayan canlı yayın",
-			"unknown": "Kontrol edilemedi"
+			"unknown": "Henüz kontrol edilmedi"
 		},
 		"problems": {
 			"noStart": "Bir tarih ve başlangıç saati seçin.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Bir kesit başlamadan önce bitiyor. Zamanlarını düzeltin."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blok kaydedilmedi. Sayfayı yenileyin ve tekrar deneyin.",
+			"PROGRAMME_INVALID": "Kaydetme işlemi tamamlanamadı. Sayfayı yenileyin ve tekrar deneyin.",
 			"PROGRAMME_UNAVAILABLE": "Yalnızca özel kanalların programı olabilir.",
 			"PROGRAMME_RUNNING": "Blok sürüyor. Değiştirmeden önce bitirin.",
 			"PROGRAMME_IN_PAST": "Başlangıç saati geçmişte kaldı. Daha sonraki bir saat seçin.",

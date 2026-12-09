@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Taip tajuk video...",
 		"disabledPlaceholder": "Cadangan dilumpuhkan",
+		"opensAt": "Cadangan dibuka pukul {time}",
 		"submit": "Hantar",
 		"adding": "Menambah...",
 		"added": "Ditambah",
@@ -336,10 +337,15 @@ export default {
 		"settingsHint": "Senarai video pada masa yang ditetapkan",
 		"now": "Sedang berlangsung",
 		"nowUntil": "Sedang berlangsung hingga pukul {time}",
-		"next": "Seterusnya",
+		"until": "hingga pukul {time}",
+		"moreVideos": {
+			"other": "dan {count} video lagi"
+		},
 		"thenQueue": "Selepas itu barisan dimainkan semula",
 		"upcomingToday": "Atur cara hari ini pukul {time}",
 		"upcomingOn": "Atur cara pada {date} pukul {time}",
+		"todayAt": "hari ini pukul {time}",
+		"onDayAt": "pada {date} pukul {time}",
 		"ended": "Slot sudah tamat",
 		"planNext": "Rancang yang seterusnya",
 		"edit": "Edit",
@@ -385,8 +391,8 @@ export default {
 		"moveDown": "Alih ke bawah",
 		"remove": "Buang",
 		"addTitle": "Tambah video",
-		"empty": "Belum ada video. Tampal pautan di sini. Slot memainkannya mengikut urutan ini.",
-		"linksPlaceholder": "Tampal pautan YouTube, satu setiap baris",
+		"empty": "Belum ada video. Tampal pautan di sini, satu setiap baris. Slot memainkannya mengikut urutan ini.",
+		"linksPlaceholder": "Tampal pautan YouTube",
 		"add": "Tambah",
 		"addCount": {
 			"other": "Tambah {count} video"
@@ -404,7 +410,7 @@ export default {
 			"age_restricted": "Ada had umur",
 			"region_blocked": "Disekat di negara anda",
 			"live": "Strim langsung tanpa penghujung yang tetap",
-			"unknown": "Tidak dapat disemak"
+			"unknown": "Belum disemak"
 		},
 		"problems": {
 			"noStart": "Pilih tarikh dan masa mula.",
@@ -412,7 +418,7 @@ export default {
 			"badCut": "Satu bahagian tamat sebelum ia bermula. Betulkan masanya."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Slot tidak disimpan. Muat semula halaman dan cuba lagi.",
+			"PROGRAMME_INVALID": "Simpanan tidak berjaya. Muat semula halaman dan cuba lagi.",
 			"PROGRAMME_UNAVAILABLE": "Hanya saluran peribadi boleh mempunyai atur cara.",
 			"PROGRAMME_RUNNING": "Slot sedang berjalan. Tamatkannya sebelum anda mengubahnya.",
 			"PROGRAMME_IN_PAST": "Masa mula sudah berlalu. Pilih masa yang lebih lewat.",

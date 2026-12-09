@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Skriv en tittel...",
 		"disabledPlaceholder": "Forslag deaktivert",
+		"opensAt": "Forslag fra kl. {time}",
 		"submit": "Send inn",
 		"adding": "Legger til...",
 		"added": "Lagt til",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "En liste med videoer på et fast tidspunkt",
 		"now": "Pågår nå",
 		"nowUntil": "Pågår til kl. {time}",
-		"next": "Neste",
+		"until": "til kl. {time}",
+		"moreVideos": {
+			"one": "og {count} video til",
+			"other": "og {count} videoer til"
+		},
 		"thenQueue": "Deretter spiller køen igjen",
 		"upcomingToday": "Program i dag kl. {time}",
 		"upcomingOn": "Program {date} kl. {time}",
+		"todayAt": "i dag kl. {time}",
+		"onDayAt": "{date} kl. {time}",
 		"ended": "Blokken er over",
 		"planNext": "Planlegg den neste",
 		"edit": "Rediger",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Flytt ned",
 		"remove": "Fjern",
 		"addTitle": "Legg til videoer",
-		"empty": "Ingen videoer ennå. Lim inn lenker her. Blokken spiller dem av i denne rekkefølgen.",
-		"linksPlaceholder": "Lim inn YouTube-lenker, én per linje",
+		"empty": "Ingen videoer ennå. Lim inn lenker her, én per linje. Blokken spiller dem av i denne rekkefølgen.",
+		"linksPlaceholder": "Lim inn YouTube-lenker",
 		"add": "Legg til",
 		"addCount": {
 			"one": "Legg til {count} video",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Har en aldersgrense",
 			"region_blocked": "Blokkert i landet ditt",
 			"live": "Direktesending uten fast slutt",
-			"unknown": "Kunne ikke sjekkes"
+			"unknown": "Ikke sjekket ennå"
 		},
 		"problems": {
 			"noStart": "Velg en dato og en starttid.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Et utsnitt slutter før det begynner. Rett tidene for det."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blokken ble ikke lagret. Last inn siden på nytt og prøv igjen.",
+			"PROGRAMME_INVALID": "Lagringen gikk ikke gjennom. Last inn siden på nytt og prøv igjen.",
 			"PROGRAMME_UNAVAILABLE": "Bare private kanaler kan ha et program.",
 			"PROGRAMME_RUNNING": "Blokken pågår. Avslutt den før du endrer den.",
 			"PROGRAMME_IN_PAST": "Starttiden har allerede passert. Velg et senere tidspunkt.",

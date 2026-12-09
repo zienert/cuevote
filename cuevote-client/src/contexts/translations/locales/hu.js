@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Írj be egy címet...",
 		"disabledPlaceholder": "Javaslatok letiltva",
+		"opensAt": "Javaslatok újra {time}-kor",
 		"submit": "Küldés",
 		"adding": "Hozzáadás...",
 		"added": "Hozzáadva",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "Videók listája megadott időpontban",
 		"now": "Most műsoron",
 		"nowUntil": "Most műsoron {time}-ig",
-		"next": "Következő",
+		"until": "{time}-ig",
+		"moreVideos": {
+			"one": "és még {count} videó",
+			"other": "és még {count} videó"
+		},
 		"thenQueue": "Utána újra a sor szól",
 		"upcomingToday": "Műsor ma {time}-kor",
 		"upcomingOn": "Műsor {date}, {time}-kor",
+		"todayAt": "ma {time}-kor",
+		"onDayAt": "{date}, {time}-kor",
 		"ended": "A blokk véget ért",
 		"planNext": "Következő tervezése",
 		"edit": "Szerkesztés",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Mozgatás lejjebb",
 		"remove": "Eltávolítás",
 		"addTitle": "Videók hozzáadása",
-		"empty": "Még nincs videó. Illessz be ide linkeket. A blokk ebben a sorrendben játssza le őket.",
-		"linksPlaceholder": "Illessz be YouTube-linkeket, soronként egyet",
+		"empty": "Még nincs videó. Illessz be ide linkeket, soronként egyet. A blokk ebben a sorrendben játssza le őket.",
+		"linksPlaceholder": "Illessz be YouTube-linkeket",
 		"add": "Hozzáadás",
 		"addCount": {
 			"one": "{count} videó hozzáadása",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Korhatáros",
 			"region_blocked": "Az országodban le van tiltva",
 			"live": "Élő közvetítés meghatározott vég nélkül",
-			"unknown": "Nem sikerült ellenőrizni"
+			"unknown": "Még nincs ellenőrizve"
 		},
 		"problems": {
 			"noStart": "Válassz dátumot és kezdést.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Egy részlet véget ér, mielőtt elkezdődne. Javítsd ki az időpontjait."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "A blokkot nem sikerült menteni. Töltsd újra az oldalt, és próbáld újra.",
+			"PROGRAMME_INVALID": "A mentés nem sikerült. Töltsd újra az oldalt, és próbáld újra.",
 			"PROGRAMME_UNAVAILABLE": "Műsora csak privát csatornának lehet.",
 			"PROGRAMME_RUNNING": "A blokk fut. Fejezd be, mielőtt módosítod.",
 			"PROGRAMME_IN_PAST": "A kezdés a múltban van. Válassz későbbi időpontot.",

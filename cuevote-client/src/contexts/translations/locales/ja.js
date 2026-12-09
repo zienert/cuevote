@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "動画名を入力...",
 		"disabledPlaceholder": "リクエスト無効",
+		"opensAt": "リクエストは {time} から",
 		"submit": "送信",
 		"adding": "追加中...",
 		"added": "追加完了",
@@ -336,10 +337,15 @@ export default {
 		"settingsHint": "決まった時刻に再生する動画のリスト",
 		"now": "進行中",
 		"nowUntil": "{time} まで進行中",
-		"next": "次",
+		"until": "{time} まで",
+		"moreVideos": {
+			"other": "ほか {count} 本の動画"
+		},
 		"thenQueue": "その後はキューの再生に戻ります",
 		"upcomingToday": "プログラムは今日 {time} から",
 		"upcomingOn": "プログラムは {date} {time} から",
+		"todayAt": "今日 {time} から",
+		"onDayAt": "{date} {time} から",
 		"ended": "ブロックは終了しました",
 		"planNext": "次のブロックを計画",
 		"edit": "編集",
@@ -385,8 +391,8 @@ export default {
 		"moveDown": "下へ移動",
 		"remove": "削除",
 		"addTitle": "動画を追加",
-		"empty": "まだ動画がありません。ここにリンクを貼り付けてください。ブロックはこの順番で再生します。",
-		"linksPlaceholder": "YouTubeのリンクを1行に1つずつ貼り付け",
+		"empty": "まだ動画がありません。ここにリンクを1行に1つずつ貼り付けてください。ブロックはこの順番で再生します。",
+		"linksPlaceholder": "YouTubeのリンクを貼り付け",
 		"add": "追加",
 		"addCount": {
 			"other": "動画を {count} 本追加"
@@ -404,7 +410,7 @@ export default {
 			"age_restricted": "年齢制限があります",
 			"region_blocked": "お住まいの国ではブロックされています",
 			"live": "終了時刻が決まっていないライブ配信",
-			"unknown": "確認できませんでした"
+			"unknown": "まだ確認していません"
 		},
 		"problems": {
 			"noStart": "日付と開始時刻を選んでください。",
@@ -412,7 +418,7 @@ export default {
 			"badCut": "開始より前に終わる区間があります。その時間を修正してください。"
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "ブロックは保存されませんでした。ページを再読み込みして、もう一度お試しください。",
+			"PROGRAMME_INVALID": "保存できませんでした。ページを再読み込みして、もう一度お試しください。",
 			"PROGRAMME_UNAVAILABLE": "プログラムを設定できるのはプライベートチャンネルだけです。",
 			"PROGRAMME_RUNNING": "ブロックは進行中です。変更する前に終了してください。",
 			"PROGRAMME_IN_PAST": "開始時刻は過ぎています。もっと後の時刻を選んでください。",

@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Kirjoita nimi...",
 		"disabledPlaceholder": "Ehdotukset poistettu",
+		"opensAt": "Ehdotukset klo {time} alkaen",
 		"submit": "Lähetä",
 		"adding": "Lisätään...",
 		"added": "Lisätty",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "Videolista tiettyyn aikaan",
 		"now": "Käynnissä nyt",
 		"nowUntil": "Käynnissä klo {time} asti",
-		"next": "Seuraava",
+		"until": "klo {time} asti",
+		"moreVideos": {
+			"one": "ja {count} muu video",
+			"other": "ja {count} muuta videota"
+		},
 		"thenQueue": "Sitten jono soi taas",
 		"upcomingToday": "Ohjelma tänään klo {time}",
 		"upcomingOn": "Ohjelma {date} klo {time}",
+		"todayAt": "tänään klo {time}",
+		"onDayAt": "{date} klo {time}",
 		"ended": "Osio on päättynyt",
 		"planNext": "Suunnittele seuraava",
 		"edit": "Muokkaa",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Siirrä alas",
 		"remove": "Poista",
 		"addTitle": "Lisää videoita",
-		"empty": "Ei vielä videoita. Liitä linkit tähän. Osio toistaa ne tässä järjestyksessä.",
-		"linksPlaceholder": "Liitä YouTube-linkit, yksi riville",
+		"empty": "Ei vielä videoita. Liitä linkit tähän, yksi riville. Osio toistaa ne tässä järjestyksessä.",
+		"linksPlaceholder": "Liitä YouTube-linkit",
 		"add": "Lisää",
 		"addCount": {
 			"one": "Lisää {count} video",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Ikärajoitettu",
 			"region_blocked": "Estetty maassasi",
 			"live": "Suora lähetys ilman kiinteää loppua",
-			"unknown": "Tarkistus ei onnistunut"
+			"unknown": "Ei vielä tarkistettu"
 		},
 		"problems": {
 			"noStart": "Valitse päivämäärä ja alkamisaika.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Katkelma loppuu ennen kuin se alkaa. Korjaa sen ajat."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Osio ei tallentunut. Lataa sivu uudelleen ja yritä taas.",
+			"PROGRAMME_INVALID": "Tallennus ei onnistunut. Lataa sivu uudelleen ja yritä taas.",
 			"PROGRAMME_UNAVAILABLE": "Vain yksityisillä kanavilla voi olla ohjelma.",
 			"PROGRAMME_RUNNING": "Osio on käynnissä. Lopeta se ennen kuin muutat sitä.",
 			"PROGRAMME_IN_PAST": "Alkamisaika on jo mennyt. Valitse myöhempi aika.",

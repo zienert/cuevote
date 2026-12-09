@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "वीडियो का नाम टाइप करें...",
 		"disabledPlaceholder": "सुझाव अक्षम",
+		"opensAt": "सुझाव {time} से",
 		"submit": "भेजें",
 		"adding": "जोड़ा जा रहा है...",
 		"added": "जोड़ा गया",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "तय समय पर वीडियो की सूची",
 		"now": "अभी चल रहा है",
 		"nowUntil": "अभी {time} तक चल रहा है",
-		"next": "अगला",
+		"until": "{time} तक",
+		"moreVideos": {
+			"one": "और {count} वीडियो",
+			"other": "और {count} वीडियो"
+		},
 		"thenQueue": "इसके बाद कतार फिर से चलेगी",
 		"upcomingToday": "कार्यक्रम आज {time} पर",
 		"upcomingOn": "कार्यक्रम {date} को {time} पर",
+		"todayAt": "आज {time} पर",
+		"onDayAt": "{date} को {time} पर",
 		"ended": "सेगमेंट खत्म हो गया",
 		"planNext": "अगले की योजना बनाएं",
 		"edit": "संपादित करें",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "नीचे ले जाएं",
 		"remove": "निकालें",
 		"addTitle": "वीडियो जोड़ें",
-		"empty": "अभी कोई वीडियो नहीं है। यहाँ लिंक पेस्ट करें। सेगमेंट इन्हें इसी क्रम में चलाएगा।",
-		"linksPlaceholder": "YouTube लिंक पेस्ट करें, हर पंक्ति में एक",
+		"empty": "अभी कोई वीडियो नहीं है। यहाँ लिंक पेस्ट करें, हर पंक्ति में एक। सेगमेंट इन्हें इसी क्रम में चलाएगा।",
+		"linksPlaceholder": "YouTube लिंक पेस्ट करें",
 		"add": "जोड़ें",
 		"addCount": {
 			"one": "{count} वीडियो जोड़ें",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "आयु सीमा लागू है",
 			"region_blocked": "आपके देश में ब्लॉक है",
 			"live": "बिना तय अंत वाली लाइव स्ट्रीम",
-			"unknown": "जाँच नहीं हो सकी"
+			"unknown": "अभी जाँच नहीं हुई"
 		},
 		"problems": {
 			"noStart": "तारीख और शुरुआत का समय चुनें।",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "एक हिस्सा शुरू होने से पहले खत्म होता है। उसका समय ठीक करें।"
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "सेगमेंट सहेजा नहीं गया। पेज रीलोड करें और पुनः प्रयास करें।",
+			"PROGRAMME_INVALID": "सहेजना पूरा नहीं हुआ। पेज रीलोड करें और पुनः प्रयास करें।",
 			"PROGRAMME_UNAVAILABLE": "केवल निजी चैनलों का ही कार्यक्रम हो सकता है।",
 			"PROGRAMME_RUNNING": "सेगमेंट चल रहा है। बदलने से पहले इसे खत्म करें।",
 			"PROGRAMME_IN_PAST": "शुरुआत का समय बीत चुका है। बाद का समय चुनें।",

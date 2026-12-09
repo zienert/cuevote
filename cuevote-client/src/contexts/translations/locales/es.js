@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Escribe un título...",
 		"disabledPlaceholder": "Sugerencias desactivadas",
+		"opensAt": "Sugerencias a partir de las {time}",
 		"submit": "Enviar",
 		"adding": "Añadiendo...",
 		"added": "Añadido",
@@ -340,10 +341,17 @@ export default {
 		"settingsHint": "Una lista de videos a una hora fija",
 		"now": "En curso",
 		"nowUntil": "En curso hasta las {time}",
-		"next": "A continuación",
+		"until": "hasta las {time}",
+		"moreVideos": {
+			"one": "y {count} video más",
+			"many": "y {count} de videos más",
+			"other": "y {count} videos más"
+		},
 		"thenQueue": "Después vuelve a sonar la cola",
 		"upcomingToday": "Programa hoy a las {time}",
 		"upcomingOn": "Programa el {date} a las {time}",
+		"todayAt": "hoy a las {time}",
+		"onDayAt": "el {date} a las {time}",
 		"ended": "El bloque terminó",
 		"planNext": "Planificar el siguiente",
 		"edit": "Editar",
@@ -391,8 +399,8 @@ export default {
 		"moveDown": "Bajar",
 		"remove": "Quitar",
 		"addTitle": "Añadir videos",
-		"empty": "Aún no hay videos. Pega enlaces aquí. El bloque los reproduce en este orden.",
-		"linksPlaceholder": "Pega enlaces de YouTube, uno por línea",
+		"empty": "Aún no hay videos. Pega enlaces aquí, uno por línea. El bloque los reproduce en este orden.",
+		"linksPlaceholder": "Pega enlaces de YouTube",
 		"add": "Añadir",
 		"addCount": {
 			"one": "Añadir {count} video",
@@ -412,7 +420,7 @@ export default {
 			"age_restricted": "Tiene límite de edad",
 			"region_blocked": "Bloqueado en tu país",
 			"live": "Transmisión en vivo sin final fijo",
-			"unknown": "No se pudo comprobar"
+			"unknown": "Aún no comprobado"
 		},
 		"problems": {
 			"noStart": "Elige una fecha y una hora de inicio.",
@@ -420,7 +428,7 @@ export default {
 			"badCut": "Un fragmento termina antes de empezar. Corrige sus tiempos."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "El bloque no se guardó. Recarga la página e inténtalo de nuevo.",
+			"PROGRAMME_INVALID": "No se pudo guardar. Recarga la página e inténtalo de nuevo.",
 			"PROGRAMME_UNAVAILABLE": "Solo los canales privados pueden tener un programa.",
 			"PROGRAMME_RUNNING": "El bloque está en curso. Termínalo antes de cambiarlo.",
 			"PROGRAMME_IN_PAST": "La hora de inicio ya pasó. Elige una hora posterior.",

@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Wpisz tytuł...",
 		"disabledPlaceholder": "Sugestie wyłączone",
+		"opensAt": "Sugestie od {time}",
 		"submit": "Wyślij",
 		"adding": "Dodawanie...",
 		"added": "Dodano",
@@ -342,10 +343,18 @@ export default {
 		"settingsHint": "Lista wideo o ustalonej godzinie",
 		"now": "Teraz w programie",
 		"nowUntil": "Teraz w programie do {time}",
-		"next": "Następne",
+		"until": "do {time}",
+		"moreVideos": {
+			"one": "i jeszcze {count} wideo",
+			"few": "i jeszcze {count} wideo",
+			"many": "i jeszcze {count} wideo",
+			"other": "i jeszcze {count} wideo"
+		},
 		"thenQueue": "Potem znów gra kolejka",
 		"upcomingToday": "Program dziś o {time}",
 		"upcomingOn": "Program {date} o {time}",
+		"todayAt": "dziś o {time}",
+		"onDayAt": "{date} o {time}",
 		"ended": "Blok się skończył",
 		"planNext": "Zaplanuj następny",
 		"edit": "Edytuj",
@@ -394,8 +403,8 @@ export default {
 		"moveDown": "Przenieś niżej",
 		"remove": "Usuń",
 		"addTitle": "Dodaj wideo",
-		"empty": "Jeszcze nie ma wideo. Wklej tu linki. Blok odtwarza je w tej kolejności.",
-		"linksPlaceholder": "Wklej linki do YouTube, po jednym w wierszu",
+		"empty": "Jeszcze nie ma wideo. Wklej tu linki, po jednym w wierszu. Blok odtwarza je w tej kolejności.",
+		"linksPlaceholder": "Wklej linki do YouTube",
 		"add": "Dodaj",
 		"addCount": {
 			"one": "Dodaj {count} wideo",
@@ -416,7 +425,7 @@ export default {
 			"age_restricted": "Ma ograniczenie wiekowe",
 			"region_blocked": "Zablokowane w Twoim kraju",
 			"live": "Transmisja na żywo bez stałego końca",
-			"unknown": "Nie udało się sprawdzić"
+			"unknown": "Jeszcze nie sprawdzono"
 		},
 		"problems": {
 			"noStart": "Wybierz datę i początek.",
@@ -424,7 +433,7 @@ export default {
 			"badCut": "Jeden fragment kończy się, zanim się zacznie. Popraw jego czasy."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blok nie został zapisany. Odśwież stronę i spróbuj ponownie.",
+			"PROGRAMME_INVALID": "Zapisywanie się nie powiodło. Odśwież stronę i spróbuj ponownie.",
 			"PROGRAMME_UNAVAILABLE": "Tylko kanały prywatne mogą mieć program.",
 			"PROGRAMME_RUNNING": "Blok trwa. Zakończ go, zanim go zmienisz.",
 			"PROGRAMME_IN_PAST": "Początek jest w przeszłości. Wybierz późniejszą godzinę.",

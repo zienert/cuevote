@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Zadajte názov...",
 		"disabledPlaceholder": "Návrhy vypnuté",
+		"opensAt": "Návrhy od {time}",
 		"submit": "Odoslať",
 		"adding": "Pridávanie...",
 		"added": "Pridané",
@@ -342,10 +343,18 @@ export default {
 		"settingsHint": "Zoznam videí v určený čas",
 		"now": "Teraz v programe",
 		"nowUntil": "Teraz v programe do {time}",
-		"next": "Ďalšie",
+		"until": "do {time}",
+		"moreVideos": {
+			"one": "a ďalšie {count} video",
+			"few": "a ďalšie {count} videá",
+			"many": "a ďalšieho {count} videa",
+			"other": "a ďalších {count} videí"
+		},
 		"thenQueue": "Potom znova hrá fronta",
 		"upcomingToday": "Program dnes o {time}",
 		"upcomingOn": "Program {date} o {time}",
+		"todayAt": "dnes o {time}",
+		"onDayAt": "{date} o {time}",
 		"ended": "Blok sa skončil",
 		"planNext": "Naplánovať ďalší",
 		"edit": "Upraviť",
@@ -394,8 +403,8 @@ export default {
 		"moveDown": "Posunúť nadol",
 		"remove": "Odobrať",
 		"addTitle": "Pridať videá",
-		"empty": "Zatiaľ žiadne videá. Vložte sem odkazy. Blok ich prehrá v tomto poradí.",
-		"linksPlaceholder": "Vložte odkazy na YouTube, jeden na riadok",
+		"empty": "Zatiaľ žiadne videá. Vložte sem odkazy, jeden na riadok. Blok ich prehrá v tomto poradí.",
+		"linksPlaceholder": "Vložte odkazy na YouTube",
 		"add": "Pridať",
 		"addCount": {
 			"one": "Pridať {count} video",
@@ -416,7 +425,7 @@ export default {
 			"age_restricted": "Má vekové obmedzenie",
 			"region_blocked": "Blokované vo vašej krajine",
 			"live": "Živý prenos bez pevného konca",
-			"unknown": "Nepodarilo sa skontrolovať"
+			"unknown": "Zatiaľ neskontrolované"
 		},
 		"problems": {
 			"noStart": "Zvoľte dátum a začiatok.",
@@ -424,7 +433,7 @@ export default {
 			"badCut": "Jeden úsek končí skôr, ako začne. Opravte jeho časy."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blok sa neuložil. Načítajte stránku znova a skúste to ešte raz.",
+			"PROGRAMME_INVALID": "Uloženie sa nepodarilo. Načítajte stránku znova a skúste to ešte raz.",
 			"PROGRAMME_UNAVAILABLE": "Program môžu mať iba súkromné kanály.",
 			"PROGRAMME_RUNNING": "Blok beží. Skôr než ho zmeníte, ukončite ho.",
 			"PROGRAMME_IN_PAST": "Začiatok je v minulosti. Zvoľte neskorší čas.",

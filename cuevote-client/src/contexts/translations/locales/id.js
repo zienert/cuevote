@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Ketik judul video...",
 		"disabledPlaceholder": "Saran dinonaktifkan",
+		"opensAt": "Saran dibuka pukul {time}",
 		"submit": "Kirim",
 		"adding": "Menambahkan...",
 		"added": "Ditambahkan",
@@ -336,10 +337,15 @@ export default {
 		"settingsHint": "Daftar video pada waktu yang ditentukan",
 		"now": "Sedang berlangsung",
 		"nowUntil": "Sedang berlangsung sampai pukul {time}",
-		"next": "Berikutnya",
+		"until": "sampai pukul {time}",
+		"moreVideos": {
+			"other": "dan {count} video lainnya"
+		},
 		"thenQueue": "Setelah itu antrean diputar lagi",
 		"upcomingToday": "Acara hari ini pukul {time}",
 		"upcomingOn": "Acara pada {date} pukul {time}",
+		"todayAt": "hari ini pukul {time}",
+		"onDayAt": "pada {date} pukul {time}",
 		"ended": "Blok sudah selesai",
 		"planNext": "Rencanakan yang berikutnya",
 		"edit": "Edit",
@@ -385,8 +391,8 @@ export default {
 		"moveDown": "Pindahkan ke bawah",
 		"remove": "Hapus",
 		"addTitle": "Tambahkan video",
-		"empty": "Belum ada video. Tempel link di sini. Blok memutarnya sesuai urutan ini.",
-		"linksPlaceholder": "Tempel link YouTube, satu per baris",
+		"empty": "Belum ada video. Tempel link di sini, satu per baris. Blok memutarnya sesuai urutan ini.",
+		"linksPlaceholder": "Tempel link YouTube",
 		"add": "Tambah",
 		"addCount": {
 			"other": "Tambah {count} video"
@@ -404,7 +410,7 @@ export default {
 			"age_restricted": "Ada batasan usia",
 			"region_blocked": "Diblokir di negara Anda",
 			"live": "Siaran langsung tanpa waktu akhir yang tetap",
-			"unknown": "Tidak dapat diperiksa"
+			"unknown": "Belum diperiksa"
 		},
 		"problems": {
 			"noStart": "Pilih tanggal dan waktu mulai.",
@@ -412,7 +418,7 @@ export default {
 			"badCut": "Ada bagian yang berakhir sebelum dimulai. Perbaiki waktunya."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blok tidak tersimpan. Muat ulang halaman dan coba lagi.",
+			"PROGRAMME_INVALID": "Penyimpanan gagal. Muat ulang halaman dan coba lagi.",
 			"PROGRAMME_UNAVAILABLE": "Hanya kanal pribadi yang bisa memiliki acara.",
 			"PROGRAMME_RUNNING": "Blok sedang berjalan. Akhiri dulu sebelum Anda mengubahnya.",
 			"PROGRAMME_IN_PAST": "Waktu mulai sudah lewat. Pilih waktu yang lebih lambat.",

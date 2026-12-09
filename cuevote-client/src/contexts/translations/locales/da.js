@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Skriv en titel...",
 		"disabledPlaceholder": "Forslag deaktiveret",
+		"opensAt": "Forslag fra kl. {time}",
 		"submit": "Indsend",
 		"adding": "Tilføjer...",
 		"added": "Tilføjet",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "En liste med videoer på et fast tidspunkt",
 		"now": "Kører nu",
 		"nowUntil": "Kører til kl. {time}",
-		"next": "Næste",
+		"until": "til kl. {time}",
+		"moreVideos": {
+			"one": "og {count} video mere",
+			"other": "og {count} videoer mere"
+		},
 		"thenQueue": "Derefter spiller køen igen",
 		"upcomingToday": "Program i dag kl. {time}",
 		"upcomingOn": "Program {date} kl. {time}",
+		"todayAt": "i dag kl. {time}",
+		"onDayAt": "{date} kl. {time}",
 		"ended": "Blokken er slut",
 		"planNext": "Planlæg den næste",
 		"edit": "Rediger",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Flyt ned",
 		"remove": "Fjern",
 		"addTitle": "Tilføj videoer",
-		"empty": "Ingen videoer endnu. Indsæt links her. Blokken afspiller dem i denne rækkefølge.",
-		"linksPlaceholder": "Indsæt YouTube-links, ét pr. linje",
+		"empty": "Ingen videoer endnu. Indsæt links her, ét pr. linje. Blokken afspiller dem i denne rækkefølge.",
+		"linksPlaceholder": "Indsæt YouTube-links",
 		"add": "Tilføj",
 		"addCount": {
 			"one": "Tilføj {count} video",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Har en aldersgrænse",
 			"region_blocked": "Blokeret i dit land",
 			"live": "Livestream uden fast slutning",
-			"unknown": "Kunne ikke tjekkes"
+			"unknown": "Ikke tjekket endnu"
 		},
 		"problems": {
 			"noStart": "Vælg en dato og en starttid.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Et udsnit slutter, før det begynder. Ret dets tider."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blokken blev ikke gemt. Genindlæs siden, og prøv igen.",
+			"PROGRAMME_INVALID": "Det lykkedes ikke at gemme. Genindlæs siden, og prøv igen.",
 			"PROGRAMME_UNAVAILABLE": "Kun private kanaler kan have et program.",
 			"PROGRAMME_RUNNING": "Blokken kører. Afslut den, før du ændrer den.",
 			"PROGRAMME_IN_PAST": "Starttiden er allerede passeret. Vælg et senere tidspunkt.",

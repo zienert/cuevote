@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Nhập tên bài hát...",
 		"disabledPlaceholder": "Đề xuất bị tắt",
+		"opensAt": "Đề xuất từ {time}",
 		"submit": "Gửi",
 		"adding": "Đang thêm...",
 		"added": "Đã thêm",
@@ -336,10 +337,15 @@ export default {
 		"settingsHint": "Danh sách video vào giờ đã định",
 		"now": "Đang diễn ra",
 		"nowUntil": "Đang diễn ra đến {time}",
-		"next": "Tiếp theo",
+		"until": "đến {time}",
+		"moreVideos": {
+			"other": "và {count} video khác"
+		},
 		"thenQueue": "Sau đó hàng đợi phát tiếp",
 		"upcomingToday": "Chương trình hôm nay lúc {time}",
 		"upcomingOn": "Chương trình vào {date} lúc {time}",
+		"todayAt": "hôm nay lúc {time}",
+		"onDayAt": "vào {date} lúc {time}",
 		"ended": "Phần này đã kết thúc",
 		"planNext": "Lên kế hoạch cho phần tiếp theo",
 		"edit": "Chỉnh sửa",
@@ -385,8 +391,8 @@ export default {
 		"moveDown": "Chuyển xuống",
 		"remove": "Gỡ bỏ",
 		"addTitle": "Thêm video",
-		"empty": "Chưa có video. Hãy dán link vào đây. Phần này sẽ phát chúng theo thứ tự này.",
-		"linksPlaceholder": "Dán link YouTube, mỗi dòng một link",
+		"empty": "Chưa có video. Hãy dán link vào đây, mỗi dòng một link. Phần này sẽ phát chúng theo thứ tự này.",
+		"linksPlaceholder": "Dán link YouTube",
 		"add": "Thêm",
 		"addCount": {
 			"other": "Thêm {count} video"
@@ -404,7 +410,7 @@ export default {
 			"age_restricted": "Có giới hạn độ tuổi",
 			"region_blocked": "Bị chặn ở quốc gia của bạn",
 			"live": "Phát trực tiếp không có điểm kết thúc cố định",
-			"unknown": "Không kiểm tra được"
+			"unknown": "Chưa được kiểm tra"
 		},
 		"problems": {
 			"noStart": "Hãy chọn ngày và giờ bắt đầu.",
@@ -412,7 +418,7 @@ export default {
 			"badCut": "Một đoạn kết thúc trước khi bắt đầu. Hãy sửa thời gian của đoạn đó."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Chưa lưu được phần này. Vui lòng tải lại trang và thử lại.",
+			"PROGRAMME_INVALID": "Lưu không thành công. Vui lòng tải lại trang và thử lại.",
 			"PROGRAMME_UNAVAILABLE": "Chỉ kênh riêng tư mới có thể có chương trình.",
 			"PROGRAMME_RUNNING": "Phần này đang diễn ra. Hãy kết thúc nó trước khi thay đổi.",
 			"PROGRAMME_IN_PAST": "Giờ bắt đầu đã qua. Hãy chọn thời gian muộn hơn.",

@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "输入動画名...",
 		"disabledPlaceholder": "点動画已禁用",
+		"opensAt": "{time} 起可点视频",
 		"submit": "提交",
 		"adding": "添加中...",
 		"added": "已添加",
@@ -336,10 +337,15 @@ export default {
 		"settingsHint": "在设定时间播放的视频列表",
 		"now": "进行中",
 		"nowUntil": "进行中，{time} 结束",
-		"next": "接下来",
+		"until": "{time} 结束",
+		"moreVideos": {
+			"other": "以及另外 {count} 个视频"
+		},
 		"thenQueue": "之后队列恢复播放",
 		"upcomingToday": "节目单：今天 {time} 开始",
 		"upcomingOn": "节目单：{date} {time} 开始",
+		"todayAt": "今天 {time} 开始",
+		"onDayAt": "{date} {time} 开始",
 		"ended": "时段已结束",
 		"planNext": "安排下一个时段",
 		"edit": "编辑",
@@ -385,8 +391,8 @@ export default {
 		"moveDown": "下移",
 		"remove": "移除",
 		"addTitle": "添加视频",
-		"empty": "还没有视频。请在这里粘贴链接。时段会按此顺序播放。",
-		"linksPlaceholder": "粘贴 YouTube 链接，每行一个",
+		"empty": "还没有视频。请在这里粘贴链接，每行一个。时段会按此顺序播放。",
+		"linksPlaceholder": "粘贴 YouTube 链接",
 		"add": "添加",
 		"addCount": {
 			"other": "添加 {count} 个视频"
@@ -404,7 +410,7 @@ export default {
 			"age_restricted": "有年龄限制",
 			"region_blocked": "在你所在的国家/地区被封锁",
 			"live": "没有固定结束时间的直播",
-			"unknown": "无法检查"
+			"unknown": "尚未检查"
 		},
 		"problems": {
 			"noStart": "请选择日期和开始时间。",
@@ -412,7 +418,7 @@ export default {
 			"badCut": "有一个片段在开始前就结束了。请修正它的时间。"
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "时段未保存。请刷新页面后重试。",
+			"PROGRAMME_INVALID": "保存未成功。请刷新页面后重试。",
 			"PROGRAMME_UNAVAILABLE": "只有私密频道才能设置节目单。",
 			"PROGRAMME_RUNNING": "时段正在进行。请先结束它，再进行修改。",
 			"PROGRAMME_IN_PAST": "开始时间已经过去。请选择更晚的时间。",

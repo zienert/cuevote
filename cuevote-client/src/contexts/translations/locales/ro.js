@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Scrie un titlu...",
 		"disabledPlaceholder": "Sugestii dezactivate",
+		"opensAt": "Sugestii de la {time}",
 		"submit": "Trimite",
 		"adding": "Se adaugă...",
 		"added": "Adăugat",
@@ -340,10 +341,17 @@ export default {
 		"settingsHint": "O listă de videoclipuri la o oră stabilită",
 		"now": "Acum în program",
 		"nowUntil": "Acum în program, până la {time}",
-		"next": "Urmează",
+		"until": "până la {time}",
+		"moreVideos": {
+			"one": "și încă {count} videoclip",
+			"few": "și încă {count} videoclipuri",
+			"other": "și încă {count} de videoclipuri"
+		},
 		"thenQueue": "Apoi se redă din nou coada",
 		"upcomingToday": "Program azi la {time}",
 		"upcomingOn": "Program {date}, la {time}",
+		"todayAt": "azi la {time}",
+		"onDayAt": "{date}, la {time}",
 		"ended": "Blocul s-a încheiat",
 		"planNext": "Planifică următorul",
 		"edit": "Editează",
@@ -391,8 +399,8 @@ export default {
 		"moveDown": "Mută în jos",
 		"remove": "Elimină",
 		"addTitle": "Adaugă videoclipuri",
-		"empty": "Niciun videoclip încă. Lipește linkuri aici. Blocul le redă în această ordine.",
-		"linksPlaceholder": "Lipește linkuri YouTube, câte unul pe rând",
+		"empty": "Niciun videoclip încă. Lipește linkuri aici, câte unul pe rând. Blocul le redă în această ordine.",
+		"linksPlaceholder": "Lipește linkuri YouTube",
 		"add": "Adaugă",
 		"addCount": {
 			"one": "Adaugă {count} videoclip",
@@ -412,7 +420,7 @@ export default {
 			"age_restricted": "Are restricție de vârstă",
 			"region_blocked": "Blocat în țara ta",
 			"live": "Transmisiune live fără sfârșit fix",
-			"unknown": "Nu a putut fi verificat"
+			"unknown": "Încă neverificat"
 		},
 		"problems": {
 			"noStart": "Alege data și începutul.",
@@ -420,7 +428,7 @@ export default {
 			"badCut": "Un fragment se termină înainte să înceapă. Corectează-i timpii."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blocul nu a fost salvat. Reîncarcă pagina și încearcă din nou.",
+			"PROGRAMME_INVALID": "Salvarea nu a reușit. Reîncarcă pagina și încearcă din nou.",
 			"PROGRAMME_UNAVAILABLE": "Doar canalele private pot avea un program.",
 			"PROGRAMME_RUNNING": "Blocul rulează. Încheie-l înainte să-l modifici.",
 			"PROGRAMME_IN_PAST": "Începutul este în trecut. Alege o oră mai târzie.",

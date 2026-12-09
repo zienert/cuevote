@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Typ een titel...",
 		"disabledPlaceholder": "Suggesties uitgeschakeld",
+		"opensAt": "Suggesties vanaf {time}",
 		"submit": "Dien in",
 		"adding": "Toevoegen...",
 		"added": "Toegevoegd",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "Een lijst met video's op een vast tijdstip",
 		"now": "Loopt nu",
 		"nowUntil": "Loopt nu tot {time}",
-		"next": "Volgende",
+		"until": "tot {time}",
+		"moreVideos": {
+			"one": "en nog {count} video",
+			"other": "en nog {count} video's"
+		},
 		"thenQueue": "Daarna speelt de wachtrij weer",
 		"upcomingToday": "Programma vandaag om {time}",
 		"upcomingOn": "Programma op {date} om {time}",
+		"todayAt": "vandaag om {time}",
+		"onDayAt": "op {date} om {time}",
 		"ended": "Het blok is voorbij",
 		"planNext": "Volgende plannen",
 		"edit": "Bewerken",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Omlaag",
 		"remove": "Verwijderen",
 		"addTitle": "Video's toevoegen",
-		"empty": "Nog geen video's. Plak hier links. Het blok speelt ze in deze volgorde.",
-		"linksPlaceholder": "Plak YouTube-links, één per regel",
+		"empty": "Nog geen video's. Plak hier links, één per regel. Het blok speelt ze in deze volgorde.",
+		"linksPlaceholder": "Plak YouTube-links",
 		"add": "Toevoegen",
 		"addCount": {
 			"one": "{count} video toevoegen",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Heeft een leeftijdsgrens",
 			"region_blocked": "Geblokkeerd in jouw land",
 			"live": "Livestream zonder vast einde",
-			"unknown": "Kon niet worden gecontroleerd"
+			"unknown": "Nog niet gecontroleerd"
 		},
 		"problems": {
 			"noStart": "Kies een datum en een begintijd.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Een fragment eindigt voordat het begint. Corrigeer de tijden."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Het blok is niet opgeslagen. Herlaad de pagina en probeer het opnieuw.",
+			"PROGRAMME_INVALID": "Het opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw.",
 			"PROGRAMME_UNAVAILABLE": "Alleen privékanalen kunnen een programma hebben.",
 			"PROGRAMME_RUNNING": "Het blok loopt. Beëindig het voordat je het wijzigt.",
 			"PROGRAMME_IN_PAST": "De begintijd ligt in het verleden. Kies een later tijdstip.",

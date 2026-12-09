@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "הקלד כותרת...",
 		"disabledPlaceholder": "הצעות מושבתות",
+		"opensAt": "הצעות מהשעה {time}",
 		"submit": "שלח",
 		"adding": "מוסיף...",
 		"added": "נוסף",
@@ -340,10 +341,17 @@ export default {
 		"settingsHint": "רשימת סרטונים בשעה קבועה",
 		"now": "מתנגן עכשיו",
 		"nowUntil": "מתנגן עכשיו עד {time}",
-		"next": "הבא",
+		"until": "עד {time}",
+		"moreVideos": {
+			"one": "ועוד {count} סרטון",
+			"two": "ועוד {count} סרטונים",
+			"other": "ועוד {count} סרטונים"
+		},
 		"thenQueue": "אחר כך התור מתנגן שוב",
 		"upcomingToday": "התוכנית היום בשעה {time}",
 		"upcomingOn": "התוכנית ב{date} בשעה {time}",
+		"todayAt": "היום בשעה {time}",
+		"onDayAt": "ב{date} בשעה {time}",
 		"ended": "הבלוק הסתיים",
 		"planNext": "תכנון הבלוק הבא",
 		"edit": "עריכה",
@@ -391,8 +399,8 @@ export default {
 		"moveDown": "הזזה למטה",
 		"remove": "הסרה",
 		"addTitle": "הוספת סרטונים",
-		"empty": "אין עדיין סרטונים. יש להדביק כאן קישורים. הבלוק ינגן אותם בסדר הזה.",
-		"linksPlaceholder": "יש להדביק קישורי YouTube, אחד בכל שורה",
+		"empty": "אין עדיין סרטונים. יש להדביק כאן קישורים, אחד בכל שורה. הבלוק ינגן אותם בסדר הזה.",
+		"linksPlaceholder": "יש להדביק קישורי YouTube",
 		"add": "הוספה",
 		"addCount": {
 			"one": "הוספת {count} סרטון",
@@ -412,7 +420,7 @@ export default {
 			"age_restricted": "יש הגבלת גיל",
 			"region_blocked": "חסום במדינתך",
 			"live": "שידור חי בלי סוף קבוע",
-			"unknown": "לא ניתן היה לבדוק"
+			"unknown": "עדיין לא נבדק"
 		},
 		"problems": {
 			"noStart": "יש לבחור תאריך ושעת התחלה.",
@@ -420,7 +428,7 @@ export default {
 			"badCut": "אחד הקטעים מסתיים לפני שהוא מתחיל. יש לתקן את הזמנים שלו."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "הבלוק לא נשמר. יש לרענן את הדף ולנסות שוב.",
+			"PROGRAMME_INVALID": "השמירה לא הצליחה. יש לרענן את הדף ולנסות שוב.",
 			"PROGRAMME_UNAVAILABLE": "רק לערוצים פרטיים יכולה להיות תוכנית.",
 			"PROGRAMME_RUNNING": "הבלוק מתנגן. יש לסיים אותו לפני שמשנים אותו.",
 			"PROGRAMME_IN_PAST": "ההתחלה כבר עברה. יש לבחור שעה מאוחרת יותר.",

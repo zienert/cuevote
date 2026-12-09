@@ -340,7 +340,6 @@ export default {
 		"now": "Jetzt im Programm",
 		"nowUntil": "Jetzt im Programm bis {time}",
 		"until": "bis {time}",
-		"next": "Danach",
 		"moreVideos": {
 			"one": "und {count} weiteres Video",
 			"other": "und {count} weitere Videos"

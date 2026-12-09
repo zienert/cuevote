@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Mag-type ng pamagat...",
 		"disabledPlaceholder": "Naka-disable ang mga mungkahi",
+		"opensAt": "Bukas ang mga mungkahi nang {time}",
 		"submit": "Ipadala",
 		"adding": "Nagdadagdag...",
 		"added": "Naidagdag",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "Listahan ng mga video sa takdang oras",
 		"now": "Nagaganap ngayon",
 		"nowUntil": "Nagaganap ngayon hanggang {time}",
-		"next": "Susunod",
+		"until": "hanggang {time}",
+		"moreVideos": {
+			"one": "at {count} pang video",
+			"other": "at {count} pang video"
+		},
 		"thenQueue": "Pagkatapos, tutugtog muli ang pila",
 		"upcomingToday": "Programa ngayong araw nang {time}",
 		"upcomingOn": "Programa sa {date} nang {time}",
+		"todayAt": "ngayong araw nang {time}",
+		"onDayAt": "sa {date} nang {time}",
 		"ended": "Tapos na ang block",
 		"planNext": "Planuhin ang susunod",
 		"edit": "I-edit",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Ilipat pababa",
 		"remove": "Alisin",
 		"addTitle": "Magdagdag ng mga video",
-		"empty": "Wala pang video. Mag-paste ng mga link dito. Ipe-play ng block ang mga ito ayon sa pagkakasunod-sunod na ito.",
-		"linksPlaceholder": "Mag-paste ng mga YouTube link, isa bawat linya",
+		"empty": "Wala pang video. Mag-paste ng mga link dito, isa bawat linya. Ipe-play ng block ang mga ito ayon sa pagkakasunod-sunod na ito.",
+		"linksPlaceholder": "Mag-paste ng mga YouTube link",
 		"add": "Idagdag",
 		"addCount": {
 			"one": "Idagdag ang {count} video",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "May limitasyon sa edad",
 			"region_blocked": "Naka-block sa iyong bansa",
 			"live": "Live stream na walang takdang katapusan",
-			"unknown": "Hindi masuri"
+			"unknown": "Hindi pa nasusuri"
 		},
 		"problems": {
 			"noStart": "Pumili ng petsa at oras ng simula.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "May bahaging natatapos bago ito magsimula. Itama ang mga oras nito."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Hindi na-save ang block. I-reload ang pahina at subukang muli.",
+			"PROGRAMME_INVALID": "Hindi natuloy ang pag-save. I-reload ang pahina at subukang muli.",
 			"PROGRAMME_UNAVAILABLE": "Mga pribadong channel lang ang puwedeng magkaroon ng programa.",
 			"PROGRAMME_RUNNING": "Tumatakbo ang block. Tapusin muna ito bago mo baguhin.",
 			"PROGRAMME_IN_PAST": "Lumipas na ang simula. Pumili ng mas huling oras.",

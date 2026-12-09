@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Skriv en titel...",
 		"disabledPlaceholder": "Förslag inaktiverade",
+		"opensAt": "Förslag från kl. {time}",
 		"submit": "Skicka",
 		"adding": "Lägger till...",
 		"added": "Tillagd",
@@ -338,10 +339,16 @@ export default {
 		"settingsHint": "En lista med videor vid en bestämd tid",
 		"now": "Pågår nu",
 		"nowUntil": "Pågår till kl. {time}",
-		"next": "Nästa",
+		"until": "till kl. {time}",
+		"moreVideos": {
+			"one": "och {count} video till",
+			"other": "och {count} videor till"
+		},
 		"thenQueue": "Sedan spelar kön igen",
 		"upcomingToday": "Program i dag kl. {time}",
 		"upcomingOn": "Program {date} kl. {time}",
+		"todayAt": "i dag kl. {time}",
+		"onDayAt": "{date} kl. {time}",
 		"ended": "Blocket är slut",
 		"planNext": "Planera nästa",
 		"edit": "Redigera",
@@ -388,8 +395,8 @@ export default {
 		"moveDown": "Flytta ned",
 		"remove": "Ta bort",
 		"addTitle": "Lägg till videor",
-		"empty": "Inga videor än. Klistra in länkar här. Blocket spelar upp dem i den här ordningen.",
-		"linksPlaceholder": "Klistra in YouTube-länkar, en per rad",
+		"empty": "Inga videor än. Klistra in länkar här, en per rad. Blocket spelar upp dem i den här ordningen.",
+		"linksPlaceholder": "Klistra in YouTube-länkar",
 		"add": "Lägg till",
 		"addCount": {
 			"one": "Lägg till {count} video",
@@ -408,7 +415,7 @@ export default {
 			"age_restricted": "Har en åldersgräns",
 			"region_blocked": "Blockerad i ditt land",
 			"live": "Livesändning utan fast slut",
-			"unknown": "Kunde inte kontrolleras"
+			"unknown": "Inte kontrollerad än"
 		},
 		"problems": {
 			"noStart": "Välj ett datum och en starttid.",
@@ -416,7 +423,7 @@ export default {
 			"badCut": "Ett klipp slutar innan det börjar. Rätta dess tider."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Blocket sparades inte. Ladda om sidan och försök igen.",
+			"PROGRAMME_INVALID": "Det gick inte att spara. Ladda om sidan och försök igen.",
 			"PROGRAMME_UNAVAILABLE": "Bara privata kanaler kan ha ett program.",
 			"PROGRAMME_RUNNING": "Blocket pågår. Avsluta det innan du ändrar det.",
 			"PROGRAMME_IN_PAST": "Starttiden har redan passerat. Välj en senare tid.",

@@ -164,6 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Tapez un titre...",
 		"disabledPlaceholder": "Suggestions désactivées",
+		"opensAt": "Suggestions à partir de {time}",
 		"submit": "Envoyer",
 		"adding": "Ajout...",
 		"added": "Ajouté",
@@ -340,10 +341,17 @@ export default {
 		"settingsHint": "Une liste de vidéos à une heure fixe",
 		"now": "En cours",
 		"nowUntil": "En cours jusqu'à {time}",
-		"next": "À suivre",
+		"until": "jusqu'à {time}",
+		"moreVideos": {
+			"one": "et {count} autre vidéo",
+			"many": "et {count} autres vidéos",
+			"other": "et {count} autres vidéos"
+		},
 		"thenQueue": "Ensuite, la file d'attente reprend",
 		"upcomingToday": "Programme aujourd'hui à {time}",
 		"upcomingOn": "Programme le {date} à {time}",
+		"todayAt": "aujourd'hui à {time}",
+		"onDayAt": "le {date} à {time}",
 		"ended": "Le bloc est terminé",
 		"planNext": "Planifier le suivant",
 		"edit": "Modifier",
@@ -391,8 +399,8 @@ export default {
 		"moveDown": "Descendre",
 		"remove": "Retirer",
 		"addTitle": "Ajouter des vidéos",
-		"empty": "Aucune vidéo pour l'instant. Collez des liens ici. Le bloc les lit dans cet ordre.",
-		"linksPlaceholder": "Collez des liens YouTube, un par ligne",
+		"empty": "Aucune vidéo pour l'instant. Collez des liens ici, un par ligne. Le bloc les lit dans cet ordre.",
+		"linksPlaceholder": "Collez des liens YouTube",
 		"add": "Ajouter",
 		"addCount": {
 			"one": "Ajouter {count} vidéo",
@@ -412,7 +420,7 @@ export default {
 			"age_restricted": "Soumise à une limite d'âge",
 			"region_blocked": "Bloquée dans votre pays",
 			"live": "Direct sans fin fixe",
-			"unknown": "N'a pas pu être vérifiée"
+			"unknown": "Pas encore vérifiée"
 		},
 		"problems": {
 			"noStart": "Choisissez une date et une heure de début.",
@@ -420,7 +428,7 @@ export default {
 			"badCut": "Un extrait se termine avant de commencer. Corrigez ses temps."
 		},
 		"errors": {
-			"PROGRAMME_INVALID": "Le bloc n'a pas été enregistré. Rechargez la page et réessayez.",
+			"PROGRAMME_INVALID": "L'enregistrement n'a pas abouti. Rechargez la page et réessayez.",
 			"PROGRAMME_UNAVAILABLE": "Seules les chaînes privées peuvent avoir un programme.",
 			"PROGRAMME_RUNNING": "Le bloc est en cours. Terminez-le avant de le modifier.",
 			"PROGRAMME_IN_PAST": "L'heure de début est passée. Choisissez une heure plus tardive.",
