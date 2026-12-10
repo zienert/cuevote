@@ -962,6 +962,33 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('starts on time while a check that only renews answers is on its way', async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ['Date'], now: T0 - 40 * MIN });
+    youtube.freshstart1 = { seconds: 240, title: 'On time' };
+    const room = makeRoom();
+    const working = globalThis.fetch;
+    let release = null;
+    try {
+      await save(room, owner(), plan([item('freshstart1')]));
+      // YouTube is slow from now on.
+      globalThis.fetch = (url, options) => new Promise(resolve => { release = () => resolve(working(url, options)); });
+      mock.timers.tick(30 * MIN + 1000); // ten minutes before the start the answer is over half an hour old
+      room.tick();
+      await settle();
+      assert.equal(room.programmeChecking, true, 'the renewal waits for YouTube');
+      mock.timers.tick(10 * MIN); // the start passes meanwhile
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true, 'the block starts on time');
+      assert.equal(room.state.currentTrack.videoId, 'freshstart1');
+    } finally {
+      globalThis.fetch = working;
+      if (release) release();
+      for (let i = 0; i < 5; i++) await settle();
+      room.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();

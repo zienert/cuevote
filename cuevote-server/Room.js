@@ -1600,10 +1600,14 @@ class Room {
             if (playingEntry) this.endProgrammePlayback();
             return false;
         }
-        // Until YouTube has answered, nothing says how long the entries run.
-        if (!programme.lengths && (!this.programmeChecked || this.programmeChecking)) return playingEntry;
-
         const now = Date.now();
+        // Until YouTube has answered, nothing says how long the entries run.
+        // From the start on, a check on its way holds the block only while it
+        // can bring an answer that is missing; one that renews answers does
+        // not delay it.
+        if (!programme.lengths && (!this.programmeChecked
+            || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered())))) return playingEntry;
+
         // From the start on the lengths are fixed (schedule()), also when no
         // entry has one: a block that could not be checked by then stays
         // over, and a check after a restart does not start it halfway through.
