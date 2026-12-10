@@ -243,23 +243,18 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	}, []);
 	useEffect(() => () => editor.flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// Where the last change stands: on its way (until the server shows the
-	// block it made of it, which has a new id), saved, or refused.
-	const programmeId = programme?.id ?? null;
+	// Where the last change stands: on its way (until the server's programme
+	// is the plan this editor sent, editor.confirmed), saved, or refused.
 	const [changedAt, setChangedAt] = useState(0);
-	const [sent, setSent] = useState(null); // { before }: the block's id before the change that went out
-	const changing = useRef(null); // { before } while a change waits to go out
+	const changing = useRef(false); // a change waits to go out
 	useEffect(() => {
-		if (editor.pending) {
-			if (!changing.current) {
-				changing.current = { before: programmeId };
-				setChangedAt(Date.now());
-			}
-		} else if (changing.current) {
-			if (!editor.problem) setSent(changing.current);
-			changing.current = null;
+		if (!editor.pending) {
+			changing.current = false;
+		} else if (!changing.current) {
+			changing.current = true;
+			setChangedAt(Date.now());
 		}
-	}, [editor.pending, editor.problem, programmeId]);
+	}, [editor.pending]);
 
 	// A refusal of a save from this visit, until the host changes something
 	// again. The room forgets an error after five seconds; kept only that
@@ -273,8 +268,8 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	let saveState;
 	if (running) saveState = undefined;
 	else if (refused || (editor.problem && changedAt > 0)) saveState = 'notSaved';
-	else if (editor.pending || (sent && sent.before === programmeId)) saveState = 'saving';
-	else if (sent) saveState = 'saved';
+	else if (editor.pending || (editor.sentKey && !editor.confirmed)) saveState = 'saving';
+	else if (editor.sentKey) saveState = 'saved';
 
 	const clock = (ms) => programmeClock(ms, language);
 
