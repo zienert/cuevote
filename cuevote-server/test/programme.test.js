@@ -618,4 +618,47 @@ describe('Room with a programme', () => {
     assert.equal(open.state.queue.length, 0);
     open.destroy();
   });
+
+  it('keeps what YouTube said when a later check gets no answer', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('nnnnnnnnnnn')], { startsAt: T0 + 2 * 60 * MIN }));
+    assert.equal(room.programmeChecks.get('nnnnnnnnnnn').status, 'not_embeddable');
+    // The videos cache knows the video anyway, for example from an older answer.
+    db.upsertVideo({ id: 'nnnnnnnnnnn', title: 'Cached', artist: 'Cached', thumbnail: null, duration: 200, category_id: '10', language: null });
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({}) }; };
+    mock.timers.tick(31 * MIN);
+    await room.refreshProgrammeChecks({ fresh: true });
+    assert.equal(apiCalls.length, 2, 'asked again');
+    assert.equal(room.programmeChecks.get('nnnnnnnnnnn').status, 'not_embeddable', 'the cache does not overrule YouTube');
+    assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'not_embeddable']);
+    room.destroy();
+  });
+
+  it('keeps answers only for the videos in the list', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    await save(room, owner(), plan([item('ccccccccccc')]));
+    assert.deepEqual([...room.programmeChecks.keys()], ['ccccccccccc']);
+    room.destroy();
+  });
+
+  it('drops answers for the country the host planned in before', async () => {
+    const room = makeRoom();
+    const working = globalThis.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    let first = true;
+    globalThis.fetch = async (url, options) => {
+      if (first) { first = false; await held; }
+      return working(url, options);
+    };
+    const host = (country) => mockWs({ id: 'owner-1', name: 'Owner' }, country);
+    await room.handleMessage(host('nl'), { type: 'PROGRAMME_SAVE', payload: plan([item('rrrrrrrrrrr')]) });
+    await room.handleMessage(host('de'), { type: 'PROGRAMME_SAVE', payload: plan([item('rrrrrrrrrrr')]) });
+    release();
+    for (let i = 0; i < 10; i++) await settle();
+    assert.equal(room.programme.region, 'de');
+    assert.equal(room.programmeChecks.get('rrrrrrrrrrr').status, 'ok', 'blocked in NL, not in DE');
+    room.destroy();
+  });
 });

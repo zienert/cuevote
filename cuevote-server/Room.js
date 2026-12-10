@@ -1410,8 +1410,7 @@ class Room {
             if (fresh) this.publishProgramme();
             try {
                 const answers = await this.fetchProgrammeChecks(ids, programme.region);
-                const checkedAt = Date.now();
-                for (const [id, check] of answers) this.programmeChecks.set(id, { ...check, checkedAt });
+                this.keepProgrammeChecks(answers, programme.region);
             } finally {
                 this.programmeChecking = false;
             }
@@ -1433,6 +1432,24 @@ class Room {
             });
         }
         this.publishProgramme();
+    }
+
+    // Keeps the answers that still fit the programme: only for videos in its
+    // list (so the map never grows past the list), only for the country the
+    // host plans in now, and never an answer from the videos cache over one
+    // from YouTube.
+    keepProgrammeChecks(answers, region) {
+        const programme = this.programme;
+        if (!programme || programme.region !== region) return;
+        const fromYouTube = check => !check.unverified && check.status !== 'unknown';
+        const wanted = new Set(programme.items.map(item => item.videoId));
+        const checkedAt = Date.now();
+        for (const [id, check] of answers) {
+            if (!wanted.has(id)) continue;
+            const known = this.programmeChecks.get(id);
+            if (!fromYouTube(check) && known && fromYouTube(known)) continue;
+            this.programmeChecks.set(id, { ...check, checkedAt });
+        }
     }
 
     async fetchProgrammeChecks(ids, region) {
@@ -1654,6 +1671,11 @@ class Room {
             endedAt: null,
             region,
         };
+        // Answers only for this list: the map never grows past it.
+        const wanted = new Set(this.programme.items.map(item => item.videoId));
+        for (const id of [...this.programmeChecks.keys()]) {
+            if (!wanted.has(id)) this.programmeChecks.delete(id);
+        }
         this.persistProgramme();
         this.programmeChecked = this.programme.items.every(item => this.programmeChecks.has(item.videoId));
         this.publishProgramme();
