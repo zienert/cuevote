@@ -2561,6 +2561,14 @@ class Room {
             logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
             this.consecutiveIPErrors = 0;
             this.handleNextTrack();
+        } else if (this.isProgrammePlaying() && (reason === 'check_failed' || reason === 'no_api_key') && this.consecutiveIPErrors === 0) {
+            // A block entry YouTube cannot be asked about ends instead of
+            // pausing the room: most likely it played unchecked for the same
+            // reason (cachedProgrammeCheck). A second failure before the owner
+            // plays again pauses as below; then the network is the likelier cause.
+            logger.info(`[PlaybackError] Programme entry ${videoId} failed, and YouTube could not be asked (${reason}). Skipping it.`);
+            this.consecutiveIPErrors += 1;
+            this.handleNextTrack();
         } else {
             logger.info(`[PlaybackError] Video ${videoId} likely IP-blocked (${reason}). Consecutive: ${this.consecutiveIPErrors + 1}`);
             this.ipBlockedVideos.set(videoId, {

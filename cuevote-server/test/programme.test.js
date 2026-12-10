@@ -846,6 +846,36 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('skips an entry that fails while YouTube cannot be asked, and pauses at a second failure', async () => {
+    db.upsertVideo({ id: 'vvvvvvvvvvv', title: 'Cached one', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    db.upsertVideo({ id: 'wwwwwwwwwww', title: 'Cached two', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('vvvvvvvvvvv'), item('wwwwwwwwwww')]));
+      mock.timers.tick(30 * MIN + 5 * 1000);
+      room.tick();
+      assert.equal(room.state.currentTrack.videoId, 'vvvvvvvvvvv', 'plays unchecked');
+
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'vvvvvvvvvvv', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.currentTrack.videoId, 'wwwwwwwwwww', 'the next entry plays');
+      assert.equal(room.state.isPlaying, true);
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'));
+
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'wwwwwwwwwww', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.isPlaying, false, 'a second failure pauses');
+      assert.ok(host._messages.some(m => m.type === 'NETWORK_THROTTLE'));
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();
