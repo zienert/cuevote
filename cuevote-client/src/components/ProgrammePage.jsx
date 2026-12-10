@@ -22,6 +22,7 @@ const FIELD = 'h-11 min-w-0 rounded-xl border border-line bg-card px-3 text-base
 // page is about right now: the orange outline, the icon as an orange line,
 // the title in orange. Everything else is a quiet line with its icon.
 function Notice({ icon, title, lit = false, tone = 'quiet', role, actions, children }) {
+	const { language } = Language.useLanguage();
 	const Icon = icon;
 	return (
 		<div
@@ -39,7 +40,7 @@ function Notice({ icon, title, lit = false, tone = 'quiet', role, actions, child
 				/>
 				<div className="min-w-0 flex-1">
 					{title && <h2 className="text-[15px] font-semibold leading-5 text-accent">{title}</h2>}
-					<p className={`text-balance text-sm leading-relaxed ${title ? 'mt-1 text-ink-2' : 'text-ink'}`}>{children}</p>
+					<p dir={textDirection(language)} className={`text-balance text-sm leading-relaxed ${title ? 'mt-1 text-ink-2' : 'text-ink'}`}>{children}</p>
 					{actions && <div className="mt-3">{actions}</div>}
 				</div>
 			</div>
@@ -60,10 +61,10 @@ Notice.propTypes = {
 // A question before something that cannot be taken back, in place of the
 // button that asked it: the way out first, the deed in red.
 function Confirm({ question, confirmLabel, onConfirm, onCancel }) {
-	const { t } = Language.useLanguage();
+	const { t, language } = Language.useLanguage();
 	return (
 		<div className="animate-fadeIn space-y-3">
-			<p className="text-balance text-sm leading-relaxed text-ink">{question}</p>
+			<p dir={textDirection(language)} className="text-balance text-sm leading-relaxed text-ink">{question}</p>
 			<div className="flex gap-2">
 				<button type="button" autoFocus onClick={onCancel} className="cv-btn cv-btn-quiet h-11 flex-1 sm:h-10 sm:flex-none">
 					{t('programme.cancel')}
@@ -117,7 +118,7 @@ SaveState.propTypes = {
 // What the check says about the whole list, in one line: twelve times
 // "playable" down a column would say less.
 function CheckSummary({ checking, skipped, total }) {
-	const { t } = Language.useLanguage();
+	const { t, language } = Language.useLanguage();
 	if (checking) {
 		return (
 			<p role="status" className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
@@ -130,7 +131,7 @@ function CheckSummary({ checking, skipped, total }) {
 		return (
 			<p role="status" className="flex items-start gap-1.5 text-[13px] leading-5 text-ink-2">
 				<CircleAlert size={14} className="mt-[3px] flex-none text-red-400" aria-hidden="true" />
-				<span>{t('programme.skipped', { count: skipped, total })}</span>
+				<span dir={textDirection(language)}>{t('programme.skipped', { count: skipped, total })}</span>
 			</p>
 		);
 	}
@@ -501,7 +502,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 								{!running && (editor.problem ? (
 									<p role="alert" className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 										<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-										<span>{t(`programme.problems.${editor.problem}`)}</span>
+										<span dir={textDirection(language)}>{t(`programme.problems.${editor.problem}`)}</span>
 									</p>
 								) : (
 									<p className="text-[13px] leading-5 tabular-nums text-ink-2">{startLine}</p>
@@ -524,7 +525,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 					</section>
 
 					{editor.editable && (editor.full && !links ? (
-						<p className="px-3 text-[13px] leading-5 text-ink-2">{t('programme.full', { count: PROGRAMME_LIMITS.items })}</p>
+						<p dir={textDirection(language)} className="px-3 text-[13px] leading-5 text-ink-2">{t('programme.full', { count: PROGRAMME_LIMITS.items })}</p>
 					) : (
 						// Where the list grows. It is the page's lit frame, unless a
 						// notice above already is: the orange outline, the icon as an
@@ -535,7 +536,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 								<ListPlus size={20} strokeWidth={1.75} className={`flex-none ${ended ? 'text-ink-2' : ''}`} aria-hidden="true" />
 								{t('programme.addTitle')}
 							</h2>
-							{rows.length === 0 && <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{t('programme.empty')}</p>}
+							{rows.length === 0 && <p dir={textDirection(language)} className="mt-1.5 text-sm leading-relaxed text-ink-2">{t('programme.empty')}</p>}
 							<div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
 								<textarea
 									value={links}

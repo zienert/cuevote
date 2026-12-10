@@ -387,7 +387,7 @@ export function ProgrammeEntry({
 				<div className="min-h-0 overflow-hidden" inert={!open}>
 					<div className="space-y-3 border-t border-line px-3 pb-3 pt-3">
 						<CutFields cut={cut} compact name={name} describedBy={titleId} />
-						{duration && <p className="text-[13px] leading-5 text-ink-3">{t('programme.videoLength', { length: formatTime(duration) })}</p>}
+						{duration && <p dir={textDirection(language)} className="text-[13px] leading-5 text-ink-3">{t('programme.videoLength', { length: formatTime(duration) })}</p>}
 						<div className="flex items-center gap-2">
 							<RowButton label={t('programme.moveUp')} aria-describedby={titleId} disabled={index === 0} className="h-10 w-11 border border-line" onClick={(event) => onMove(-1, event.currentTarget)}>
 								<ArrowUp size={18} aria-hidden="true" />
