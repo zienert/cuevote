@@ -27,6 +27,14 @@ const SESSION_KEY = "cuevote_session_token";
 const GUEST_KEY = "cuevote_guest_token";
 const ACKABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "LOGIN", "RESUME_SESSION", "GUEST_SESSION"];
 const QUEUEABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "PLAY_PAUSE", "NEXT_TRACK", "LOGIN", "RESUME_SESSION", "GUEST_SESSION"];
+// Changes that need the room and must outlive a short gap in the connection.
+// The newest of each type waits until this page is back in the room it was
+// made in (the room's state after the next join) and goes out then. Sent
+// earlier, the server would answer that the socket is in no room; a change
+// made in the editor just before the connection drops was lost that way.
+const ROOM_QUEUEABLE_TYPES = ["PROGRAMME_SAVE"];
+
+const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 // Claims a guest identity: the stored one if this device has been a guest
 // before, otherwise a fresh one from the server.
@@ -69,6 +77,11 @@ export function WebSocketProvider({ children }) {
 
   const ws = useRef(null);
   const messageQueue = useRef([]);
+  // ROOM_QUEUEABLE_TYPES waiting for the room: type -> { message, roomId }.
+  const roomQueue = useRef(new Map());
+  // The room of the last full state, and whether this socket has had it.
+  const roomIdRef = useRef(null);
+  const inRoomRef = useRef(false);
   const pendingAcks = useRef(new Map());
   const ackCounter = useRef(0);
   const progressRef = useRef(0);
@@ -84,6 +97,11 @@ export function WebSocketProvider({ children }) {
   const sendMessage = useCallback((message) => {
     if (message.type === "JOIN_ROOM") {
       joinedRoomRef.current = true;
+      // A change that waits for another room is void once this page goes
+      // somewhere else.
+      for (const [type, waiting] of roomQueue.current) {
+        if (!sameRoom(waiting.roomId, message.payload?.roomId)) roomQueue.current.delete(type);
+      }
       // Entering a room without an account: claim the guest identity first, on
       // the same socket, so the first tap on a vote button works. A socket that
       // is not open yet gets it from handleOpen, ahead of the queued JOIN_ROOM.
@@ -100,7 +118,13 @@ export function WebSocketProvider({ children }) {
       setTimeout(() => { pendingAcks.current.delete(msgId); }, 10000);
     }
 
-    if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+    if (ROOM_QUEUEABLE_TYPES.includes(message.type)) {
+      if (ws.current && ws.current.readyState === WebSocket.OPEN && inRoomRef.current) {
+        ws.current.send(JSON.stringify(message));
+      } else if (roomIdRef.current) {
+        roomQueue.current.set(message.type, { message, roomId: roomIdRef.current });
+      }
+    } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
     } else if (QUEUEABLE_TYPES.includes(message.type)) {
       if (messageQueue.current.length < 50) {
@@ -169,6 +193,8 @@ export function WebSocketProvider({ children }) {
 
       const handleOpen = () => {
         console.log("WebSocket connected");
+        // A new socket is in no room until the server sends the room's state.
+        inRoomRef.current = false;
         setIsConnected(true);
         const token = sessionTokenRef.current;
         if (token) {
@@ -203,6 +229,7 @@ export function WebSocketProvider({ children }) {
         // same-clientId sockets, so that extra connect starts an endless
         // evict/reconnect fight (sibling of the disposed guard below).
         if (ws.current !== socket) return;
+        inRoomRef.current = false;
         cleanupConnectionListeners();
         if (disposed) return; // provider unmounted — don't resurrect the connection
         setIsConnected(false);
@@ -237,6 +264,14 @@ export function WebSocketProvider({ children }) {
 
           if (message.type === "state") {
             setState(message.payload);
+            roomIdRef.current = message.payload?.roomId ?? null;
+            inRoomRef.current = true;
+            for (const waiting of roomQueue.current.values()) {
+              if (sameRoom(waiting.roomId, roomIdRef.current) && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify(waiting.message));
+              }
+            }
+            roomQueue.current.clear();
             progressRef.current = message.payload.progress || 0;
             progressAtRef.current = Date.now();
             // Another room: its player has yet to be settled.
