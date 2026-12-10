@@ -9,6 +9,17 @@
 
 const formatters = new Map();
 
+// Arabic and Hebrew run from right to left. The app does not turn for them
+// yet, so the programme's own sentences take their direction where they
+// stand: in a box running left to right, one with the word YouTube in it
+// came out in the wrong order.
+const RTL_LANGUAGES = new Set(['ar', 'he']);
+
+/** The direction of a sentence in `language`: 'rtl', or undefined for the page's own. */
+export function textDirection(language) {
+	return RTL_LANGUAGES.has(language) ? 'rtl' : undefined;
+}
+
 function formatter(language, name, options) {
 	// Serbian is written in Latin script here; a bare "sr" formats in Cyrillic.
 	const locale = language === 'sr' ? 'sr-Latn' : language;

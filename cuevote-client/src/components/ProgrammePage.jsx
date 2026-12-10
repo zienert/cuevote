@@ -14,7 +14,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
 	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, parseVideoId, toDateInput, toTimeInput,
 } from '../utils/programme';
-import { isSameDay, programmeClock, programmeLongDay } from './programmeFormat';
+import { isSameDay, programmeClock, programmeLongDay, textDirection } from './programmeFormat';
 
 // The server's answers to a save, each with its own words.
 const SAVE_ERRORS = new Set([
@@ -178,11 +178,6 @@ Count.propTypes = {
 // What a programme does in the channel, for the host who asks: closed until
 // then, as the library's explanation is. The block is on the left, the guests
 // and the rules are on the right; a phone has all of it in one column.
-// The languages of the app that are written from right to left. The page
-// keeps its own direction; the help is long text, and its sentences read
-// in the wrong order without it ("YouTube" in the middle of an Arabic one).
-const RTL_LANGUAGES = new Set(['ar', 'he']);
-
 function Help({ open }) {
 	const { t, language } = Language.useLanguage();
 	const [rulesBefore, rulesAfter = ''] = t('programme.help.rules').split('{terms}');
@@ -192,7 +187,7 @@ function Help({ open }) {
 			className={`grid transition-[grid-template-rows] duration-200 ease-cv motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
 		>
 			<div className="min-h-0 overflow-hidden" inert={!open}>
-				<div dir={RTL_LANGUAGES.has(language) ? 'rtl' : undefined} className="mt-3 grid gap-x-8 gap-y-2 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-2 sm:grid-cols-2">
+				<div dir={textDirection(language)} className="mt-3 grid gap-x-8 gap-y-2 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-2 sm:grid-cols-2">
 					<div className="space-y-2">
 						<p>{t('programme.help.what')}</p>
 						<p>{t('programme.help.check')}</p>
@@ -560,6 +555,8 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 									}}
 									aria-label={t('programme.addTitle')}
 									placeholder={t('programme.linksPlaceholder')}
+									// The hint reads in the language's direction, the links in their own.
+									dir={links ? 'auto' : textDirection(language)}
 									rows={Math.min(6, Math.max(compact || rows.length === 0 ? 2 : 1, links.split('\n').length))}
 									enterKeyHint="done"
 									autoCapitalize="none"
@@ -581,7 +578,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 							{linkNote && (
 								<p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 									<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-									<span>{linkNote === 'full'
+									<span dir={textDirection(language)}>{linkNote === 'full'
 										? t('programme.full', { count: PROGRAMME_LIMITS.items })
 										: t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
 								</p>

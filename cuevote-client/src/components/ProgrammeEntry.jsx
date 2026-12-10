@@ -9,6 +9,7 @@ import { CoverImage } from './CoverImage';
 import { Skeleton } from './Skeleton';
 import { Spinner } from './Spinner';
 import { PROGRAMME_LIMITS, formatTime } from '../utils/programme';
+import { textDirection } from './programmeFormat';
 
 // A still of the video, 16:9, as YouTube serves it for every video.
 const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
@@ -219,7 +220,7 @@ export function ProgrammeEntry({
 	onRemove,
 	onCut,
 }) {
-	const { t } = Language.useLanguage();
+	const { t, language } = Language.useLanguage();
 	const [open, setOpen] = useState(false);
 	const info = entry.info;
 	const status = info ? info.status : null;
@@ -267,7 +268,7 @@ export function ProgrammeEntry({
 	) : problem ? (
 		<span className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 			<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-			<span className="min-w-0">{problem}</span>
+			<span dir={textDirection(language)} className="min-w-0">{problem}</span>
 		</span>
 	) : (
 		<span className="flex min-w-0 items-center gap-x-2 text-[13px] leading-5 text-ink-2">
