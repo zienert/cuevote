@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Välj ett datum och en starttid.",
 			"startInPast": "Den här starttiden har redan passerat. Välj en senare tid.",
-			"badCut": "Ett klipp slutar innan det börjar. Rätta dess tider."
+			"badCut": "Ett klipp slutar innan det börjar. Rätta dess tider.",
+			"tooFar": "Starttiden ligger mer än 60 dagar fram i tiden. Välj ett tidigare datum."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Det gick inte att spara. Ladda om sidan och försök igen.",

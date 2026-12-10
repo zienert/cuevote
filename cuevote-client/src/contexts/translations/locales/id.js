@@ -426,7 +426,8 @@ export default {
 		"problems": {
 			"noStart": "Pilih tanggal dan waktu mulai.",
 			"startInPast": "Waktu mulai ini sudah lewat. Pilih waktu yang lebih lambat.",
-			"badCut": "Ada bagian yang berakhir sebelum dimulai. Perbaiki waktunya."
+			"badCut": "Ada bagian yang berakhir sebelum dimulai. Perbaiki waktunya.",
+			"tooFar": "Waktu mulai lebih dari 60 hari lagi. Pilih tanggal yang lebih awal."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Penyimpanan gagal. Muat ulang halaman dan coba lagi.",

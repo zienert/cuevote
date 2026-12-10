@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Vælg en dato og en starttid.",
 			"startInPast": "Denne starttid er allerede passeret. Vælg et senere tidspunkt.",
-			"badCut": "Et udsnit slutter, før det begynder. Ret dets tider."
+			"badCut": "Et udsnit slutter, før det begynder. Ret dets tider.",
+			"tooFar": "Starttiden ligger mere end 60 dage ude i fremtiden. Vælg en tidligere dato."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Det lykkedes ikke at gemme. Genindlæs siden, og prøv igen.",

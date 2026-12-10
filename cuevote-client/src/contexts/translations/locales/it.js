@@ -436,7 +436,8 @@ export default {
 		"problems": {
 			"noStart": "Scegli una data e un'ora di inizio.",
 			"startInPast": "Quest'ora di inizio è già passata. Scegli un orario successivo.",
-			"badCut": "Uno spezzone finisce prima di iniziare. Correggi i suoi tempi."
+			"badCut": "Uno spezzone finisce prima di iniziare. Correggi i suoi tempi.",
+			"tooFar": "L'ora di inizio è tra più di 60 giorni. Scegli una data precedente."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Il salvataggio non è riuscito. Ricarica la pagina e riprova.",

@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Valitse päivämäärä ja alkamisaika.",
 			"startInPast": "Tämä alkamisaika on jo mennyt. Valitse myöhempi aika.",
-			"badCut": "Katkelma loppuu ennen kuin se alkaa. Korjaa sen ajat."
+			"badCut": "Katkelma loppuu ennen kuin se alkaa. Korjaa sen ajat.",
+			"tooFar": "Alkamisaika on yli 60 päivän päässä. Valitse aiempi päivämäärä."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Tallennus ei onnistunut. Lataa sivu uudelleen ja yritä taas.",

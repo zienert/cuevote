@@ -436,7 +436,8 @@ export default {
 		"problems": {
 			"noStart": "Escolha uma data e um horário de início.",
 			"startInPast": "Este horário de início já passou. Escolha um horário posterior.",
-			"badCut": "Um trecho termina antes de começar. Corrija os tempos dele."
+			"badCut": "Um trecho termina antes de começar. Corrija os tempos dele.",
+			"tooFar": "O horário de início é daqui a mais de 60 dias. Escolha uma data anterior."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Não foi possível salvar. Recarregue a página e tente novamente.",

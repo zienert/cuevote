@@ -260,8 +260,15 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 		}
 	}, [editor.pending, editor.problem, programmeId]);
 
-	// An answer to a save from this visit, until the host changes something again.
-	const refused = !!errorCode && !!errorAt && errorAt > openedAt && errorAt > changedAt;
+	// A refusal of a save from this visit, until the host changes something
+	// again. The room forgets an error after five seconds; kept only that
+	// long, the line said "Saving…" from then on for a change that never went
+	// in.
+	const [refusal, setRefusal] = useState(null); // { code, at }
+	useEffect(() => {
+		if (errorCode && errorAt && errorAt > openedAt) setRefusal({ code: errorCode, at: errorAt });
+	}, [errorCode, errorAt, openedAt]);
+	const refused = !!refusal && refusal.at > changedAt;
 	let saveState;
 	if (running) saveState = undefined;
 	else if (refused || (editor.problem && changedAt > 0)) saveState = 'notSaved';
@@ -445,7 +452,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 
 					{refused && (
 						<Notice icon={CircleAlert} tone="problem" role="alert">
-							{t(`programme.errors.${SAVE_ERRORS.has(errorCode) ? errorCode : 'PROGRAMME_INVALID'}`)}
+							{t(`programme.errors.${SAVE_ERRORS.has(refusal.code) ? refusal.code : 'PROGRAMME_INVALID'}`)}
 						</Notice>
 					)}
 

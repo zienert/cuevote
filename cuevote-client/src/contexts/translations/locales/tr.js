@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Bir tarih ve başlangıç saati seçin.",
 			"startInPast": "Bu başlangıç saati geçmişte kaldı. Daha sonraki bir saat seçin.",
-			"badCut": "Bir kesit başlamadan önce bitiyor. Zamanlarını düzeltin."
+			"badCut": "Bir kesit başlamadan önce bitiyor. Zamanlarını düzeltin.",
+			"tooFar": "Başlangıç 60 günden daha ileride. Daha erken bir tarih seçin."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Kaydetme işlemi tamamlanamadı. Sayfayı yenileyin ve tekrar deneyin.",

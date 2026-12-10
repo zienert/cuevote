@@ -426,7 +426,8 @@ export default {
 		"problems": {
 			"noStart": "Hãy chọn ngày và giờ bắt đầu.",
 			"startInPast": "Giờ bắt đầu này đã qua. Hãy chọn thời gian muộn hơn.",
-			"badCut": "Một đoạn kết thúc trước khi bắt đầu. Hãy sửa thời gian của đoạn đó."
+			"badCut": "Một đoạn kết thúc trước khi bắt đầu. Hãy sửa thời gian của đoạn đó.",
+			"tooFar": "Giờ bắt đầu còn hơn 60 ngày nữa. Hãy chọn ngày sớm hơn."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Lưu không thành công. Vui lòng tải lại trang và thử lại.",

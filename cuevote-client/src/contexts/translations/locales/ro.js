@@ -436,7 +436,8 @@ export default {
 		"problems": {
 			"noStart": "Alege data și începutul.",
 			"startInPast": "Acest început este în trecut. Alege o oră mai târzie.",
-			"badCut": "Un fragment se termină înainte să înceapă. Corectează-i timpii."
+			"badCut": "Un fragment se termină înainte să înceapă. Corectează-i timpii.",
+			"tooFar": "Începutul este peste mai mult de 60 de zile. Alege o dată mai devreme."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Salvarea nu a reușit. Reîncarcă pagina și încearcă din nou.",

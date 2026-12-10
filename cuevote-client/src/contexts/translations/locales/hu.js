@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Válassz dátumot és kezdést.",
 			"startInPast": "Ez a kezdés a múltban van. Válassz későbbi időpontot.",
-			"badCut": "Egy részlet véget ér, mielőtt elkezdődne. Javítsd ki az időpontjait."
+			"badCut": "Egy részlet véget ér, mielőtt elkezdődne. Javítsd ki az időpontjait.",
+			"tooFar": "A kezdés több mint 60 nap múlva van. Válassz korábbi dátumot."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "A mentés nem sikerült. Töltsd újra az oldalt, és próbáld újra.",

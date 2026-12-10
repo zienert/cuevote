@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Choose a date and a start.",
 			"startInPast": "This start is in the past. Choose a later time.",
-			"badCut": "One part ends before it starts. Correct its times."
+			"badCut": "One part ends before it starts. Correct its times.",
+			"tooFar": "The start is more than 60 days ahead. Choose an earlier date."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "The save did not go through. Reload the page and try again.",

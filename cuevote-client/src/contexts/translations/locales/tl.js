@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Pumili ng petsa at oras ng simula.",
 			"startInPast": "Lumipas na ang simulang ito. Pumili ng mas huling oras.",
-			"badCut": "May bahaging natatapos bago ito magsimula. Itama ang mga oras nito."
+			"badCut": "May bahaging natatapos bago ito magsimula. Itama ang mga oras nito.",
+			"tooFar": "Mahigit 60 araw pa bago ang simula. Pumili ng mas maagang petsa."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Hindi natuloy ang pag-save. I-reload ang pahina at subukang muli.",

@@ -426,7 +426,8 @@ export default {
 		"problems": {
 			"noStart": "请选择日期和开始时间。",
 			"startInPast": "这个开始时间已经过去。请选择更晚的时间。",
-			"badCut": "有一个片段在开始前就结束了。请修正它的时间。"
+			"badCut": "有一个片段在开始前就结束了。请修正它的时间。",
+			"tooFar": "开始时间距今超过 60 天。请选择更早的日期。"
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "保存未成功。请刷新页面后重试。",

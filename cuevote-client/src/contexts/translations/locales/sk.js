@@ -441,7 +441,8 @@ export default {
 		"problems": {
 			"noStart": "Zvoľte dátum a začiatok.",
 			"startInPast": "Tento začiatok je v minulosti. Zvoľte neskorší čas.",
-			"badCut": "Jeden úsek končí skôr, ako začne. Opravte jeho časy."
+			"badCut": "Jeden úsek končí skôr, ako začne. Opravte jeho časy.",
+			"tooFar": "Začiatok je o viac ako 60 dní. Zvoľte skorší dátum."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Uloženie sa nepodarilo. Načítajte stránku znova a skúste to ešte raz.",

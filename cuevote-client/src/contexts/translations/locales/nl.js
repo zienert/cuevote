@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Kies een datum en een begintijd.",
 			"startInPast": "Deze begintijd ligt in het verleden. Kies een later tijdstip.",
-			"badCut": "Een fragment eindigt voordat het begint. Corrigeer de tijden."
+			"badCut": "Een fragment eindigt voordat het begint. Corrigeer de tijden.",
+			"tooFar": "De begintijd ligt meer dan 60 dagen vooruit. Kies een eerdere datum."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Het opslaan is niet gelukt. Herlaad de pagina en probeer het opnieuw.",

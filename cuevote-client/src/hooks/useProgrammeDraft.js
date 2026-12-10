@@ -27,6 +27,9 @@ function draftFrom(programme) {
 function draftProblem(draft, now) {
 	if (!Number.isFinite(draft.startsAt)) return 'noStart';
 	if (draft.startsAt < now - PROGRAMME_LIMITS.pastSlackMs) return 'startInPast';
+	// The date field ends at the last day, but a time later in that day is
+	// still too far: the server would refuse it.
+	if (draft.startsAt > now + PROGRAMME_LIMITS.leadMs) return 'tooFar';
 	if (draft.entries.some(entry => entry.end != null && entry.end <= entry.start)) return 'badCut';
 	return null;
 }

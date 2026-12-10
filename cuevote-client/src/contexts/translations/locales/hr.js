@@ -436,7 +436,8 @@ export default {
 		"problems": {
 			"noStart": "Odaberite datum i početak.",
 			"startInPast": "Ovaj je početak u prošlosti. Odaberite kasnije vrijeme.",
-			"badCut": "Jedan isječak završava prije nego što počne. Ispravite njegova vremena."
+			"badCut": "Jedan isječak završava prije nego što počne. Ispravite njegova vremena.",
+			"tooFar": "Početak je za više od 60 dana. Odaberite raniji datum."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Spremanje nije uspjelo. Ponovno učitajte stranicu i pokušajte još jednom.",

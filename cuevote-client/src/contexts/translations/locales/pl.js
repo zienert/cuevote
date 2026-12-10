@@ -441,7 +441,8 @@ export default {
 		"problems": {
 			"noStart": "Wybierz datę i początek.",
 			"startInPast": "Ten początek jest w przeszłości. Wybierz późniejszą godzinę.",
-			"badCut": "Jeden fragment kończy się, zanim się zacznie. Popraw jego czasy."
+			"badCut": "Jeden fragment kończy się, zanim się zacznie. Popraw jego czasy.",
+			"tooFar": "Początek wypada za ponad 60 dni. Wybierz wcześniejszą datę."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Zapisywanie się nie powiodło. Odśwież stronę i spróbuj ponownie.",

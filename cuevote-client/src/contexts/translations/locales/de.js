@@ -431,7 +431,8 @@ export default {
 		"problems": {
 			"noStart": "Wähle Datum und Beginn.",
 			"startInPast": "Dieser Beginn liegt in der Vergangenheit. Wähle eine spätere Zeit.",
-			"badCut": "Ein Ausschnitt endet, bevor er beginnt. Korrigiere seine Zeiten."
+			"badCut": "Ein Ausschnitt endet, bevor er beginnt. Korrigiere seine Zeiten.",
+			"tooFar": "Der Beginn liegt mehr als 60 Tage voraus. Wähle ein früheres Datum."
 		},
 		"errors": {
 			"PROGRAMME_INVALID": "Das Speichern hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.",
