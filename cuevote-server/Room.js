@@ -18,6 +18,9 @@ const PROGRAMME_CHECK_REUSE_MS = 6 * 60 * 60 * 1000;
 const PROGRAMME_PRECHECK_MS = 10 * 60 * 1000;
 // ... unless its last answer is younger than this.
 const PROGRAMME_PRECHECK_FRESH_MS = 30 * 60 * 1000;
+// In those last minutes a video YouTube has not answered for is asked again
+// this often: the lengths are fixed at the start.
+const PROGRAMME_RETRY_MS = 60 * 1000;
 // videos.list calls one room may make for its programme in ten minutes.
 const PROGRAMME_CHECK_CALLS = 20;
 const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
@@ -1453,6 +1456,16 @@ class Room {
         this.publishProgramme();
     }
 
+    // Whether a video of the list has no answer from YouTube itself yet: none
+    // at all, or only one from the videos cache (refreshProgrammeChecks asks
+    // for these again).
+    programmeUnanswered() {
+        return this.programme.items.some(item => {
+            const known = this.programmeChecks.get(item.videoId);
+            return !known || known.status === 'unknown' || !!known.unverified;
+        });
+    }
+
     // Keeps the answers that still fit the programme: only for videos in its
     // list (so the map never grows past the list), only for the country the
     // host plans in now, and never an answer from the videos cache over one
@@ -1563,6 +1576,13 @@ class Room {
         if (!programme.lengths && (!this.programmeChecked || this.programmeChecking)) return playingEntry;
 
         const now = Date.now();
+        // From the start on the lengths are fixed (schedule()), also when no
+        // entry has one: a block that could not be checked by then stays
+        // over, and a check after a restart does not start it halfway through.
+        if (!programme.lengths && programme.endedAt == null && now >= programme.startsAt) {
+            programme.lengths = programmes.programmeAt(programme, this.programmeChecks, now).lengths;
+            this.persistProgramme();
+        }
         const at = programmes.programmeAt(programme, this.programmeChecks, now);
         if (at.phase !== 'running') {
             if (playingEntry) {
@@ -1570,19 +1590,18 @@ class Room {
             } else if (!this.state.programme || this.state.programme.phase !== at.phase) {
                 this.publishProgramme();
             }
-            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS
-                && now - this.programmeCheckedAt > PROGRAMME_PRECHECK_FRESH_MS && !this.programmeChecking) {
-                this.refreshProgrammeChecks({ fresh: true }).catch(err =>
-                    logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS && !this.programmeChecking) {
+                if (now - this.programmeCheckedAt > PROGRAMME_PRECHECK_FRESH_MS) {
+                    this.refreshProgrammeChecks({ fresh: true }).catch(err =>
+                        logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+                } else if (now - this.programmeCheckedAt > PROGRAMME_RETRY_MS && this.programmeUnanswered()) {
+                    this.refreshProgrammeChecks().catch(err =>
+                        logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+                }
             }
             return false;
         }
 
-        // The block runs: its lengths are fixed from now on (schedule()).
-        if (!programme.lengths) {
-            programme.lengths = at.lengths;
-            this.persistProgramme();
-        }
         const entry = at.entries[at.index];
         const item = programme.items[entry.index];
         const wanted = programmes.entryTrack(programme, entry, this.programmeChecks.get(item.videoId));

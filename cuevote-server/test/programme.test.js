@@ -575,6 +575,84 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('asks again in the last minutes when YouTube did not answer, so the block starts', async () => {
+    const room = makeRoom();
+    youtube.fffffffffff = { seconds: 240, title: 'Wannabe' };
+    youtube.hhhhhhhhhhh = { seconds: 200, title: 'Zombie' };
+    const working = globalThis.fetch;
+    let down = true;
+    globalThis.fetch = async (url) => (down ? (apiCalls.push(String(url)), { ok: false, status: 403, json: async () => ({}) }) : working(url));
+    try {
+      mock.timers.tick(10 * MIN); // saved 20 minutes before the start
+      await save(room, owner(), plan([item('fffffffffff'), item('hhhhhhhhhhh')]));
+      assert.deepEqual(room.state.programme.items.map(i => i.status), ['unknown', 'unknown']);
+      down = false; // YouTube answers again
+
+      mock.timers.tick(10 * MIN + 1000); // the last ten minutes
+      room.tick();
+      for (let i = 0; i < 5; i++) await settle();
+      assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'ok'], 'asked again before the start');
+
+      mock.timers.tick(10 * MIN);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal(room.state.currentTrack.videoId, 'fffffffffff');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('asks again every minute before the start while YouTube does not answer, and no more often', async () => {
+    const room = makeRoom();
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({}) }; };
+    try {
+      mock.timers.tick(20 * MIN); // saved 10 minutes before the start
+      await save(room, owner(), plan([item('iiiiiiiiiii')]));
+      assert.equal(apiCalls.length, 1);
+      for (let second = 1; second <= 150; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+        await settle();
+      }
+      assert.equal(apiCalls.length, 3, 'once a minute');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('keeps a block over that could not be checked by its start, also after a restart', async () => {
+    const room = makeRoom();
+    youtube.jjjjjjjjjjj = { seconds: 240, title: 'Freed from Desire' };
+    youtube.mmmmmmmmmmm = { seconds: 200, title: 'Children' };
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({}) }; };
+    try {
+      await save(room, owner(), plan([item('jjjjjjjjjjj'), item('mmmmmmmmmmm')]));
+      mock.timers.tick(30 * MIN + 10 * 1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), false);
+      assert.equal(room.state.programme.phase, 'ended');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+
+    // YouTube answers again, and the room loads anew during the hour the block would run.
+    mock.timers.tick(7 * MIN);
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      again.tick();
+      assert.equal(again.isProgrammePlaying(), false, 'the block does not start halfway through');
+      assert.equal(again.state.programme.phase, 'ended');
+    } finally {
+      again.destroy();
+    }
+  });
+
   it('clears the lengths of a block 28 days after its start', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));
