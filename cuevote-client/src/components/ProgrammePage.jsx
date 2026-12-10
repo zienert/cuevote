@@ -12,15 +12,9 @@ import { Spinner } from './Spinner';
 import { useProgrammeDraft } from '../hooks/useProgrammeDraft';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
-	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, parseVideoId, toDateInput, toTimeInput,
+	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, parseVideoId, programmeErrorKey, toDateInput, toTimeInput,
 } from '../utils/programme';
 import { isSameDay, programmeClock, programmeLongDay, textDirection } from './programmeFormat';
-
-// The server's answers to a save, each with its own words.
-const SAVE_ERRORS = new Set([
-	'PROGRAMME_INVALID', 'PROGRAMME_UNAVAILABLE', 'PROGRAMME_RUNNING',
-	'PROGRAMME_IN_PAST', 'PROGRAMME_TOO_FAR', 'PROGRAMME_BAD_CUT',
-]);
 
 const FIELD = 'h-11 min-w-0 rounded-xl border border-line bg-card px-3 text-base font-normal text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 [color-scheme:dark] focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 disabled:opacity-60';
 
@@ -453,7 +447,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 
 					{refused && (
 						<Notice icon={CircleAlert} tone="problem" role="alert">
-							{t(`programme.errors.${SAVE_ERRORS.has(refusal.code) ? refusal.code : 'PROGRAMME_INVALID'}`)}
+							{t(programmeErrorKey(refusal.code))}
 						</Notice>
 					)}
 

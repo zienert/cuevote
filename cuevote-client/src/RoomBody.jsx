@@ -596,6 +596,8 @@ function RoomBody() {
 
   // Fix: Use Ref to track showSuggeststate to suppress global toasts when bar is open
   const showSuggestRef = useLatestRef(showSuggest);
+  // The programme editor says itself why a change did not go in.
+  const showProgrammePageRef = useLatestRef(showProgrammePage);
 
   const [toast, setToast] = useState(null);
 
@@ -616,6 +618,7 @@ function RoomBody() {
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
     if (showSuggestRef.current) return;
+    if (showProgrammePageRef.current && typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_')) return;
 
     if (lastError) {
       // The server answers in English. Where it also sends a code, show the
@@ -624,7 +627,7 @@ function RoomBody() {
       const errorMessage = refusalText(lastErrorCode, typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
       setToast({ message: errorMessage, type: "error" });
     }
-  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, refusalText]);
+  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, showProgrammePageRef, refusalText]);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts

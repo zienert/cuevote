@@ -21,6 +21,18 @@ export const PROGRAMME_LIMITS = Object.freeze({
 // 19:58 must not plan a block for 20:00.
 const FIRST_START_LEAD_MS = 30 * 60 * 1000;
 
+// The server's refusals of a programme change that have words of their own;
+// any other is "could not be saved".
+const PROGRAMME_ERRORS = new Set([
+	'PROGRAMME_INVALID', 'PROGRAMME_UNAVAILABLE', 'PROGRAMME_RUNNING',
+	'PROGRAMME_IN_PAST', 'PROGRAMME_TOO_FAR', 'PROGRAMME_BAD_CUT',
+]);
+
+/** The translation key for the server's refusal of a programme change (a PROGRAMME_ code). */
+export function programmeErrorKey(code) {
+	return `programme.errors.${PROGRAMME_ERRORS.has(code) ? code : 'PROGRAMME_INVALID'}`;
+}
+
 /** The YouTube video id in a link, or a bare id. Null for anything else. */
 export function parseVideoId(input) {
 	const text = String(input ?? '').trim();
