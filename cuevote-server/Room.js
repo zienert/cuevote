@@ -21,6 +21,8 @@ const PROGRAMME_PRECHECK_FRESH_MS = 30 * 60 * 1000;
 // videos.list calls one room may make for its programme in ten minutes.
 const PROGRAMME_CHECK_CALLS = 20;
 const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
+// How long the check waits for YouTube before it counts as no answer.
+const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -1463,7 +1465,10 @@ class Room {
         for (const chunk of chunks) {
             try {
                 const url = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=snippet,status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(url, { headers: { 'Referer': process.env.URL || 'https://cuevote.com' } });
+                const response = await fetch(url, {
+                    headers: { 'Referer': process.env.URL || 'https://cuevote.com' },
+                    signal: AbortSignal.timeout(PROGRAMME_CHECK_TIMEOUT_MS),
+                });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
                 const found = new Map((data.items || []).map(item => [item.id, item]));

@@ -661,4 +661,14 @@ describe('Room with a programme', () => {
     assert.equal(room.programmeChecks.get('rrrrrrrrrrr').status, 'ok', 'blocked in NL, not in DE');
     room.destroy();
   });
+
+  it('gives YouTube a time limit to answer the check', async () => {
+    const room = makeRoom();
+    const working = globalThis.fetch;
+    let signal = null;
+    globalThis.fetch = async (url, options) => { signal = options && options.signal; return working(url, options); };
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    assert.ok(signal instanceof AbortSignal);
+    room.destroy();
+  });
 });
