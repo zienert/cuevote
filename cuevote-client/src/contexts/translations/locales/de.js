@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Programm",
 		"settingsHint": "Eine Videoliste zu einer festen Zeit",
+		"help": {
+			"title": "So läuft ein Programm",
+			"what": "Ein Programm ist eine Liste von YouTube-Links, die als Block zu einer festen Zeit in diesem Kanal spielt. Programme gibt es nur in privaten Kanälen mit YouTube.",
+			"check": "CueVote prüft jedes Video bei YouTube. Was nicht spielen kann, überspringt der Block.",
+			"start": "Jedes Gerät muss den Block mit seinem eigenen Play-Knopf starten.",
+			"queue": "Was vor dem Block in der Warteschlange stand, bleibt dort. Nach dem Block spielt wieder die Warteschlange.",
+			"guests": "Während der Block läuft, stimmen Gäste weiter ab. Videos vorschlagen können sie erst wieder in den letzten 10 Minuten des Blocks. Der Kanal zeigt ihnen die Uhrzeit, abgerundet auf die volle Minute.",
+			"lock": "Für dich gilt diese Sperre nicht. Ein Block von höchstens 10 Minuten sperrt nie. Hast du Vorschläge ausgeschaltet, bleiben sie aus.",
+			"rules": "Ein Programm ist nur für den privaten Gebrauch. Die Regeln stehen in den {terms}.",
+			"terms": "Nutzungsbedingungen"
+		},
 		"now": "Jetzt im Programm",
 		"nowUntil": "Jetzt im Programm bis {time}",
 		"until": "bis {time}",

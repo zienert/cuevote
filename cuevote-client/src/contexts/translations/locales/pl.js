@@ -341,6 +341,17 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Lista wideo o ustalonej godzinie",
+		"help": {
+			"title": "Jak działa program",
+			"what": "Program to lista linków do YouTube, która gra jako jeden blok o ustalonej godzinie w tym kanale. Programy są dostępne tylko w kanałach prywatnych z YouTube.",
+			"check": "CueVote sprawdza każde wideo w YouTube. Blok pomija to, czego nie da się odtworzyć.",
+			"start": "Każde urządzenie musi uruchomić blok własnym przyciskiem Odtwórz.",
+			"queue": "To, co było w kolejce przed blokiem, zostaje w niej. Po bloku znów gra kolejka.",
+			"guests": "Gdy trwa blok, goście nadal głosują. Proponować filmy mogą ponownie dopiero w ostatnich 10 minutach bloku. Kanał pokazuje im godzinę zaokrągloną w dół do pełnej minuty.",
+			"lock": "To ograniczenie cię nie dotyczy. Blok trwający najwyżej 10 minut nigdy nie ogranicza propozycji. Jeśli propozycje są wyłączone, takie pozostają.",
+			"rules": "Program jest tylko do użytku prywatnego. Zasady znajdziesz w {terms}.",
+			"terms": "Warunkach korzystania"
+		},
 		"now": "Teraz w programie",
 		"nowUntil": "Teraz w programie do {time}",
 		"until": "do {time}",

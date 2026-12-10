@@ -339,6 +339,17 @@ export default {
 	"programme": {
 		"title": "Programme",
 		"settingsHint": "Une liste de vidéos à une heure fixe",
+		"help": {
+			"title": "Comment fonctionne un programme",
+			"what": "Un programme est une liste de liens YouTube lue comme un seul bloc à une heure fixe sur cette chaîne. Les programmes n'existent que sur les chaînes privées qui lisent YouTube.",
+			"check": "CueVote vérifie chaque vidéo auprès de YouTube. Le bloc saute ce qui ne peut pas être lu.",
+			"start": "Chaque appareil doit lancer le bloc avec son propre bouton de lecture.",
+			"queue": "Ce qui était dans la file d'attente avant le bloc y reste. Après le bloc, la file d'attente reprend.",
+			"guests": "Pendant le bloc, les invités continuent de voter. Ils ne peuvent de nouveau suggérer des vidéos que pendant les 10 dernières minutes du bloc. La chaîne leur indique l'heure, arrondie à la minute inférieure.",
+			"lock": "Cette restriction ne s'applique pas à vous. Un bloc de 10 minutes ou moins ne restreint jamais les suggestions. Si vous avez désactivé les suggestions, elles restent désactivées.",
+			"rules": "Un programme est réservé à un usage privé. Les règles figurent dans les {terms}.",
+			"terms": "conditions d'utilisation"
+		},
 		"now": "En cours",
 		"nowUntil": "En cours jusqu'à {time}",
 		"until": "jusqu'à {time}",

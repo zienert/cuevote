@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Programma",
 		"settingsHint": "Een lijst met video's op een vast tijdstip",
+		"help": {
+			"title": "Zo werkt een programma",
+			"what": "Een programma is een lijst YouTube-links die als één blok op een vaste tijd in dit kanaal speelt. Programma's bestaan alleen in privékanalen die YouTube afspelen.",
+			"check": "CueVote controleert elke video bij YouTube. Wat niet kan spelen, slaat het blok over.",
+			"start": "Elk apparaat moet het blok met zijn eigen afspeelknop starten.",
+			"queue": "Wat voor het blok in de wachtrij stond, blijft daar. Na het blok speelt de wachtrij weer.",
+			"guests": "Terwijl het blok loopt, blijven gasten stemmen. Video's voorstellen kunnen ze pas weer in de laatste 10 minuten van het blok. Het kanaal toont hun de tijd, naar beneden afgerond op de hele minuut.",
+			"lock": "Deze beperking geldt niet voor jou. Een blok van 10 minuten of korter beperkt nooit. Heb je suggesties uitgezet, dan blijven ze uit.",
+			"rules": "Een programma is alleen voor privégebruik. De regels staan in de {terms}.",
+			"terms": "Algemene Voorwaarden"
+		},
 		"now": "Loopt nu",
 		"nowUntil": "Loopt nu tot {time}",
 		"until": "tot {time}",

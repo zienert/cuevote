@@ -335,6 +335,17 @@ export default {
 	"programme": {
 		"title": "Acara",
 		"settingsHint": "Daftar video pada waktu yang ditentukan",
+		"help": {
+			"title": "Cara kerja acara",
+			"what": "Acara adalah daftar link YouTube yang diputar sebagai satu blok pada waktu tertentu di kanal ini. Acara hanya ada di kanal pribadi yang memutar YouTube.",
+			"check": "CueVote memeriksa setiap video di YouTube. Blok melewati video yang tidak bisa diputar.",
+			"start": "Setiap perangkat harus memulai blok dengan tombol Putar miliknya sendiri.",
+			"queue": "Apa yang ada di antrean sebelum blok tetap di sana. Setelah blok, antrean diputar lagi.",
+			"guests": "Selama blok berjalan, tamu tetap bisa memilih. Mereka baru bisa menyarankan video lagi pada 10 menit terakhir blok. Kanal menampilkan waktunya kepada mereka, dibulatkan ke bawah ke menit penuh.",
+			"lock": "Batasan ini tidak berlaku untuk Anda. Blok berdurasi 10 menit atau kurang tidak pernah membatasi saran. Jika Anda mematikan saran, saran tetap mati.",
+			"rules": "Acara hanya untuk penggunaan pribadi. Aturannya ada di {terms}.",
+			"terms": "Ketentuan Layanan"
+		},
 		"now": "Sedang berlangsung",
 		"nowUntil": "Sedang berlangsung sampai pukul {time}",
 		"until": "sampai pukul {time}",

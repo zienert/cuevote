@@ -339,6 +339,17 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "O listă de videoclipuri la o oră stabilită",
+		"help": {
+			"title": "Cum funcționează un program",
+			"what": "Un program este o listă de linkuri YouTube care se redă ca un singur bloc la o oră fixă în acest canal. Programele există doar în canalele private care redau YouTube.",
+			"check": "CueVote verifică fiecare videoclip la YouTube. Blocul sare peste ce nu se poate reda.",
+			"start": "Fiecare dispozitiv trebuie să pornească blocul cu propriul buton Redă.",
+			"queue": "Ce era în coadă înainte de bloc rămâne acolo. După bloc se redă din nou coada.",
+			"guests": "Cât timp rulează blocul, invitații continuă să voteze. Pot sugera din nou videoclipuri doar în ultimele 10 minute ale blocului. Canalul le arată ora, rotunjită în jos la minutul întreg.",
+			"lock": "Această restricție nu se aplică pentru tine. Un bloc de cel mult 10 minute nu restricționează niciodată sugestiile. Dacă ai dezactivat sugestiile, ele rămân dezactivate.",
+			"rules": "Un program este doar pentru uz privat. Regulile sunt în {terms}.",
+			"terms": "Termenii de utilizare"
+		},
 		"now": "Acum în program",
 		"nowUntil": "Acum în program, până la {time}",
 		"until": "până la {time}",

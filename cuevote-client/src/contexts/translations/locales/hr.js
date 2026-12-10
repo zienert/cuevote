@@ -339,6 +339,17 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Popis videa u zadano vrijeme",
+		"help": {
+			"title": "Kako program funkcionira",
+			"what": "Program je popis YouTube poveznica koji se reproducira kao jedan blok u određeno vrijeme u ovom kanalu. Programi postoje samo u privatnim kanalima koji reproduciraju YouTube.",
+			"check": "CueVote provjerava svaki video na YouTubeu. Blok preskače ono što se ne može reproducirati.",
+			"start": "Svaki uređaj mora pokrenuti blok vlastitim gumbom za reprodukciju.",
+			"queue": "Ono što je bilo u redu prije bloka ostaje ondje. Nakon bloka ponovno svira red.",
+			"guests": "Dok blok traje, gosti i dalje glasaju. Videozapise mogu ponovno predlagati tek u posljednjih 10 minuta bloka. Kanal im prikazuje vrijeme zaokruženo nadolje na cijelu minutu.",
+			"lock": "Ovo ograničenje ne vrijedi za vas. Blok od najviše 10 minuta nikad ne ograničava prijedloge. Ako ste isključili prijedloge, ostaju isključeni.",
+			"rules": "Program je samo za privatnu upotrebu. Pravila su u {terms}.",
+			"terms": "Uvjetima korištenja"
+		},
 		"now": "Sada u programu",
 		"nowUntil": "Sada u programu do {time}",
 		"until": "do {time}",

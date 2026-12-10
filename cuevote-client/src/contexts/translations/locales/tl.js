@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Programa",
 		"settingsHint": "Listahan ng mga video sa takdang oras",
+		"help": {
+			"title": "Paano gumagana ang programa",
+			"what": "Ang programa ay listahan ng mga link sa YouTube na tumutugtog bilang isang block sa nakatakdang oras sa channel na ito. May programa lang sa mga pribadong channel na nagpe-play ng YouTube.",
+			"check": "Sinusuri ng CueVote ang bawat video sa YouTube. Nilalaktawan ng block ang hindi mape-play.",
+			"start": "Kailangang simulan ng bawat device ang block gamit ang sarili nitong Play button.",
+			"queue": "Ang nasa pila bago ang block ay mananatili roon. Pagkatapos ng block, tutugtog muli ang pila.",
+			"guests": "Habang tumatakbo ang block, patuloy na bumoboto ang mga bisita. Makakapagmungkahi lang sila ulit ng video sa huling 10 minuto ng block. Ipinapakita sa kanila ng channel ang oras, na ni-round down sa buong minuto.",
+			"lock": "Hindi sa iyo nalalapat ang paghihigpit na ito. Hindi kailanman naghihigpit ang block na 10 minuto o mas maikli. Kung pinatay mo ang mga mungkahi, mananatili itong naka-off.",
+			"rules": "Para lang sa pribadong paggamit ang programa. Nasa {terms} ang mga patakaran.",
+			"terms": "Mga Tuntunin ng Serbisyo"
+		},
 		"now": "Nagaganap ngayon",
 		"nowUntil": "Nagaganap ngayon hanggang {time}",
 		"until": "hanggang {time}",

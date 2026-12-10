@@ -339,6 +339,17 @@ export default {
 	"programme": {
 		"title": "Programa",
 		"settingsHint": "Uma lista de vídeos em um horário definido",
+		"help": {
+			"title": "Como funciona um programa",
+			"what": "Um programa é uma lista de links do YouTube que toca como um único bloco em um horário definido neste canal. Programas só existem em canais privados que tocam YouTube.",
+			"check": "O CueVote verifica cada vídeo no YouTube. O bloco pula o que não pode tocar.",
+			"start": "Cada dispositivo precisa iniciar o bloco com o próprio botão de reproduzir.",
+			"queue": "O que estava na fila antes do bloco continua lá. Depois do bloco, a fila volta a tocar.",
+			"guests": "Enquanto o bloco toca, os convidados continuam votando. Eles só podem sugerir vídeos de novo nos últimos 10 minutos do bloco. O canal mostra o horário para eles, arredondado para baixo até o minuto cheio.",
+			"lock": "Essa restrição não vale para você. Um bloco de 10 minutos ou menos nunca restringe as sugestões. Se você desativou as sugestões, elas continuam desativadas.",
+			"rules": "Um programa é só para uso privado. As regras estão nos {terms}.",
+			"terms": "Termos de Serviço"
+		},
 		"now": "Em andamento",
 		"nowUntil": "Em andamento até as {time}",
 		"until": "até as {time}",

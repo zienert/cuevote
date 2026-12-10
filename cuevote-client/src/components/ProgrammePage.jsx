@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import { CalendarClock, Check, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
+import { CalendarClock, Check, ChevronDown, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { ProgrammeEntry } from './ProgrammeEntry';
@@ -175,6 +175,53 @@ Count.propTypes = {
 	value: PropTypes.number.isRequired,
 };
 
+// What a programme does in the channel, for the host who asks: closed until
+// then, as the library's explanation is. The block is on the left, the guests
+// and the rules are on the right; a phone has all of it in one column.
+// The languages of the app that are written from right to left. The page
+// keeps its own direction; the help is long text, and its sentences read
+// in the wrong order without it ("YouTube" in the middle of an Arabic one).
+const RTL_LANGUAGES = new Set(['ar', 'he']);
+
+function Help({ open }) {
+	const { t, language } = Language.useLanguage();
+	const [rulesBefore, rulesAfter = ''] = t('programme.help.rules').split('{terms}');
+	return (
+		<div
+			id="programme-help"
+			className={`grid transition-[grid-template-rows] duration-200 ease-cv motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+		>
+			<div className="min-h-0 overflow-hidden" inert={!open}>
+				<div dir={RTL_LANGUAGES.has(language) ? 'rtl' : undefined} className="mt-3 grid gap-x-8 gap-y-2 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-2 sm:grid-cols-2">
+					<div className="space-y-2">
+						<p>{t('programme.help.what')}</p>
+						<p>{t('programme.help.check')}</p>
+						<p>{t('programme.help.start')}</p>
+						<p>{t('programme.help.queue')}</p>
+					</div>
+					<div className="space-y-2">
+						<p>{t('programme.help.guests')}</p>
+						<p>{t('programme.help.lock')}</p>
+						<p>
+							{rulesBefore}
+							{/* In a new tab: the room and what the host has typed here stay
+							    open. Its words stay together on one line. */}
+							<a href="/legal" target="_blank" rel="noopener noreferrer" className="whitespace-nowrap underline underline-offset-2 transition-colors duration-150 hover:text-ink">
+								{t('programme.help.terms')}
+							</a>
+							{rulesAfter}
+						</p>
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+Help.propTypes = {
+	open: PropTypes.bool,
+};
+
 function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
@@ -186,6 +233,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	const [links, setLinks] = useState('');
 	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest'
 	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
+	const [helpOpen, setHelpOpen] = useState(false);
 	const [openedAt] = useState(() => Date.now());
 	const page = useRef(null);
 
@@ -436,16 +484,33 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 								/>
 							</label>
 						</div>
-						{/* The start in words, with its weekday, and what is wrong with
-						    it right where it is set. */}
-						{!running && (editor.problem ? (
-							<p role="alert" className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
-								<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-								<span>{t(`programme.problems.${editor.problem}`)}</span>
-							</p>
-						) : (
-							<p className="text-[13px] leading-5 tabular-nums text-ink-2">{startLine}</p>
-						))}
+						<div>
+							<div className="flex flex-col gap-1 md:flex-row md:items-start md:justify-between md:gap-4">
+								{/* The start in words, with its weekday, and what is wrong
+								    with it right where it is set. */}
+								{!running && (editor.problem ? (
+									<p role="alert" className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
+										<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
+										<span>{t(`programme.problems.${editor.problem}`)}</span>
+									</p>
+								) : (
+									<p className="text-[13px] leading-5 tabular-nums text-ink-2">{startLine}</p>
+								))}
+								{/* The help: at the end of the same line, as in the library;
+								    on a phone under it, where it stays whatever the date is. */}
+								<button
+									type="button"
+									aria-expanded={helpOpen}
+									aria-controls="programme-help"
+									onClick={() => setHelpOpen((open) => !open)}
+									className={`cv-hit flex flex-none items-center gap-1 self-start rounded-md text-[13px] leading-5 transition-colors duration-150 hover:text-ink md:ml-auto ${helpOpen ? 'text-ink' : 'text-ink-2'}`}
+								>
+									{t('programme.help.title')}
+									<ChevronDown size={14} className={`transition-transform duration-150 ${helpOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+								</button>
+							</div>
+							<Help open={helpOpen} />
+						</div>
 					</section>
 
 					{editor.editable && (editor.full ? (

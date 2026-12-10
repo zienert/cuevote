@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Belirlenen saatte bir video listesi",
+		"help": {
+			"title": "Program nasıl çalışır",
+			"what": "Program, bu kanalda belirli bir saatte tek bir blok olarak çalan YouTube bağlantılarından oluşan bir listedir. Programlar yalnızca YouTube çalan özel kanallarda bulunur.",
+			"check": "CueVote her videoyu YouTube'da kontrol eder. Blok, oynatılamayan videoları atlar.",
+			"start": "Her cihaz bloğu kendi Oynat düğmesiyle başlatmalıdır.",
+			"queue": "Bloktan önce kuyrukta olanlar orada kalır. Bloktan sonra kuyruk yeniden çalar.",
+			"guests": "Blok sürerken misafirler oy vermeye devam eder. Video önermeleri ise ancak bloğun son 10 dakikasında yeniden mümkündür. Kanal onlara saati, tam dakikaya aşağı yuvarlanmış olarak gösterir.",
+			"lock": "Bu kısıtlama sizin için geçerli değildir. 10 dakika veya daha kısa bir blok önerileri hiçbir zaman kısıtlamaz. Önerileri kapattıysanız kapalı kalırlar.",
+			"rules": "Program yalnızca özel kullanım içindir. Kuralları {terms} sayfasında bulabilirsiniz.",
+			"terms": "Hizmet Şartları"
+		},
 		"now": "Şimdi çalıyor",
 		"nowUntil": "Şimdi çalıyor, {time} saatine kadar",
 		"until": "{time} saatine kadar",

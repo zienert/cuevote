@@ -335,6 +335,17 @@ export default {
 	"programme": {
 		"title": "Chương trình",
 		"settingsHint": "Danh sách video vào giờ đã định",
+		"help": {
+			"title": "Chương trình hoạt động thế nào",
+			"what": "Chương trình là danh sách link YouTube phát thành một phần duy nhất vào giờ đã định trong kênh này. Chương trình chỉ có trong các kênh riêng tư phát YouTube.",
+			"check": "CueVote kiểm tra từng video với YouTube. Phần này bỏ qua những video không phát được.",
+			"start": "Mỗi thiết bị phải bắt đầu phần này bằng nút Phát của chính mình.",
+			"queue": "Những gì có trong hàng đợi trước phần này vẫn ở đó. Sau phần này, hàng đợi phát tiếp.",
+			"guests": "Trong lúc phần này đang phát, khách vẫn tiếp tục bình chọn. Họ chỉ có thể đề xuất video lại trong 10 phút cuối của phần này. Kênh cho họ thấy thời điểm đó, làm tròn xuống đến phút.",
+			"lock": "Giới hạn này không áp dụng cho bạn. Phần dài 10 phút trở xuống không bao giờ giới hạn đề xuất. Nếu bạn đã tắt đề xuất, đề xuất vẫn tắt.",
+			"rules": "Chương trình chỉ dành cho mục đích sử dụng riêng tư. Quy định có trong {terms}.",
+			"terms": "Điều khoản dịch vụ"
+		},
 		"now": "Đang diễn ra",
 		"nowUntil": "Đang diễn ra đến {time}",
 		"until": "đến {time}",

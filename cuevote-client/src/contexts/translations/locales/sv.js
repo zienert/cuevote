@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "En lista med videor vid en bestämd tid",
+		"help": {
+			"title": "Så fungerar ett program",
+			"what": "Ett program är en lista med YouTube-länkar som spelas som ett block vid en fast tid i den här kanalen. Program finns bara i privata kanaler som spelar YouTube.",
+			"check": "CueVote kontrollerar varje video hos YouTube. Blocket hoppar över det som inte kan spelas.",
+			"start": "Varje enhet måste starta blocket med sin egen Spela upp-knapp.",
+			"queue": "Det som låg i kön före blocket ligger kvar där. Efter blocket spelar kön igen.",
+			"guests": "Medan blocket pågår fortsätter gästerna att rösta. De kan föreslå videor igen först under blockets sista 10 minuter. Kanalen visar dem klockslaget, avrundat nedåt till hel minut.",
+			"lock": "Den här spärren gäller inte dig. Ett block på högst 10 minuter spärrar aldrig. Har du stängt av förslag förblir de avstängda.",
+			"rules": "Ett program är bara för privat bruk. Reglerna står i {terms}.",
+			"terms": "användarvillkoren"
+		},
 		"now": "Pågår nu",
 		"nowUntil": "Pågår till kl. {time}",
 		"until": "till kl. {time}",

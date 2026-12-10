@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Ohjelma",
 		"settingsHint": "Videolista tiettyyn aikaan",
+		"help": {
+			"title": "Näin ohjelma toimii",
+			"what": "Ohjelma on luettelo YouTube-linkkejä, joka soi yhtenä osiona tiettyyn aikaan tällä kanavalla. Ohjelmia on vain yksityisillä kanavilla, jotka toistavat YouTubea.",
+			"check": "CueVote tarkistaa jokaisen videon YouTubesta. Osio ohittaa sen, mitä ei voi toistaa.",
+			"start": "Jokaisen laitteen on käynnistettävä osio omalla Toista-painikkeellaan.",
+			"queue": "Mitä jonossa oli ennen osiota, jää sinne. Osion jälkeen jono soi taas.",
+			"guests": "Osion aikana vieraat voivat yhä äänestää. Videoita he voivat ehdottaa uudelleen vasta osion viimeisten 10 minuutin aikana. Kanava näyttää heille kellonajan alaspäin pyöristettynä täyteen minuuttiin.",
+			"lock": "Tämä rajoitus ei koske sinua. Enintään 10 minuutin osio ei koskaan rajoita ehdotuksia. Jos olet poistanut ehdotukset käytöstä, ne pysyvät pois päältä.",
+			"rules": "Ohjelma on vain yksityiseen käyttöön. Säännöt löytyvät {terms}.",
+			"terms": "käyttöehdoista"
+		},
 		"now": "Käynnissä nyt",
 		"nowUntil": "Käynnissä klo {time} asti",
 		"until": "klo {time} asti",

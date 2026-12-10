@@ -341,6 +341,17 @@ export default {
 	"programme": {
 		"title": "Program",
 		"settingsHint": "Zoznam videí v určený čas",
+		"help": {
+			"title": "Ako funguje program",
+			"what": "Program je zoznam odkazov na YouTube, ktorý sa prehrá ako jeden blok v určenom čase v tomto kanáli. Programy existujú len v súkromných kanáloch, ktoré prehrávajú YouTube.",
+			"check": "CueVote overí každé video na YouTube. Čo sa nedá prehrať, blok preskočí.",
+			"start": "Každé zariadenie musí blok spustiť vlastným tlačidlom Prehrať.",
+			"queue": "Čo bolo vo fronte pred blokom, tam zostane. Po bloku znova hrá fronta.",
+			"guests": "Počas bloku hostia ďalej hlasujú. Navrhovať videá môžu znova až v posledných 10 minútach bloku. Kanál im ukáže čas zaokrúhlený nadol na celú minútu.",
+			"lock": "Na vás sa toto obmedzenie nevzťahuje. Blok s dĺžkou najviac 10 minút návrhy nikdy neobmedzí. Ak ste návrhy vypli, zostanú vypnuté.",
+			"rules": "Program je len na súkromné použitie. Pravidlá nájdete v {terms}.",
+			"terms": "podmienkach používania"
+		},
 		"now": "Teraz v programe",
 		"nowUntil": "Teraz v programe do {time}",
 		"until": "do {time}",

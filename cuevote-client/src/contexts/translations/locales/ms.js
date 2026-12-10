@@ -335,6 +335,17 @@ export default {
 	"programme": {
 		"title": "Atur cara",
 		"settingsHint": "Senarai video pada masa yang ditetapkan",
+		"help": {
+			"title": "Cara atur cara berfungsi",
+			"what": "Atur cara ialah senarai pautan YouTube yang dimainkan sebagai satu slot pada masa yang ditetapkan dalam saluran ini. Atur cara hanya ada dalam saluran peribadi yang memainkan YouTube.",
+			"check": "CueVote menyemak setiap video dengan YouTube. Slot melangkau apa yang tidak boleh dimainkan.",
+			"start": "Setiap peranti mesti memulakan slot dengan butang Main sendiri.",
+			"queue": "Apa yang ada dalam barisan sebelum slot kekal di situ. Selepas slot, barisan dimainkan semula.",
+			"guests": "Semasa slot berjalan, tetamu terus mengundi. Mereka hanya boleh mencadangkan video semula dalam 10 minit terakhir slot. Saluran menunjukkan masanya kepada mereka, dibundarkan ke bawah kepada minit penuh.",
+			"lock": "Sekatan ini tidak terpakai kepada anda. Slot selama 10 minit atau kurang tidak pernah menyekat cadangan. Jika anda telah mematikan cadangan, cadangan kekal mati.",
+			"rules": "Atur cara hanya untuk kegunaan peribadi. Peraturannya ada dalam {terms}.",
+			"terms": "Terma Perkhidmatan"
+		},
 		"now": "Sedang berlangsung",
 		"nowUntil": "Sedang berlangsung hingga pukul {time}",
 		"until": "hingga pukul {time}",

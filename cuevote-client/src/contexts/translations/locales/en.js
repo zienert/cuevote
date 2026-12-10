@@ -337,6 +337,17 @@ export default {
 	"programme": {
 		"title": "Programme",
 		"settingsHint": "A list of videos at a set time",
+		"help": {
+			"title": "How a programme works",
+			"what": "A programme is a list of YouTube links that plays as one block at a set time in this channel. Programmes exist only in private channels that play YouTube.",
+			"check": "CueVote checks every video with YouTube. The block skips what cannot play.",
+			"start": "Every device has to start the block with its own Play button.",
+			"queue": "What was in the queue before the block stays there. After the block the queue plays again.",
+			"guests": "While the block runs, guests keep voting. They can suggest videos again only in the last 10 minutes of the block. The channel shows them the time, rounded down to the full minute.",
+			"lock": "This lock does not apply to you. A block of 10 minutes or less never locks. If you have switched suggestions off, they stay off.",
+			"rules": "A programme is for private use only. The rules are in the {terms}.",
+			"terms": "Terms of Service"
+		},
 		"now": "On now",
 		"nowUntil": "On now until {time}",
 		"until": "until {time}",

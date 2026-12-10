@@ -38,6 +38,7 @@ import { Queue } from './Queue';
 const STATES = [
 	['editor-empty', 'Editor: empty'],
 	['editor-mixed', 'Editor: check results'],
+	['editor-help', 'Editor: the help is open'],
 	['editor-running', 'Editor: the block runs'],
 	['editor-delete', 'Editor: delete?'],
 	['editor-error', 'Editor: error from the server'],
@@ -394,11 +395,15 @@ function Scene({ state, data, lang, owner, listOpen, onToggleList }) {
 		if (state === 'editor-error') later(() => setErrorAt(Date.now()), 400);
 	}, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-	// "Delete?": the page's own button, pressed once it is there.
+	// "Delete?" and the help: the page's own button, pressed once it is there.
 	useEffect(() => {
-		if (state !== 'editor-delete') return undefined;
+		const find = {
+			'editor-delete': () => [...document.querySelectorAll('button')].find(element => element.textContent.trim() === t('programme.delete')),
+			'editor-help': () => document.querySelector('[aria-controls="programme-help"]'),
+		}[state];
+		if (!find) return undefined;
 		const timer = setInterval(() => {
-			const button = [...document.querySelectorAll('button')].find(element => element.textContent.trim() === t('programme.delete'));
+			const button = find();
 			if (!button) return;
 			clearInterval(timer);
 			button.click();
