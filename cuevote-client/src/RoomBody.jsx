@@ -1023,6 +1023,9 @@ function RoomBody() {
               // entry goes on where the block is now, not where it was cued.
               if (programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current) {
                 setSwitchedOn(true);
+                setIsMuted(false);
+                event.target.unMute?.();
+                event.target.setVolume?.(volumeRef.current);
                 event.target.seekTo?.(livePositionRef.current(), true);
               }
 
@@ -1188,7 +1191,7 @@ function RoomBody() {
     if (entryLoaded(currentTrack)) return;
     if (!switchedOn || isLocallyPaused) {
       loadedEntryRef.current = currentTrack.id;
-      player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(livePosition()) });
+      player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(livePosition()), endSeconds: currentTrack.end });
       return;
     }
     if (!playerVisible || hasFullscreenOverlay) {
