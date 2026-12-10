@@ -40,11 +40,20 @@ const enContent = {
 					content: `By using CueVote, you explicitly agree to the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>. Please be aware that YouTube's Terms of Service generally prohibit the use of their service for public performance or commercial use without proper licensing.<br /><br />It is your sole responsibility to ensure that your specific use case complies with YouTube's TOS. CueVote merely provides the interface and assumes no liability for copyright claims, API restrictions, or legal actions resulting from how you choose to use the platform.`
 				},
 				{
-					title: "3. Apple Music Channels",
+					title: "3. Programmes",
+					content: `In private YouTube channels, the host can plan a programme: a list of links to YouTube videos that plays at a set time. Each video plays in YouTube's own player on every device that plays it, like every other video in CueVote. A programme contains links, not media files; CueVote does not copy, store or distribute the videos.<br /><br />The host chooses the videos and the time of a programme and is solely responsible for that choice, including that it complies with YouTube's Terms of Service and applicable law. CueVote does not compile programmes and does not add anything to them.<br /><br />Everything in these terms also applies to programmes. In particular:`,
+					list: [
+						"Programmes are for personal, private use. Do not show a programme in public or commercial places such as bars, shops or events.",
+						"Do not record or download a programme, do not save it as a file, and do not rebroadcast it.",
+						"Do not earn money with a programme, for example through advertising, sponsorship, admission fees or paid placement of videos."
+					]
+				},
+				{
+					title: "4. Apple Music Channels",
 					content: `Apple Music channels play music videos and songs from Apple Music. Music plays only on the host's device, through Apple's MusicKit and the host's own Apple Music subscription; guests suggest, vote and play short previews without an Apple account. Hosts agree to Apple's <a href="https://www.apple.com/legal/internet-services/itunes/" target="_blank" rel="noopener noreferrer">Media Services Terms and Conditions</a>, which allow Apple Music for personal, non-commercial use only and not for public performance. CueVote charges nothing for Apple Music channels and shows no advertising in them. CueVote is not affiliated with or endorsed by Apple; Apple Music is a trademark of Apple Inc.<br /><br />In Apple Music channels, Apple processes data under the <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Apple Privacy Policy</a>; our Privacy Policy describes what reaches Apple.`
 				},
 				{
-					title: "4. User Responsibilities",
+					title: "5. User Responsibilities",
 					list: [
 						"You must be at least 16 years of age.",
 						"You are responsible for the security of your session and account.",
@@ -52,15 +61,15 @@ const enContent = {
 					]
 				},
 				{
-					title: "5. Disclaimer & Liability",
+					title: "6. Disclaimer & Liability",
 					content: `The service is provided "as is". CueVote disclaims all warranties. To the fullest extent permitted by Dutch law, we shall not be liable for any indirect damages arising from your use of the service.`
 				},
 				{
-					title: "6. Google Privacy Policy",
+					title: "7. Google Privacy Policy",
 					content: `Since we utilize YouTube API Services, you acknowledge that by using those services, your data may be processed in accordance with the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.`,
 				},
 				{
-					title: "7. Governing Law",
+					title: "8. Governing Law",
 					content: `These terms are governed by the laws of <strong>The Netherlands</strong>. Any disputes shall be subject to the exclusive jurisdiction of the courts in Amsterdam, unless mandatory consumer protection laws dictate otherwise.`
 				}
 			]
@@ -225,11 +234,20 @@ const nlContent = {
 					content: `Door CueVote te gebruiken, gaat u uitdrukkelijk akkoord met de <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Servicevoorwaarden</a>. Houd er rekening mee dat de Servicevoorwaarden van YouTube over het algemeen het gebruik van hun dienst voor openbare uitvoering of commercieel gebruik zonder de juiste licenties verbieden.<br /><br />Het is uitsluitend uw verantwoordelijkheid om ervoor te zorgen dat uw specifieke gebruik voldoet aan de YouTube TOS. CueVote biedt slechts de interface en aanvaardt geen aansprakelijkheid voor auteursrechtclaims, API-beperkingen of juridische acties die voortvloeien uit de manier waarop u het platform gebruikt.`
 				},
 				{
-					title: "3. Apple Music-kanalen",
+					title: "3. Programma's",
+					content: `In privékanalen met YouTube kan de host een programma plannen: een lijst met links naar YouTube-video's die op een vast tijdstip speelt. Elke video speelt in de eigen speler van YouTube op elk apparaat dat hem afspeelt, net als elke andere video in CueVote. Een programma bevat links, geen mediabestanden; CueVote kopieert, bewaart of verspreidt de video's niet.<br /><br />De host kiest de video's en het tijdstip van een programma en is als enige verantwoordelijk voor die keuze, ook voor de naleving van de Servicevoorwaarden van YouTube en de toepasselijke wetgeving. CueVote stelt geen programma's samen en voegt er niets aan toe.<br /><br />Alles in deze voorwaarden geldt ook voor programma's. In het bijzonder:`,
+					list: [
+						"Programma's zijn voor persoonlijk, privégebruik. Toon een programma niet op openbare of commerciële plekken zoals cafés, winkels of evenementen.",
+						"Neem een programma niet op, download het niet, sla het niet op als bestand en zend het niet door.",
+						"Verdien geen geld met een programma, bijvoorbeeld via advertenties, sponsoring, entreegeld of betaalde plaatsing van video's."
+					]
+				},
+				{
+					title: "4. Apple Music-kanalen",
 					content: `Apple Music-kanalen spelen muziekvideo's en nummers van Apple Music. De muziek speelt alleen op het apparaat van de host, via MusicKit van Apple en het eigen Apple Music-abonnement van de host; gasten stellen voor, stemmen en beluisteren korte voorbeelden zonder Apple-account. Hosts gaan akkoord met de <a href="https://www.apple.com/legal/internet-services/itunes/" target="_blank" rel="noopener noreferrer">Media Services-voorwaarden</a> van Apple, die Apple Music alleen toestaan voor persoonlijk, niet-commercieel gebruik en niet voor openbare uitvoering. CueVote rekent niets voor Apple Music-kanalen en toont er geen advertenties. CueVote is niet gelieerd aan of goedgekeurd door Apple; Apple Music is een handelsmerk van Apple Inc.<br /><br />In Apple Music-kanalen verwerkt Apple gegevens volgens het <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Apple Privacybeleid</a>; ons Privacybeleid beschrijft wat Apple bereikt.`
 				},
 				{
-					title: "4. Verantwoordelijkheden van de Gebruiker",
+					title: "5. Verantwoordelijkheden van de Gebruiker",
 					list: [
 						"U moet ten minste 16 jaar oud zijn.",
 						"U bent verantwoordelijk voor de veiligheid van uw sessie en account.",
@@ -237,15 +255,15 @@ const nlContent = {
 					]
 				},
 				{
-					title: "5. Disclaimer & Aansprakelijkheid",
+					title: "6. Disclaimer & Aansprakelijkheid",
 					content: `De dienst wordt geleverd "zoals deze is". CueVote wijst alle garanties af. Voor zover toegestaan door de Nederlandse wet, zijn wij niet aansprakelijk voor enige indirecte schade die voortvloeit uit uw gebruik van de dienst.`
 				},
 				{
-					title: "6. Google Privacybeleid",
+					title: "7. Google Privacybeleid",
 					content: `Aangezien wij gebruikmaken van YouTube API Services, erkent u dat door het gebruik van die diensten uw gegevens kunnen worden verwerkt in overeenstemming met het <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacybeleid</a>.`
 				},
 				{
-					title: "7. Toepasselijk Recht",
+					title: "8. Toepasselijk Recht",
 					content: `Deze voorwaarden worden beheerst door de wetten van <strong>Nederland</strong>. Eventuele geschillen vallen onder de exclusieve bevoegdheid van de rechtbanken in Amsterdam, tenzij dwingende consumentenbeschermingswetten anders voorschrijven.`
 				}
 			]
