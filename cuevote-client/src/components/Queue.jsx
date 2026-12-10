@@ -44,8 +44,12 @@ export function Queue({
   const column = layout === "beside";
 
   return (
+    // data-room-list: where the programme editor hands the focus back when the
+    // block it was opened from is deleted.
     <div
-      className={`relative w-full transition-[opacity,transform] duration-300 ease-cv ${column ? "" : "mx-auto max-w-3xl"} ${isMinimized
+      data-room-list
+      tabIndex={-1}
+      className={`relative w-full outline-none transition-[opacity,transform] duration-300 ease-cv ${column ? "" : "mx-auto max-w-3xl"} ${isMinimized
         ? "max-h-0 translate-y-3 overflow-hidden opacity-0"
         : `translate-y-0 px-3 py-4 opacity-100 ${column ? "" : "sm:px-4"} ${phone ? "space-y-6" : "space-y-3"}`
         }`}

@@ -147,7 +147,8 @@ export function PlaylistView({
                     className="flex-1 overflow-y-auto overscroll-contain pb-24 custom-scrollbar scroll-smooth relative"
                     ref={scrollRef}
                 >
-                    <div className="max-w-3xl mx-auto space-y-6 py-4 px-3 sm:px-4">
+                    {/* data-room-list: see Queue. */}
+                    <div data-room-list tabIndex={-1} className="max-w-3xl mx-auto space-y-6 py-4 px-3 outline-none sm:px-4">
                         {/* History */}
                         {history.length > 0 && (
                             <div className="space-y-1 opacity-60 transition-opacity duration-200 hover:opacity-100">

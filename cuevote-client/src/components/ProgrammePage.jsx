@@ -725,16 +725,20 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, ...prop
 	const [round, setRound] = useState(0);
 	// What had the focus before the page opened gets it back when the page
 	// closes, if it is still there: a keyboard user goes on where they were.
-	// Opened from the channel settings, which close behind it, or closed by
-	// deleting the block, whose line in the list goes with it, the page hands
-	// the focus to the channel settings button.
+	// Closed by deleting the block, whose line goes with it, the page hands
+	// the focus to the list the line was in; opened from the channel settings,
+	// which close behind it, to the channel settings button.
 	const [opener] = useState(() => document.activeElement);
 	const deleted = useRef(false);
 	useEffect(() => () => {
-		const back = opener && opener !== document.body && opener.isConnected && !deleted.current
-			? opener
-			: [...document.querySelectorAll('[data-room-settings]')].find(button => button.offsetParent !== null);
-		back?.focus?.({ preventScroll: true });
+		const there = opener && opener !== document.body && opener.isConnected;
+		if (there && !deleted.current) {
+			opener.focus?.({ preventScroll: true });
+			return;
+		}
+		const list = there ? opener.closest('[data-room-list]') : null;
+		const back = list || [...document.querySelectorAll('[data-room-settings]')].find(button => button.offsetParent !== null);
+		back?.focus({ preventScroll: true });
 	}, [opener]);
 	if (phase !== seen) {
 		setSeen(phase);
