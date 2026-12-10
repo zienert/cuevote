@@ -33,6 +33,15 @@ function planKey({ title, startsAt, items }) {
 	]);
 }
 
+/** The plan a draft stands for, as the editor sends it. */
+function planOf(draft) {
+	return {
+		title: draft.title.trim().slice(0, PROGRAMME_LIMITS.title),
+		startsAt: draft.startsAt,
+		items: draft.entries.map(({ videoId, start, end }) => ({ videoId, start, end })),
+	};
+}
+
 /** Why the draft cannot be saved now, as a translation key's last part, or null. */
 function draftProblem(draft, now) {
 	if (!Number.isFinite(draft.startsAt)) return 'noStart';
@@ -52,7 +61,7 @@ function draftProblem(draft, now) {
  * `sentKey` is the plan this editor sent last, and `confirmed` says whether
  * the server's programme is that plan now. A plan another device of the
  * owner saved meanwhile replaces the copy, unless a change made here still
- * waits to go out: that one wins.
+ * waits to go out or is on its way: that one wins.
  *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
@@ -67,9 +76,12 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const latestRef = useRef(draft);
 	const saveRef = useLatestRef(save);
 	const [sentKey, setSentKey] = useState(null);
-	// Every plan this editor sent, so an answer to an older one is known as
-	// its own while a newer one is on its way.
-	const sentKeysRef = useRef(new Set());
+	// The plan this editor sent last, and whether the server has shown it
+	// yet. The server takes one device's saves in order, so until it has,
+	// that plan is on its way and replaces whatever the server shows
+	// meanwhile: an older plan from here, or one another device saved.
+	const sentKeyRef = useRef(null);
+	const answeredRef = useRef(true);
 
 	// The clock the "in the past" check and the begin times go by.
 	useEffect(() => {
@@ -87,13 +99,10 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			setPending(false);
 			return;
 		}
-		const plan = {
-			title: current.title.trim().slice(0, PROGRAMME_LIMITS.title),
-			startsAt: current.startsAt,
-			items: current.entries.map(({ videoId, start, end }) => ({ videoId, start, end })),
-		};
+		const plan = planOf(current);
 		const key = planKey(plan);
-		sentKeysRef.current.add(key);
+		sentKeyRef.current = key;
+		answeredRef.current = false;
 		setSentKey(key);
 		saveRef.current(plan);
 		setPending(false);
@@ -131,18 +140,28 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	useEffect(() => {
 		if (programmeId === seenIdRef.current) return;
 		seenIdRef.current = programmeId;
-		if (timerRef.current) return;
-		if (!programme) {
-			setSentKey(null); // deleted: nothing of this editor is on the server
+		if (serverKey != null && serverKey === sentKeyRef.current) {
+			answeredRef.current = true;
 			return;
 		}
-		if (programme.phase !== 'upcoming' || !editable || sentKeysRef.current.has(serverKey)) return;
+		if (timerRef.current || !answeredRef.current) return;
+		if (!programme) {
+			// Deleted: nothing of this editor is on the server.
+			sentKeyRef.current = null;
+			setSentKey(null);
+			return;
+		}
+		if (programme.phase !== 'upcoming' || !editable) return;
 		// A change here that could not go out (a start in the past, say) stays
 		// in view until the host fixes it.
 		if (draftProblem(latestRef.current, Date.now())) return;
-		const next = draftFrom(programme);
-		latestRef.current = next;
-		setDraft(next);
+		// The plan as it stands here, saved once more: the rows stay as they are.
+		if (planKey(planOf(latestRef.current)) !== serverKey) {
+			const next = draftFrom(programme);
+			latestRef.current = next;
+			setDraft(next);
+		}
+		sentKeyRef.current = serverKey;
 		setSentKey(serverKey);
 	}, [programmeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
