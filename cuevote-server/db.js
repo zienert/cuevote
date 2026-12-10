@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PROGRAMME_LENGTHS_SQL } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -527,14 +527,15 @@ module.exports = {
 
   deleteRoomProgramme: (roomId) => db.prepare('DELETE FROM room_programmes WHERE room_id = ?').run(roomId),
 
-  // YouTube API TOS: a block's lengths are fixed when it starts, and an entry
-  // without an end runs as long as YouTube says the video is. Clear them 28
-  // days after the start; the block is long over by then.
-  cleanupStaleProgrammeLengths: () => {
+  // A block's lengths are fixed when it starts, and an entry without an end
+  // runs as long as YouTube says the video is (YouTube API TOS); the region
+  // is the country of the host's connection. Both go 28 days after the
+  // start; the block is long over by then.
+  cleanupPastProgrammes: () => {
     const threshold = Date.now() - (28 * 24 * 60 * 60 * 1000);
-    const result = db.prepare(CLEAR_PROGRAMME_LENGTHS_SQL).run(threshold);
+    const result = db.prepare(CLEAR_PAST_PROGRAMME_DATA_SQL).run(threshold);
     if (result.changes > 0) {
-      logger.info(`[DB Cleanup] Cleared the lengths of ${result.changes} past programme(s).`);
+      logger.info(`[DB Cleanup] Cleared the lengths and countries of ${result.changes} past programme(s).`);
     }
     return result.changes;
   },
@@ -620,7 +621,9 @@ module.exports = {
     // via removeFromRoomHistory) has none — deleting on history alone would
     // destroy an in-use room and its room_state snapshot via CASCADE. A room
     // with a programme is not empty either: its block may be weeks ahead.
-    const result = db.prepare(DELETE_EMPTY_ROOMS_SQL).run(sevenDaysAgo, sevenDaysAgo);
+    // One that began more than 28 days ago keeps nothing.
+    const programmeCutoff = Date.now() - (28 * 24 * 60 * 60 * 1000);
+    const result = db.prepare(DELETE_EMPTY_ROOMS_SQL).run(sevenDaysAgo, sevenDaysAgo, programmeCutoff);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Deleted ${result.changes} empty channels older than 7 days.`);
     }
@@ -636,7 +639,7 @@ module.exports = {
       module.exports.cleanupSearchCache();
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
-      module.exports.cleanupStaleProgrammeLengths();
+      module.exports.cleanupPastProgrammes();
       module.exports.cleanupEmptyRooms();
     });
     transaction();

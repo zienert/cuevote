@@ -653,20 +653,23 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('clears the lengths of a block 28 days after its start', async () => {
+  it('clears the lengths and the host\'s country 28 days after the start', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));
     mock.timers.tick(30 * MIN + 10 * 1000);
     room.tick();
     room.destroy();
     assert.ok(db.getRoomProgramme(room.id).lengths_json);
+    assert.equal(db.getRoomProgramme(room.id).region, 'nl');
 
     mock.timers.tick(27 * 24 * 60 * MIN);
-    db.cleanupStaleProgrammeLengths();
+    db.cleanupPastProgrammes();
     assert.ok(db.getRoomProgramme(room.id).lengths_json, 'kept within 28 days');
+    assert.equal(db.getRoomProgramme(room.id).region, 'nl');
     mock.timers.tick(2 * 24 * 60 * MIN);
-    db.cleanupStaleProgrammeLengths();
+    db.cleanupPastProgrammes();
     assert.equal(db.getRoomProgramme(room.id).lengths_json, null);
+    assert.equal(db.getRoomProgramme(room.id).region, null);
   });
 
   it('goes with the room when the room is deleted', async () => {
@@ -750,22 +753,30 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
-  it('keeps a channel with a programme through the cleanup of empty channels', () => {
-    for (const id of ['planned-room', 'empty-room']) {
+  it('keeps a channel with a programme through the cleanup of empty channels, but not for good', () => {
+    const rooms = ['planned-room', 'recent-room', 'past-room', 'empty-room'];
+    for (const id of rooms) {
       db.createRoom({ id, name: id, description: '', owner_id: 'owner-1', color: 'x', is_public: 0, password: null, provider: 'youtube' });
     }
-    db.saveRoomProgramme(programmes.programmeToRow('planned-room', {
-      id: 'p-1', title: 'Later', startsAt: T0 + 20 * 24 * 60 * MIN, items: [item('aaaaaaaaaaa')], lengths: null, endedAt: null, region: 'nl',
+    const block = (id, startsAt) => db.saveRoomProgramme(programmes.programmeToRow(id, {
+      id: `p-${id}`, title: 'Block', startsAt, items: [item('aaaaaaaaaaa')], lengths: null, endedAt: null, region: 'nl',
     }));
+    const DAY = 24 * 60 * MIN;
+    block('planned-room', Date.now() + 20 * DAY);
+    block('recent-room', Date.now() - 20 * DAY);
+    block('past-room', Date.now() - 29 * DAY);
     const Database = require('better-sqlite3');
     const raw = new Database(path.join(workDir, 'cuevote.db'));
     const eightDaysAgo = Math.floor(Date.now() / 1000) - 8 * 24 * 60 * 60;
-    raw.prepare('UPDATE rooms SET created_at = ?, last_active_at = ? WHERE id IN (?, ?)')
-      .run(eightDaysAgo, eightDaysAgo, 'planned-room', 'empty-room');
+    raw.prepare(`UPDATE rooms SET created_at = ?, last_active_at = ? WHERE id IN (${rooms.map(() => '?').join(', ')})`)
+      .run(eightDaysAgo, eightDaysAgo, ...rooms);
     raw.close();
 
     db.cleanupEmptyRooms();
     assert.ok(db.getRoom('planned-room'), 'a planned block keeps its channel');
+    assert.ok(db.getRoom('recent-room'), 'so does one that began within 28 days');
+    assert.equal(db.getRoom('past-room'), undefined, 'one that began longer ago keeps nothing');
+    assert.equal(db.getRoomProgramme('past-room'), undefined, 'and goes with its channel');
     assert.equal(db.getRoom('empty-room'), undefined, 'an empty channel still goes');
   });
 

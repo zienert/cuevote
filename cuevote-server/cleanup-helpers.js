@@ -93,22 +93,26 @@ function scrubUserFromState(stateJson, userId) {
 // Shared by db.js and the worker (db-worker.js), so both clean up alike.
 //
 // An empty channel: older than 7 days, dormant for 7 days, never finished a
-// track, and without a programme. Rooms in active use can have an empty
-// room_history, and a programme may be planned weeks ahead.
+// track, and without a programme that began at most 28 days ago or lies
+// ahead. Rooms in active use can have an empty room_history, and a programme
+// may be planned weeks ahead; one long past keeps no channel. Parameters:
+// two times in seconds (created_at, last_active_at), then one in ms
+// (starts_at).
 const DELETE_EMPTY_ROOMS_SQL = `
   DELETE FROM rooms
   WHERE created_at < ?
     AND COALESCE(last_active_at, 0) < ?
     AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-    AND id NOT IN (SELECT room_id FROM room_programmes)
+    AND id NOT IN (SELECT room_id FROM room_programmes WHERE starts_at >= ?)
 `;
 
-// YouTube API TOS: a block's lengths come partly from YouTube (an entry
-// without an end runs as long as the video). Cleared 28 days after the
-// block began; the parameter is a time in ms.
-const CLEAR_PROGRAMME_LENGTHS_SQL = `
-  UPDATE room_programmes SET lengths_json = NULL
-  WHERE lengths_json IS NOT NULL AND starts_at < ?
+// Cleared 28 days after the block began (the parameter is a time in ms):
+// its lengths, which come partly from YouTube (an entry without an end runs
+// as long as the video; YouTube API TOS), and its region, the country of the
+// host's connection, which the check needs only until the block has run.
+const CLEAR_PAST_PROGRAMME_DATA_SQL = `
+  UPDATE room_programmes SET lengths_json = NULL, region = NULL
+  WHERE (lengths_json IS NOT NULL OR region IS NOT NULL) AND starts_at < ?
 `;
 
-module.exports = { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PROGRAMME_LENGTHS_SQL };
+module.exports = { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL };
