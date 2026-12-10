@@ -815,8 +815,9 @@ function RoomBody() {
   // Handle Escape Key for App-level modals
   useEffect(() => {
     const handleEscape = (e) => {
-      // Prevent Backspace from closing modals while typing
-      if (e.key === 'Backspace' && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      // Prevent Backspace from closing modals while typing, and ArrowLeft,
+      // which moves the caret in a field and closes pages only on a TV.
+      if ((e.key === 'Backspace' || e.key === 'ArrowLeft') && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
         return;
       }
 

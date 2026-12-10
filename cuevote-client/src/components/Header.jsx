@@ -206,7 +206,9 @@ export function Header({
   // they can again. It follows the row of buttons but stands outside it, so
   // the time stays in sight when the row scrolls.
   const suggestLockButton = suggestLock && (
-    <button type="button" disabled className="-ml-0.5 flex h-8 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium tabular-nums text-ink-2">
+    // aria-disabled, not disabled: a disabled button is out of the Tab order,
+    // and a keyboard user would never hear when suggesting opens again.
+    <button type="button" aria-disabled="true" className="-ml-0.5 flex h-8 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium tabular-nums text-ink-2">
       <Lock size={16} className="text-ink-3" aria-hidden="true" />
       <span>{suggestLock}</span>
     </button>

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { CalendarClock, Check, ChevronDown, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
@@ -236,6 +236,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	const [helpOpen, setHelpOpen] = useState(false);
 	const [openedAt] = useState(() => Date.now());
 	const page = useRef(null);
+	const titleId = useId();
 
 	useEffect(() => {
 		page.current?.focus({ preventScroll: true });
@@ -387,6 +388,9 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	return (
 		<div
 			ref={page}
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby={titleId}
 			tabIndex={-1}
 			onKeyDown={onKeyDown}
 			className="fixed inset-0 z-[60] flex flex-col bg-page text-ink outline-none animate-in fade-in duration-200"
@@ -405,7 +409,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 					{/* The word about saving shares the line of the short title, so
 					    that on a narrow phone it never runs into the line below. */}
 					<div className="flex items-center justify-between gap-3">
-						<h1 className="truncate text-base font-semibold text-ink">{t('programme.title')}</h1>
+						<h1 id={titleId} className="truncate text-base font-semibold text-ink">{t('programme.title')}</h1>
 						<SaveState state={saveState} />
 					</div>
 					<YouTubeBrandSubtitle />
@@ -719,6 +723,12 @@ export function ProgrammePage({ programme, isConnected = true, ...props }) {
 	const phase = programme?.phase;
 	const [seen, setSeen] = useState(phase);
 	const [round, setRound] = useState(0);
+	// What had the focus before the page opened gets it back when the page
+	// closes, if it is still there: a keyboard user goes on where they were.
+	const [opener] = useState(() => document.activeElement);
+	useEffect(() => () => {
+		if (opener && opener !== document.body && opener.isConnected) opener.focus?.({ preventScroll: true });
+	}, [opener]);
 	if (phase !== seen) {
 		setSeen(phase);
 		if (seen === 'running' && phase === 'ended') setRound(round + 1);
