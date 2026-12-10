@@ -1156,6 +1156,11 @@ function RoomBody() {
     }
   }, [isPlayerReady, currentTrack, previewTrack, progressRef]);
 
+  // Not for a block nobody switched on here: the Play button of the player
+  // bar does that, and this overlay would lie over the player.
+  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
+  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || showProgrammePage || tvUnmuteVisible;
+
   // Which entry of a block the player holds. The video id does not tell: one
   // long video can come twice in a row, as two parts with their own cuts.
   const loadedEntryRef = useRef(null);
@@ -1175,8 +1180,8 @@ function RoomBody() {
   // player only shows the entry, still, with YouTube's own start button; the
   // viewer's pause holds until they press Play again (resumeLive). Switched
   // on, the next entry starts by script, so only with the player in view (see
-  // playerVisible); out of view, the entry that ended stays ended until the
-  // player is back.
+  // playerVisible) and no page over it; until then the entry that ended
+  // stays ended.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
     const player = playerRef.current;
@@ -1186,18 +1191,14 @@ function RoomBody() {
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(livePosition()) });
       return;
     }
-    if (!playerVisible) {
+    if (!playerVisible || hasFullscreenOverlay) {
       if (import.meta.env.DEV) console.log("[Programme] The next entry waits until the player is in view:", currentTrack.videoId);
       return;
     }
     if (import.meta.env.DEV) console.log("[Programme] Loads", currentTrack.videoId, "at", Math.round(livePosition()), "to", currentTrack.end);
     loadEntry(currentTrack);
-  }, [isPlayerReady, currentTrack, previewTrack, switchedOn, isLocallyPaused, playerVisible, livePosition, loadEntry, entryLoaded]);
+  }, [isPlayerReady, currentTrack, previewTrack, switchedOn, isLocallyPaused, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded]);
 
-  // Not for a block nobody switched on here: the Play button of the player
-  // bar does that, and this overlay would lie over the player.
-  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || showProgrammePage || tvUnmuteVisible;
 
   useEffect(() => {
     if (isPlayerReady && playerRef.current) {
