@@ -32,8 +32,11 @@ interface Track {
   score?: number;
 }
 
-function queueTable(queue: Track[]): string {
-  const upcoming = queue.slice(1); // index 0 mirrors currentTrack
+// The tracks still to come. queue[0] mirrors currentTrack, except while a
+// programme block plays: the block's entry is the current track then, and
+// queue[0] waits for the block to end.
+export function queueTable(queue: Track[], current?: Track | null): string {
+  const upcoming = current && queue[0] && queue[0].id !== current.id ? queue : queue.slice(1);
   if (upcoming.length === 0) return "(queue empty)";
   const rows = upcoming.map((t, i) => [i + 1, t.title ?? "—", t.artist ?? "—", t.score ?? 0, t.id ?? ""]);
   return table(["#", "title", "artist", "score", "trackId"], rows);
@@ -42,7 +45,7 @@ function queueTable(queue: Track[]): string {
 function nowPlayingLine(state: any): string {
   const t = state?.currentTrack;
   if (!t) return "Nothing is playing.";
-  return `${state.isPlaying ? "▶" : "⏸"} ${t.title} — ${t.artist} @ ${duration(state.progress)}`;
+  return `${state.isPlaying ? "▶" : "⏸"} ${t.title ?? "—"} — ${t.artist ?? "—"} @ ${duration(state.progress)}`;
 }
 
 export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void {
@@ -114,7 +117,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
     () =>
       guard(async () => {
         const state = await bridge.ensureJoined();
-        return ok(`${nowPlayingLine(state)}\n\n${queueTable(state.queue ?? [])}`);
+        return ok(`${nowPlayingLine(state)}\n\n${queueTable(state.queue ?? [], state.currentTrack)}`);
       })(),
   );
 
@@ -182,7 +185,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
         return ok(
           `Suggested ${usedServerSearch ? `"${query}" via server search (prefer a URL next time)` : sent}.\n` +
             (pending ? `It's awaiting owner approval (${pending} pending).\n` : "") +
-            `\n${queueTable(state.queue ?? [])}`,
+            `\n${queueTable(state.queue ?? [], state.currentTrack)}`,
         );
       })(),
   );
