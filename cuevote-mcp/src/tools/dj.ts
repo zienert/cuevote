@@ -8,7 +8,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CueVoteBridge } from "../wsClient.js";
 import { audit } from "../audit.js";
-import { ok, fail, guard, table, duration } from "../util.js";
+import { ok, fail, guard, table, duration, upcomingTracks } from "../util.js";
 
 // Accept a YouTube watch URL or a bare 11-char video id and return the
 // canonical watch URL, so the server resolves it via the cheap videos.list
@@ -32,11 +32,9 @@ interface Track {
   score?: number;
 }
 
-// The tracks still to come. queue[0] mirrors currentTrack, except while a
-// programme block plays: the block's entry is the current track then, and
-// queue[0] waits for the block to end.
+// The tracks still to come, as a table.
 export function queueTable(queue: Track[], current?: Track | null): string {
-  const upcoming = current && queue[0] && queue[0].id !== current.id ? queue : queue.slice(1);
+  const upcoming = upcomingTracks(queue, current);
   if (upcoming.length === 0) return "(queue empty)";
   const rows = upcoming.map((t, i) => [i + 1, t.title ?? "—", t.artist ?? "—", t.score ?? 0, t.id ?? ""]);
   return table(["#", "title", "artist", "score", "trackId"], rows);
@@ -85,7 +83,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
       guard(async () => {
         const state = await bridge.joinRoom(roomId, password);
         audit("cv_join_room", { userId: bridge.user?.id, roomId });
-        const upcoming = Array.isArray(state.queue) ? Math.max(0, state.queue.length - 1) : 0;
+        const upcoming = Array.isArray(state.queue) ? upcomingTracks(state.queue, state.currentTrack).length : 0;
         return ok(
           `Joined "${state.activeChannel ?? roomId}" as ${bridge.user?.name ?? "user"}.\n` +
             `${nowPlayingLine(state)}\nUpcoming in queue: ${upcoming}`,
