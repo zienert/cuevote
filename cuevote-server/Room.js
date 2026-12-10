@@ -26,6 +26,9 @@ const PROGRAMME_CHECK_CALLS = 20;
 const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
 // How long the check waits for YouTube before it counts as no answer.
 const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
+// The daily cleanup clears the fixed lengths and the host's country this long
+// after the start (db.cleanupPastProgrammes): such a block is long over.
+const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -1394,6 +1397,14 @@ class Room {
         const programme = programmes.programmeFromRow(row);
         if (!programme) return;
         this.programme = programme;
+        // Past the 28 days the block is long over, and its lengths and the
+        // host's country are cleared: nothing to ask YouTube about.
+        if (Date.now() - programme.startsAt >= PROGRAMME_KEEP_MS) {
+            this.programmeChecked = true;
+            this.programmeCheckedAt = Date.now();
+            this.publishProgramme();
+            return;
+        }
         this.publishProgramme();
         this.refreshProgrammeChecks().catch(err =>
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
@@ -1596,7 +1607,9 @@ class Room {
         // From the start on the lengths are fixed (schedule()), also when no
         // entry has one: a block that could not be checked by then stays
         // over, and a check after a restart does not start it halfway through.
-        if (!programme.lengths && programme.endedAt == null && now >= programme.startsAt) {
+        // Not past the 28 days, after which the cleanup clears them.
+        if (!programme.lengths && programme.endedAt == null && now >= programme.startsAt
+            && now - programme.startsAt < PROGRAMME_KEEP_MS) {
             programme.lengths = programmes.programmeAt(programme, this.programmeChecks, now).lengths;
             this.persistProgramme();
         }

@@ -936,6 +936,32 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('asks YouTube nothing and fixes no lengths for a block past the 28 days', async () => {
+    youtube.oldblock001 = { seconds: 240, title: 'Old block' };
+    const room = makeRoom();
+    await save(room, owner(), plan([item('oldblock001')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    room.destroy();
+    assert.ok(db.getRoomProgramme(room.id).lengths_json);
+
+    mock.timers.tick(29 * 24 * 60 * MIN);
+    db.cleanupPastProgrammes();
+    assert.equal(db.getRoomProgramme(room.id).lengths_json, null);
+
+    const calls = apiCalls.length;
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      again.tick();
+      assert.equal(apiCalls.length, calls, 'no question to YouTube');
+      assert.equal(db.getRoomProgramme(room.id).lengths_json, null, 'the lengths stay cleared');
+      assert.equal(again.state.programme.phase, 'ended');
+    } finally {
+      again.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();
