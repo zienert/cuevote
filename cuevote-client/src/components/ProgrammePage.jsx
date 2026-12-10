@@ -324,6 +324,10 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 		const ms = fromDateTimeInputs(dateValue, timeValue);
 		if (ms) editor.setStartsAt(ms);
 	};
+	// What the date field shows while someone types in it. A year typed digit
+	// by digit is no date yet ("0002"), and the plan's date written back into
+	// the field would undo the typing.
+	const [typedDate, setTypedDate] = useState(null);
 	const dateValue = toDateInput(draft.startsAt);
 	const timeValue = toTimeInput(draft.startsAt);
 
@@ -465,11 +469,15 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 								{t('programme.date')}
 								<input
 									type="date"
-									value={dateValue}
+									value={typedDate ?? dateValue}
 									min={toDateInput(openedAt)}
 									max={toDateInput(openedAt + PROGRAMME_LIMITS.leadMs)}
 									disabled={!editor.editable}
-									onChange={(event) => setStart(event.target.value, timeValue)}
+									onChange={(event) => {
+										setTypedDate(event.target.value);
+										setStart(event.target.value, timeValue);
+									}}
+									onBlur={() => setTypedDate(null)}
 									className={`${FIELD} tabular-nums`}
 								/>
 							</label>

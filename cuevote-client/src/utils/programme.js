@@ -84,6 +84,9 @@ export function fromDateTimeInputs(dateValue, timeValue) {
 	const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeValue || '');
 	if (!dateMatch || !timeMatch) return null;
 	const [, y, mo, d] = dateMatch.map(Number);
+	// A year below 1000 is one still being typed: the field reads the "2"
+	// of 2027 as 0002, and Date makes that 1902.
+	if (y < 1000) return null;
 	const [, h, mi] = timeMatch.map(Number);
 	const date = new Date(y, mo - 1, d, h, mi, 0, 0);
 	return Number.isNaN(date.getTime()) ? null : date.getTime();
