@@ -941,7 +941,7 @@ class Room {
             for (const track of candidates) {
                 if (validVideos.has(track.videoId)) {
                     const fresh = validVideos.get(track.videoId);
-                    finalTracks.push({
+                    const copy = {
                         ...track,
                         ...(fresh || {}),
                         id: crypto.randomUUID(),
@@ -949,7 +949,13 @@ class Room {
                         voters: {},
                         suggestedBy: AUTO_DJ,
                         suggestedByUsername: 'Channel Mix'
-                    });
+                    };
+                    // A new entry of the queue: the times of its earlier play
+                    // stay behind. During a block a start time marks the track
+                    // the block interrupted (sortQueue).
+                    delete copy.startedAt;
+                    delete copy.playedAt;
+                    finalTracks.push(copy);
                 } else {
                     invalidVideoIds.add(track.videoId);
                 }

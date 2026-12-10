@@ -905,6 +905,37 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('ranks a title the Auto-DJ adds during a block with the others', async () => {
+    youtube.yyyyyyyyyyy = { seconds: 900, title: 'Langer Mix' };
+    youtube.autodjpick1 = { seconds: 200, title: 'Alter Song' };
+    youtube.guestpick01 = { seconds: 200, title: 'Gastwunsch' };
+    const room = makeRoom();
+    // Played earlier in this session: the history keeps the times of that play.
+    room.state.history = [{ id: 'h-1', videoId: 'autodjpick1', title: 'Alter Song', artist: 'X', duration: 200, startedAt: Date.now() - 10 * MIN, playedAt: Date.now() - 7 * MIN, score: 0, voters: {} }];
+    room.state.autoRefill = true;
+    try {
+      await save(room, owner(), plan([item('yyyyyyyyyyy')]));
+      mock.timers.tick(30 * MIN + 5 * 1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true);
+      const visitor = guest();
+      room.addClient(visitor); // the queue is empty: the Auto-DJ fills it
+      for (let i = 0; i < 20; i++) await settle();
+      assert.equal(room.state.queue[0] && room.state.queue[0].videoId, 'autodjpick1');
+      assert.equal(room.state.queue[0].startedAt, undefined, 'no start time from its earlier play');
+
+      mock.timers.tick(6 * MIN); // the last ten minutes of the block
+      room.tick();
+      await room.handleMessage(visitor, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/guestpick01' } });
+      for (let i = 0; i < 20; i++) await settle();
+      mock.timers.tick(10 * MIN); // the block is over
+      room.tick();
+      assert.equal(room.state.currentTrack.videoId, 'guestpick01', 'the guest\'s title before the Auto-DJ\'s');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();
