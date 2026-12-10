@@ -202,13 +202,32 @@ export function Header({
 
   const isPlaylistMode = mode === "playlist" || mode === "library";
 
+  // The suggest button and the lock take each other's place. Focus on the one
+  // that goes moves to the one that comes, or a keyboard user is put back at
+  // the top of the page. A button that loses focus while still in the page,
+  // or to another element, lets go of it.
+  const lockRef = useRef(null);
+  const suggestRef = useRef(null);
+  const swapFocus = useRef(false);
+  const holdFocus = () => { swapFocus.current = true; };
+  const releaseFocus = (event) => {
+    if (event.relatedTarget || event.currentTarget.isConnected) swapFocus.current = false;
+  };
+  useEffect(() => {
+    if (!swapFocus.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    (suggestLock ? lockRef : suggestRef).current?.focus();
+  }, [suggestLock]);
+  const suggestFocus = { ref: suggestRef, onFocus: holdFocus, onBlur: releaseFocus };
+
   // While guests cannot add titles, the suggest button gives way to the time
   // they can again. It follows the row of buttons but stands outside it, so
   // the time stays in sight when the row scrolls.
   const suggestLockButton = suggestLock && (
     // aria-disabled, not disabled: a disabled button is out of the Tab order,
     // and a keyboard user would never hear when suggesting opens again.
-    <button type="button" aria-disabled="true" className="-ml-0.5 flex h-8 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium tabular-nums text-ink-2">
+    <button ref={lockRef} onFocus={holdFocus} onBlur={releaseFocus} type="button" aria-disabled="true" className="-ml-0.5 flex h-8 flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 text-sm font-medium tabular-nums text-ink-2">
       <Lock size={16} className="text-ink-3" aria-hidden="true" />
       <span>{suggestLock}</span>
     </button>
@@ -227,7 +246,7 @@ export function Header({
           {/* Desktop guests in the playlist view (venue mode, every Apple
               room) suggest from here; touch devices have their own button. */}
           {includeSuggest && (
-            <button onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
+            <button {...suggestFocus} onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
               <Send size={16} /><span>{t('header.suggest')}</span>
             </button>
           )}
@@ -251,7 +270,7 @@ export function Header({
           </button>
         )}
         {includeSuggest && (
-          <button onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
+          <button {...suggestFocus} onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
             <Send size={16} /><span>{t('header.suggest')}</span>
           </button>
         )}
@@ -260,7 +279,7 @@ export function Header({
   };
 
   const suggestButton = (
-    <button onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
+    <button {...suggestFocus} onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
       <Send size={16} /><span>{t('header.suggest')}</span>
     </button>
   );
