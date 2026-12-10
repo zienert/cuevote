@@ -876,6 +876,35 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
+    youtube.ttttttttttt = { seconds: 240, title: 'Stays' };
+    youtube.xxxxxxxxxxx = { seconds: 240, title: 'Goes private' };
+    const room = makeRoom();
+    try {
+      await save(room, owner(), plan([item('ttttttttttt'), item('xxxxxxxxxxx')]));
+      const first = apiCalls.length;
+      youtube.xxxxxxxxxxx = { seconds: 240, title: 'Goes private', privacy: 'private' };
+      mock.timers.tick(5 * 60 * MIN - 25 * MIN); // 25 minutes before the start
+      await save(room, owner(), plan([item('ttttttttttt'), item('xxxxxxxxxxx')], { title: 'Umbenannt' }));
+      assert.equal(apiCalls.length, first, 'a new title asks nothing');
+      for (let second = 0; second < 25 * 60; second += 30) {
+        mock.timers.tick(30 * 1000);
+        room.tick();
+        await settle();
+      }
+      mock.timers.tick(5 * 1000);
+      room.tick();
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(apiCalls.length > first, 'asked again before the start');
+      assert.notEqual(room.programmeChecks.get('xxxxxxxxxxx').status, 'ok');
+      assert.deepEqual(room.programme.lengths, [240, 0], 'the private video is left out');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();

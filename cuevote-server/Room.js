@@ -16,7 +16,7 @@ const programmes = require("./programme");
 const PROGRAMME_CHECK_REUSE_MS = 6 * 60 * 60 * 1000;
 // Shortly before the start the room asks again ...
 const PROGRAMME_PRECHECK_MS = 10 * 60 * 1000;
-// ... unless its last answer is younger than this.
+// ... for every answer older than this.
 const PROGRAMME_PRECHECK_FRESH_MS = 30 * 60 * 1000;
 // In those last minutes a video YouTube has not answered for is asked again
 // this often: the lengths are fixed at the start.
@@ -1456,6 +1456,17 @@ class Room {
         this.publishProgramme();
     }
 
+    // When the oldest answer for the list came in (ms), 0 while a video has
+    // none. A save that asks YouTube nothing new does not make answers fresh.
+    oldestProgrammeAnswer() {
+        let oldest = Infinity;
+        for (const item of this.programme.items) {
+            const known = this.programmeChecks.get(item.videoId);
+            oldest = Math.min(oldest, known ? known.checkedAt : 0);
+        }
+        return Number.isFinite(oldest) ? oldest : 0;
+    }
+
     // Whether a video of the list has no answer from YouTube itself yet: none
     // at all, or only one from the videos cache (refreshProgrammeChecks asks
     // for these again).
@@ -1590,11 +1601,15 @@ class Room {
             } else if (!this.state.programme || this.state.programme.phase !== at.phase) {
                 this.publishProgramme();
             }
-            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS && !this.programmeChecking) {
-                if (now - this.programmeCheckedAt > PROGRAMME_PRECHECK_FRESH_MS) {
+            // Shortly before the start: every answer older than half an hour
+            // is renewed, and a video YouTube did not answer for is asked
+            // again; at most once a minute.
+            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS && !this.programmeChecking
+                && now - this.programmeCheckedAt > PROGRAMME_RETRY_MS) {
+                if (now - this.oldestProgrammeAnswer() > PROGRAMME_PRECHECK_FRESH_MS) {
                     this.refreshProgrammeChecks({ fresh: true }).catch(err =>
                         logger.error({ err }, `[Room ${this.id}] Programme check failed`));
-                } else if (now - this.programmeCheckedAt > PROGRAMME_RETRY_MS && this.programmeUnanswered()) {
+                } else if (this.programmeUnanswered()) {
                     this.refreshProgrammeChecks().catch(err =>
                         logger.error({ err }, `[Room ${this.id}] Programme check failed`));
                 }
