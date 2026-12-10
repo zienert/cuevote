@@ -1453,7 +1453,10 @@ class Room {
                 for (const id of chunk) {
                     const item = found.get(id);
                     answers.set(id, item ? programmes.readCheck(item, region) : programmes.missingCheck());
-                    if (item && item.snippet) {
+                    // Only a video that can play goes to the videos cache: a hit
+                    // there skips the checks a suggestion would otherwise get.
+                    const playable = answers.get(id).status === programmes.PLAYABLE && answers.get(id).duration > 0;
+                    if (item && item.snippet && playable) {
                         try {
                             db.upsertVideo({
                                 id,

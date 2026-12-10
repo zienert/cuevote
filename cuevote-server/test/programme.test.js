@@ -598,4 +598,24 @@ describe('Room with a programme', () => {
     db.deleteRoom(room.id);
     assert.equal(db.getRoomProgramme(room.id), undefined);
   });
+
+  it('puts only videos that can play into the videos cache, so a suggestion still gets its checks', async () => {
+    youtube.ggggggggggg = { seconds: 200, age: true };
+    youtube.lllllllllll = { seconds: 0, live: 'live' };
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('nnnnnnnnnnn'), item('ggggggggggg'), item('rrrrrrrrrrr'), item('lllllllllll')]));
+    assert.ok(db.getVideo('aaaaaaaaaaa'), 'a playable video is cached');
+    for (const id of ['nnnnnnnnnnn', 'ggggggggggg', 'rrrrrrrrrrr', 'lllllllllll']) {
+      assert.ok(!db.getVideo(id), `${id} stays out of the cache`);
+    }
+    room.destroy();
+
+    const open = makeRoom({ isPublic: 1 });
+    const ws = guest();
+    await open.handleMessage(ws, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/ggggggggggg' } });
+    for (let i = 0; i < 5; i++) await settle();
+    assert.ok(ws._messages.some(m => m.type === 'error' && /Age-restricted/.test(m.message)), 'refused as before');
+    assert.equal(open.state.queue.length, 0);
+    open.destroy();
+  });
 });
