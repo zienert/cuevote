@@ -499,6 +499,26 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('tells the room at once when the owner skips an entry while paused', async () => {
+    youtube.sssssssssss = { seconds: 1200, title: 'Live at Wembley' };
+    const room = makeRoom();
+    const visitor = guest();
+    room.addClient(visitor);
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('sssssssssss')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: false });
+    assert.equal(room.state.programme.queueOpensAt, T0 + 14 * MIN);
+    await room.handleMessage(owner(), { type: 'NEXT_TRACK' });
+
+    assert.equal(room.state.programme.endsAt, T0 + 10 * 1000 + 1200 * 1000, 'the rest moves up');
+    assert.equal(room.state.programme.queueOpensAt, T0 + 10 * MIN, 'the queue opens earlier, on a full minute');
+    const sent = visitor._messages.filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme);
+    assert.equal(sent[sent.length - 1].payload.programme.queueOpensAt, room.state.programme.queueOpensAt, 'guests are told');
+    assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa', 'the paused room holds still');
+    room.destroy();
+  });
+
   it('stops a running block for good, and deletes a programme', async () => {
     const room = makeRoom();
     const queued = queueTrack(room);

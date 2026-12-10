@@ -1675,6 +1675,9 @@ class Room {
         lengths[at.index] = Math.max(0, Math.floor(at.offset));
         programme.lengths = lengths;
         this.persistProgramme();
+        // A paused room holds its entry (tickProgramme), but the list and the
+        // time the queue opens to guests follow the cut at once.
+        if (!this.state.isPlaying) this.publishProgramme();
         this.tickProgramme();
     }
 
