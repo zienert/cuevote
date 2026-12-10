@@ -354,6 +354,19 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('acknowledges a save it refuses, an invalid one too, so the editor does not send it again', async () => {
+    const room = makeRoom();
+    const ws = owner();
+    try {
+      await room.handleMessage(ws, { type: 'PROGRAMME_SAVE', msgId: '7', payload: { title: 'Kaputt', startsAt: 'bald', items: [] } });
+      await room.handleMessage(ws, { type: 'PROGRAMME_SAVE', msgId: '8', payload: plan([item('aaaaaaaaaaa')], { startsAt: T0 - 60 * MIN }) });
+      assert.deepEqual(ws._messages.filter(m => m.type === 'error').map(m => m.code), ['PROGRAMME_INVALID', 'PROGRAMME_IN_PAST']);
+      assert.deepEqual(ws._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['7', '8']);
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('takes over at the start, plays the entries in turn and gives the room back to the queue', async () => {
     const room = makeRoom();
     const queued = queueTrack(room);

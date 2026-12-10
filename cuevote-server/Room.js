@@ -1339,6 +1339,9 @@ class Room {
                 const r = schemas.ProgrammeSavePayload.safeParse(message.payload);
                 if (!r.success) {
                     ws.send(JSON.stringify({ type: "error", code: "PROGRAMME_INVALID", message: "Invalid programme." }));
+                    // Answered, like every other refusal: the editor sends a
+                    // save again only while it has no ACK.
+                    sendAck();
                     break;
                 }
                 if (isOwner(this, ws)) this.handleProgrammeSave(ws, r.data);
