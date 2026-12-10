@@ -225,10 +225,12 @@ function projectProgramme(programme, checks, now, { checking = false } = {}) {
 
 /**
  * The programme as a guest gets it: only the entries that play, with
- * `current` counted among them. Why a video cannot play stays with the
- * owner, who needs it to fix the list: a region block says which country
- * the host connects from (Room.handleProgrammeSave), and the guests' list
- * shows only entries that play.
+ * `current` counted among them, and without what the check said about them.
+ * Why a video cannot play stays with the owner, who needs it to fix the
+ * list: a region block says which country the host connects from
+ * (Room.handleProgrammeSave). The status goes too, not only the entries that
+ * do not play: from the start on the lengths are fixed, and a check after a
+ * restart can still find a region block for an entry that plays.
  */
 function guestProgramme(projected) {
     if (!projected || !Array.isArray(projected.items)) return projected;
@@ -237,7 +239,9 @@ function guestProgramme(projected) {
     projected.items.forEach((item, index) => {
         if (!(item.length > 0)) return;
         if (index === projected.current) current = items.length;
-        items.push(item);
+        const shown = { ...item };
+        delete shown.status;
+        items.push(shown);
     });
     return { ...projected, items, current };
 }

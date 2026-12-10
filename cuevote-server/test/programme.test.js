@@ -786,6 +786,35 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('tells guests nothing about a region block a check finds after the start', async () => {
+    youtube.ooooooooooo = { seconds: 240, title: 'Gangsta\'s Paradise' };
+    youtube.ppppppppppp = { seconds: 245, title: 'Wonderwall' };
+    const room = makeRoom();
+    await save(room, owner(), plan([item('ooooooooooo'), item('ppppppppppp')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    room.destroy();
+
+    // After a restart the check finds the second video blocked in the host's
+    // country; its length was fixed at the start, so it stays in the block.
+    youtube.ppppppppppp = { seconds: 245, title: 'Wonderwall', region: { blocked: ['NL'] } };
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      again.tick();
+      const visitor = guest();
+      again.addClient(visitor);
+      const sent = visitor._messages.filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme);
+      const seen = sent[sent.length - 1].payload.programme;
+      assert.deepEqual(seen.items.map(i => i.videoId), ['ooooooooooo', 'ppppppppppp']);
+      assert.ok(seen.items.every(i => !('status' in i)), 'no check status for guests');
+      assert.ok(!JSON.stringify(visitor._messages).includes('region_blocked'));
+      assert.equal(again.projectedProgramme().items[1].status, 'region_blocked', 'the owner still sees it');
+    } finally {
+      again.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();
