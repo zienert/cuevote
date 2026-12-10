@@ -231,7 +231,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
 	const [links, setLinks] = useState('');
-	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest'
+	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest' | 'full'
 	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
 	const [helpOpen, setHelpOpen] = useState(false);
 	const [openedAt] = useState(() => Date.now());
@@ -341,19 +341,26 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	// The links in the field, and what else stands there.
 	const pieces = links.split(/\s+/).filter(Boolean);
 	const found = pieces.filter(piece => parseVideoId(piece)).length;
+	// How many more videos the block takes.
+	const room = Math.max(0, PROGRAMME_LIMITS.items - draft.entries.length);
 
 	const addLinks = () => {
 		const ids = [];
 		const rest = [];
+		let over = 0;
 		for (const piece of pieces) {
 			const id = parseVideoId(piece);
-			if (id) ids.push(id);
-			else rest.push(piece);
+			if (id && ids.length < room) ids.push(id);
+			else {
+				rest.push(piece);
+				if (id) over += 1;
+			}
 		}
 		if (ids.length > 0) editor.addVideos(ids);
-		// What was no link stays in the field: nothing the host pasted is lost.
+		// What was no link, or did not fit into the block, stays in the field:
+		// nothing the host pasted is lost.
 		setLinks(rest.join('\n'));
-		setLinkNote(rest.length === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
+		setLinkNote(over > 0 ? 'full' : rest.length === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
 	};
 
 	const move = (key, delta, button) => {
@@ -528,7 +535,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 						</div>
 					</section>
 
-					{editor.editable && (editor.full ? (
+					{editor.editable && (editor.full && !links ? (
 						<p className="px-3 text-[13px] leading-5 text-ink-2">{t('programme.full', { count: PROGRAMME_LIMITS.items })}</p>
 					) : (
 						// Where the list grows. It is the page's lit frame, unless a
@@ -564,18 +571,20 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 								<button
 									type="button"
 									onClick={addLinks}
-									disabled={pieces.length === 0}
+									disabled={pieces.length === 0 || room === 0}
 									// Orange once there is something to add; until then a
 									// quiet button, so that the frame is the only light.
 									className="cv-btn cv-btn-accent h-11 flex-none px-5 font-semibold disabled:bg-raised disabled:text-ink-3 disabled:opacity-100"
 								>
-									{found > 1 ? t('programme.addCount', { count: found }) : t('programme.add')}
+									{Math.min(found, room) > 1 ? t('programme.addCount', { count: Math.min(found, room) }) : t('programme.add')}
 								</button>
 							</div>
 							{linkNote && (
 								<p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 									<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-									<span>{t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
+									<span>{linkNote === 'full'
+										? t('programme.full', { count: PROGRAMME_LIMITS.items })
+										: t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
 								</p>
 							)}
 						</section>
