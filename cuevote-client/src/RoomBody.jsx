@@ -826,7 +826,12 @@ function RoomBody() {
 
       // Allow "Back", "Escape", or "ArrowLeft" on TV to exit Cinema Mode
       if (e.key === 'Escape' || e.key === 'Backspace' || (deviceDetection.isTV() && e.key === 'ArrowLeft')) {
-        if (showProgrammePage) setShowProgrammePage(false);
+        // The programme editor is a form: Backspace on one of its buttons is
+        // a slip of the finger, not the way out. Escape closes it, and on a
+        // TV the Back key.
+        if (showProgrammePage) {
+          if (e.key !== 'Backspace' || deviceDetection.isTV()) setShowProgrammePage(false);
+        }
         else if (showPendingPage) setShowPendingPage(false);
         else if (showBannedPage) setShowBannedPage(false);
         else if (showSuggest) setShowSuggest(false);
