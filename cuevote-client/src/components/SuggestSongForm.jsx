@@ -162,10 +162,14 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
   return (
     <div className={`keep-open w-full max-w-5xl mx-auto ${docked ? "" : "mt-3 animate-fadeIn space-y-2"}`}>
       <div className="keep-open flex items-center gap-2">
+        {/* Said aloud when the queue closes for a programme and when its time
+            changes. It is in the page before the sentence comes, or a screen
+            reader would not notice it; the visible sentence is not read twice. */}
+        <span role="status" className="sr-only">{lock || ""}</span>
         {lock ? (
           // The time is what the sentence is for, so nothing cuts it off: a
           // sentence too long for the narrowest phones takes a second line.
-          <div className={`keep-open flex min-w-0 flex-1 items-center gap-2 rounded-[22px] border border-line bg-card px-4 py-1 text-base leading-5 text-ink-2 ${docked ? "min-h-11" : "min-h-10"}`}>
+          <div aria-hidden="true" className={`keep-open flex min-w-0 flex-1 items-center gap-2 rounded-[22px] border border-line bg-card px-4 py-1 text-base leading-5 text-ink-2 ${docked ? "min-h-11" : "min-h-10"}`}>
             <Lock size={18} className="flex-none text-ink-3" aria-hidden="true" />
             <span className="min-w-0 text-balance tabular-nums">{lock}</span>
           </div>
