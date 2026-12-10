@@ -105,7 +105,10 @@ function projectTrack(track, viewerId) {
 // `ownerId` is the owner's account id as well. A viewer only needs to know
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
-function projectState(state, viewerId) {
+//
+// `roomOwnerId` is the room's owner (metadata.owner_id): a delta carries no
+// `ownerId`. Everyone else gets the programme as guests see it.
+function projectState(state, viewerId, roomOwnerId) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
     if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
@@ -115,6 +118,9 @@ function projectState(state, viewerId) {
     if ('ownerId' in out) {
         out.isOwner = !!viewerId && viewerId === out.ownerId;
         if (!out.isOwner) delete out.ownerId;
+    }
+    if (out.programme && !(viewerId && viewerId === roomOwnerId)) {
+        out.programme = programmes.guestProgramme(out.programme);
     }
     return out;
 }
@@ -375,7 +381,7 @@ class Room {
         }
 
         try {
-            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) });
+            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws), this.metadata.owner_id) });
             if (ws.readyState === 1) {
                 ws.send(payload);
             }
@@ -604,7 +610,7 @@ class Room {
     sendStateTo(ws) {
         if (!ws || ws.readyState !== 1) return;
         try {
-            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) }));
+            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws), this.metadata.owner_id) }));
         } catch (e) {
             logger.error(`ERROR sending state to client ${ws.id}:`, e);
         }
@@ -619,7 +625,7 @@ class Room {
             const viewerId = viewerIdOf(client);
             let message = byViewer.get(viewerId);
             if (message === undefined) {
-                message = JSON.stringify({ type, payload: projectState(payload, viewerId) });
+                message = JSON.stringify({ type, payload: projectState(payload, viewerId, this.metadata.owner_id) });
                 byViewer.set(viewerId, message);
             }
             client.send(message);

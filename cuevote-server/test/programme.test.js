@@ -707,4 +707,31 @@ describe('Room with a programme', () => {
     assert.equal(room.state.currentTrack.id, 'second');
     room.destroy();
   });
+
+  it('sends guests only the entries that play, not why the others cannot', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const visitor = guest();
+    room.addClient(host);
+    room.addClient(visitor);
+    await save(room, host, plan([item('aaaaaaaaaaa'), item('rrrrrrrrrrr'), item('nnnnnnnnnnn'), item('bbbbbbbbbbb')]));
+    mock.timers.tick(30 * MIN + 4 * MIN + 10 * 1000);
+    room.tick();
+    assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+
+    const lastProgramme = (ws) => {
+      const sent = ws._messages.filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme);
+      return sent[sent.length - 1].payload.programme;
+    };
+    const seen = lastProgramme(visitor);
+    assert.deepEqual(seen.items.map(i => i.videoId), ['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+    assert.equal(seen.items[seen.current].videoId, 'bbbbbbbbbbb', 'current counts among the entries that play');
+    const everything = JSON.stringify(visitor._messages);
+    assert.ok(!everything.includes('region_blocked') && !everything.includes('rrrrrrrrrrr'), 'nothing about the blocked video');
+
+    const planned = lastProgramme(host);
+    assert.deepEqual(planned.items.map(i => i.status), ['ok', 'region_blocked', 'not_embeddable', 'ok']);
+    assert.equal(planned.items[planned.current].videoId, 'bbbbbbbbbbb');
+    room.destroy();
+  });
 });

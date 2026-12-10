@@ -223,6 +223,25 @@ function projectProgramme(programme, checks, now, { checking = false } = {}) {
     };
 }
 
+/**
+ * The programme as a guest gets it: only the entries that play, with
+ * `current` counted among them. Why a video cannot play stays with the
+ * owner, who needs it to fix the list: a region block says which country
+ * the host connects from (Room.handleProgrammeSave), and the guests' list
+ * shows only entries that play.
+ */
+function guestProgramme(projected) {
+    if (!projected || !Array.isArray(projected.items)) return projected;
+    const items = [];
+    let current = -1;
+    projected.items.forEach((item, index) => {
+        if (!(item.length > 0)) return;
+        if (index === projected.current) current = items.length;
+        items.push(item);
+    });
+    return { ...projected, items, current };
+}
+
 function parseJson(text, fallback) {
     if (typeof text !== 'string' || !text) return fallback;
     try {
@@ -280,6 +299,7 @@ module.exports = {
     entryTrack,
     planProblem,
     projectProgramme,
+    guestProgramme,
     programmeFromRow,
     programmeToRow,
 };
