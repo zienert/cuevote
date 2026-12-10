@@ -871,7 +871,8 @@ function RoomBody() {
   useEffect(() => {
     if (!playerArea || typeof IntersectionObserver === 'undefined') return undefined;
     const observer = new IntersectionObserver(
-      ([entry]) => setPlayerInView(entry.intersectionRatio > 0.5),
+      // Several changes can come at once, oldest first: the last one is now.
+      (entries) => setPlayerInView(entries[entries.length - 1].intersectionRatio > 0.5),
       { threshold: [0, 0.25, 0.5, 0.51, 0.75, 1] }
     );
     observer.observe(playerArea);
