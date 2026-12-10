@@ -32,6 +32,9 @@ const QUEUEABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "PLAY_PAUSE", "NEX
 // made in (the room's state after the next join) and goes out then. Sent
 // earlier, the server would answer that the socket is in no room; a change
 // made in the editor just before the connection drops was lost that way.
+// One that went out and got no ACK goes out again after the next join: a
+// socket that died without closing (a phone moving between networks) still
+// says it is open, and took the change nowhere.
 const ROOM_QUEUEABLE_TYPES = ["PROGRAMME_SAVE"];
 
 const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -79,6 +82,8 @@ export function WebSocketProvider({ children }) {
   const messageQueue = useRef([]);
   // ROOM_QUEUEABLE_TYPES waiting for the room: type -> { message, roomId }.
   const roomQueue = useRef(new Map());
+  // ROOM_QUEUEABLE_TYPES sent and not acknowledged yet, the same way.
+  const unackedRoom = useRef(new Map());
   // The room of the last full state, and whether this socket has had it.
   const roomIdRef = useRef(null);
   const inRoomRef = useRef(false);
@@ -99,8 +104,10 @@ export function WebSocketProvider({ children }) {
       joinedRoomRef.current = true;
       // A change that waits for another room is void once this page goes
       // somewhere else.
-      for (const [type, waiting] of roomQueue.current) {
-        if (!sameRoom(waiting.roomId, message.payload?.roomId)) roomQueue.current.delete(type);
+      for (const queue of [roomQueue.current, unackedRoom.current]) {
+        for (const [type, waiting] of queue) {
+          if (!sameRoom(waiting.roomId, message.payload?.roomId)) queue.delete(type);
+        }
       }
       // Entering a room without an account: claim the guest identity first, on
       // the same socket, so the first tap on a vote button works. A socket that
@@ -110,7 +117,7 @@ export function WebSocketProvider({ children }) {
       }
     }
 
-    const isAckable = ACKABLE_TYPES.includes(message.type);
+    const isAckable = ACKABLE_TYPES.includes(message.type) || ROOM_QUEUEABLE_TYPES.includes(message.type);
     if (isAckable) {
       const msgId = `${++ackCounter.current}`;
       message = { ...message, msgId };
@@ -121,8 +128,10 @@ export function WebSocketProvider({ children }) {
     if (ROOM_QUEUEABLE_TYPES.includes(message.type)) {
       if (ws.current && ws.current.readyState === WebSocket.OPEN && inRoomRef.current) {
         ws.current.send(JSON.stringify(message));
+        unackedRoom.current.set(message.type, { message, roomId: roomIdRef.current });
       } else if (roomIdRef.current) {
         roomQueue.current.set(message.type, { message, roomId: roomIdRef.current });
+        unackedRoom.current.delete(message.type);
       }
     } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
@@ -259,6 +268,9 @@ export function WebSocketProvider({ children }) {
 
           if (message.type === "ACK") {
             pendingAcks.current.delete(message.msgId);
+            for (const [type, sent] of unackedRoom.current) {
+              if (sent.message.msgId === message.msgId) unackedRoom.current.delete(type);
+            }
             return;
           }
 
@@ -266,9 +278,16 @@ export function WebSocketProvider({ children }) {
             setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
             inRoomRef.current = true;
-            for (const waiting of roomQueue.current.values()) {
+            // What went out without an ACK goes again, unless a newer change
+            // of the same type waits.
+            for (const [type, sent] of unackedRoom.current) {
+              if (!roomQueue.current.has(type)) roomQueue.current.set(type, sent);
+            }
+            unackedRoom.current.clear();
+            for (const [type, waiting] of roomQueue.current) {
               if (sameRoom(waiting.roomId, roomIdRef.current) && socket.readyState === WebSocket.OPEN) {
                 socket.send(JSON.stringify(waiting.message));
+                unackedRoom.current.set(type, waiting);
               }
             }
             roomQueue.current.clear();
