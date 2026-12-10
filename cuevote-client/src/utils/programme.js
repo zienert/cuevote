@@ -137,6 +137,19 @@ export function isProgrammeEntry(track) {
 	return !!(track && track.programmeId);
 }
 
+/**
+ * Where the player may seek or load a block's entry: the room's `position`
+ * (seconds of the video), at most a second before the entry's end. YouTube
+ * keeps an entry's end through a seek inside the entry, but a seek or start
+ * past the end clears it, and the video plays on into what the host cut
+ * away. The room's position can pass the end while the switch to the next
+ * entry is on its way.
+ */
+export function entrySeekPosition(track, position) {
+	if (!isProgrammeEntry(track) || !(track.end > 0)) return position;
+	return Math.min(position, Math.max(track.start || 0, track.end - 1));
+}
+
 // How many entries of a running block the room's list names before it counts
 // the rest. With three, the first title of the queue is still on a phone's
 // screen below them, in the room and in the playlist view.

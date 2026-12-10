@@ -16,7 +16,7 @@ import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { roomPositionNow } from "./utils/roomPosition";
-import { isProgrammeEntry, programmeBlock } from "./utils/programme";
+import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
 import { programmeClock } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
 import { ProgrammePage } from "./components/ProgrammePage";
@@ -1027,7 +1027,7 @@ function RoomBody() {
                 setIsMuted(false);
                 event.target.unMute?.();
                 event.target.setVolume?.(volumeRef.current);
-                event.target.seekTo?.(livePositionRef.current(), true);
+                event.target.seekTo?.(entrySeekPosition(currentTrackRef.current, livePositionRef.current()), true);
               }
 
               // Only set override if the SERVER is not currently playing.
@@ -1177,7 +1177,7 @@ function RoomBody() {
     const player = playerRef.current;
     if (!player || !isProgrammeEntry(track)) return;
     loadedEntryRef.current = track.id;
-    player.loadVideoById?.({ videoId: track.videoId, startSeconds: livePosition(), endSeconds: track.end });
+    player.loadVideoById?.({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition]);
 
   // A block's entries. Not switched on, or paused here by the viewer, the
@@ -1192,7 +1192,7 @@ function RoomBody() {
     if (entryLoaded(currentTrack)) return;
     if (!switchedOn || isLocallyPaused) {
       loadedEntryRef.current = currentTrack.id;
-      player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(livePosition()), endSeconds: currentTrack.end });
+      player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
     if (!playerVisible || hasFullscreenOverlay) {
@@ -1234,7 +1234,7 @@ function RoomBody() {
       // A block's entry goes by the room's clock, counted on from what the
       // server told last: the told position itself is up to five seconds old,
       // and seeking to it pulled the entry back.
-      const wanted = isProgrammeEntry(track) ? livePositionRef.current() : progressRef.current;
+      const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : progressRef.current;
       const localProgress = playerRef.current?.getCurrentTime?.();
       if (localProgress && Math.abs(localProgress - wanted) > 3) {
         playerRef.current?.seekTo?.(wanted);
@@ -1555,7 +1555,7 @@ function RoomBody() {
     setIsLocallyPlaying(false);
     const player = playerRef.current;
     if (!player) return;
-    player.seekTo?.(livePosition(), true);
+    player.seekTo?.(entrySeekPosition(currentTrackRef.current, livePosition()), true);
     player.playVideo?.();
   }, [livePosition]);
 
