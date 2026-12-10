@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, Video, VideoOff, X } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
@@ -121,7 +121,7 @@ Still.propTypes = {
 // Start and end of the part, as two fields. In the run sheet of a computer
 // they sit in the row and look like text until the pointer or the keyboard
 // reaches them; on a phone they are two full fields under the row.
-function CutFields({ cut, compact, name }) {
+function CutFields({ cut, compact, name, describedBy }) {
 	const { t } = Language.useLanguage();
 	const field = compact
 		? 'h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70'
@@ -143,6 +143,7 @@ function CutFields({ cut, compact, name }) {
 				<input
 					value={cut.from}
 					onChange={(event) => cut.type('from', event.target.value)}
+					aria-describedby={describedBy}
 					onKeyDown={leaveField}
 					inputMode="numeric"
 					autoComplete="off"
@@ -157,6 +158,7 @@ function CutFields({ cut, compact, name }) {
 				<input
 					value={cut.to}
 					onChange={(event) => cut.type('to', event.target.value)}
+					aria-describedby={describedBy}
 					onKeyDown={leaveField}
 					inputMode="numeric"
 					autoComplete="off"
@@ -173,6 +175,7 @@ CutFields.propTypes = {
 	cut: PropTypes.object.isRequired,
 	compact: PropTypes.bool,
 	name: PropTypes.string.isRequired,
+	describedBy: PropTypes.string,
 };
 
 // A small round-cornered button with a line icon, for what can be done with
@@ -222,6 +225,9 @@ export function ProgrammeEntry({
 }) {
 	const { t, language } = Language.useLanguage();
 	const [open, setOpen] = useState(false);
+	// The fields and buttons of a row are alike in every row. They point at
+	// the row's title, so a screen reader says which video they change.
+	const titleId = useId();
 	const info = entry.info;
 	const status = info ? info.status : null;
 	const checking = status == null;
@@ -249,6 +255,7 @@ export function ProgrammeEntry({
 
 	const title = info?.title ? (
 		<span
+			id={titleId}
 			dir="auto"
 			title={info.title}
 			className={`cv-bidi line-clamp-2 break-words text-[15px] font-medium leading-5 ${skipped ? 'text-ink-2' : 'text-ink'}`}
@@ -257,7 +264,7 @@ export function ProgrammeEntry({
 		</span>
 	) : (
 		// No title yet, or none to be had: the link, which is what the host pasted.
-		<span dir="ltr" className="block truncate text-left text-[15px] leading-5 text-ink-2">{name}</span>
+		<span id={titleId} dir="ltr" className="block truncate text-left text-[15px] leading-5 text-ink-2">{name}</span>
 	);
 
 	const note = checking ? (
@@ -318,18 +325,18 @@ export function ProgrammeEntry({
 				</div>
 				{/* A video that does not play has no part to choose. */}
 				{editable && (checking || status === 'ok')
-					? <CutFields cut={cut} name={name} />
+					? <CutFields cut={cut} name={name} describedBy={titleId} />
 					: <span className="w-44 flex-none text-[13px] leading-5 tabular-nums text-ink-2">{editable ? null : part}</span>}
 				{runs}
 				{editable && (
 					<div className="flex w-24 flex-none items-center justify-end">
-						<RowButton label={t('programme.moveUp')} disabled={index === 0} onClick={(event) => onMove(-1, event.currentTarget)}>
+						<RowButton label={t('programme.moveUp')} aria-describedby={titleId} disabled={index === 0} onClick={(event) => onMove(-1, event.currentTarget)}>
 							<ArrowUp size={16} aria-hidden="true" />
 						</RowButton>
-						<RowButton label={t('programme.moveDown')} disabled={index === count - 1} onClick={(event) => onMove(1, event.currentTarget)}>
+						<RowButton label={t('programme.moveDown')} aria-describedby={titleId} disabled={index === count - 1} onClick={(event) => onMove(1, event.currentTarget)}>
 							<ArrowDown size={16} aria-hidden="true" />
 						</RowButton>
-						<RowButton label={t('programme.remove')} tone="danger" onClick={onRemove}>
+						<RowButton label={t('programme.remove')} aria-describedby={titleId} tone="danger" onClick={onRemove}>
 							<X size={16} aria-hidden="true" />
 						</RowButton>
 					</div>
@@ -379,18 +386,19 @@ export function ProgrammeEntry({
 			<div className={`grid transition-[grid-template-rows] duration-200 ease-cv motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
 				<div className="min-h-0 overflow-hidden" inert={!open}>
 					<div className="space-y-3 border-t border-line px-3 pb-3 pt-3">
-						<CutFields cut={cut} compact name={name} />
+						<CutFields cut={cut} compact name={name} describedBy={titleId} />
 						{duration && <p className="text-[13px] leading-5 text-ink-3">{t('programme.videoLength', { length: formatTime(duration) })}</p>}
 						<div className="flex items-center gap-2">
-							<RowButton label={t('programme.moveUp')} disabled={index === 0} className="h-10 w-11 border border-line" onClick={(event) => onMove(-1, event.currentTarget)}>
+							<RowButton label={t('programme.moveUp')} aria-describedby={titleId} disabled={index === 0} className="h-10 w-11 border border-line" onClick={(event) => onMove(-1, event.currentTarget)}>
 								<ArrowUp size={18} aria-hidden="true" />
 							</RowButton>
-							<RowButton label={t('programme.moveDown')} disabled={index === count - 1} className="h-10 w-11 border border-line" onClick={(event) => onMove(1, event.currentTarget)}>
+							<RowButton label={t('programme.moveDown')} aria-describedby={titleId} disabled={index === count - 1} className="h-10 w-11 border border-line" onClick={(event) => onMove(1, event.currentTarget)}>
 								<ArrowDown size={18} aria-hidden="true" />
 							</RowButton>
 							<button
 								type="button"
 								onClick={onRemove}
+								aria-describedby={titleId}
 								className="cv-btn ml-auto h-10 px-3 text-red-400 hover:bg-red-500/10"
 							>
 								<X size={18} aria-hidden="true" />
