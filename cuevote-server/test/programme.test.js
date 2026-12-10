@@ -671,4 +671,23 @@ describe('Room with a programme', () => {
     assert.ok(signal instanceof AbortSignal);
     room.destroy();
   });
+
+  it('keeps a channel with a programme through the cleanup of empty channels', () => {
+    for (const id of ['planned-room', 'empty-room']) {
+      db.createRoom({ id, name: id, description: '', owner_id: 'owner-1', color: 'x', is_public: 0, password: null, provider: 'youtube' });
+    }
+    db.saveRoomProgramme(programmes.programmeToRow('planned-room', {
+      id: 'p-1', title: 'Later', startsAt: T0 + 20 * 24 * 60 * MIN, items: [item('aaaaaaaaaaa')], lengths: null, endedAt: null, region: 'nl',
+    }));
+    const Database = require('better-sqlite3');
+    const raw = new Database(path.join(workDir, 'cuevote.db'));
+    const eightDaysAgo = Math.floor(Date.now() / 1000) - 8 * 24 * 60 * 60;
+    raw.prepare('UPDATE rooms SET created_at = ?, last_active_at = ? WHERE id IN (?, ?)')
+      .run(eightDaysAgo, eightDaysAgo, 'planned-room', 'empty-room');
+    raw.close();
+
+    db.cleanupEmptyRooms();
+    assert.ok(db.getRoom('planned-room'), 'a planned block keeps its channel');
+    assert.equal(db.getRoom('empty-room'), undefined, 'an empty channel still goes');
+  });
 });

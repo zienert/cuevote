@@ -90,4 +90,25 @@ function scrubUserFromState(stateJson, userId) {
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
 
-module.exports = { stripStateMetadata, scrubUserFromState };
+// Shared by db.js and the worker (db-worker.js), so both clean up alike.
+//
+// An empty channel: older than 7 days, dormant for 7 days, never finished a
+// track, and without a programme. Rooms in active use can have an empty
+// room_history, and a programme may be planned weeks ahead.
+const DELETE_EMPTY_ROOMS_SQL = `
+  DELETE FROM rooms
+  WHERE created_at < ?
+    AND COALESCE(last_active_at, 0) < ?
+    AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
+    AND id NOT IN (SELECT room_id FROM room_programmes)
+`;
+
+// YouTube API TOS: a block's lengths come partly from YouTube (an entry
+// without an end runs as long as the video). Cleared 28 days after the
+// block began; the parameter is a time in ms.
+const CLEAR_PROGRAMME_LENGTHS_SQL = `
+  UPDATE room_programmes SET lengths_json = NULL
+  WHERE lengths_json IS NOT NULL AND starts_at < ?
+`;
+
+module.exports = { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PROGRAMME_LENGTHS_SQL };

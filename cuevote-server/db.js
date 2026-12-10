@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PROGRAMME_LENGTHS_SQL } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -532,10 +532,7 @@ module.exports = {
   // days after the start; the block is long over by then.
   cleanupStaleProgrammeLengths: () => {
     const threshold = Date.now() - (28 * 24 * 60 * 60 * 1000);
-    const result = db.prepare(`
-      UPDATE room_programmes SET lengths_json = NULL
-      WHERE lengths_json IS NOT NULL AND starts_at < ?
-    `).run(threshold);
+    const result = db.prepare(CLEAR_PROGRAMME_LENGTHS_SQL).run(threshold);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Cleared the lengths of ${result.changes} past programme(s).`);
     }
@@ -621,13 +618,9 @@ module.exports = {
     // only appear when a track finishes or is skipped, so a room whose owner
     // prepares a queue without playing it through (or who cleared the library
     // via removeFromRoomHistory) has none — deleting on history alone would
-    // destroy an in-use room and its room_state snapshot via CASCADE.
-    const result = db.prepare(`
-      DELETE FROM rooms
-      WHERE created_at < ?
-        AND COALESCE(last_active_at, 0) < ?
-        AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-    `).run(sevenDaysAgo, sevenDaysAgo);
+    // destroy an in-use room and its room_state snapshot via CASCADE. A room
+    // with a programme is not empty either: its block may be weeks ahead.
+    const result = db.prepare(DELETE_EMPTY_ROOMS_SQL).run(sevenDaysAgo, sevenDaysAgo);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Deleted ${result.changes} empty channels older than 7 days.`);
     }
