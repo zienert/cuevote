@@ -711,7 +711,7 @@ ProgrammeEditor.propTypes = {
  * change goes to the server a moment later (useProgrammeDraft); the server
  * checks each video with YouTube and sends back what it found.
  */
-export function ProgrammePage({ programme, isConnected = true, ...props }) {
+export function ProgrammePage({ programme, isConnected = true, onDelete, ...props }) {
 	// A block that ends while the page is open leaves a plan with a start in
 	// the past. The editor starts over then, as it does when it opens on a
 	// block that is over: the same list, the next full hour.
@@ -720,15 +720,26 @@ export function ProgrammePage({ programme, isConnected = true, ...props }) {
 	const [round, setRound] = useState(0);
 	// What had the focus before the page opened gets it back when the page
 	// closes, if it is still there: a keyboard user goes on where they were.
+	// Opened from the channel settings, which close behind it, or closed by
+	// deleting the block, whose line in the list goes with it, the page hands
+	// the focus to the channel settings button.
 	const [opener] = useState(() => document.activeElement);
+	const deleted = useRef(false);
 	useEffect(() => () => {
-		if (opener && opener !== document.body && opener.isConnected) opener.focus?.({ preventScroll: true });
+		const back = opener && opener !== document.body && opener.isConnected && !deleted.current
+			? opener
+			: [...document.querySelectorAll('[data-room-settings]')].find(button => button.offsetParent !== null);
+		back?.focus?.({ preventScroll: true });
 	}, [opener]);
 	if (phase !== seen) {
 		setSeen(phase);
 		if (seen === 'running' && phase === 'ended') setRound(round + 1);
 	}
-	return <ProgrammeEditor key={round} programme={programme} isConnected={isConnected} {...props} />;
+	const deleteBlock = () => {
+		deleted.current = true;
+		onDelete();
+	};
+	return <ProgrammeEditor key={round} programme={programme} isConnected={isConnected} onDelete={deleteBlock} {...props} />;
 }
 
 ProgrammePage.propTypes = {

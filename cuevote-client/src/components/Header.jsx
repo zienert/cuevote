@@ -265,7 +265,7 @@ export function Header({
           <QrCode size={16} /><span>{t('header.share')}</span>
         </button>
         {isOwner && (
-          <button onClick={onToggleSettings} className={pillClass(showSettings)}>
+          <button data-room-settings onClick={onToggleSettings} className={pillClass(showSettings)}>
             <Settings size={16} /><span>{t('header.settings')}</span>
           </button>
         )}
@@ -420,6 +420,7 @@ export function Header({
           </button>
           {isOwner && (
             <button
+              data-room-settings
               onClick={onToggleSettings}
               title={t('header.settings')}
               aria-label={t('header.settings')}
