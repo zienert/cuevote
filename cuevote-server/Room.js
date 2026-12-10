@@ -5,7 +5,7 @@ const db = require("./db");
 const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
-const { sortUpcoming, AUTO_DJ } = require("./queue-order");
+const { sortUpcoming, compareUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
@@ -1347,6 +1347,17 @@ class Room {
         return !!(this.state.currentTrack && this.state.currentTrack.programmeId);
     }
 
+    // The queue in its order. Its head is the playing track and keeps its
+    // place. During a block the head keeps it only if the block interrupted
+    // it (then it has a start time); a title added during the block is
+    // ranked with the others.
+    sortQueue(queue) {
+        if (this.isProgrammePlaying() && queue.length > 0 && queue[0].startedAt == null) {
+            return [...queue].sort(compareUpcoming);
+        }
+        return sortUpcoming(queue);
+    }
+
     // Until when a running block keeps guests from adding titles to the
     // queue (ms), or null when they may add now (programme.queueOpensAt).
     queueClosedUntil(now = Date.now()) {
@@ -2229,7 +2240,7 @@ class Room {
             newState.progress = 0;
         } else {
             // Re-order: the track just added may be a priority pick.
-            newState.queue = sortUpcoming(newQueue);
+            newState.queue = this.sortQueue(newQueue);
         }
         this.updateState(newState);
 
@@ -2278,7 +2289,7 @@ class Room {
             track.score = (track.score || 0) + scoreChange;
             queue[trackIndex] = track;
 
-            this.updateState({ queue: sortUpcoming(queue) });
+            this.updateState({ queue: this.sortQueue(queue) });
         }
     }
 
@@ -2615,7 +2626,7 @@ class Room {
                 newState.isPlaying = true;
                 newState.progress = 0;
             } else {
-                newState.queue = sortUpcoming(newQueue);
+                newState.queue = this.sortQueue(newQueue);
             }
 
             this.updateState(newState);
@@ -2853,7 +2864,7 @@ class Room {
         }
 
         if (changed) {
-            this.state.queue = sortUpcoming(this.state.queue);
+            this.state.queue = this.sortQueue(this.state.queue);
             this.broadcastState();
         }
         return changed;

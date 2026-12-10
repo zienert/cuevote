@@ -690,4 +690,21 @@ describe('Room with a programme', () => {
     assert.ok(db.getRoom('planned-room'), 'a planned block keeps its channel');
     assert.equal(db.getRoom('empty-room'), undefined, 'an empty channel still goes');
   });
+
+  it('ranks a title added during a block with the others, and plays the best one after the block', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    mock.timers.tick(30 * MIN + 10 * 1000);
+    room.tick();
+    room.queueSuggestion(owner(), { id: 'first', videoId: 'bbbbbbbbbbb', title: 'Torn', duration: 245, score: 0, voters: {} }, {});
+    room.queueSuggestion(owner(), { id: 'second', videoId: 'ccccccccccc', title: 'Macarena', duration: 300, score: 0, voters: {} }, {});
+    await room.handleMessage(guest(), { type: 'VOTE', payload: { trackId: 'first', voteType: 'down' } });
+    assert.deepEqual(room.state.queue.map(t => t.id), ['second', 'first'], 'the first title added is not pinned');
+
+    mock.timers.tick(4 * MIN);
+    room.tick();
+    assert.equal(room.isProgrammePlaying(), false);
+    assert.equal(room.state.currentTrack.id, 'second');
+    room.destroy();
+  });
 });
