@@ -33,10 +33,9 @@ export function programmeErrorKey(code) {
 	return `programme.errors.${PROGRAMME_ERRORS.has(code) ? code : 'PROGRAMME_INVALID'}`;
 }
 
-/** The YouTube video id in a link, or a bare id. Null for anything else. */
-export function parseVideoId(input) {
+/** The YouTube video id in a link. Null for anything else. */
+export function parseVideoLink(input) {
 	const text = String(input ?? '').trim();
-	if (VIDEO_ID.test(text)) return text;
 	let url;
 	try {
 		url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
@@ -52,6 +51,19 @@ export function parseVideoId(input) {
 		else id = (url.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/]+)/) || [])[1] || null;
 	}
 	return id && VIDEO_ID.test(id) ? id : null;
+}
+
+/**
+ * One line of what the host pasted, piece by piece: `{ text, id }`, where `id`
+ * is the video of a link, or null. A bare video id counts only as the whole
+ * line: in a sentence, any word of eleven letters ("Weihnachten") would pass
+ * for one.
+ */
+export function linePieces(line) {
+	const text = String(line ?? '').trim();
+	if (!text) return [];
+	if (VIDEO_ID.test(text)) return [{ text, id: text }];
+	return text.split(/\s+/).map(piece => ({ text: piece, id: parseVideoLink(piece) }));
 }
 
 /** "1:23", or "1:02:03" from an hour on. */

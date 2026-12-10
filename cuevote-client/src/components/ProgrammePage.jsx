@@ -12,7 +12,7 @@ import { Spinner } from './Spinner';
 import { useProgrammeDraft } from '../hooks/useProgrammeDraft';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
-	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, parseVideoId, programmeErrorKey, toDateInput, toTimeInput,
+	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, linePieces, programmeErrorKey, toDateInput, toTimeInput,
 } from '../utils/programme';
 import { isSameDay, programmeClock, programmeLongDay, textDirection } from './programmeFormat';
 
@@ -325,28 +325,30 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	const timeValue = toTimeInput(draft.startsAt);
 
 	// The links in the field, and what else stands there.
-	const pieces = links.split(/\s+/).filter(Boolean);
-	const found = pieces.filter(piece => parseVideoId(piece)).length;
+	const lines = links.split('\n').map(linePieces);
+	const pieces = lines.flat();
+	const found = pieces.filter(piece => piece.id).length;
 	// How many more videos the block takes.
 	const room = Math.max(0, PROGRAMME_LIMITS.items - draft.entries.length);
 
 	const addLinks = () => {
 		const ids = [];
-		const rest = [];
+		let left = 0;
 		let over = 0;
-		for (const piece of pieces) {
-			const id = parseVideoId(piece);
-			if (id && ids.length < room) ids.push(id);
-			else {
-				rest.push(piece);
-				if (id) over += 1;
+		const rest = lines.map(line => line.filter(({ id }) => {
+			if (id && ids.length < room) {
+				ids.push(id);
+				return false;
 			}
-		}
+			left += 1;
+			if (id) over += 1;
+			return true;
+		}).map(piece => piece.text).join(' ')).filter(Boolean);
 		if (ids.length > 0) editor.addVideos(ids);
-		// What was no link, or did not fit into the block, stays in the field:
-		// nothing the host pasted is lost.
+		// What was no link, or did not fit into the block, stays in the field,
+		// line by line as it was pasted: nothing the host pasted is lost.
 		setLinks(rest.join('\n'));
-		setLinkNote(over > 0 ? 'full' : rest.length === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
+		setLinkNote(over > 0 ? 'full' : left === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
 	};
 
 	const move = (key, delta, button) => {
