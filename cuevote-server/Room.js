@@ -1380,12 +1380,12 @@ class Room {
         return !!(this.state.currentTrack && this.state.currentTrack.programmeId);
     }
 
-    // Whether YouTube's answer (one videos.list item) says the block entry
-    // playing now cannot play for the owner. It reads the answer as the
-    // block's own check does: with the owner's country and the age limit,
-    // which the answer to a refused track otherwise leaves out.
+    // Whether YouTube's answer (one videos.list item) says a block entry
+    // cannot play for the owner. It reads the answer as the block's own check
+    // does: with the owner's country and the age limit, which the answer to
+    // a refused track otherwise leaves out.
     programmeEntryBlocked(item) {
-        if (!this.isProgrammePlaying() || !this.programme) return false;
+        if (!item || !this.programme) return false;
         return programmes.readCheck(item, this.programme.region).status !== programmes.PLAYABLE;
     }
 
@@ -2561,6 +2561,9 @@ class Room {
         if (!videoId || !this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
         // The track that failed: a block may play the same video right after it.
         const failedId = this.state.currentTrack.id;
+        // Whether it is a block entry: the block may move on while YouTube is
+        // asked below.
+        const failedEntry = !!this.state.currentTrack.programmeId;
 
         const now = Date.now();
         const THROTTLE_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours — IP blocks typically last hours, not minutes
@@ -2568,6 +2571,8 @@ class Room {
 
         let isGenuinelyUnavailable = true;
         let reason = 'unavailable';
+        // YouTube's item for the video, when it sent one.
+        let answer = null;
 
         // If the network is already in throttle mode, skip the API call entirely and pause.
         if (now < this.networkThrottleUntil) {
@@ -2581,6 +2586,7 @@ class Room {
         const cached = this.videoStatusCache.get(videoId);
         if (cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
             reason = cached.reason;
+            answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
         } else if (this.apiKey) {
@@ -2602,7 +2608,8 @@ class Room {
                     isGenuinelyUnavailable = false;
                     reason = 'check_failed';
                 } else if (data.items && data.items.length > 0) {
-                    const status = data.items[0].status;
+                    answer = data.items[0];
+                    const status = answer.status;
                     if (status) {
                         if (status.privacyStatus === 'private') {
                             reason = 'private';
@@ -2610,10 +2617,6 @@ class Room {
                             reason = 'rejected';
                         } else if (status.embeddable === false) {
                             reason = 'not_embeddable';
-                        } else if (this.programmeEntryBlocked(data.items[0])) {
-                            // Clients learn only that the entry cannot play:
-                            // a region block would tell where the owner is.
-                            reason = 'unavailable';
                         } else {
                             isGenuinelyUnavailable = false;
                             reason = 'ip_blocked';
@@ -2631,7 +2634,7 @@ class Room {
             } finally {
                 this.videoStatusChecksInFlight.delete(checkKey);
             }
-            this.videoStatusCache.set(videoId, { reason, checkedAt: now });
+            this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
@@ -2642,6 +2645,16 @@ class Room {
         // now would skip a track that never failed. The id decides, as the
         // next entry of a block can be the same video.
         if (!this.state.currentTrack || this.state.currentTrack.id !== failedId) return;
+
+        // A block entry YouTube lets play in general, but not where the owner
+        // is or not without an age check, cannot play for the owner: it is
+        // read as the block's own check reads it, and skipped. Clients learn
+        // only that it cannot play, as a region block would tell where the
+        // owner is. Queue tracks keep the reading above.
+        if (failedEntry && reason === 'ip_blocked' && this.programmeEntryBlocked(answer)) {
+            isGenuinelyUnavailable = true;
+            reason = 'unavailable';
+        }
 
         // A block entry that played unchecked (cachedProgrammeCheck) and that
         // the player refuses while YouTube still cannot be asked ends instead
