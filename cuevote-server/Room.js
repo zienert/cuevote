@@ -1664,10 +1664,11 @@ class Room {
         if (playingEntry && !this.state.isPlaying) return true;
 
         if (!current || current.id !== wanted.id) {
-            // An entry that ran to its planned end played: a failure after it
-            // is a first one again (handlePlaybackError). One that was cut
-            // ends before that (cutProgrammeEntry).
-            if (playingEntry && now - current.startedAt >= current.duration * 1000) this.consecutiveIPErrors = 0;
+            // A block starts with a clean count, and an entry that ran to its
+            // planned end played: a failure after either is a first one again
+            // (handlePlaybackError). An entry that was cut ends before its
+            // planned end (cutProgrammeEntry).
+            if (!playingEntry || now - current.startedAt >= current.duration * 1000) this.consecutiveIPErrors = 0;
             this._lastProgressBroadcast = now;
             this.updateState({
                 currentTrack: wanted,

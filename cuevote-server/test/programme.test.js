@@ -1057,6 +1057,45 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('starts the next block with a clean count of failures', async () => {
+    for (const id of ['lastblk0001', 'lastblk0002', 'nextblk0001', 'nextblk0002']) {
+      db.upsertVideo({ id, title: id, artist: 'C', thumbnail: null, duration: 120, category_id: '10', language: null });
+    }
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('lastblk0001'), item('lastblk0002')]));
+      mock.timers.tick(30 * MIN + 3 * 1000);
+      room.tick();
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lastblk0001', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.currentTrack.videoId, 'lastblk0002', 'the first entry is skipped');
+      for (let second = 0; second < 130; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      assert.equal(room.state.programme.phase, 'ended', 'the last entry played to its end');
+
+      // A later block in the same room, nothing played in between.
+      mock.timers.tick(60 * MIN);
+      await save(room, host, plan([item('nextblk0001'), item('nextblk0002')], { startsAt: Date.now() + 5 * MIN }));
+      mock.timers.tick(5 * MIN + 3 * 1000);
+      room.tick();
+      const lengths = [...room.programme.lengths];
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'nextblk0001', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[0] < lengths[0], 'its first failing entry is skipped too');
+      assert.equal(room.state.isPlaying, true);
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
