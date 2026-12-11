@@ -1380,6 +1380,15 @@ class Room {
         return !!(this.state.currentTrack && this.state.currentTrack.programmeId);
     }
 
+    // Whether YouTube's answer (one videos.list item) says the block entry
+    // playing now cannot play for the owner. It reads the answer as the
+    // block's own check does: with the owner's country and the age limit,
+    // which the answer to a refused track otherwise leaves out.
+    programmeEntryBlocked(item) {
+        if (!this.isProgrammePlaying() || !this.programme) return false;
+        return programmes.readCheck(item, this.programme.region).status !== programmes.PLAYABLE;
+    }
+
     // The queue in its order. Its head is the playing track and keeps its
     // place. During a block the head keeps it only if the block interrupted
     // it (then it has a start time); a title added during the block is
@@ -2599,6 +2608,10 @@ class Room {
                             reason = 'rejected';
                         } else if (status.embeddable === false) {
                             reason = 'not_embeddable';
+                        } else if (this.programmeEntryBlocked(data.items[0])) {
+                            // Clients learn only that the entry cannot play:
+                            // a region block would tell where the owner is.
+                            reason = 'unavailable';
                         } else {
                             isGenuinelyUnavailable = false;
                             reason = 'ip_blocked';

@@ -1096,6 +1096,44 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('skips an entry YouTube later finds blocked where the owner is, and tells guests no country', async () => {
+    const working = globalThis.fetch;
+    const quota = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    for (const [id, answer] of [['regionlate1', { region: { blocked: ['NL'] } }], ['agelimited1', { age: true }]]) {
+      for (const video of [id, 'afterwards1']) {
+        db.upsertVideo({ id: video, title: 'Cached', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+      }
+      globalThis.fetch = quota;
+      const room = makeRoom();
+      const host = owner();
+      const visitor = guest();
+      room.addClient(host);
+      room.addClient(visitor);
+      try {
+        await save(room, host, plan([item(id), item('afterwards1')]));
+        mock.timers.tick(30 * MIN + 3 * 1000);
+        room.tick();
+        const lengths = [...room.programme.lengths];
+        // YouTube answers again when the player refuses the entry.
+        youtube[id] = { seconds: 240, ...answer };
+        globalThis.fetch = working;
+        await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: id, errorCode: 150 } });
+        for (let i = 0; i < 5; i++) await settle();
+        assert.ok(room.programme.lengths[0] < lengths[0], `${id} is skipped`);
+        assert.equal(room.state.currentTrack.videoId, 'afterwards1');
+        assert.equal(room.state.isPlaying, true);
+        assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+        assert.ok(visitor._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === id && m.payload.status === 'unavailable'));
+        assert.ok(!JSON.stringify(visitor._messages).includes('region_blocked'), 'no country for guests');
+      } finally {
+        globalThis.fetch = working;
+        room.destroy();
+        mock.timers.reset();
+        mock.timers.enable({ apis: ['Date'], now: T0 - 30 * MIN });
+      }
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
