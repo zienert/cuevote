@@ -737,8 +737,15 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, ...prop
 			return;
 		}
 		const list = there ? opener.closest('[data-room-list]') : null;
-		const back = list || [...document.querySelectorAll('[data-room-settings]')].find(button => button.offsetParent !== null);
-		back?.focus({ preventScroll: true });
+		if (list) {
+			// The list takes the focus this once, and is a plain box again
+			// when the focus moves on.
+			list.setAttribute('tabindex', '-1');
+			list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
+			list.focus({ preventScroll: true });
+			return;
+		}
+		[...document.querySelectorAll('[data-room-settings]')].find(button => button.offsetParent !== null)?.focus({ preventScroll: true });
 	}, [opener]);
 	if (phase !== seen) {
 		setSeen(phase);
