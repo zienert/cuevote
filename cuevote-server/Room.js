@@ -1673,10 +1673,13 @@ class Room {
         if (playingEntry && !this.state.isPlaying) return true;
 
         if (!current || current.id !== wanted.id) {
-            // A block starts with a clean count, and an entry that ran to its
-            // planned end played: a failure after either is a first one again
-            // (handlePlaybackError). An entry that was cut ends before its
-            // planned end (cutProgrammeEntry).
+            // A block starts the room as the owner's Play does: with a clean
+            // count and without a throttle from before it, so an entry the
+            // player refuses gets its answer from YouTube. An entry that ran
+            // to its planned end played: a failure after it is a first one
+            // again (handlePlaybackError). An entry that was cut ends before
+            // its planned end (cutProgrammeEntry).
+            if (!playingEntry) this.networkThrottleUntil = 0;
             if (!playingEntry || now - current.startedAt >= current.duration * 1000) this.consecutiveIPErrors = 0;
             this._lastProgressBroadcast = now;
             this.updateState({

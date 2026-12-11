@@ -1156,6 +1156,37 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('lifts a network throttle from before the block at its start, so a refused entry gets its answer', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+      // Before the block the player refused a queue track YouTube called fine.
+      youtube.qqqqqqqqqqq = { seconds: 200 };
+      queueTrack(room);
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'qqqqqqqqqqq', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.networkThrottleUntil > Date.now(), 'the room is throttled');
+      assert.equal(room.state.isPlaying, false);
+
+      mock.timers.tick(30 * MIN + 10 * 1000);
+      room.tick();
+      assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa', 'the block starts');
+      assert.equal(room.state.isPlaying, true);
+      // The first entry can no longer be embedded.
+      youtube.aaaaaaaaaaa = { seconds: 240, embeddable: false };
+      const lengths = [...room.programme.lengths];
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'aaaaaaaaaaa', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[0] < lengths[0], 'the entry is skipped');
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+      assert.equal(room.state.isPlaying, true, 'the block goes on');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
