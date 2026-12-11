@@ -540,16 +540,42 @@ describe('Room with a programme', () => {
     room.tick();
     assert.ok(room.isProgrammePlaying());
 
-    await room.handleMessage(owner(), { type: 'PROGRAMME_STOP' });
+    await room.handleMessage(owner(), { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
     assert.equal(room.state.currentTrack.id, queued.id);
     assert.equal(room.state.programme.phase, 'ended');
     room.tick();
     assert.equal(room.state.currentTrack.id, queued.id, 'a stopped block does not come back');
 
-    await room.handleMessage(owner(), { type: 'PROGRAMME_DELETE' });
+    await room.handleMessage(owner(), { type: 'PROGRAMME_DELETE', payload: { id: room.programme.id } });
     assert.equal(room.state.programme, null);
     assert.equal(db.getRoomProgramme(room.id), undefined);
     room.destroy();
+  });
+
+  it('stops or deletes only the block a tab meant, also when the tab saved just before', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const laptop = owner();
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const old = room.programme.id;
+      await save(room, laptop, plan([item('bbbbbbbbbbb')], { title: 'Neuer Block' }));
+      await room.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: '1', payload: { id: old } });
+      await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '2', payload: { id: old } });
+      assert.equal(room.state.programme.title, 'Neuer Block', 'a late stop or delete leaves the newer block');
+      assert.equal(room.state.programme.phase, 'upcoming');
+      await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '3' });
+      assert.ok(room.state.programme, 'a delete that names no block does nothing');
+      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1', '2', '3']);
+      assert.equal(phone._messages.filter(m => m.type === 'error').pop().code, 'PROGRAMME_INVALID');
+
+      const shown = room.programme.id;
+      await save(room, laptop, plan([item('bbbbbbbbbbb')], { title: 'Gleich gelöscht' }));
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: shown } });
+      assert.equal(room.state.programme, null, 'its own save just before does not stop the delete');
+    } finally {
+      room.destroy();
+    }
   });
 
   it('refuses changes while the block runs', async () => {

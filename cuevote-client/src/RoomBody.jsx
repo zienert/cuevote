@@ -2192,8 +2192,10 @@ function RoomBody() {
         <ProgrammePage
           programme={programme}
           onSave={(plan) => sendMessage({ type: "PROGRAMME_SAVE", payload: plan })}
-          onStop={() => sendMessage({ type: "PROGRAMME_STOP" })}
-          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE" })}
+          // A stop or delete names its block: one that waits out a dead
+          // connection must not hit a block planned meanwhile.
+          onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: { id: programme?.id } })}
+          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: { id: programme?.id } })}
           onClose={() => setShowProgrammePage(false)}
           errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
           errorAt={lastErrorTimestamp}

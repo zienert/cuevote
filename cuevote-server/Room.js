@@ -1357,13 +1357,17 @@ class Room {
                 break;
             }
             case "PROGRAMME_STOP":
-                if (isOwner(this, ws)) this.handleProgrammeStop();
+            case "PROGRAMME_DELETE": {
+                const r = schemas.ProgrammeTargetPayload.safeParse(message.payload);
+                if (!r.success) {
+                    ws.send(JSON.stringify({ type: "error", code: "PROGRAMME_INVALID", message: "Invalid programme." }));
+                } else if (isOwner(this, ws) && this.isProgrammeTarget(ws, r.data.id)) {
+                    if (message.type === "PROGRAMME_STOP") this.handleProgrammeStop();
+                    else this.handleProgrammeDelete();
+                }
                 sendAck();
                 break;
-            case "PROGRAMME_DELETE":
-                if (isOwner(this, ws)) this.handleProgrammeDelete();
-                sendAck();
-                break;
+            }
         }
     }
 
@@ -1766,6 +1770,8 @@ class Room {
             lengths: null,
             endedAt: null,
             region,
+            // The tab that saved it, in memory only (isProgrammeTarget).
+            savedBy: ws.id || null,
         };
         // Answers only for this list: the map never grows past it.
         const wanted = new Set(this.programme.items.map(item => item.videoId));
@@ -1777,6 +1783,16 @@ class Room {
         this.publishProgramme();
         this.refreshProgrammeChecks().catch(err =>
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+    }
+
+    // Whether a stop or a delete from this tab is meant for the room's block.
+    // It names the block the tab showed; a tab's own save that went out just
+    // before gave the block a new id, so the tab's own block counts too. A
+    // stop that waited out a dead connection must not end a block another
+    // device planned meanwhile.
+    isProgrammeTarget(ws, id) {
+        if (!this.programme) return false;
+        return this.programme.id === id || (!!ws.id && this.programme.savedBy === ws.id);
     }
 
     handleProgrammeStop() {

@@ -153,6 +153,11 @@ const ProgrammeSavePayload = z.object({
   })).max(100),
 });
 
+// A stop or a delete names the block it is meant for (Room.js).
+const ProgrammeTargetPayload = z.object({
+  id: z.string().min(1).max(100),
+});
+
 // Remote DJ MCP: the web consent page sends this (over the user's authenticated
 // socket) to approve an OAuth authorization. The server adds the user id and
 // finalizes with the MCP server-to-server, so the finalize secret never reaches
@@ -199,6 +204,7 @@ module.exports = {
   ApplePlayAsSongPayload,
   PlayPausePayload,
   ProgrammeSavePayload,
+  ProgrammeTargetPayload,
   McpAuthorizePayload,
   GuestSessionPayload,
   WebSocketMessage,
