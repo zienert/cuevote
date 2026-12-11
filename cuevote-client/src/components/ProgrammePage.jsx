@@ -212,11 +212,11 @@ Help.propTypes = {
 	open: PropTypes.bool,
 };
 
-function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
+function ProgrammeEditor({ programme, onSave, onItsWay, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
 	const ended = programme?.phase === 'ended';
-	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected });
+	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay });
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
@@ -702,6 +702,7 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 ProgrammeEditor.propTypes = {
 	programme: PropTypes.object,
 	onSave: PropTypes.func.isRequired,
+	onItsWay: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
@@ -762,6 +763,8 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, ...prop
 ProgrammePage.propTypes = {
 	programme: PropTypes.object,
 	onSave: PropTypes.func.isRequired,
+	// The plan a save from this device still carries to the server, or null.
+	onItsWay: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,

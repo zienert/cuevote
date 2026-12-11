@@ -462,8 +462,15 @@ export function WebSocketProvider({ children }) {
     };
   }, [clientId]);
 
+  // The newest change of this type for this room that has no ACK yet: the
+  // programme editor, opened again, goes on from a save still on its way.
+  const waitingRoomChange = useCallback((type) => {
+    const waiting = roomChanges.current.filter(change => change.message.type === type && sameRoom(change.roomId, roomIdRef.current));
+    return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
+  }, []);
+
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

@@ -65,23 +65,30 @@ function draftProblem(draft, now) {
  *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
- * @param {{ delay?: number, editable?: boolean }} options editable is false
- *   while the block runs: the server refuses changes then
+ * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null }} options
+ *   editable is false while the block runs: the server refuses changes then.
+ *   onItsWay gives the plan a save of this device still carries to the
+ *   server, if any: an editor opened again right after closing goes on from it.
  */
-export function useProgrammeDraft(programme, save, { delay = 700, editable = true } = {}) {
-	const [draft, setDraft] = useState(() => draftFrom(programme));
+export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null } = {}) {
+	const [opening] = useState(() => {
+		const plan = onItsWay ? onItsWay() : null;
+		const key = plan ? planKey(plan) : null;
+		return { plan, key, answered: !plan || key === (programme ? planKey(programme) : null) };
+	});
+	const [draft, setDraft] = useState(() => draftFrom(opening.plan || programme));
 	const [pending, setPending] = useState(false);
 	const [now, setNow] = useState(() => Date.now());
 	const timerRef = useRef(null);
 	const latestRef = useRef(draft);
 	const saveRef = useLatestRef(save);
-	const [sentKey, setSentKey] = useState(null);
+	const [sentKey, setSentKey] = useState(opening.key);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
 	// that plan is on its way and replaces whatever the server shows
 	// meanwhile: an older plan from here, or one another device saved.
-	const sentKeyRef = useRef(null);
-	const answeredRef = useRef(true);
+	const sentKeyRef = useRef(opening.key);
+	const answeredRef = useRef(opening.answered);
 
 	// The clock the "in the past" check and the begin times go by.
 	useEffect(() => {

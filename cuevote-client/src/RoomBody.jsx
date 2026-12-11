@@ -128,6 +128,7 @@ function RoomBody() {
     state: serverState,
     isConnected,
     sendMessage,
+    waitingRoomChange,
     lastError,
     lastErrorCode,
     lastErrorTimestamp,
@@ -2192,6 +2193,7 @@ function RoomBody() {
         <ProgrammePage
           programme={programme}
           onSave={(plan) => sendMessage({ type: "PROGRAMME_SAVE", payload: plan })}
+          onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: { id: programme?.id } })}
