@@ -143,7 +143,12 @@ const ApplePlayAsSongPayload = z.object({
 // (programme.js). Points within a video are whole seconds; `end` null plays
 // the video to its end. Times are ms since the epoch.
 const ProgrammeSeconds = z.number().int().min(0).max(12 * 60 * 60);
+// A programme's id. The editor picks a new one for each save, so that a stop
+// or a delete can name the tab's own saves (Room.js isProgrammeTarget).
+const ProgrammeId = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
+
 const ProgrammeSavePayload = z.object({
+  id: ProgrammeId.optional(),
   title: z.string().max(60),
   startsAt: z.number().int().positive(),
   items: z.array(z.object({
@@ -153,9 +158,11 @@ const ProgrammeSavePayload = z.object({
   })).max(100),
 });
 
-// A stop or a delete names the block it is meant for (Room.js).
+// A stop or a delete names the block it is meant for: the one the tab shows,
+// and the tab's saves the room has not shown it yet (Room.js).
 const ProgrammeTargetPayload = z.object({
-  id: z.string().min(1).max(100),
+  id: ProgrammeId.nullable().optional(),
+  saves: z.array(ProgrammeId).max(20).optional(),
 });
 
 // Remote DJ MCP: the web consent page sends this (over the user's authenticated

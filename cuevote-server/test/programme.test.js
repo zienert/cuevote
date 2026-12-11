@@ -569,12 +569,34 @@ describe('Room with a programme', () => {
       assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1', '2', '3']);
       assert.equal(phone._messages.filter(m => m.type === 'error').pop().code, 'PROGRAMME_INVALID');
 
+      // The laptop's save went in, its answer did not come back: the delete
+      // names the save with the block the laptop shows.
       const shown = room.programme.id;
-      await save(room, laptop, plan([item('bbbbbbbbbbb')], { title: 'Gleich gelöscht' }));
-      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: shown } });
+      await save(room, laptop, plan([item('bbbbbbbbbbb')], { title: 'Gleich gelöscht', id: 'laptop-save-0001' }));
+      assert.equal(room.programme.id, 'laptop-save-0001', 'a block keeps the id its save carried');
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: shown, saves: ['laptop-save-0001'] } });
       assert.equal(room.state.programme, null, 'its own save just before does not stop the delete');
     } finally {
       room.destroy();
+    }
+  });
+
+  it('deletes the block a tab saved by the id its save carried, also after a restart', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    await save(room, phone, plan([item('aaaaaaaaaaa')], { id: 'phone-save-0001' }));
+    // The room showed the first save; the answer to the second was lost.
+    await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { id: 'phone-save-0002' }));
+    room.destroy();
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(again.programme.id, 'phone-save-0002');
+      await again.handleMessage(owner(), { type: 'PROGRAMME_DELETE', payload: { id: 'phone-save-0001', saves: ['phone-save-0002'] } });
+      assert.equal(again.state.programme, null);
+      assert.equal(db.getRoomProgramme(room.id), undefined);
+    } finally {
+      again.destroy();
     }
   });
 

@@ -1361,7 +1361,7 @@ class Room {
                 const r = schemas.ProgrammeTargetPayload.safeParse(message.payload);
                 if (!r.success) {
                     ws.send(JSON.stringify({ type: "error", code: "PROGRAMME_INVALID", message: "Invalid programme." }));
-                } else if (isOwner(this, ws) && this.isProgrammeTarget(ws, r.data.id)) {
+                } else if (isOwner(this, ws) && this.isProgrammeTarget(r.data)) {
                     if (message.type === "PROGRAMME_STOP") this.handleProgrammeStop();
                     else this.handleProgrammeDelete();
                 }
@@ -1747,7 +1747,7 @@ class Room {
         this.tickProgramme();
     }
 
-    handleProgrammeSave(ws, { title, startsAt, items }) {
+    handleProgrammeSave(ws, { id, title, startsAt, items }) {
         const fail = (code, message) => {
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", code, message }));
         };
@@ -1773,15 +1773,14 @@ class Room {
         const region = ws.country || (this.programme && this.programme.region) || null;
         if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
         this.programme = {
-            id: crypto.randomUUID(),
+            // The id the save carries: a stop or a delete can name it.
+            id: id || crypto.randomUUID(),
             title: title.trim(),
             startsAt,
             items: items.map(({ videoId, start, end }) => ({ videoId, start, end: end != null ? end : null })),
             lengths: null,
             endedAt: null,
             region,
-            // The tab that saved it, in memory only (isProgrammeTarget).
-            savedBy: ws.id || null,
         };
         // Answers only for this list: the map never grows past it.
         const wanted = new Set(this.programme.items.map(item => item.videoId));
@@ -1795,14 +1794,14 @@ class Room {
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
     }
 
-    // Whether a stop or a delete from this tab is meant for the room's block.
-    // It names the block the tab showed; a tab's own save that went out just
-    // before gave the block a new id, so the tab's own block counts too. A
-    // stop that waited out a dead connection must not end a block another
-    // device planned meanwhile.
-    isProgrammeTarget(ws, id) {
+    // Whether a stop or a delete is meant for the room's block. It names the
+    // block the tab showed, and the tab's own saves the room had not shown it
+    // yet: one of them may be the block by now, also after a restart, as a
+    // block keeps the id its save carried. A stop or a delete that waited out
+    // a dead connection so hits no block another device planned meanwhile.
+    isProgrammeTarget({ id, saves }) {
         if (!this.programme) return false;
-        return this.programme.id === id || (!!ws.id && this.programme.savedBy === ws.id);
+        return this.programme.id === id || (Array.isArray(saves) && saves.includes(this.programme.id));
     }
 
     handleProgrammeStop() {

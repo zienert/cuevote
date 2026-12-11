@@ -19,6 +19,7 @@ import { roomPositionNow } from "./utils/roomPosition";
 import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
 import { programmeClock } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
+import { useProgrammeSaves } from "./hooks/useProgrammeSaves";
 import { ProgrammePage } from "./components/ProgrammePage";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
@@ -338,6 +339,9 @@ function RoomBody() {
   const queueOpensAt = useQueueWindow(programme, { isOwner, suggestionsEnabled });
   const queueLock = queueOpensAt != null ? t('suggest.opensAt', { time: programmeClock(queueOpensAt, language) }) : null;
   const editProgramme = isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined;
+  // The editor's saves go out under ids this tab picks, so that a stop or a
+  // delete can name them.
+  const programmeSaves = useProgrammeSaves(sendMessage, programme?.id);
 
   // The number at the list's button: the rows the list holds. On a phone
   // those are the block's entries still to come and the titles that wait; on
@@ -2192,12 +2196,12 @@ function RoomBody() {
       {showProgrammePage && isOwner && programmeAvailable && (
         <ProgrammePage
           programme={programme}
-          onSave={(plan) => sendMessage({ type: "PROGRAMME_SAVE", payload: plan })}
+          onSave={programmeSaves.save}
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
-          onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: { id: programme?.id } })}
-          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: { id: programme?.id } })}
+          onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target() })}
+          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: programmeSaves.target() })}
           onClose={() => setShowProgrammePage(false)}
           errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
           errorAt={lastErrorTimestamp}
