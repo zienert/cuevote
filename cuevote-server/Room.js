@@ -1657,6 +1657,10 @@ class Room {
         if (playingEntry && !this.state.isPlaying) return true;
 
         if (!current || current.id !== wanted.id) {
+            // An entry that ran to its planned end played: a failure after it
+            // is a first one again (handlePlaybackError). One that was cut
+            // ends before that (cutProgrammeEntry).
+            if (playingEntry && now - current.startedAt >= current.duration * 1000) this.consecutiveIPErrors = 0;
             this._lastProgressBroadcast = now;
             this.updateState({
                 currentTrack: wanted,
@@ -2602,8 +2606,9 @@ class Room {
         // the player refuses while YouTube still cannot be asked ends instead
         // of pausing the room: most likely it went unchecked for the same
         // reason. A stall, an entry YouTube did answer for, and a second
-        // failure before the owner plays again pause as below; then the
-        // network is the likelier cause.
+        // failure before the owner plays again or an entry plays to its end
+        // (tickProgramme) pause as below; then the network is the likelier
+        // cause.
         const programmeCheck = this.isProgrammePlaying() ? this.programmeChecks.get(videoId) : null;
         const skipEntry = !isGenuinelyUnavailable && (reason === 'check_failed' || reason === 'no_api_key')
             && !!(programmeCheck && programmeCheck.unverified) && PLAYER_REFUSALS.has(errorCode)
