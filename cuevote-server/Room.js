@@ -2559,7 +2559,10 @@ class Room {
             return;
         }
         if (!videoId || !this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
-        // The track that failed: a block may play the same video right after it.
+        // A late report for a track that is no longer current: a block may
+        // play the same video right after it.
+        if (trackId && trackId !== this.state.currentTrack.id) return;
+        // The track that failed.
         const failedId = this.state.currentTrack.id;
         // Whether it is a block entry: the block may move on while YouTube is
         // asked below.

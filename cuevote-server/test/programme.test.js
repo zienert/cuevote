@@ -1264,6 +1264,39 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('drops a late error report for an entry that is no longer current, also of the same video', async () => {
+    youtube.latereport1 = { seconds: 300 };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('latereport1', 0, 20), item('latereport1', 100, 200)]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      const first = room.state.currentTrack.id;
+      for (let second = 0; second < 25; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      const next = room.state.currentTrack.id;
+      assert.notEqual(next, first, 'the second entry plays');
+      const asked = apiCalls.length;
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'latereport1', trackId: first, errorCode: 'stuck_on_load' } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(apiCalls.length, asked, 'YouTube is not asked');
+      assert.equal(room.state.currentTrack.id, next);
+      assert.equal(room.state.isPlaying, true, 'the second entry keeps playing');
+      assert.ok(!host._messages.some(m => m.type === 'VIDEO_STATUS' || m.type === 'NETWORK_THROTTLE'));
+
+      // A report for the entry that plays still counts.
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'latereport1', trackId: next, errorCode: 'stuck_on_load' } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(apiCalls.length, asked + 1);
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });

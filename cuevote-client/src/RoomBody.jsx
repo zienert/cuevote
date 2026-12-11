@@ -1116,6 +1116,9 @@ function RoomBody() {
                   type: "PLAYBACK_ERROR",
                   payload: {
                     videoId: currentTrackRef.current?.videoId,
+                    // A block may play the same video right after: the
+                    // server drops a late report for an earlier track.
+                    trackId: currentTrackRef.current?.id,
                     errorCode
                   }
                 });
@@ -1352,6 +1355,7 @@ function RoomBody() {
               type: "PLAYBACK_ERROR",
               payload: {
                 videoId: currentTrackRef.current?.videoId,
+                trackId: currentTrackRef.current?.id,
                 errorCode: 'stall'
               }
             });
@@ -1474,6 +1478,7 @@ function RoomBody() {
           type: "PLAYBACK_ERROR",
           payload: {
             videoId: currentTrackRef.current?.videoId,
+            trackId: currentTrackRef.current?.id,
             errorCode: 'stuck_on_load',
           },
         });
