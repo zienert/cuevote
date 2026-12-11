@@ -186,7 +186,11 @@ class Room {
         this.programme = null;
         this.programmeChecks = new Map();
         this.programmeChecked = false;
-        this.programmeCheckedAt = 0;
+        // When the room last asked YouTube about the programme, and when it
+        // last began to renew old answers shortly before the start: a save
+        // that asks YouTube nothing must not hold back that renewal.
+        this.programmeAskedAt = 0;
+        this.programmeRenewedAt = 0;
         this.programmeChecking = false;
         this.programmeCheckCalls = [];
 
@@ -1408,7 +1412,6 @@ class Room {
         // host's country are cleared: nothing to ask YouTube about.
         if (Date.now() - programme.startsAt >= PROGRAMME_KEEP_MS) {
             this.programmeChecked = true;
-            this.programmeCheckedAt = Date.now();
             this.publishProgramme();
             return;
         }
@@ -1459,6 +1462,7 @@ class Room {
                 this.keepProgrammeChecks(answers, programme.region);
             } finally {
                 this.programmeChecking = false;
+                this.programmeAskedAt = Date.now();
             }
         }
         // Saved again meanwhile: that save asks for its own videos.
@@ -1468,7 +1472,6 @@ class Room {
             return;
         }
         this.programmeChecked = true;
-        this.programmeCheckedAt = Date.now();
         // A room loaded during a block plays its entry before the titles are in.
         const current = this.state.currentTrack;
         const check = current && current.programmeId ? this.programmeChecks.get(current.videoId) : null;
@@ -1633,13 +1636,13 @@ class Room {
             }
             // Shortly before the start: every answer older than half an hour
             // is renewed, and a video YouTube did not answer for is asked
-            // again; at most once a minute.
-            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS && !this.programmeChecking
-                && now - this.programmeCheckedAt > PROGRAMME_RETRY_MS) {
-                if (now - this.oldestProgrammeAnswer() > PROGRAMME_PRECHECK_FRESH_MS) {
+            // again; each at most once a minute.
+            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS && !this.programmeChecking) {
+                if (now - this.oldestProgrammeAnswer() > PROGRAMME_PRECHECK_FRESH_MS && now - this.programmeRenewedAt > PROGRAMME_RETRY_MS) {
+                    this.programmeRenewedAt = now;
                     this.refreshProgrammeChecks({ fresh: true }).catch(err =>
                         logger.error({ err }, `[Room ${this.id}] Programme check failed`));
-                } else if (this.programmeUnanswered()) {
+                } else if (this.programmeUnanswered() && now - this.programmeAskedAt > PROGRAMME_RETRY_MS) {
                     this.refreshProgrammeChecks().catch(err =>
                         logger.error({ err }, `[Room ${this.id}] Programme check failed`));
                 }

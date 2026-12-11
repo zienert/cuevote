@@ -1020,6 +1020,38 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('renews old answers before the start also while the owner keeps saving', async () => {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
+    youtube.keepssaved1 = { seconds: 240, title: 'Stays' };
+    youtube.turnsprivat = { seconds: 240, title: 'Goes private' };
+    const room = makeRoom();
+    const host = owner();
+    try {
+      await save(room, host, plan([item('keepssaved1'), item('turnsprivat')]));
+      youtube.turnsprivat = { seconds: 240, title: 'Goes private', privacy: 'private' };
+      mock.timers.tick(5 * 60 * MIN - 11 * MIN); // 11 minutes before the start
+      let sinceSave = 0;
+      let saves = 0;
+      while (Date.now() < T0 + 5 * 1000) {
+        mock.timers.tick(5 * 1000);
+        sinceSave += 5;
+        if (sinceSave >= 50 && Date.now() < T0) {
+          sinceSave = 0;
+          saves += 1;
+          await save(room, host, plan([item('keepssaved1'), item('turnsprivat')], { title: `Fassung ${saves}` }));
+        }
+        room.tick();
+        await settle();
+      }
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(saves >= 12, 'a save every 50 s');
+      assert.deepEqual(room.programme.lengths, [240, 0], 'the private video is left out');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('ranks a title the Auto-DJ adds during a block with the others', async () => {
     youtube.yyyyyyyyyyy = { seconds: 900, title: 'Langer Mix' };
     youtube.autodjpick1 = { seconds: 200, title: 'Alter Song' };
