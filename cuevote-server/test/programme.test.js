@@ -878,6 +878,8 @@ describe('Room with a programme', () => {
       assert.equal(room.state.currentTrack.videoId, 'wwwwwwwwwww', 'the next entry plays');
       assert.equal(room.state.isPlaying, true);
       assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'));
+      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'vvvvvvvvvvv' && m.payload.status === 'unavailable'),
+        'the owner learns why it ended');
 
       await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'wwwwwwwwwww', errorCode: 150 } });
       for (let i = 0; i < 5; i++) await settle();
@@ -887,6 +889,38 @@ describe('Room with a programme', () => {
       globalThis.fetch = working;
       room.destroy();
     }
+  });
+
+  it('pauses instead of cutting an entry YouTube checked, or one the device only stalls on, while YouTube cannot be asked', async () => {
+    db.upsertVideo({ id: 'stallentry1', title: 'Cached three', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    const working = globalThis.fetch;
+    const quota = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    async function failOnce(items, videoId, errorCode, quotaFromTheStart) {
+      if (quotaFromTheStart) globalThis.fetch = quota;
+      const room = makeRoom();
+      const host = owner();
+      room.addClient(host);
+      try {
+        await save(room, host, plan(items));
+        mock.timers.tick(30 * MIN + 30 * 1000);
+        room.tick();
+        const lengths = [...room.programme.lengths];
+        globalThis.fetch = quota;
+        await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode } });
+        for (let i = 0; i < 5; i++) await settle();
+        return { current: room.state.currentTrack.videoId, isPlaying: room.state.isPlaying, cut: JSON.stringify(room.programme.lengths) !== JSON.stringify(lengths),
+          throttle: host._messages.some(m => m.type === 'NETWORK_THROTTLE') };
+      } finally {
+        globalThis.fetch = working;
+        room.destroy();
+        mock.timers.reset();
+        mock.timers.enable({ apis: ['Date'], now: T0 - 30 * MIN });
+      }
+    }
+    const checked = await failOnce([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], 'aaaaaaaaaaa', 150, false);
+    assert.deepEqual(checked, { current: 'aaaaaaaaaaa', isPlaying: false, cut: false, throttle: true }, 'an entry YouTube checked');
+    const stalled = await failOnce([item('stallentry1'), item('bbbbbbbbbbb')], 'stallentry1', 'stall', true);
+    assert.deepEqual(stalled, { current: 'stallentry1', isPlaying: false, cut: false, throttle: true }, 'a stall on an unchecked entry');
   });
 
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {

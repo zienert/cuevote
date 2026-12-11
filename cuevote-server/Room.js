@@ -29,6 +29,10 @@ const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
+// Player errors that say the video cannot play here: not found or private
+// (100), not embeddable (101, 150). Not 153, which a missing referrer causes
+// for every video.
+const PLAYER_REFUSALS = new Set([100, 101, 150]);
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -2594,20 +2598,28 @@ class Room {
         // now would skip a track that never failed.
         if (!this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
 
+        // A block entry that played unchecked (cachedProgrammeCheck) and that
+        // the player refuses while YouTube still cannot be asked ends instead
+        // of pausing the room: most likely it went unchecked for the same
+        // reason. A stall, an entry YouTube did answer for, and a second
+        // failure before the owner plays again pause as below; then the
+        // network is the likelier cause.
+        const programmeCheck = this.isProgrammePlaying() ? this.programmeChecks.get(videoId) : null;
+        const skipEntry = !isGenuinelyUnavailable && (reason === 'check_failed' || reason === 'no_api_key')
+            && !!(programmeCheck && programmeCheck.unverified) && PLAYER_REFUSALS.has(errorCode)
+            && this.consecutiveIPErrors === 0;
+
         // The title travels along: by the time clients show the notice, the
-        // next track may already be current.
-        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: reason, title: this.state.currentTrack.title || null } });
+        // next track may already be current. A skipped entry reads as
+        // unavailable, so the owner learns why it ended.
+        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: skipEntry ? 'unavailable' : reason, title: this.state.currentTrack.title || null } });
 
         if (isGenuinelyUnavailable) {
             logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
             this.consecutiveIPErrors = 0;
             this.handleNextTrack();
-        } else if (this.isProgrammePlaying() && (reason === 'check_failed' || reason === 'no_api_key') && this.consecutiveIPErrors === 0) {
-            // A block entry YouTube cannot be asked about ends instead of
-            // pausing the room: most likely it played unchecked for the same
-            // reason (cachedProgrammeCheck). A second failure before the owner
-            // plays again pauses as below; then the network is the likelier cause.
-            logger.info(`[PlaybackError] Programme entry ${videoId} failed, and YouTube could not be asked (${reason}). Skipping it.`);
+        } else if (skipEntry) {
+            logger.info(`[PlaybackError] Programme entry ${videoId} played unchecked, the player refused it (${errorCode}), and YouTube could not be asked (${reason}). Skipping it.`);
             this.consecutiveIPErrors += 1;
             this.handleNextTrack();
         } else {
