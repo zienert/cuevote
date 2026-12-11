@@ -718,19 +718,20 @@ ProgrammeEditor.propTypes = {
  * change goes to the server a moment later (useProgrammeDraft); the server
  * checks each video with YouTube and sends back what it found.
  */
-export function ProgrammePage({ programme, isConnected = true, onDelete, ...props }) {
+export function ProgrammePage({ programme, isConnected = true, onDelete, openedFrom = null, ...props }) {
 	// A block that ends while the page is open leaves a plan with a start in
 	// the past. The editor starts over then, as it does when it opens on a
 	// block that is over: the same list, the next full hour.
 	const phase = programme?.phase;
 	const [seen, setSeen] = useState(phase);
 	const [round, setRound] = useState(0);
-	// What had the focus before the page opened gets it back when the page
-	// closes, if it is still there: a keyboard user goes on where they were.
-	// Closed by deleting the block, whose line goes with it, the page hands
-	// the focus to the list the line was in; opened from the channel settings,
-	// which close behind it, to the channel settings button.
-	const [opener] = useState(() => document.activeElement);
+	// The button that opened the page, or what had the focus then, gets the
+	// focus back when the page closes, if it is still there: a keyboard user
+	// goes on where they were. Closed by deleting the block, whose line goes
+	// with it, the page hands the focus to the list the line was in; opened
+	// from the channel settings, which close behind it, to the channel
+	// settings button.
+	const [opener] = useState(() => openedFrom || document.activeElement);
 	const deleted = useRef(false);
 	useEffect(() => () => {
 		const there = opener && opener !== document.body && opener.isConnected;
@@ -741,9 +742,17 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, ...prop
 		const list = there ? opener.closest('[data-room-list]') : null;
 		if (list) {
 			// The list takes the focus this once, and is a plain box again
-			// when the focus moves on.
+			// when the focus moves to something else or a pointer goes down.
+			// Leaving the window and coming back finds it as it was.
+			const release = (event) => {
+				if (event.type === 'focusin' && event.target === list) return;
+				list.removeAttribute('tabindex');
+				document.removeEventListener('focusin', release, true);
+				document.removeEventListener('pointerdown', release, true);
+			};
 			list.setAttribute('tabindex', '-1');
-			list.addEventListener('blur', () => list.removeAttribute('tabindex'), { once: true });
+			document.addEventListener('focusin', release, true);
+			document.addEventListener('pointerdown', release, true);
 			list.focus({ preventScroll: true });
 			return;
 		}
@@ -762,6 +771,8 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, ...prop
 
 ProgrammePage.propTypes = {
 	programme: PropTypes.object,
+	// The button the page was opened with, if any.
+	openedFrom: PropTypes.object,
 	onSave: PropTypes.func.isRequired,
 	// The plan a save from this device still carries to the server, or null.
 	onItsWay: PropTypes.func,

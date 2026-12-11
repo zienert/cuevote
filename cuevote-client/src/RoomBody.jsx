@@ -338,7 +338,14 @@ function RoomBody() {
   // computer, the field at the bottom of a phone.
   const queueOpensAt = useQueueWindow(programme, { isOwner, suggestionsEnabled });
   const queueLock = queueOpensAt != null ? t('suggest.opensAt', { time: programmeClock(queueOpensAt, language) }) : null;
-  const editProgramme = isOwner && programmeAvailable ? () => setShowProgrammePage(true) : undefined;
+  // The pen the owner opened the editor with gets the focus back. Safari and
+  // Firefox on a Mac give a button no focus on a click, so the editor cannot
+  // read it from the page.
+  const [programmeOpener, setProgrammeOpener] = useState(null);
+  const editProgramme = isOwner && programmeAvailable ? (event) => {
+    setProgrammeOpener(event?.currentTarget ?? null);
+    setShowProgrammePage(true);
+  } : undefined;
   // The editor's saves go out under ids this tab picks, so that a stop or a
   // delete can name them.
   const programmeSaves = useProgrammeSaves(sendMessage, programme?.id);
@@ -2203,6 +2210,7 @@ function RoomBody() {
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target() })}
           onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: programmeSaves.target() })}
           onClose={() => setShowProgrammePage(false)}
+          openedFrom={programmeOpener}
           errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
           errorAt={lastErrorTimestamp}
           isConnected={isConnected}
@@ -2515,6 +2523,7 @@ function RoomBody() {
               setShowSettings(false);
             }}
             onOpenProgramme={programmeAvailable ? () => {
+              setProgrammeOpener(null);
               setShowProgrammePage(true);
               setShowSettings(false);
             } : undefined}
