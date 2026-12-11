@@ -2528,6 +2528,8 @@ class Room {
             return;
         }
         if (!videoId || !this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
+        // The track that failed: a block may play the same video right after it.
+        const failedId = this.state.currentTrack.id;
 
         const now = Date.now();
         const THROTTLE_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours — IP blocks typically last hours, not minutes
@@ -2599,8 +2601,9 @@ class Room {
 
         // Re-validate after the awaits above: tick() or a manual skip may have
         // advanced the queue during the API check — acting on the stale error
-        // now would skip a track that never failed.
-        if (!this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
+        // now would skip a track that never failed. The id decides, as the
+        // next entry of a block can be the same video.
+        if (!this.state.currentTrack || this.state.currentTrack.id !== failedId) return;
 
         // A block entry that played unchecked (cachedProgrammeCheck) and that
         // the player refuses while YouTube still cannot be asked ends instead

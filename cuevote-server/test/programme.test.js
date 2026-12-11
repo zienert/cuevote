@@ -954,6 +954,43 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('acts on a late answer only for the entry that failed, not on the next entry of the same video', async () => {
+    db.upsertVideo({ id: 'samevideo01', title: 'Twice', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('samevideo01', 0, 20), item('samevideo01', 100, 200)]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      const first = room.state.currentTrack.id;
+      let release = null;
+      globalThis.fetch = (url) => new Promise(resolve => {
+        apiCalls.push(String(url));
+        release = () => resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
+      });
+      const pending = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo01', errorCode: 150 } });
+      await settle();
+      for (let second = 0; second < 25; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      const next = room.state.currentTrack.id;
+      assert.notEqual(next, first, 'the second entry plays');
+      release();
+      await pending;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.currentTrack.id, next, 'it keeps playing');
+      assert.equal(room.programme.lengths[1], 100, 'and is not cut');
+      assert.equal(room.state.isPlaying, true);
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
