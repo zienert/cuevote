@@ -1219,6 +1219,51 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('keeps the newer answer when an older question about the same video comes back later', async () => {
+    youtube.threecuts01 = { seconds: 300 };
+    const working = globalThis.fetch;
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('threecuts01', 0, 20), item('threecuts01', 100, 120), item('threecuts01', 200, 260)]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      let release = null;
+      let calls = 0;
+      globalThis.fetch = (url) => {
+        calls += 1;
+        if (calls > 1) return working(url);
+        apiCalls.push(String(url));
+        return new Promise(resolve => { release = () => resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }); });
+      };
+      // The player refuses the first cut; YouTube is slow to answer.
+      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'threecuts01', errorCode: 150 } });
+      await settle();
+      for (let second = 0; second < 25; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      // The second cut is refused too, and YouTube says why.
+      youtube.threecuts01 = { seconds: 300, embeddable: false };
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'threecuts01', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[1] < 20, 'the second cut is skipped');
+      // The first question fails late, then the third cut is refused.
+      release();
+      await first;
+      for (let i = 0; i < 5; i++) await settle();
+      mock.timers.tick(2000);
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'threecuts01', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[2] < 60, 'the third cut is skipped on the newer answer');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });

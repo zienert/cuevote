@@ -2634,7 +2634,19 @@ class Room {
             } finally {
                 this.videoStatusChecksInFlight.delete(checkKey);
             }
-            this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
+            // Two tracks of one video can wait for answers at once (a block
+            // may play it twice in a row). An answer does not replace one
+            // asked for later, and a failed question does not replace a fresh
+            // answer: the track goes by that answer then.
+            const kept = this.videoStatusCache.get(videoId);
+            if (kept && (kept.checkedAt > now
+                || (reason === 'check_failed' && kept.reason !== 'check_failed' && now - kept.checkedAt < CACHE_TTL_MS))) {
+                reason = kept.reason;
+                answer = kept.item || null;
+                isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
+            } else {
+                this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
+            }
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
