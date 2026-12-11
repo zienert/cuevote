@@ -26,6 +26,10 @@ const PROGRAMME_CHECK_CALLS = 20;
 const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
 // How long the check waits for YouTube before it counts as no answer.
 const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
+// The same for the question about a track a player refused: until it is
+// answered, the track gets no decision, and a block entry plays without
+// picture.
+const PLAYBACK_CHECK_TIMEOUT_MS = 10 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
@@ -2603,7 +2607,7 @@ class Room {
             this.videoStatusChecksInFlight.add(checkKey);
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(PLAYBACK_CHECK_TIMEOUT_MS) });
                 const data = await response.json();
 
                 if (!response.ok || data.error) {

@@ -1297,6 +1297,26 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('gives YouTube a time limit to answer about a track the player refused', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    let signal = null;
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+      mock.timers.tick(30 * MIN + 3 * 1000);
+      room.tick();
+      globalThis.fetch = async (url, options) => { signal = options && options.signal; return working(url, options); };
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'aaaaaaaaaaa', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(signal instanceof AbortSignal);
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
