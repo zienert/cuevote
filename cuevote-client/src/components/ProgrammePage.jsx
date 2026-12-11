@@ -254,12 +254,13 @@ function ProgrammeEditor({ programme, onSave, onStop, onDelete, onClose, errorCo
 	useEffect(() => {
 		if (errorCode && errorAt && errorAt > openedAt) setRefusal({ code: errorCode, at: errorAt });
 	}, [errorCode, errorAt, openedAt]);
-	// The room answers one device's saves in order: once it shows the plan
-	// sent last, a refusal that came before was of an older one.
+	// The room answers one device's saves in order: while it shows the plan
+	// sent last, a refusal was of an older one, also one that comes in late
+	// for a change the host undid meanwhile.
 	useEffect(() => {
-		if (editor.confirmed) setRefusal(null);
-	}, [editor.confirmed, editor.sentKey]);
-	const refused = !!refusal && refusal.at > changedAt;
+		if (editor.confirmed && refusal) setRefusal(null);
+	}, [editor.confirmed, editor.sentKey, refusal]);
+	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed;
 	let saveState;
 	if (running) saveState = undefined;
 	else if (refused || (editor.problem && changedAt > 0)) saveState = 'notSaved';
