@@ -173,7 +173,7 @@ class Room {
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
         this.networkThrottleUntil = 0;   // Timestamp: suppress API calls and pause queue during throttle window
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
-        this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
+        this.videoStatusChecksInFlight = new Set(); // videoId:trackId mid-API-check; dedupes concurrent PLAYBACK_ERRORs for one track
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
@@ -2573,10 +2573,13 @@ class Room {
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
         } else if (this.apiKey) {
             // The cache above is only written after the fetch resolves, so a
-            // second PLAYBACK_ERROR for the same video arriving mid-check
-            // passes the entry guard again and would skip twice.
-            if (this.videoStatusChecksInFlight.has(videoId)) return;
-            this.videoStatusChecksInFlight.add(videoId);
+            // second PLAYBACK_ERROR for the same track arriving mid-check
+            // passes the entry guard again and would skip twice. The lock
+            // holds per track: the next entry of a block can be the same
+            // video, and its own refusal needs an answer of its own.
+            const checkKey = `${videoId}:${failedId}`;
+            if (this.videoStatusChecksInFlight.has(checkKey)) return;
+            this.videoStatusChecksInFlight.add(checkKey);
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl);
@@ -2610,7 +2613,7 @@ class Room {
                 isGenuinelyUnavailable = false;
                 reason = 'check_failed';
             } finally {
-                this.videoStatusChecksInFlight.delete(videoId);
+                this.videoStatusChecksInFlight.delete(checkKey);
             }
             this.videoStatusCache.set(videoId, { reason, checkedAt: now });
         } else {

@@ -1017,6 +1017,46 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('asks YouTube again for the next entry of the same video when it fails while the first answer is out', async () => {
+    db.upsertVideo({ id: 'samevideo02', title: 'Twice again', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    const working = globalThis.fetch;
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('samevideo02', 0, 20), item('samevideo02', 100, 200)]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      const held = [];
+      globalThis.fetch = (url) => new Promise(resolve => {
+        apiCalls.push(String(url));
+        held.push(() => resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }));
+      });
+      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo02', errorCode: 150 } });
+      await settle();
+      for (let second = 0; second < 25; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      assert.equal(room.programme.lengths[1], 100, 'the second entry plays');
+      // The player refuses the second entry too, while the first answer is still out.
+      const next = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo02', errorCode: 150 } });
+      await settle();
+      assert.equal(held.length, 2, 'the second entry asks for itself');
+      for (const release of held) release();
+      await first;
+      await next;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[1] < 100, 'the second entry is skipped');
+      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'samevideo02' && m.payload.status === 'unavailable'));
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
