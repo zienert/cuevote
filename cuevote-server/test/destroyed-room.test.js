@@ -78,20 +78,17 @@ function spyOnDatabase() {
   return { calls, restore: () => { for (const [mod, name, fn] of originals) mod[name] = fn; } };
 }
 
-// Answers `pending` (an Error fails the question) and returns what `room`
-// did after that: the messages its sockets got, its calls into the database,
-// the questions it asked, and whether its state changed. `until` is what the
-// answer still takes, such as an HTTP response.
-async function answerAndWatch(room, pending, answer, until) {
+// Runs `act` and returns what `room` did meanwhile: the messages its sockets
+// got, its calls into the database, the questions it asked, and whether its
+// state changed.
+async function watch(room, act) {
   const sockets = [...room.clients];
   const marks = sockets.map((ws) => ws._messages.length);
   const asked = questions.length;
   const state = JSON.stringify(room.state);
   const spy = spyOnDatabase();
   try {
-    if (answer instanceof Error) pending.reject(answer);
-    else pending.resolve(answer);
-    await until;
+    await act();
     await settle();
   } finally {
     spy.restore();
@@ -102,6 +99,17 @@ async function answerAndWatch(room, pending, answer, until) {
     asked: questions.slice(asked).map((q) => q.kind),
     stateChanged: JSON.stringify(room.state) !== state,
   };
+}
+
+// Answers `pending` (an Error fails the question) and returns what `room`
+// did after that. `until` is what the answer still takes, such as an HTTP
+// response.
+async function answerAndWatch(room, pending, answer, until) {
+  return watch(room, async () => {
+    if (answer instanceof Error) pending.reject(answer);
+    else pending.resolve(answer);
+    await until;
+  });
 }
 
 // Destroys the room while `pending` waits, then answers it. With `rooms`, the
@@ -352,6 +360,22 @@ describe('a room destroyed while it waits for an answer', () => {
     room.broadcastState();
     room.updateState({ isPlaying: false });
     assert.deepEqual([owner._messages.length, guest._messages.length], marks);
+  });
+
+  it('a message that still reaches it: does nothing', TIME_LIMIT, async () => {
+    const room = makeRoom();
+    const { owner, guest } = join(room);
+    play(room, [track(61), track(62)]);
+    // A deletion that failed half-way: index.js passes the sockets' messages
+    // to the room still in the map, until admin.js closes them.
+    room.destroy();
+    const did = await watch(room, async () => {
+      await room.handleMessage(owner, { type: 'NEXT_TRACK' });
+      await room.handleMessage(owner, { type: 'FETCH_SUGGESTIONS', payload: { videoId: 'unknown0001' } });
+      // Not awaited: on main, it waits for YouTube.
+      room.handleMessage(guest, { type: 'SUGGEST_SONG', payload: { query: 'a song after the end' }, msgId: 'late-1' });
+    });
+    assert.deepEqual(did, NOTHING);
   });
 
   it('a refusal check: shows no notice and skips nothing', TIME_LIMIT, async () => {

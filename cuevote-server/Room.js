@@ -1111,6 +1111,10 @@ class Room {
     }
 
     async handleMessage(ws, message) {
+        // A deletion that failed half-way leaves the destroyed room in the
+        // map, and index.js passes it its sockets' messages until admin.js
+        // closes them: it acts on none.
+        if (this.destroyed) return;
         const sendAck = () => {
             // An ACK from a destroyed room would report a suggestion as taken.
             if (message.msgId && ws.readyState === 1 && !this.destroyed) {
