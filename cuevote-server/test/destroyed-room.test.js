@@ -212,11 +212,11 @@ const start = {
     const done = room.handleMessage(guest, { type: 'SUGGEST_SONG', payload: { query }, msgId: 'suggestion-1' });
     return { room, done, pending: await question(kind) };
   },
-  async moreFromArtist() {
+  async moreFromArtist(n = 1) {
     const room = makeRoom();
     const { owner } = join(room);
-    play(room, [track(1), track(2)]);
-    const done = room.handleMessage(owner, { type: 'FETCH_SUGGESTIONS', payload: { videoId: track(1).videoId } });
+    play(room, [track(n), track(n + 1)]);
+    const done = room.handleMessage(owner, { type: 'FETCH_SUGGESTIONS', payload: { videoId: track(n).videoId } });
     return { room, done, pending: await question('fetch') };
   },
   // The host's player reports another country: the queue is checked again.
@@ -347,20 +347,22 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
+  // Each test asks about a video or name of its own: on main, what one test
+  // cached would let the next one skip its question.
   it('a suggestion by link whose lookup fails: answers nobody', async () => {
-    const { room, pending, done } = await start.suggestion('https://youtu.be/newvideo001');
+    const { room, pending, done } = await start.suggestion('https://youtu.be/newvideo002');
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
 
   it('a suggestion by name: caches nothing and asks nothing more', async () => {
     const { room, pending, done } = await start.suggestion('a song by its name');
-    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytHit('newvideo002')] })), NOTHING);
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytHit('newvideo003')] })), NOTHING);
     await done;
   });
 
   it('a suggestion by name whose search fails: answers nobody', async () => {
-    const { room, pending, done } = await start.suggestion('a song by its name');
+    const { room, pending, done } = await start.suggestion('another song by its name');
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
@@ -372,7 +374,7 @@ describe('a room destroyed while it waits for an answer', () => {
   });
 
   it('"more from this artist" whose search fails: answers nobody', async () => {
-    const { room, pending, done } = await start.moreFromArtist();
+    const { room, pending, done } = await start.moreFromArtist(3);
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
