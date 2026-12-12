@@ -2211,6 +2211,7 @@ function RoomBody() {
           programme={programme}
           onSave={programmeSaves.save}
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
+          unanswered={() => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type))}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target("PROGRAMME_STOP") })}

@@ -87,6 +87,10 @@ export function WebSocketProvider({ children }) {
   const [lastMessage, setLastMessage] = useState(null);
   const [user, setUser] = useState(null);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  // Counts the room changes the server answered, so that what reads
+  // waitingRoomChange renders again: the programme editor says a change is
+  // saved only once the room has answered it.
+  const [, setRoomChangesAnswered] = useState(0);
   const [connectionQuality, setConnectionQuality] = useState('good');
   const sessionTokenRef = useRef(localStorage.getItem(SESSION_KEY));
   const guestTokenRef = useRef(localStorage.getItem(GUEST_KEY));
@@ -339,7 +343,9 @@ export function WebSocketProvider({ children }) {
 
           if (message.type === "ACK") {
             pendingAcks.current.delete(message.msgId);
+            const waiting = roomChanges.current.length;
             roomChanges.current = roomChanges.current.filter(change => change.message.msgId !== message.msgId);
+            if (roomChanges.current.length !== waiting) setRoomChangesAnswered(count => count + 1);
             return;
           }
 
