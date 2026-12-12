@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// A room destroyed while it waits for YouTube or Apple: its owner deleted the
+// account or the room, or nobody was left and it was unloaded. destroy()
+// leaves the sockets in `clients`, as admin.js closes them through it after a
+// deletion, and JOIN_ROOM leaves only rooms that are still loaded. By the time
+// the answer comes, a socket of the old room may be in another one. A room
+// deleted with its owner's account sent its state again, with the deleted
+// owner's name, to its former members (12.12.2026). The answer now reaches no
+// socket and no table, and the room asks nothing more.
+
+const { describe, it, before, after, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const OWNER = { id: 'owner-1', name: 'Room Owner' };
+const GUEST = { id: 'guest-1', name: 'Guest User' };
+
+// What a destroyed room does once the late answer is in.
+const NOTHING = { sent: [], dbCalls: [], asked: [], stateChanged: false };
+
+let Room;
+let db;
+let dbAsync;
+let gdpr;
+
+function mockWs(user) {
+  const messages = [];
+  return {
+    id: 'mock-' + Math.random().toString(36).slice(2),
+    readyState: 1,
+    user: { ...user },
+    send(data) { messages.push(JSON.parse(data)); },
+    close() { this.readyState = 3; },
+    _messages: messages,
+  };
+}
+
+// Every question to YouTube (fetch) or to Apple's catalog waits until the
+// test answers it.
+let questions = [];
+const ask = (kind) => new Promise((resolve, reject) => questions.push({ kind, resolve, reject }));
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+// The question the room has just asked.
+async function question(kind) {
+  await settle();
+  const pending = questions.find((q) => q.kind === kind && !q.taken);
+  assert.ok(pending, `the room asks (${kind})`);
+  pending.taken = true;
+  return pending;
+}
+
+// Records every call into the two database modules while it is on.
+function spyOnDatabase() {
+  const calls = [];
+  const originals = [];
+  for (const mod of [db, dbAsync]) {
+    for (const [name, fn] of Object.entries(mod)) {
+      if (typeof fn !== 'function') continue;
+      originals.push([mod, name, fn]);
+      mod[name] = function spy(...args) {
+        calls.push(name);
+        return fn.apply(this, args);
+      };
+    }
+  }
+  return { calls, restore: () => { for (const [mod, name, fn] of originals) mod[name] = fn; } };
+}
+
+// Destroys the room while `pending` waits, then answers it (an Error fails
+// the question). Returns what the room did after the answer: the messages
+// its sockets got, its calls into the database, the questions it asked, and
+// whether its state changed.
+async function answerAfterDestroy(room, pending, answer) {
+  room.destroy();
+  const sockets = [...room.clients];
+  const marks = sockets.map((ws) => ws._messages.length);
+  const asked = questions.length;
+  const state = JSON.stringify(room.state);
+  const spy = spyOnDatabase();
+  try {
+    if (answer instanceof Error) pending.reject(answer);
+    else pending.resolve(answer);
+    await settle();
+  } finally {
+    spy.restore();
+  }
+  return {
+    sent: sockets.flatMap((ws, i) => ws._messages.slice(marks[i]).map((m) => m.type)),
+    dbCalls: spy.calls,
+    asked: questions.slice(asked).map((q) => q.kind),
+    stateChanged: JSON.stringify(room.state) !== state,
+  };
+}
+
+const failure = () => new Error('network down');
+// fetch's answer, as far as Room.js reads it.
+const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+const thumbnails = { high: { url: 'https://example.com/t.jpg' } };
+const ytVideo = (videoId) => ({
+  id: videoId,
+  snippet: { title: `Title ${videoId}`, channelTitle: 'Channel', liveBroadcastContent: 'none', categoryId: '10', thumbnails },
+  status: { privacyStatus: 'public', uploadStatus: 'processed', embeddable: true },
+  contentDetails: { duration: 'PT3M20S' },
+});
+const ytHit = (videoId) => ({ id: { videoId }, snippet: { title: `Title ${videoId}`, channelTitle: 'Channel', liveBroadcastContent: 'none', thumbnails } });
+
+// A queue entry the owner suggested: their name travels with it.
+const track = (n, extra = {}) => ({
+  id: `t${n}`, videoId: `vid${String(n).padStart(8, '0')}`, title: `Song ${n}`, artist: 'Artist', thumbnail: '',
+  duration: 200, score: 0, voters: {}, suggestedBy: OWNER.id, suggestedByUsername: OWNER.name, ...extra,
+});
+const appleKey = (n) => `am:video:${n}`;
+const appleVideo = (n, title) => ({
+  videoId: appleKey(n), provider: 'apple', kind: 'musicVideo', title, artist: 'Dua Lipa', thumbnail: '', duration: 221, explicit: false,
+});
+const appleSong = (n, title) => ({ ...appleVideo(n, title), videoId: `am:song:${n}`, kind: 'song', duration: 180 });
+const appleTrack = (n, title) => ({ ...track(n), ...appleVideo(n, title) });
+
+function play(room, tracks) {
+  room.state.queue = tracks.map((t) => ({ ...t }));
+  room.state.currentTrack = { ...room.state.queue[0], startedAt: Date.now() };
+  room.state.queue[0] = room.state.currentTrack;
+  room.state.isPlaying = true;
+}
+
+// Rooms are destroyed after each test, also after one that failed: a room
+// left running keeps the process alive.
+let made = [];
+let roomCount = 0;
+function makeRoom(provider = 'youtube') {
+  const id = `destroyed-${++roomCount}`;
+  db.createRoom({ id, name: id, description: '', owner_id: OWNER.id, color: 'x', is_public: 1, password: null, provider });
+  const room = new Room(id, id, provider === 'youtube' ? 'test-key' : null, {
+    owner_id: OWNER.id, provider, apple_storefront: provider === 'apple' ? 'nl' : null, auto_refill: 0,
+  });
+  made.push(room);
+  return room;
+}
+
+// The owner and a guest join the room.
+function join(room) {
+  const owner = mockWs(OWNER);
+  const guest = mockWs(GUEST);
+  room.addClient(owner);
+  room.addClient(guest);
+  return { owner, guest };
+}
+
+// Each starts a question in a room of its own and returns
+// { room, pending, done }; `done` settles once the room is through with it.
+const start = {
+  async refusalCheck() {
+    const room = makeRoom();
+    const { owner } = join(room);
+    play(room, [track(1), track(2)]);
+    const done = room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: track(1).videoId, errorCode: 150 } });
+    return { room, done, pending: await question('fetch') };
+  },
+  async autoDj() {
+    const room = makeRoom();
+    const { owner } = join(room);
+    room.state.history = [track(5), track(6)];
+    room.state.autoRefill = true;
+    play(room, [track(1)]);
+    const done = room.handleMessage(owner, { type: 'NEXT_TRACK' });
+    return { room, done, pending: await question('fetch') };
+  },
+  // The 28-day cleanup cleared titles; a join looks them up.
+  async missingTitles(count = 1) {
+    const room = makeRoom();
+    play(room, Array.from({ length: count }, (_, i) => track(i + 1, { title: null })).concat(track(count + 1)));
+    join(room);
+    return { room, done: Promise.resolve(), pending: await question('fetch') };
+  },
+  async suggestion(query, provider = 'youtube') {
+    const room = makeRoom(provider);
+    const { guest } = join(room);
+    if (provider === 'youtube') play(room, [track(1), track(2)]);
+    const done = room.handleMessage(guest, { type: 'SUGGEST_SONG', payload: { query } });
+    return { room, done, pending: await question(provider === 'youtube' ? 'fetch' : 'search') };
+  },
+  async moreFromArtist() {
+    const room = makeRoom();
+    const { owner } = join(room);
+    play(room, [track(1), track(2)]);
+    const done = room.handleMessage(owner, { type: 'FETCH_SUGGESTIONS', payload: { videoId: track(1).videoId } });
+    return { room, done, pending: await question('fetch') };
+  },
+  // The host's player reports another country: the queue is checked again.
+  async storefrontChange() {
+    const room = makeRoom('apple');
+    const { owner } = join(room);
+    play(room, [appleTrack(1, 'One'), appleTrack(2, 'Two')]);
+    const done = room.handleMessage(owner, { type: 'APPLE_STOREFRONT', payload: 'de' });
+    return { room, done, pending: await question('lookup') };
+  },
+  // The host's player cannot play music videos and asks for the song.
+  async videoAsSong() {
+    const room = makeRoom('apple');
+    const { owner } = join(room);
+    play(room, [appleTrack(1, 'One'), appleTrack(2, 'Two')]);
+    const done = room.handleMessage(owner, { type: 'APPLE_PLAY_AS_SONG', payload: { videoId: appleKey(1), trackId: 't1' } });
+    return { room, done, pending: await question('songForVideo') };
+  },
+};
+
+describe('a room destroyed while it waits for an answer', () => {
+  let workDir;
+  let originalCwd;
+  let originalFetch;
+
+  before(() => {
+    process.env.NODE_ENV = 'test';
+    originalCwd = process.cwd();
+    workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-destroyed-'));
+    // db.js and the worker of db-async.js open ./cuevote.db.
+    process.chdir(workDir);
+    db = require('../db');
+    dbAsync = require('../db-async');
+    Room = require('../Room');
+    gdpr = require('../gdpr');
+    db.upsertUser({ id: OWNER.id, email: 'owner@example.test', name: OWNER.name, picture: '' });
+    db.upsertUser({ id: GUEST.id, email: 'guest@example.test', name: GUEST.name, picture: '' });
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = () => ask('fetch');
+    Room.setAppleCatalog({
+      search: () => ask('search'),
+      lookup: () => ask('lookup'),
+      equivalents: () => ask('equivalents'),
+      songForVideo: () => ask('songForVideo'),
+    });
+  });
+
+  afterEach(() => {
+    for (const room of made) room.destroy();
+    made = [];
+    questions = [];
+  });
+
+  after(() => {
+    globalThis.fetch = originalFetch;
+    Room.setAppleCatalog(null);
+    // The worker thread keeps the process alive otherwise.
+    try { dbAsync.shutdown(); } catch { /* never started */ }
+    process.chdir(originalCwd);
+    fs.rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('keeps its sockets, for admin.js to close, and sends them nothing more', () => {
+    const room = makeRoom();
+    const { owner, guest } = join(room);
+    play(room, [track(1), track(2)]);
+    room.destroy();
+    assert.deepEqual([...room.clients], [owner, guest]);
+    const marks = [owner._messages.length, guest._messages.length];
+    room.broadcast({ type: 'info', message: 'still there?' });
+    room.broadcastState();
+    room.updateState({ isPlaying: false });
+    assert.deepEqual([owner._messages.length, guest._messages.length], marks);
+  });
+
+  it('a refusal check: shows no notice and skips nothing', async () => {
+    const { room, pending, done } = await start.refusalCheck();
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [] })), NOTHING);
+    await done;
+  });
+
+  it('a refusal check that fails: pauses nothing', async () => {
+    const { room, pending, done } = await start.refusalCheck();
+    assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
+    await done;
+  });
+
+  it('the Auto-DJ: queues nothing and forgets nothing', async () => {
+    const { room, pending, done } = await start.autoDj();
+    // track(1) is not in the answer: gone on YouTube.
+    const answer = reply({ items: [ytVideo(track(5).videoId), ytVideo(track(6).videoId)] });
+    assert.deepEqual(await answerAfterDestroy(room, pending, answer), NOTHING);
+    await done;
+  });
+
+  it('missing titles looked up on a join: fills in nothing', async () => {
+    const { room, pending } = await start.missingTitles();
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytVideo(track(1).videoId)] })), NOTHING);
+  });
+
+  it('missing titles: fills in nothing, whatever the lookup returns', async () => {
+    const room = makeRoom();
+    // A lookup that returns titles even for a destroyed room.
+    const found = { title: 'Found', artist: 'Artist', thumbnail: '', duration: 200 };
+    room.checkVideoAvailability = (ids) => ask('lookup').then(() => new Map(ids.map((id) => [id, found])));
+    play(room, [track(1, { title: null }), track(2)]);
+    join(room);
+    const pending = await question('lookup');
+    assert.deepEqual(await answerAfterDestroy(room, pending, undefined), NOTHING);
+  });
+
+  it('missing titles of a long queue: asks for no further part', async () => {
+    // 51 titles: YouTube is asked in parts of 50. The first part fails.
+    const { room, pending } = await start.missingTitles(51);
+    const refused = { ok: false, status: 403, json: async () => ({}), text: async () => 'quotaExceeded' };
+    assert.deepEqual(await answerAfterDestroy(room, pending, refused), NOTHING);
+  });
+
+  it('a suggestion by link: queues nothing and answers nobody', async () => {
+    const { room, pending, done } = await start.suggestion('https://youtu.be/newvideo001');
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytVideo('newvideo001')] })), NOTHING);
+    await done;
+  });
+
+  it('a suggestion by link whose lookup fails: answers nobody', async () => {
+    const { room, pending, done } = await start.suggestion('https://youtu.be/newvideo001');
+    assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
+    await done;
+  });
+
+  it('a suggestion by name: caches nothing and asks nothing more', async () => {
+    const { room, pending, done } = await start.suggestion('a song by its name');
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytHit('newvideo002')] })), NOTHING);
+    await done;
+  });
+
+  it('a suggestion by name whose search fails: answers nobody', async () => {
+    const { room, pending, done } = await start.suggestion('a song by its name');
+    assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
+    await done;
+  });
+
+  it('"more from this artist": caches nothing and answers nobody', async () => {
+    const { room, pending, done } = await start.moreFromArtist();
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytHit('related0001')] })), NOTHING);
+    await done;
+  });
+
+  it('"more from this artist" whose search fails: answers nobody', async () => {
+    const { room, pending, done } = await start.moreFromArtist();
+    assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
+    await done;
+  });
+
+  it('an Apple Music suggestion: queues nothing and answers nobody', async () => {
+    const { room, pending, done } = await start.suggestion('new rules', 'apple');
+    assert.deepEqual(await answerAfterDestroy(room, pending, { videos: [appleVideo(1, 'New Rules')], songs: [] }), NOTHING);
+    await done;
+  });
+
+  it('an Apple Music suggestion Apple has nothing for: answers nobody', async () => {
+    const { room, pending, done } = await start.suggestion('new rules', 'apple');
+    assert.deepEqual(await answerAfterDestroy(room, pending, { videos: [], songs: [] }), NOTHING);
+    await done;
+  });
+
+  it('an Apple Music suggestion whose search fails: answers nobody', async () => {
+    const { room, pending, done } = await start.suggestion('new rules', 'apple');
+    assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
+    await done;
+  });
+
+  it('a queue checked again in a new storefront: changes nothing', async () => {
+    const { room, pending, done } = await start.storefrontChange();
+    const answer = new Map([[appleKey(2), appleVideo(2, 'Two (DE)')]]);
+    assert.deepEqual(await answerAfterDestroy(room, pending, answer), NOTHING);
+    await done;
+  });
+
+  it('a queue checked again in a new storefront: changes nothing, whatever the lookup returns', async () => {
+    const room = makeRoom('apple');
+    const { owner } = join(room);
+    play(room, [appleTrack(1, 'One'), appleTrack(2, 'Two')]);
+    // A lookup that says, even for a destroyed room, that Two is not offered.
+    room.checkAppleAvailability = () => ask('lookup').then(() => new Map());
+    const done = room.handleMessage(owner, { type: 'APPLE_STOREFRONT', payload: 'de' });
+    const pending = await question('lookup');
+    assert.deepEqual(await answerAfterDestroy(room, pending, undefined), NOTHING);
+    await done;
+  });
+
+  it('a music video played as its song: swaps nothing', async () => {
+    const { room, pending, done } = await start.videoAsSong();
+    assert.deepEqual(await answerAfterDestroy(room, pending, appleSong(11, 'One')), NOTHING);
+    await done;
+  });
+
+  it('a music video without a song: skips nothing', async () => {
+    const { room, pending, done } = await start.videoAsSong();
+    assert.deepEqual(await answerAfterDestroy(room, pending, null), NOTHING);
+    await done;
+  });
+
+  it('sends nobody the state of a room deleted with its owner\'s account', async () => {
+    const leaver = { id: 'owner-2', name: 'Erika Mustermann' };
+    db.upsertUser({ id: leaver.id, email: 'leaver@example.test', name: leaver.name, picture: '' });
+    db.createRoom({ id: 'leaver-room', name: 'L', description: '', owner_id: leaver.id, color: 'x', is_public: 0, password: null, provider: 'youtube' });
+    const room = new Room('leaver-room', 'L', 'test-key', { owner_id: leaver.id, is_public: 0, auto_refill: 0 });
+    made.push(room);
+    const other = makeRoom();
+    const rooms = new Map([[room.id, room], [other.id, other]]);
+    const owner = mockWs(leaver);
+    const guest = mockWs(GUEST);
+    room.addClient(owner);
+    room.addClient(guest);
+    const mine = (n) => track(n, { suggestedBy: leaver.id, suggestedByUsername: leaver.name });
+    room.state.history = [mine(9)];
+    play(room, [mine(1), mine(2)]);
+    const reported = room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: mine(1).videoId, errorCode: 150 } });
+    const pending = await question('fetch');
+
+    // DELETE_ACCOUNT (index.js): the database first, then the rooms in memory.
+    db.deleteUser(leaver.id);
+    gdpr.purgeUserFromMemory(rooms, leaver.id);
+    assert.equal(rooms.has(room.id), false);
+    assert.equal(guest._messages.at(-1).code, 'ROOM_DELETED', 'the members are told first');
+    // The guest goes on to another room. JOIN_ROOM leaves only the rooms
+    // still loaded, so the socket stays among the old room's clients.
+    other.addClient(guest);
+    assert.ok(room.clients.has(guest));
+    const mark = guest._messages.length;
+
+    pending.resolve(reply({ items: [] }));
+    await reported;
+    await settle();
+    const late = guest._messages.slice(mark);
+    assert.equal(JSON.stringify(late).includes(leaver.name), false, 'the deleted owner\'s name');
+    assert.deepEqual(late, []);
+  });
+});
