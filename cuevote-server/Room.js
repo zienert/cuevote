@@ -5,10 +5,41 @@ const db = require("./db");
 const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
-const { sortUpcoming, AUTO_DJ } = require("./queue-order");
+const { sortUpcoming, compareUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
+const programmes = require("./programme");
+
+// The programme's check (programme.js). An answer from YouTube is reused this
+// long while the host edits the list.
+const PROGRAMME_CHECK_REUSE_MS = 6 * 60 * 60 * 1000;
+// Shortly before the start the room asks again ...
+const PROGRAMME_PRECHECK_MS = 10 * 60 * 1000;
+// ... for every answer older than this.
+const PROGRAMME_PRECHECK_FRESH_MS = 30 * 60 * 1000;
+// In those last minutes a video YouTube has not answered for is asked again
+// this often: the lengths are fixed at the start.
+const PROGRAMME_RETRY_MS = 60 * 1000;
+// videos.list calls one room may make for its programme in ten minutes.
+const PROGRAMME_CHECK_CALLS = 20;
+const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
+// How long the check waits for YouTube before it counts as no answer.
+const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
+// How long a block entry the player refused waits for YouTube's answer:
+// until then it plays without picture. After it, the entry goes as if YouTube
+// could not be asked. A queue track waits as long as the answer takes.
+const PLAYBACK_CHECK_TIMEOUT_MS = 10 * 1000;
+// How long YouTube's answer about a refused video counts before a new refusal
+// asks again (handlePlaybackError, askVideoStatus).
+const VIDEO_STATUS_TTL_MS = 5 * 60 * 1000;
+// The daily cleanup clears the fixed lengths and the host's country this long
+// after the start (db.cleanupPastProgrammes): such a block is long over.
+const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
+// Player errors that say the video cannot play here: not found or private
+// (100), not embeddable (101, 150). Not 153, which a missing referrer causes
+// for every video.
+const PLAYER_REFUSALS = new Set([100, 101, 150]);
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -91,7 +122,10 @@ function projectTrack(track, viewerId) {
 // `ownerId` is the owner's account id as well. A viewer only needs to know
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
-function projectState(state, viewerId) {
+//
+// `roomOwnerId` is the room's owner (metadata.owner_id): a delta carries no
+// `ownerId`. Everyone else gets the programme as guests see it.
+function projectState(state, viewerId, roomOwnerId) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
     if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
@@ -101,6 +135,9 @@ function projectState(state, viewerId) {
     if ('ownerId' in out) {
         out.isOwner = !!viewerId && viewerId === out.ownerId;
         if (!out.isOwner) delete out.ownerId;
+    }
+    if (out.programme && !(viewerId && viewerId === roomOwnerId)) {
+        out.programme = programmes.guestProgramme(out.programme);
     }
     return out;
 }
@@ -142,13 +179,33 @@ class Room {
         this.ipBlockedVideos = new Map(); // videoId -> { failCount, lastFailedAt } for IP-blocked cooldown
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
         this.networkThrottleUntil = 0;   // Timestamp: suppress API calls and pause queue during throttle window
-        this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
-        this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
+        this.videoStatusCache = new Map(); // videoId -> { reason, item, checkedAt } to avoid redundant API calls
+        this.videoStatusQuestions = new Map(); // videoId -> { question, askedAt }: the question to YouTube on its way, shared by the refused tracks of the video
+        this.videoStatusChecksInFlight = new Set(); // videoId:trackId:turn mid-API-check; dedupes the PLAYBACK_ERRORs of one play of a track
+        // Counts the changes of the current track: a track a programme block
+        // interrupted comes back with its id, but in a turn of its own.
+        this.currentTrackTurn = 0;
+        // Set by destroy(): an answer that comes back later acts no more.
+        this.destroyed = false;
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
         this.applePlayer = null;
         this.hostMissingSince = null;
+        // The room's programme (programme.js), loaded below. What YouTube said
+        // about its videos stays here, never on disk: videoId -> readCheck()
+        // plus checkedAt. `programmeChecked` turns true once YouTube (or the
+        // cache standing in for it) has answered for the programme as saved.
+        this.programme = null;
+        this.programmeChecks = new Map();
+        this.programmeChecked = false;
+        // When the room last asked YouTube about the programme, and when it
+        // last began to renew old answers shortly before the start: a save
+        // that asks YouTube nothing must not hold back that renewal.
+        this.programmeAskedAt = 0;
+        this.programmeRenewedAt = 0;
+        this.programmeChecking = false;
+        this.programmeCheckCalls = [];
 
         this.state = {
             roomId: id, // Send ID to client for validation
@@ -190,6 +247,10 @@ class Room {
             // an account can turn it on per room.
             requireLogin: !!(metadata.require_login),
             bannedVideos: [], // List of banned videos { videoId, title, artist, ... }
+            // Whether the owner may plan a programme here, and the programme as
+            // viewers see it (projectProgramme), or null.
+            programmeAvailable: this.programmeAvailable(),
+            programme: null,
         };
 
         // Start the Room Timer
@@ -209,9 +270,9 @@ class Room {
             for (const [id, entry] of this.ipBlockedVideos) {
                 if (now - entry.lastFailedAt > 1800000) this.ipBlockedVideos.delete(id);
             }
-            // Evict expired videoStatusCache entries (5 min TTL)
+            // Evict expired videoStatusCache entries (VIDEO_STATUS_TTL_MS)
             for (const [id, entry] of this.videoStatusCache) {
-                if (now - entry.checkedAt > 300000) this.videoStatusCache.delete(id);
+                if (now - entry.checkedAt > VIDEO_STATUS_TTL_MS) this.videoStatusCache.delete(id);
             }
             // Cap knownVideos to prevent unbounded growth
             if (this.knownVideos.size > 5000) {
@@ -267,6 +328,15 @@ class Room {
                 try { db.updateLobbyPreview(this.id, null); } catch (e) { /* ignore */ }
             }
         }
+
+        this.loadProgramme();
+    }
+
+    // A programme is for private YouTube rooms only. Apple Music forbids
+    // playing a given song at a given time without the labels' consent, and a
+    // public channel with a fixed programme may count as broadcasting.
+    programmeAvailable() {
+        return this.metadata.provider === 'youtube' && Number(this.metadata.is_public) === 0;
     }
 
     hasViewers() {
@@ -338,7 +408,7 @@ class Room {
         }
 
         try {
-            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) });
+            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws), this.metadata.owner_id) });
             if (ws.readyState === 1) {
                 ws.send(payload);
             }
@@ -371,6 +441,9 @@ class Room {
         const ids = [];
         const seen = new Set();
         const collect = (track) => {
+            // A programme entry gets its title from the programme's check, and
+            // its duration is its end point, not the video's length.
+            if (track && track.programmeId) return;
             if (track && track.videoId && !track.title && !seen.has(track.videoId)) {
                 seen.add(track.videoId);
                 ids.push(track.videoId);
@@ -564,7 +637,7 @@ class Room {
     sendStateTo(ws) {
         if (!ws || ws.readyState !== 1) return;
         try {
-            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) }));
+            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws), this.metadata.owner_id) }));
         } catch (e) {
             logger.error(`ERROR sending state to client ${ws.id}:`, e);
         }
@@ -579,7 +652,7 @@ class Room {
             const viewerId = viewerIdOf(client);
             let message = byViewer.get(viewerId);
             if (message === undefined) {
-                message = JSON.stringify({ type, payload: projectState(payload, viewerId) });
+                message = JSON.stringify({ type, payload: projectState(payload, viewerId, this.metadata.owner_id) });
                 byViewer.set(viewerId, message);
             }
             client.send(message);
@@ -645,6 +718,7 @@ class Room {
         // Another queue entry, not the same one with a new duration.
         if ('currentTrack' in newState && newState.currentTrack?.id !== this.state.currentTrack?.id) {
             this.currentTrackSince = Date.now();
+            this.currentTrackTurn += 1;
         }
         this.state = { ...this.state, ...newState };
         if (trackChanged) this.persistLobbyPreview();
@@ -674,6 +748,8 @@ class Room {
     }
 
     tick() {
+        // While a block of the programme runs, it says what plays, not the queue.
+        if (this.tickProgramme()) return;
         // An Apple room holds still while no host player can play.
         this.followApplePlayer();
         if (this.state.waitingForHost) return;
@@ -890,7 +966,7 @@ class Room {
             for (const track of candidates) {
                 if (validVideos.has(track.videoId)) {
                     const fresh = validVideos.get(track.videoId);
-                    finalTracks.push({
+                    const copy = {
                         ...track,
                         ...(fresh || {}),
                         id: crypto.randomUUID(),
@@ -898,7 +974,13 @@ class Room {
                         voters: {},
                         suggestedBy: AUTO_DJ,
                         suggestedByUsername: 'Channel Mix'
-                    });
+                    };
+                    // A new entry of the queue: the times of its earlier play
+                    // stay behind. During a block a start time marks the track
+                    // the block interrupted (sortQueue).
+                    delete copy.startedAt;
+                    delete copy.playedAt;
+                    finalTracks.push(copy);
                 } else {
                     invalidVideoIds.add(track.videoId);
                 }
@@ -1177,6 +1259,8 @@ class Room {
             case "UPDATE_DURATION": {
                 const r = schemas.UpdateDurationPayload.safeParse(message.payload);
                 if (!r.success) break;
+                // A programme entry ends at its end point, not at the video's end.
+                if (this.isProgrammePlaying()) break;
                 if (isOwner(this, ws) && this.state.currentTrack
                     && (this.metadata.provider !== 'apple' || this.isApplePlayerSocket(ws))) {
                     const { duration, trackId } = typeof r.data === 'number' ? { duration: r.data } : r.data;
@@ -1197,6 +1281,8 @@ class Room {
                 const r = schemas.SeekToPayload.safeParse(message.payload);
                 if (!r.success) break;
                 if (Date.now() - (this.currentTrackSince || 0) < SEEK_AFTER_CHANGE_MS) break;
+                // A running block goes by the clock: its position is the plan's.
+                if (this.isProgrammePlaying()) break;
                 if (isOwner(this, ws) && this.state.currentTrack) {
                     const duration = this.state.currentTrack.duration || 0;
                     const clamped = duration > 0 ? Math.min(r.data, duration) : r.data;
@@ -1271,7 +1357,492 @@ class Room {
                 this.handleFetchSuggestions(ws, r.data);
                 break;
             }
+            case "PROGRAMME_SAVE": {
+                const r = schemas.ProgrammeSavePayload.safeParse(message.payload);
+                if (!r.success) {
+                    ws.send(JSON.stringify({ type: "error", code: "PROGRAMME_INVALID", message: "Invalid programme." }));
+                    // Answered, like every other refusal: the editor sends a
+                    // save again only while it has no ACK.
+                    sendAck();
+                    break;
+                }
+                if (isOwner(this, ws)) this.handleProgrammeSave(ws, r.data);
+                sendAck();
+                break;
+            }
+            case "PROGRAMME_STOP":
+            case "PROGRAMME_DELETE": {
+                const r = schemas.ProgrammeTargetPayload.safeParse(message.payload);
+                if (!r.success) {
+                    ws.send(JSON.stringify({ type: "error", code: "PROGRAMME_INVALID", message: "Invalid programme." }));
+                } else if (isOwner(this, ws) && this.isProgrammeTarget(r.data)) {
+                    if (message.type === "PROGRAMME_STOP") this.handleProgrammeStop();
+                    else this.handleProgrammeDelete();
+                }
+                sendAck();
+                break;
+            }
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // The programme: one list block at a fixed time (programme.js)
+    // ---------------------------------------------------------------------
+
+    // Whether the current track is an entry of a block, not the queue's head.
+    isProgrammePlaying() {
+        return !!(this.state.currentTrack && this.state.currentTrack.programmeId);
+    }
+
+    // Whether YouTube's answer (one videos.list item) says a block entry
+    // cannot play for the owner. It reads the answer as the block's own check
+    // does: with the owner's country and the age limit, which the answer to
+    // a refused track otherwise leaves out.
+    programmeEntryBlocked(item) {
+        if (!item || !this.programme) return false;
+        return programmes.readCheck(item, this.programme.region).status !== programmes.PLAYABLE;
+    }
+
+    // The queue in its order. Its head is the playing track and keeps its
+    // place. During a block the head keeps it only if the block interrupted
+    // it (then it has a start time); a title added during the block is
+    // ranked with the others.
+    sortQueue(queue) {
+        if (this.isProgrammePlaying() && queue.length > 0 && queue[0].startedAt == null) {
+            return [...queue].sort(compareUpcoming);
+        }
+        return sortUpcoming(queue);
+    }
+
+    // Until when a running block keeps guests from adding titles to the
+    // queue (ms), or null when they may add now (programme.queueOpensAt).
+    queueClosedUntil(now = Date.now()) {
+        if (!this.programme) return null;
+        const at = programmes.programmeAt(this.programme, this.programmeChecks, now);
+        const opensAt = programmes.queueOpensAt(at, this.programme.startsAt);
+        return opensAt != null && now < opensAt ? opensAt : null;
+    }
+
+    loadProgramme() {
+        if (!this.programmeAvailable()) return;
+        let row;
+        try {
+            row = db.getRoomProgramme(this.id);
+        } catch (err) {
+            logger.error({ err }, `[Room ${this.id}] Loading the programme failed`);
+            return;
+        }
+        const programme = programmes.programmeFromRow(row);
+        if (!programme) return;
+        this.programme = programme;
+        // Past the 28 days the block is long over, and its lengths and the
+        // host's country are cleared: nothing to ask YouTube about.
+        if (Date.now() - programme.startsAt >= PROGRAMME_KEEP_MS) {
+            this.programmeChecked = true;
+            this.publishProgramme();
+            return;
+        }
+        this.publishProgramme();
+        this.refreshProgrammeChecks().catch(err =>
+            logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+    }
+
+    persistProgramme() {
+        if (!this.programme) return;
+        try {
+            db.saveRoomProgramme(programmes.programmeToRow(this.id, this.programme));
+        } catch (err) {
+            logger.error({ err }, `[Room ${this.id}] Saving the programme failed`);
+        }
+    }
+
+    projectedProgramme(now = Date.now()) {
+        if (!this.programme) return null;
+        return programmes.projectProgramme(this.programme, this.programmeChecks, now, {
+            checking: !this.programmeChecked || this.programmeChecking,
+        });
+    }
+
+    publishProgramme() {
+        this.updateState({ programme: this.projectedProgramme() });
+    }
+
+    // Asks YouTube about the programme's videos: one videos.list call per 50,
+    // one quota unit each. Only videos without a recent answer, or all of them
+    // shortly before the start (`fresh`). Titles also go to the videos cache,
+    // which the 28-day cleanup covers.
+    async refreshProgrammeChecks({ fresh = false } = {}) {
+        const programme = this.programme;
+        if (!programme || this.programmeChecking) return;
+        const now = Date.now();
+        const maxAge = fresh ? PROGRAMME_PRECHECK_FRESH_MS : PROGRAMME_CHECK_REUSE_MS;
+        const ids = [...new Set(programme.items.map(item => item.videoId))].filter(id => {
+            const known = this.programmeChecks.get(id);
+            // An answer that did not come from YouTube is asked for again.
+            return !known || known.status === 'unknown' || known.unverified || now - known.checkedAt > maxAge;
+        });
+        if (ids.length > 0) {
+            this.programmeChecking = true;
+            if (fresh) this.publishProgramme();
+            try {
+                const answers = await this.fetchProgrammeChecks(ids, programme.region);
+                if (this.destroyed) return;
+                this.keepProgrammeChecks(answers, programme.region);
+            } finally {
+                this.programmeChecking = false;
+                this.programmeAskedAt = Date.now();
+            }
+        }
+        // Saved again meanwhile: that save asks for its own videos.
+        if (this.programme !== programme) {
+            this.refreshProgrammeChecks().catch(err =>
+                logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+            return;
+        }
+        this.programmeChecked = true;
+        // A room loaded during a block plays its entry before the titles are in.
+        const current = this.state.currentTrack;
+        const check = current && current.programmeId ? this.programmeChecks.get(current.videoId) : null;
+        if (check && check.title && !current.title) {
+            this.updateState({
+                currentTrack: { ...current, title: check.title, artist: check.artist, thumbnail: check.thumbnail },
+            });
+        }
+        this.publishProgramme();
+    }
+
+    // When the oldest answer for the list came in (ms), 0 while a video has
+    // none. A save that asks YouTube nothing new does not make answers fresh.
+    oldestProgrammeAnswer() {
+        let oldest = Infinity;
+        for (const item of this.programme.items) {
+            const known = this.programmeChecks.get(item.videoId);
+            oldest = Math.min(oldest, known ? known.checkedAt : 0);
+        }
+        return Number.isFinite(oldest) ? oldest : 0;
+    }
+
+    // Whether a video of the list has no answer from YouTube itself yet: none
+    // at all, or only one from the videos cache (refreshProgrammeChecks asks
+    // for these again).
+    programmeUnanswered() {
+        return this.programme.items.some(item => {
+            const known = this.programmeChecks.get(item.videoId);
+            return !known || known.status === 'unknown' || !!known.unverified;
+        });
+    }
+
+    // Keeps the answers that still fit the programme: only for videos in its
+    // list (so the map never grows past the list), only for the country the
+    // host plans in now, and never an answer from the videos cache over one
+    // from YouTube.
+    keepProgrammeChecks(answers, region) {
+        const programme = this.programme;
+        if (!programme || programme.region !== region) return;
+        const fromYouTube = check => !check.unverified && check.status !== 'unknown';
+        const wanted = new Set(programme.items.map(item => item.videoId));
+        const checkedAt = Date.now();
+        for (const [id, check] of answers) {
+            if (!wanted.has(id)) continue;
+            const known = this.programmeChecks.get(id);
+            if (!fromYouTube(check) && known && fromYouTube(known)) continue;
+            this.programmeChecks.set(id, { ...check, checkedAt });
+        }
+    }
+
+    async fetchProgrammeChecks(ids, region) {
+        const answers = new Map();
+        const chunks = [];
+        for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+        if (!this.apiKey || !this.mayCallProgrammeCheck(chunks.length)) {
+            for (const id of ids) answers.set(id, this.cachedProgrammeCheck(id));
+            return answers;
+        }
+        for (const chunk of chunks) {
+            try {
+                const url = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=snippet,status,contentDetails&key=${this.apiKey}`;
+                const response = await fetch(url, {
+                    headers: { 'Referer': process.env.URL || 'https://cuevote.com' },
+                    signal: AbortSignal.timeout(PROGRAMME_CHECK_TIMEOUT_MS),
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                const found = new Map((data.items || []).map(item => [item.id, item]));
+                for (const id of chunk) {
+                    const item = found.get(id);
+                    answers.set(id, item ? programmes.readCheck(item, region) : programmes.missingCheck());
+                    // Only a video that can play goes to the videos cache: a hit
+                    // there skips the checks a suggestion would otherwise get.
+                    const playable = answers.get(id).status === programmes.PLAYABLE && answers.get(id).duration > 0;
+                    if (item && item.snippet && playable) {
+                        try {
+                            db.upsertVideo({
+                                id,
+                                title: item.snippet.title,
+                                artist: item.snippet.channelTitle,
+                                thumbnail: answers.get(id).thumbnail,
+                                duration: answers.get(id).duration || null,
+                                category_id: item.snippet.categoryId || null,
+                                language: item.snippet.defaultAudioLanguage || item.snippet.defaultLanguage || null,
+                            });
+                        } catch (e) { /* metadata cache only */ }
+                    }
+                }
+            } catch (err) {
+                logger.error(`[Room ${this.id}] Programme check: videos.list failed: ${err && err.message}`);
+                for (const id of chunk) answers.set(id, this.cachedProgrammeCheck(id));
+            }
+        }
+        return answers;
+    }
+
+    // Without an answer from YouTube (no key, quota, the limit below): the
+    // videos cache, if it knows the length. Such an entry plays unchecked; the
+    // player's error skips it if YouTube refuses it after all.
+    cachedProgrammeCheck(id) {
+        let video = null;
+        try {
+            video = db.getVideo(id);
+        } catch (e) { /* no cache */ }
+        const fresh = video && Math.floor(Date.now() / 1000) - video.fetched_at <= 28 * 24 * 60 * 60;
+        if (!fresh || !(video.duration > 0)) {
+            return { status: 'unknown', duration: 0, title: null, artist: null, thumbnail: null };
+        }
+        return {
+            status: programmes.PLAYABLE,
+            unverified: true,
+            duration: video.duration,
+            title: video.title || null,
+            artist: video.artist || null,
+            thumbnail: video.thumbnail || null,
+        };
+    }
+
+    // A host who keeps saving new links must not use up the quota.
+    mayCallProgrammeCheck(calls) {
+        const now = Date.now();
+        this.programmeCheckCalls = this.programmeCheckCalls.filter(at => now - at < PROGRAMME_CHECK_WINDOW_MS);
+        if (this.programmeCheckCalls.length + calls > PROGRAMME_CHECK_CALLS) return false;
+        for (let i = 0; i < calls; i++) this.programmeCheckCalls.push(now);
+        return true;
+    }
+
+    // The programme's share of the room's clock, once a second (tick). True
+    // while a block runs: then its entries play, and the queue waits.
+    tickProgramme() {
+        const programme = this.programme;
+        const current = this.state.currentTrack;
+        const playingEntry = !!(current && current.programmeId);
+        if (!programme) {
+            // Deleted meanwhile, or an entry restored from before a restart.
+            if (playingEntry) this.endProgrammePlayback();
+            return false;
+        }
+        const now = Date.now();
+        // Until YouTube has answered, nothing says how long the entries run.
+        // From the start on, a check on its way holds the block only while it
+        // can bring an answer that is missing; one that renews answers does
+        // not delay it.
+        if (!programme.lengths && (!this.programmeChecked
+            || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered())))) return playingEntry;
+
+        // From the start on the lengths are fixed (schedule()), also when no
+        // entry has one: a block that could not be checked by then stays
+        // over, and a check after a restart does not start it halfway through.
+        // Not past the 28 days, after which the cleanup clears them.
+        if (!programme.lengths && programme.endedAt == null && now >= programme.startsAt
+            && now - programme.startsAt < PROGRAMME_KEEP_MS) {
+            programme.lengths = programmes.programmeAt(programme, this.programmeChecks, now).lengths;
+            this.persistProgramme();
+        }
+        const at = programmes.programmeAt(programme, this.programmeChecks, now);
+        if (at.phase !== 'running') {
+            if (playingEntry) {
+                this.endProgrammePlayback();
+            } else if (!this.state.programme || this.state.programme.phase !== at.phase) {
+                this.publishProgramme();
+            }
+            // Shortly before the start: every answer older than half an hour
+            // is renewed, and a video YouTube did not answer for is asked
+            // again; each at most once a minute.
+            if (at.phase === 'upcoming' && programme.startsAt - now <= PROGRAMME_PRECHECK_MS && !this.programmeChecking) {
+                if (now - this.oldestProgrammeAnswer() > PROGRAMME_PRECHECK_FRESH_MS && now - this.programmeRenewedAt > PROGRAMME_RETRY_MS) {
+                    this.programmeRenewedAt = now;
+                    this.refreshProgrammeChecks({ fresh: true }).catch(err =>
+                        logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+                } else if (this.programmeUnanswered() && now - this.programmeAskedAt > PROGRAMME_RETRY_MS) {
+                    this.refreshProgrammeChecks().catch(err =>
+                        logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+                }
+            }
+            return false;
+        }
+
+        const entry = at.entries[at.index];
+        const item = programme.items[entry.index];
+        const wanted = programmes.entryTrack(programme, entry, this.programmeChecks.get(item.videoId));
+        const position = Math.max(0, Math.floor((now - wanted.startedAt) / 1000));
+
+        // The owner paused the room: it holds still while the block goes on,
+        // and playing again joins the block where it is by then.
+        if (playingEntry && !this.state.isPlaying) return true;
+
+        if (!current || current.id !== wanted.id) {
+            // A block starts the room as the owner's Play does: with a clean
+            // count and without a throttle from before it, so an entry the
+            // player refuses gets its answer from YouTube. An entry that ran
+            // to its planned end played: a failure after it is a first one
+            // again (handlePlaybackError). An entry that was cut ends before
+            // its planned end (cutProgrammeEntry).
+            if (!playingEntry) this.networkThrottleUntil = 0;
+            if (!playingEntry || now - current.startedAt >= current.duration * 1000) this.consecutiveIPErrors = 0;
+            this._lastProgressBroadcast = now;
+            this.updateState({
+                currentTrack: wanted,
+                isPlaying: true,
+                progress: position,
+                programme: this.projectedProgramme(now),
+            });
+            return true;
+        }
+        // The same entry, its clock moved off the plan (a pause, a seek, a
+        // restart): back onto it.
+        if (Math.abs(current.startedAt - wanted.startedAt) > 1000 || current.duration !== wanted.duration) {
+            this._lastProgressBroadcast = now;
+            this.updateState({
+                currentTrack: { ...current, startedAt: wanted.startedAt, start: wanted.start, end: wanted.end, duration: wanted.duration },
+                progress: position,
+            });
+            return true;
+        }
+        if (position !== this.state.progress) {
+            this.state.progress = position;
+            if (!this._lastProgressBroadcast || now - this._lastProgressBroadcast >= 5000) {
+                this._lastProgressBroadcast = now;
+                this.broadcast({ type: "progress", payload: position });
+            }
+        }
+        return true;
+    }
+
+    // The block is over, stopped or deleted: the queue plays again, from the
+    // track the block interrupted, which stayed at its head.
+    endProgrammePlayback() {
+        const next = this.state.queue[0] || null;
+        if (next) {
+            const track = { ...next, startedAt: Date.now() };
+            this.updateState({
+                currentTrack: track,
+                queue: [track, ...this.state.queue.slice(1)],
+                progress: 0,
+                programme: this.projectedProgramme(),
+            });
+            return;
+        }
+        this.updateState({ currentTrack: null, progress: 0, isPlaying: false, programme: this.projectedProgramme() });
+        if (this.state.autoRefill && this.state.history.length > 0 && !this.state.isRefilling) {
+            this.populateQueueFromHistory();
+        }
+    }
+
+    // The host skips the running entry, or YouTube refuses to play it: it ends
+    // now, and every entry after it moves up by what was left of it.
+    cutProgrammeEntry() {
+        const programme = this.programme;
+        const current = this.state.currentTrack;
+        if (!programme || !programme.lengths || !current || current.programmeId !== programme.id) return;
+        const at = programmes.programmeAt(programme, this.programmeChecks, Date.now());
+        if (at.phase !== 'running') return;
+        const item = programme.items[at.index];
+        if (programmes.entryTrackId(programme.id, at.index, item.videoId) !== current.id) return;
+        const lengths = [...programme.lengths];
+        lengths[at.index] = Math.max(0, Math.floor(at.offset));
+        programme.lengths = lengths;
+        this.persistProgramme();
+        // A paused room holds its entry (tickProgramme), but the list and the
+        // time the queue opens to guests follow the cut at once.
+        if (!this.state.isPlaying) this.publishProgramme();
+        this.tickProgramme();
+    }
+
+    handleProgrammeSave(ws, { id, title, startsAt, items }) {
+        const fail = (code, message) => {
+            if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", code, message }));
+        };
+        if (!this.programmeAvailable()) {
+            fail("PROGRAMME_UNAVAILABLE", "Only private YouTube channels can have a programme.");
+            return;
+        }
+        const now = Date.now();
+        if (this.programme && programmes.programmeAt(this.programme, this.programmeChecks, now).phase === 'running') {
+            fail("PROGRAMME_RUNNING", "Stop the programme before you change it.");
+            return;
+        }
+        const problem = programmes.planProblem({ startsAt, items }, now);
+        if (problem) {
+            fail(problem, {
+                PROGRAMME_IN_PAST: "The start lies in the past.",
+                PROGRAMME_TOO_FAR: "The start lies too far ahead.",
+                PROGRAMME_BAD_CUT: "An entry ends before it starts.",
+            }[problem]);
+            return;
+        }
+        // The check asks for the host's country: a video may be blocked there.
+        const region = ws.country || (this.programme && this.programme.region) || null;
+        if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
+        this.programme = {
+            // The id the save carries: a stop or a delete can name it.
+            id: id || crypto.randomUUID(),
+            title: title.trim(),
+            startsAt,
+            items: items.map(({ videoId, start, end }) => ({ videoId, start, end: end != null ? end : null })),
+            lengths: null,
+            endedAt: null,
+            region,
+        };
+        // Answers only for this list: the map never grows past it.
+        const wanted = new Set(this.programme.items.map(item => item.videoId));
+        for (const id of [...this.programmeChecks.keys()]) {
+            if (!wanted.has(id)) this.programmeChecks.delete(id);
+        }
+        this.persistProgramme();
+        this.programmeChecked = this.programme.items.every(item => this.programmeChecks.has(item.videoId));
+        this.publishProgramme();
+        this.refreshProgrammeChecks().catch(err =>
+            logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+    }
+
+    // Whether a stop or a delete is meant for the room's block. It names the
+    // block the tab showed, and the tab's own saves the room had not shown it
+    // yet: one of them may be the block by now, also after a restart, as a
+    // block keeps the id its save carried. A stop or a delete that waited out
+    // a dead connection so hits no block another device planned meanwhile.
+    isProgrammeTarget({ id, saves }) {
+        if (!this.programme) return false;
+        return this.programme.id === id || (Array.isArray(saves) && saves.includes(this.programme.id));
+    }
+
+    handleProgrammeStop() {
+        if (!this.programme || this.programme.endedAt != null) return;
+        this.programme = { ...this.programme, endedAt: Date.now() };
+        this.persistProgramme();
+        if (this.isProgrammePlaying()) this.endProgrammePlayback();
+        else this.publishProgramme();
+    }
+
+    handleProgrammeDelete() {
+        if (!this.programme) return;
+        try {
+            db.deleteRoomProgramme(this.id);
+        } catch (err) {
+            logger.error({ err }, `[Room ${this.id}] Deleting the programme failed`);
+            return;
+        }
+        this.programme = null;
+        this.programmeChecks.clear();
+        this.programmeChecked = false;
+        if (this.isProgrammePlaying()) this.endProgrammePlayback();
+        else this.publishProgramme();
     }
 
     // Look a video up among the tracks this room actually holds. Used to keep
@@ -1390,6 +1961,14 @@ class Room {
 
         if (!this.state.suggestionsEnabled && !canBypass) {
             ws.send(JSON.stringify({ type: "error", message: "Suggestions are currently disabled by the room owner." }));
+            return;
+        }
+
+        // While a block runs, guests add titles only in its last minutes; the
+        // owner always can. The client shows the time from the programme.
+        const closedUntil = isUserOwner ? null : this.queueClosedUntil();
+        if (closedUntil != null) {
+            ws.send(JSON.stringify({ type: "error", code: "QUEUE_OPENS_LATER", opensAt: closedUntil, message: "Guests can suggest songs again shortly before the programme block ends." }));
             return;
         }
 
@@ -1776,14 +2355,15 @@ class Room {
 
         const newQueue = [...this.state.queue, track];
         const newState = { queue: newQueue };
-        if (newQueue.length === 1) {
+        // During a block the first suggestion waits at the head until it ends.
+        if (newQueue.length === 1 && !this.isProgrammePlaying()) {
             newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
             newQueue[0] = newState.currentTrack;
             newState.isPlaying = true;
             newState.progress = 0;
         } else {
             // Re-order: the track just added may be a priority pick.
-            newState.queue = sortUpcoming(newQueue);
+            newState.queue = this.sortQueue(newQueue);
         }
         this.updateState(newState);
 
@@ -1832,13 +2412,18 @@ class Room {
             track.score = (track.score || 0) + scoreChange;
             queue[trackIndex] = track;
 
-            this.updateState({ queue: sortUpcoming(queue) });
+            this.updateState({ queue: this.sortQueue(queue) });
         }
     }
 
     // saveToHistory: false for a track that never played (an Apple item the
     // host's storefront does not offer): history feeds the library and Auto-DJ.
     handleNextTrack({ saveToHistory = true } = {}) {
+        // A block skips within itself: the next entry starts now.
+        if (this.isProgrammePlaying()) {
+            this.cutProgrammeEntry();
+            return;
+        }
         const newQueue = [...this.state.queue];
 
         // Move current track to history
@@ -1983,19 +2568,94 @@ class Room {
         }
     }
 
+    // Asks YouTube about a video a player refused, and keeps the answer for a
+    // while (handlePlaybackError). One question per video at a time: every
+    // refused track of the video waits for it, except a block entry that finds
+    // it asked too long ago, as it most likely hangs. It never fails: no
+    // answer is 'check_failed'.
+    askVideoStatus(videoId) {
+        const askedAt = Date.now();
+        const question = (async () => {
+            let reason = 'unavailable';
+            let item = null;
+            try {
+                const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
+                const response = await fetch(apiUrl);
+                const data = await response.json();
+
+                if (!response.ok || data.error) {
+                    logger.error("[PlaybackError] YouTube API returned error:", data.error?.message || `HTTP ${response.status}`);
+                    reason = 'check_failed';
+                } else if (data.items && data.items.length > 0) {
+                    item = data.items[0];
+                    const status = item.status;
+                    if (status) {
+                        if (status.privacyStatus === 'private') {
+                            reason = 'private';
+                        } else if (status.uploadStatus === 'rejected') {
+                            reason = 'rejected';
+                        } else if (status.embeddable === false) {
+                            reason = 'not_embeddable';
+                        } else {
+                            // Playable from the server's IP: the owner's network is blocked.
+                            reason = 'ip_blocked';
+                        }
+                    }
+                }
+                // No items: video deleted or private (not returned by API).
+            } catch (e) {
+                logger.error("[PlaybackError] API check failed:", e);
+                reason = 'check_failed';
+            }
+            // Questions overlap only when a block entry asked past one that
+            // hangs. The older one, back later, leaves a newer answer in place;
+            // its failure also leaves a real answer in place while that is
+            // fresh.
+            const kept = this.videoStatusCache.get(videoId);
+            const answered = reason !== 'check_failed';
+            const keptAnswered = !!kept && kept.reason !== 'check_failed';
+            const keptNewer = !!kept && kept.checkedAt > askedAt;
+            const keep = answered
+                ? keptAnswered && keptNewer
+                : keptNewer || (keptAnswered && Date.now() - kept.checkedAt < VIDEO_STATUS_TTL_MS);
+            if (!keep) this.videoStatusCache.set(videoId, { reason, item, checkedAt: askedAt });
+            return { reason, item };
+        })();
+        const open = { question, askedAt };
+        this.videoStatusQuestions.set(videoId, open);
+        // Also when the question breaks: the next refusal then asks anew, and
+        // no rejection goes unhandled, which ends the server in production.
+        const forget = () => {
+            if (this.videoStatusQuestions.get(videoId) === open) this.videoStatusQuestions.delete(videoId);
+        };
+        question.then(forget, forget);
+        return question;
+    }
+
     async handlePlaybackError(ws, { videoId, errorCode, trackId }) {
         if (this.metadata.provider === 'apple') {
             this.handleApplePlaybackError({ videoId, errorCode, trackId });
             return;
         }
         if (!videoId || !this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
+        // A late report for a track that is no longer current: a block may
+        // play the same video right after it.
+        if (trackId && trackId !== this.state.currentTrack.id) return;
+        // The track that failed, and its turn: a track a block interrupted
+        // comes back after it with the same id.
+        const failedId = this.state.currentTrack.id;
+        const failedTurn = this.currentTrackTurn;
+        // Whether it is a block entry: the block may move on while YouTube is
+        // asked below.
+        const failedEntry = !!this.state.currentTrack.programmeId;
 
         const now = Date.now();
         const THROTTLE_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours — IP blocks typically last hours, not minutes
-        const CACHE_TTL_MS = 5 * 60 * 1000;            // Re-check same video after 5 min
 
         let isGenuinelyUnavailable = true;
         let reason = 'unavailable';
+        // YouTube's item for the video, when it sent one.
+        let answer = null;
 
         // If the network is already in throttle mode, skip the API call entirely and pause.
         if (now < this.networkThrottleUntil) {
@@ -2005,54 +2665,57 @@ class Room {
             return;
         }
 
-        // Check per-video cache to avoid burning quota for the same video
+        // Check per-video cache to avoid burning quota for the same video.
+        // While YouTube is asked about the video, the answer on its way
+        // counts instead. A block entry goes by a fresh real answer at once,
+        // and never by a failure: the block start lifted the throttle so that
+        // its entries get an answer. It has PLAYBACK_CHECK_TIMEOUT_MS for its
+        // answer: a question asked longer ago than that most likely hangs, so
+        // the entry asks anew.
         const cached = this.videoStatusCache.get(videoId);
-        if (cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
+        const fresh = !!cached && (now - cached.checkedAt) < VIDEO_STATUS_TTL_MS;
+        const open = this.videoStatusQuestions.get(videoId);
+        const asking = open && (!failedEntry || now - open.askedAt < PLAYBACK_CHECK_TIMEOUT_MS) ? open.question : null;
+        if (failedEntry ? fresh && cached.reason !== 'check_failed' : fresh && !open) {
             reason = cached.reason;
+            answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
         } else if (this.apiKey) {
-            // The cache above is only written after the fetch resolves, so a
-            // second PLAYBACK_ERROR for the same video arriving mid-check
-            // passes the entry guard again and would skip twice.
-            if (this.videoStatusChecksInFlight.has(videoId)) return;
-            this.videoStatusChecksInFlight.add(videoId);
+            // A second report of this play of the track while it waits for
+            // the answer adds nothing.
+            const checkKey = `${videoId}:${failedId}:${failedTurn}`;
+            if (this.videoStatusChecksInFlight.has(checkKey)) return;
+            this.videoStatusChecksInFlight.add(checkKey);
+            let limit = null;
             try {
-                const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
-                const data = await response.json();
-
-                if (!response.ok || data.error) {
-                    logger.error("[PlaybackError] YouTube API returned error:", data.error?.message || `HTTP ${response.status}`);
-                    isGenuinelyUnavailable = false;
-                    reason = 'check_failed';
-                } else if (data.items && data.items.length > 0) {
-                    const status = data.items[0].status;
-                    if (status) {
-                        if (status.privacyStatus === 'private') {
-                            reason = 'private';
-                        } else if (status.uploadStatus === 'rejected') {
-                            reason = 'rejected';
-                        } else if (status.embeddable === false) {
-                            reason = 'not_embeddable';
-                        } else {
-                            isGenuinelyUnavailable = false;
-                            reason = 'ip_blocked';
-                        }
-                    }
-                    // If items exists but status is fine, video is playable from server's IP → IP block
-                } else {
-                    // No items: video deleted or private (not returned by API)
-                    reason = 'unavailable';
+                // One question per video at a time, as the answer is about the
+                // video: another track of it the player refuses meanwhile (a
+                // block may play it twice in a row) goes by the same answer.
+                const question = asking || this.askVideoStatus(videoId);
+                // A block entry plays without picture until it has its answer:
+                // it waits PLAYBACK_CHECK_TIMEOUT_MS at most, then goes as if
+                // YouTube could not be asked. A queue track waits as long as
+                // the answer takes.
+                const result = failedEntry
+                    ? await Promise.race([question, new Promise(resolve => {
+                        limit = setTimeout(() => resolve({ reason: 'check_failed', item: null }), PLAYBACK_CHECK_TIMEOUT_MS);
+                    })])
+                    : await question;
+                reason = result.reason;
+                answer = result.item;
+                // A real answer that a question asked before the entry's own
+                // one brought meanwhile beats a failure of its own.
+                const known = failedEntry && reason === 'check_failed' ? this.videoStatusCache.get(videoId) : null;
+                if (known && known.reason !== 'check_failed' && Date.now() - known.checkedAt < VIDEO_STATUS_TTL_MS) {
+                    reason = known.reason;
+                    answer = known.item || null;
                 }
-            } catch (e) {
-                logger.error("[PlaybackError] API check failed:", e);
-                isGenuinelyUnavailable = false;
-                reason = 'check_failed';
+                isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             } finally {
-                this.videoStatusChecksInFlight.delete(videoId);
+                clearTimeout(limit);
+                this.videoStatusChecksInFlight.delete(checkKey);
             }
-            this.videoStatusCache.set(videoId, { reason, checkedAt: now });
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
@@ -2060,16 +2723,46 @@ class Room {
 
         // Re-validate after the awaits above: tick() or a manual skip may have
         // advanced the queue during the API check — acting on the stale error
-        // now would skip a track that never failed.
-        if (!this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
+        // now would skip a track that never failed. The id and the turn
+        // decide: the next entry of a block can be the same video, and a
+        // track a block interrupted plays again after it with the same id.
+        // A room destroyed meanwhile acts no more.
+        if (this.destroyed || !this.state.currentTrack || this.state.currentTrack.id !== failedId || this.currentTrackTurn !== failedTurn) return;
+
+        // A block entry YouTube lets play in general, but not where the owner
+        // is or not without an age check, cannot play for the owner: it is
+        // read as the block's own check reads it, and skipped. Clients learn
+        // only that it cannot play, as a region block would tell where the
+        // owner is. Queue tracks keep the reading above.
+        if (failedEntry && reason === 'ip_blocked' && this.programmeEntryBlocked(answer)) {
+            isGenuinelyUnavailable = true;
+            reason = 'unavailable';
+        }
+
+        // A block entry that played unchecked (cachedProgrammeCheck) and that
+        // the player refuses while YouTube still cannot be asked ends instead
+        // of pausing the room: most likely it went unchecked for the same
+        // reason. A stall, an entry YouTube did answer for, and a second
+        // failure before the owner plays again or an entry plays to its end
+        // (tickProgramme) pause as below; then the network is the likelier
+        // cause.
+        const programmeCheck = this.isProgrammePlaying() ? this.programmeChecks.get(videoId) : null;
+        const skipEntry = !isGenuinelyUnavailable && (reason === 'check_failed' || reason === 'no_api_key')
+            && !!(programmeCheck && programmeCheck.unverified) && PLAYER_REFUSALS.has(errorCode)
+            && this.consecutiveIPErrors === 0;
 
         // The title travels along: by the time clients show the notice, the
-        // next track may already be current.
-        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: reason, title: this.state.currentTrack.title || null } });
+        // next track may already be current. A skipped entry reads as
+        // unavailable, so the owner learns why it ended.
+        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: skipEntry ? 'unavailable' : reason, title: this.state.currentTrack.title || null } });
 
         if (isGenuinelyUnavailable) {
             logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
             this.consecutiveIPErrors = 0;
+            this.handleNextTrack();
+        } else if (skipEntry) {
+            logger.info(`[PlaybackError] Programme entry ${videoId} played unchecked, the player refused it (${errorCode}), and YouTube could not be asked (${reason}). Skipping it.`);
+            this.consecutiveIPErrors += 1;
             this.handleNextTrack();
         } else {
             logger.info(`[PlaybackError] Video ${videoId} likely IP-blocked (${reason}). Consecutive: ${this.consecutiveIPErrors + 1}`);
@@ -2157,14 +2850,14 @@ class Room {
                 pendingSuggestions: newPending
             };
 
-            if (newQueue.length === 1 && !this.state.isPlaying) {
+            if (newQueue.length === 1 && !this.state.isPlaying && !this.isProgrammePlaying()) {
                 newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
                 newQueue[0] = newState.currentTrack;
                 newState.queue = newQueue;
                 newState.isPlaying = true;
                 newState.progress = 0;
             } else {
-                newState.queue = sortUpcoming(newQueue);
+                newState.queue = this.sortQueue(newQueue);
             }
 
             this.updateState(newState);
@@ -2250,7 +2943,8 @@ class Room {
             const newQueue = [...queue];
             newQueue.splice(index, 1);
 
-            if (index === 0) {
+            // During a block the head of the queue waits; it is not playing.
+            if (index === 0 && !this.isProgrammePlaying()) {
                 // Preserve deleted current track in history for Auto-DJ pool
                 let newHistory = [...this.state.history];
                 if (this.state.currentTrack) {
@@ -2401,7 +3095,7 @@ class Room {
         }
 
         if (changed) {
-            this.state.queue = sortUpcoming(this.state.queue);
+            this.state.queue = this.sortQueue(this.state.queue);
             this.broadcastState();
         }
         return changed;
@@ -2439,6 +3133,10 @@ class Room {
     }
 
     destroy() {
+        // A room unloaded or deleted while YouTube is asked: a newer instance
+        // may hold its state by the time the answer comes, and its clients
+        // have gone (handlePlaybackError, refreshProgrammeChecks).
+        this.destroyed = true;
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);

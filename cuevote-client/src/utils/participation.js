@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
+import { programmeErrorKey } from './programme';
 
 /**
  * Whether this viewer is backed by a real account.
@@ -30,7 +31,10 @@ export function participationErrorKey(code) {
 		case 'APPLE_MUSIC_LINK_UNSUPPORTED': return 'errors.appleMusicLinkUnsupported';
 		case 'APPLE_MUSIC_NOT_IN_STOREFRONT': return 'errors.appleMusicNotInStorefront';
 		case 'APPLE_MUSIC_CATALOG_ERROR': return 'errors.appleMusicCatalogError';
-		default: return null;
+		// Needs the time guests can add again: { time } (RoomBody).
+		case 'QUEUE_OPENS_LATER': return 'suggest.opensAt';
+		// The owner's programme editor: a change the server refused.
+		default: return typeof code === 'string' && code.startsWith('PROGRAMME_') ? programmeErrorKey(code) : null;
 	}
 }
 

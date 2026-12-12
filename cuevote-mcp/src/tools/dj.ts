@@ -8,7 +8,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { CueVoteBridge } from "../wsClient.js";
 import { audit } from "../audit.js";
-import { ok, fail, guard, table, duration } from "../util.js";
+import { ok, fail, guard, table, duration, upcomingTracks } from "../util.js";
 
 // Accept a YouTube watch URL or a bare 11-char video id and return the
 // canonical watch URL, so the server resolves it via the cheap videos.list
@@ -32,8 +32,9 @@ interface Track {
   score?: number;
 }
 
-function queueTable(queue: Track[]): string {
-  const upcoming = queue.slice(1); // index 0 mirrors currentTrack
+// The tracks still to come, as a table.
+export function queueTable(queue: Track[], current?: Track | null): string {
+  const upcoming = upcomingTracks(queue, current);
   if (upcoming.length === 0) return "(queue empty)";
   const rows = upcoming.map((t, i) => [i + 1, t.title ?? "—", t.artist ?? "—", t.score ?? 0, t.id ?? ""]);
   return table(["#", "title", "artist", "score", "trackId"], rows);
@@ -42,7 +43,7 @@ function queueTable(queue: Track[]): string {
 function nowPlayingLine(state: any): string {
   const t = state?.currentTrack;
   if (!t) return "Nothing is playing.";
-  return `${state.isPlaying ? "▶" : "⏸"} ${t.title} — ${t.artist} @ ${duration(state.progress)}`;
+  return `${state.isPlaying ? "▶" : "⏸"} ${t.title ?? "—"} — ${t.artist ?? "—"} @ ${duration(state.progress)}`;
 }
 
 export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void {
@@ -82,7 +83,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
       guard(async () => {
         const state = await bridge.joinRoom(roomId, password);
         audit("cv_join_room", { userId: bridge.user?.id, roomId });
-        const upcoming = Array.isArray(state.queue) ? Math.max(0, state.queue.length - 1) : 0;
+        const upcoming = Array.isArray(state.queue) ? upcomingTracks(state.queue, state.currentTrack).length : 0;
         return ok(
           `Joined "${state.activeChannel ?? roomId}" as ${bridge.user?.name ?? "user"}.\n` +
             `${nowPlayingLine(state)}\nUpcoming in queue: ${upcoming}`,
@@ -114,7 +115,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
     () =>
       guard(async () => {
         const state = await bridge.ensureJoined();
-        return ok(`${nowPlayingLine(state)}\n\n${queueTable(state.queue ?? [])}`);
+        return ok(`${nowPlayingLine(state)}\n\n${queueTable(state.queue ?? [], state.currentTrack)}`);
       })(),
   );
 
@@ -182,7 +183,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
         return ok(
           `Suggested ${usedServerSearch ? `"${query}" via server search (prefer a URL next time)` : sent}.\n` +
             (pending ? `It's awaiting owner approval (${pending} pending).\n` : "") +
-            `\n${queueTable(state.queue ?? [])}`,
+            `\n${queueTable(state.queue ?? [], state.currentTrack)}`,
         );
       })(),
   );

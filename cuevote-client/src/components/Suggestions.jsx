@@ -8,6 +8,8 @@ import { CoverImage } from './CoverImage';
 
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
+// Videos related to a title. Without `onAdd` this viewer cannot add titles
+// now (the queue window of a programme): the videos show without the plus.
 export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 	const { t } = Language.useLanguage();
 	const mobile = deviceDetection.isMobile();
@@ -19,7 +21,7 @@ export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 
 	const handleAdd = (e, videoId) => {
 		e.stopPropagation();
-		if (addedIds.has(videoId)) return;
+		if (!onAdd || addedIds.has(videoId)) return;
 
 		const success = onAdd(videoId);
 		// If handler returns explicit false, do not mark as added
@@ -36,7 +38,7 @@ export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 				return (
 					<div
 						key={video.videoId}
-						className={`group relative flex-shrink-0 w-40 snap-start bg-white/5 rounded-xl overflow-hidden hover:bg-white/10 transition-colors duration-150 cursor-pointer border border-white/5 ${isAdded ? 'opacity-50 grayscale' : ''}`}
+						className={`group relative flex-shrink-0 w-40 snap-start bg-white/5 rounded-xl overflow-hidden hover:bg-white/10 transition-colors duration-150 ${onAdd ? 'cursor-pointer' : 'cursor-default'} border border-white/5 ${isAdded ? 'opacity-50 grayscale' : ''}`}
 						onClick={(e) => !isAdded && handleAdd(e, video.videoId)}
 					>
 						{/* Thumbnail */}
@@ -49,7 +51,7 @@ export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 								loading="lazy"
 							/>
 							{/* Overlay Icons */}
-							{!isAdded && (
+							{!isAdded && (onPreview || onAdd) && (
 								<div className={`absolute inset-0 transition-opacity flex items-center justify-center gap-3 ${mobile
 									? "opacity-100 bg-black/30"
 									: "opacity-0 group-hover:opacity-100 bg-black/60"
@@ -66,13 +68,15 @@ export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 											<Headphones size={20} />
 										</button>
 									)}
-									<button
-										onClick={(e) => handleAdd(e, video.videoId)}
-										className="p-2 rounded-full bg-accent hover:bg-[#fb8b3c] text-accent-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95"
-										title={t('track.add')}
-									>
-										<Plus size={20} />
-									</button>
+									{onAdd && (
+										<button
+											onClick={(e) => handleAdd(e, video.videoId)}
+											className="p-2 rounded-full bg-accent hover:bg-[#fb8b3c] text-accent-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95"
+											title={t('track.add')}
+										>
+											<Plus size={20} />
+										</button>
+									)}
 								</div>
 							)}
 							{isAdded && (
