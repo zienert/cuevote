@@ -39,8 +39,10 @@ const VIDEO_STATUS_TTL_MS = 5 * 60 * 1000;
 // after the start (db.cleanupPastProgrammes): such a block is long over.
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
 // How many ids of the saves it took a room keeps, to know a save that comes
-// again (handleProgrammeSave). A tab sends again only its newest one.
-const PROGRAMME_SAVES_KEPT = 100;
+// again (handleProgrammeSave). A tab sends again only its newest one, but the
+// owner's other devices may save many times meanwhile: the editor saves a
+// moment after every change.
+const PROGRAMME_SAVES_KEPT = 1000;
 // Player errors that say the video cannot play here: not found or private
 // (100), not embeddable (101, 150). Not 153, which a missing referrer causes
 // for every video.

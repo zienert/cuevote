@@ -609,6 +609,25 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('knows a save that comes again after another device of the owner saved more than a hundred times', async () => {
+    const room = makeRoom();
+    try {
+      const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-many' });
+      await save(room, owner(), sent);
+      // The laptop's editor saves a moment after every change.
+      const laptop = owner();
+      for (let i = 0; i < 150; i++) {
+        await room.handleMessage(laptop, { type: 'PROGRAMME_SAVE', payload: plan([item('bbbbbbbbbbb')], { id: `laptop-save-${i}`, title: `Laptop ${i}` }) });
+      }
+      for (let i = 0; i < 5; i++) await settle();
+      // The phone's answer got lost: it sends its save again.
+      await save(room, owner(), sent);
+      assert.equal(room.programme.id, 'laptop-save-149', 'the laptop\'s last plan stays');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('knows the save of its block after a restart when it comes again', async () => {
     const room = makeRoom();
     const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-restart', startsAt: Date.now() + 5 * 1000 });
