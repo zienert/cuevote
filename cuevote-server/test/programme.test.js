@@ -1797,6 +1797,42 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('decides one play of an entry once when the player reports it twice while it waits', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      // YouTube lets the video play: an answer reads as the owner's network.
+      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo07', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo07&part=status,contentDetails&key=test-key'));
+      holdLaterQuestions(asked);
+      useMockedTimeouts();
+      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'hungvideo07', errorCode: 150 } });
+      await settle();
+      assert.equal(asked.count, 2, 'the entry asks for itself');
+      // The question that hung answers; then a second device reports the same play.
+      mock.timers.tick(2 * 1000);
+      asked.release();
+      for (let i = 0; i < 5; i++) await settle();
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'hungvideo07', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.isPlaying, true, 'the second report decides nothing');
+      mock.timers.tick(8 * 1000);
+      await first;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(host._messages.filter(m => m.type === 'VIDEO_STATUS').length, 1, 'one decision');
+      assert.equal(host._messages.filter(m => m.type === 'NETWORK_THROTTLE').length, 1, 'one pause');
+      // The owner plays on: nothing pauses the room again.
+      await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: true });
+      mock.timers.tick(10 * 1000);
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.isPlaying, true, 'the owner\'s Play stands');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('forgets a question about a refused video that broke, so the next refusal asks anew', async () => {
     const room = makeRoom();
     const host = owner();

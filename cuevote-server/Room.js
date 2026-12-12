@@ -2665,6 +2665,11 @@ class Room {
             return;
         }
 
+        // A second report of this play of the track while it waits for the
+        // answer adds nothing: the first one decides.
+        const checkKey = `${videoId}:${failedId}:${failedTurn}`;
+        if (this.videoStatusChecksInFlight.has(checkKey)) return;
+
         // Check per-video cache to avoid burning quota for the same video.
         // While YouTube is asked about the video, the answer on its way
         // counts instead. A block entry goes by a fresh real answer at once,
@@ -2682,10 +2687,6 @@ class Room {
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
         } else if (this.apiKey) {
-            // A second report of this play of the track while it waits for
-            // the answer adds nothing.
-            const checkKey = `${videoId}:${failedId}:${failedTurn}`;
-            if (this.videoStatusChecksInFlight.has(checkKey)) return;
             this.videoStatusChecksInFlight.add(checkKey);
             let limit = null;
             try {
