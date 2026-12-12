@@ -1451,6 +1451,60 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('acts no more on a refusal answer that comes back after the room was unloaded', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+      mock.timers.tick(30 * MIN + 3 * 1000);
+      room.tick();
+      assert.ok(room.state.currentTrack.programmeId, 'the block plays');
+      let release = null;
+      globalThis.fetch = (url) => {
+        apiCalls.push(String(url));
+        return new Promise(resolve => { release = () => resolve({ ok: true, json: async () => ({ items: [ytItem('aaaaaaaaaaa', { embeddable: false })] }) }); });
+      };
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'aaaaaaaaaaa', errorCode: 150 } });
+      await settle();
+      // The room is unloaded, and the block is deleted meanwhile.
+      room.destroy();
+      db.deleteRoomProgramme(room.id);
+      const sent = host._messages.length;
+      release();
+      await refused;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(db.getRoomProgramme(room.id), undefined, 'the block stays deleted');
+      assert.equal(host._messages.length, sent, 'nothing goes to the clients the room had');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('sends nothing on the block check when the room was unloaded while YouTube checked', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    let release = null;
+    globalThis.fetch = (url, options) => new Promise(resolve => { release = () => resolve(working(url, options)); });
+    try {
+      room.handleMessage(host, { type: 'PROGRAMME_SAVE', payload: plan([item('aaaaaaaaaaa')]) });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(release, 'YouTube is asked about the block');
+      room.destroy();
+      const sent = host._messages.length;
+      release();
+      for (let i = 0; i < 10; i++) await settle();
+      assert.equal(host._messages.length, sent, 'nothing goes to the clients the room had');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });

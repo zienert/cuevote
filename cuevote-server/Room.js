@@ -182,6 +182,8 @@ class Room {
         // Counts the changes of the current track: a track a programme block
         // interrupted comes back with its id, but in a turn of its own.
         this.currentTrackTurn = 0;
+        // Set by destroy(): an answer that comes back later acts no more.
+        this.destroyed = false;
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
@@ -1481,6 +1483,7 @@ class Room {
             if (fresh) this.publishProgramme();
             try {
                 const answers = await this.fetchProgrammeChecks(ids, programme.region);
+                if (this.destroyed) return;
                 this.keepProgrammeChecks(answers, programme.region);
             } finally {
                 this.programmeChecking = false;
@@ -2692,7 +2695,8 @@ class Room {
         // now would skip a track that never failed. The id and the turn
         // decide: the next entry of a block can be the same video, and a
         // track a block interrupted plays again after it with the same id.
-        if (!this.state.currentTrack || this.state.currentTrack.id !== failedId || this.currentTrackTurn !== failedTurn) return;
+        // A room destroyed meanwhile acts no more.
+        if (this.destroyed || !this.state.currentTrack || this.state.currentTrack.id !== failedId || this.currentTrackTurn !== failedTurn) return;
 
         // A block entry YouTube lets play in general, but not where the owner
         // is or not without an age check, cannot play for the owner: it is
@@ -3098,6 +3102,10 @@ class Room {
     }
 
     destroy() {
+        // A room unloaded or deleted while YouTube is asked: a newer instance
+        // may hold its state by the time the answer comes, and its clients
+        // have gone (handlePlaybackError, refreshProgrammeChecks).
+        this.destroyed = true;
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);
