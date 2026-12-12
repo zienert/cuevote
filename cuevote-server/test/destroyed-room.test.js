@@ -183,6 +183,11 @@ async function withAdmin(rooms, fn) {
   }
 }
 
+// A test that waits on admin.js times out after this. Its request gives up
+// two seconds before: the test then fails on its own and closes its server,
+// which would keep the run from ending.
+const HTTP_TEST = { timeout: 10_000 };
+
 // Sends admin.js a live action whose body is still on its way once admin.js
 // has the request, and has looked the room up if it does so before reading
 // the body. `rest.resolve()` sends the rest of the body; `response` is the
@@ -192,6 +197,7 @@ async function holdAction(server, roomId, action) {
   const req = http.request({
     host: '127.0.0.1', port: server.address().port, method: 'POST', path: `/admin/rooms/${roomId}/${action}`,
     headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' }, agent: false,
+    signal: AbortSignal.timeout(HTTP_TEST.timeout - 2_000),
   });
   const response = once(req, 'response').then(async ([res]) => {
     let body = '';
@@ -199,14 +205,11 @@ async function holdAction(server, roomId, action) {
     return { status: res.statusCode, body: JSON.parse(body) };
   });
   req.write('{');
-  await arrived;
+  // A request that fails on its way ends this wait too.
+  await Promise.race([arrived, response]);
   await new Promise((resolve) => setImmediate(resolve));
   return { rest: { resolve: () => req.end('}') }, response };
 }
-
-// A test that waits on a real HTTP answer fails after this, instead of
-// holding up the run.
-const HTTP_TEST = { timeout: 10_000 };
 
 const NOT_ACTIVE = {
   status: 409,
