@@ -43,6 +43,12 @@ const SUPERSEDES = {
   PROGRAMME_STOP: ["PROGRAMME_STOP"],
   PROGRAMME_DELETE: ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"],
 };
+// A room change that a socket in the room took and did not answer within
+// this long was dropped on the way (the server's limit on messages, or an
+// error while it handled the change): it goes out on that socket again, up
+// to ROOM_CHANGE_RESENDS times, and else on the next socket as above.
+const ROOM_CHANGE_RESEND_MS = 20 * 1000;
+const ROOM_CHANGE_RESENDS = 3;
 
 const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
@@ -88,7 +94,9 @@ export function WebSocketProvider({ children }) {
   const ws = useRef(null);
   const messageQueue = useRef([]);
   // ROOM_QUEUEABLE_TYPES without an ACK yet, oldest first: { message, roomId,
-  // socket }, where socket is the one it last went out on (null: not yet).
+  // socket, sentAt, resends }, where socket is the one it last went out on
+  // (null: not yet), sentAt when (performance.now()), and resends how often
+  // it went out on that socket again (ROOM_CHANGE_RESEND_MS).
   const roomChanges = useRef([]);
   // The room of the last full state, and whether this socket has had it.
   const roomIdRef = useRef(null);
@@ -131,11 +139,12 @@ export function WebSocketProvider({ children }) {
       const inRoom = ws.current && ws.current.readyState === WebSocket.OPEN && inRoomRef.current;
       if (inRoom || roomIdRef.current) {
         const moot = SUPERSEDES[message.type];
-        const change = { message, roomId: roomIdRef.current, socket: null };
+        const change = { message, roomId: roomIdRef.current, socket: null, sentAt: 0, resends: 0 };
         roomChanges.current = [...roomChanges.current.filter(waiting => !moot.includes(waiting.message.type)), change];
         if (inRoom) {
           ws.current.send(JSON.stringify(message));
           change.socket = ws.current;
+          change.sentAt = performance.now();
         }
       }
     } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
@@ -290,6 +299,8 @@ export function WebSocketProvider({ children }) {
               if (change.socket !== socket && socket.readyState === WebSocket.OPEN) {
                 socket.send(JSON.stringify(change.message));
                 change.socket = socket;
+                change.sentAt = performance.now();
+                change.resends = 0;
               }
             }
             progressRef.current = message.payload.progress || 0;
@@ -395,6 +406,19 @@ export function WebSocketProvider({ children }) {
           if (!inGracePeriod && socket.lastPong && (now - socket.lastPong > 12000)) {
             console.warn("[WS] Heartbeat timeout! No PONG in 12s. Force closing.");
             socket.close();
+          }
+
+          // Room changes this socket took and did not answer
+          // (ROOM_CHANGE_RESEND_MS).
+          if (ws.current === socket && socket.readyState === WebSocket.OPEN && inRoomRef.current) {
+            const due = performance.now() - ROOM_CHANGE_RESEND_MS;
+            for (const change of roomChanges.current) {
+              if (change.socket === socket && change.sentAt <= due && change.resends < ROOM_CHANGE_RESENDS && sameRoom(change.roomId, roomIdRef.current)) {
+                socket.send(JSON.stringify(change.message));
+                change.sentAt = performance.now();
+                change.resends += 1;
+              }
+            }
           }
         }
       }, 5000);

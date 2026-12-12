@@ -70,17 +70,11 @@ function draftProblem(draft, now) {
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
  */
-// A save still on its way after this long went out on a live connection that
-// dropped it (too many messages at once, say): "Block planen" sends the plan
-// once more. A connection that died without closing is closed by the
-// heartbeat within some 17 seconds, and the save goes out again on the next.
-const RESEND_AFTER_MS = 20 * 1000;
-
 export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null } = {}) {
 	const [opening] = useState(() => {
 		const plan = onItsWay ? onItsWay() : null;
 		const key = plan ? planKey(plan) : null;
-		return { plan, key, answered: !plan || key === (programme ? planKey(programme) : null), sentAt: plan ? Date.now() : 0 };
+		return { plan, key, answered: !plan || key === (programme ? planKey(programme) : null) };
 	});
 	const [draft, setDraft] = useState(() => draftFrom(opening.plan || programme));
 	const [pending, setPending] = useState(false);
@@ -96,8 +90,6 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// meanwhile: an older plan from here, or one another device saved.
 	const sentKeyRef = useRef(opening.key);
 	const answeredRef = useRef(opening.answered);
-	// When this editor last sent a plan (or opened on one on its way).
-	const sentAtRef = useRef(opening.sentAt);
 
 	// The clock the "in the past" check and the begin times go by.
 	useEffect(() => {
@@ -119,7 +111,6 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		const key = planKey(plan);
 		sentKeyRef.current = key;
 		answeredRef.current = false;
-		sentAtRef.current = Date.now();
 		setSentKey(key);
 		saveRef.current(plan);
 		setPending(false);
@@ -144,14 +135,13 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 
 	// Sends the plan as it stands, changed or not: a block that is over,
 	// planned again with its start still ahead. The same plan still on its
-	// way to the server goes out once until RESEND_AFTER_MS: another click
-	// would add a save the server takes as well, and a stop or a delete has to
-	// name each of them.
+	// way to the server goes out once: the connection sends it again until
+	// the server answers (WebSocketProvider), and another click would add a
+	// save the server takes as well, which a stop or a delete has to name.
 	const saveNow = useCallback(() => {
 		if (!editable) return;
 		const waiting = !timerRef.current && onItsWayRef.current ? onItsWayRef.current() : null;
-		if (waiting && planKey(waiting) === planKey(planOf(latestRef.current))
-			&& Date.now() - sentAtRef.current < RESEND_AFTER_MS) return;
+		if (waiting && planKey(waiting) === planKey(planOf(latestRef.current))) return;
 		send();
 	}, [editable, send, onItsWayRef]);
 	useEffect(() => () => {
