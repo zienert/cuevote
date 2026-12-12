@@ -958,7 +958,9 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('writes a change the database has not taken yet when the admin\'s deletion of the room fails', async () => {
+  // A real HTTP round trip: an admin.js that stops answering fails the
+  // test instead of holding up the run.
+  it('writes a change the database has not taken yet when the admin\'s deletion of the room fails', { timeout: 10000 }, async () => {
     const http = require('http');
     const token = 'test-admin-token-0123456789abcdef';
     const env = { ADMIN_TOKEN: process.env.ADMIN_TOKEN, ADMIN_PORT: process.env.ADMIN_PORT };
@@ -982,7 +984,7 @@ describe('Room with a programme', () => {
       const status = await new Promise((resolve, reject) => {
         const req = http.request({
           host: '127.0.0.1', port: server.address().port, method: 'DELETE', path: `/admin/rooms/${room.id}`,
-          headers: { Authorization: `Bearer ${token}` }, agent: false,
+          headers: { Authorization: `Bearer ${token}` }, agent: false, signal: AbortSignal.timeout(8000),
         }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
         req.on('error', reject);
         req.end();
@@ -1000,7 +1002,10 @@ describe('Room with a programme', () => {
       assert.equal(woken.programme, null, 'the woken room has no block');
     } finally {
       while (allows.length) allows.pop()();
-      if (server) await new Promise(resolve => server.close(resolve));
+      if (server) {
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+      }
       for (const [key, value] of Object.entries(env)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
