@@ -1833,6 +1833,86 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('lets a queue track go by a fresh real answer at hand while a question about its video hangs', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    let questions = 0;
+    try {
+      globalThis.fetch = (url, options) => {
+        if (isRefusalQuestion(url)) questions += 1;
+        return working(url, options);
+      };
+      // A question about the video hangs for a minute now; an older one brought
+      // YouTube's answer after it was asked.
+      room.videoStatusQuestions.set('queuefresh1', { question: new Promise(() => {}), askedAt: Date.now() - MIN });
+      room.videoStatusCache.set('queuefresh1', { reason: 'not_embeddable', item: null, checkedAt: Date.now() - 2 * MIN });
+      queueTrack(room, 'queued-fresh', 'queuefresh1');
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'queuefresh1', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'queuefresh1' && m.payload.status === 'not_embeddable'), 'decided at once');
+      await refused;
+      assert.equal(questions, 0, 'no new question');
+      assert.notEqual(room.state.currentTrack?.id, 'queued-fresh', 'the refused track is skipped');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('lets a queue track ask anew past a question about its video that hangs', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    let questions = 0;
+    try {
+      youtube.queuehung01 = { seconds: 240, embeddable: false };
+      globalThis.fetch = (url, options) => {
+        if (isRefusalQuestion(url)) questions += 1;
+        return working(url, options);
+      };
+      room.videoStatusQuestions.set('queuehung01', { question: new Promise(() => {}), askedAt: Date.now() - MIN });
+      queueTrack(room, 'queued-hung2', 'queuehung01');
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'queuehung01', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(questions, 1, 'the track asks for itself');
+      await refused;
+      assert.notEqual(room.state.currentTrack?.id, 'queued-hung2', 'the refused track is skipped');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('lets a queue track go by a real answer another question brought when its own question fails', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    const held = [];
+    try {
+      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
+      room.videoStatusQuestions.set('queuelate01', { question: new Promise(() => {}), askedAt: Date.now() - MIN });
+      queueTrack(room, 'queued-late', 'queuelate01');
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'queuelate01', errorCode: 150 } });
+      await settle();
+      assert.equal(held.length, 1, 'the track asks for itself');
+      // The question that hung brings YouTube's answer, then the track's own one fails.
+      room.videoStatusCache.set('queuelate01', { reason: 'not_embeddable', item: null, checkedAt: Date.now() - MIN });
+      held[0](failure());
+      await refused;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.notEqual(room.state.currentTrack?.id, 'queued-late', 'the refused track is skipped');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('forgets a question about a refused video that broke, so the next refusal asks anew', async () => {
     const room = makeRoom();
     const host = owner();
