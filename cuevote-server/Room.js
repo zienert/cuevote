@@ -2664,13 +2664,16 @@ class Room {
 
         // Check per-video cache to avoid burning quota for the same video.
         // While YouTube is asked about the video, the answer on its way
-        // counts instead. A block entry has PLAYBACK_CHECK_TIMEOUT_MS for its
+        // counts instead. A block entry goes by a fresh real answer at once,
+        // and never by a failure: the block start lifted the throttle so that
+        // its entries get an answer. It has PLAYBACK_CHECK_TIMEOUT_MS for its
         // answer: a question asked longer ago than that most likely hangs, so
         // the entry asks anew.
         const cached = this.videoStatusCache.get(videoId);
+        const fresh = !!cached && (now - cached.checkedAt) < VIDEO_STATUS_TTL_MS;
         const open = this.videoStatusQuestions.get(videoId);
         const asking = open && (!failedEntry || now - open.askedAt < PLAYBACK_CHECK_TIMEOUT_MS) ? open.question : null;
-        if (!open && cached && (now - cached.checkedAt) < VIDEO_STATUS_TTL_MS) {
+        if (failedEntry ? fresh && cached.reason !== 'check_failed' : fresh && !open) {
             reason = cached.reason;
             answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
@@ -2698,6 +2701,13 @@ class Room {
                     : await question;
                 reason = result.reason;
                 answer = result.item;
+                // A real answer that a question asked before the entry's own
+                // one brought meanwhile beats a failure of its own.
+                const known = failedEntry && reason === 'check_failed' ? this.videoStatusCache.get(videoId) : null;
+                if (known && known.reason !== 'check_failed' && Date.now() - known.checkedAt < VIDEO_STATUS_TTL_MS) {
+                    reason = known.reason;
+                    answer = known.item || null;
+                }
                 isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             } finally {
                 clearTimeout(limit);
