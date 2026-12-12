@@ -40,7 +40,8 @@ const VIDEO_STATUS_TTL_MS = 5 * 60 * 1000;
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
 // How long a room waits before it reads or writes its programme again after
 // the database refused (loadProgramme, persistProgramme). A write waits up to
-// 5 s for a locked database (db.js), and the whole server waits with it.
+// 5 s for a locked database (db.js), and the whole server waits with it: the
+// room does not try on every change meanwhile.
 const PROGRAMME_DB_RETRY_MS = 30 * 1000;
 // How many ids of the saves it took a room keeps, to know a save that comes
 // again (handleProgrammeSave). A tab sends again only its newest one, but the
@@ -232,12 +233,17 @@ class Room {
         this.programmeChecking = false;
         this.programmeCheckCalls = [];
         // Whether the last read of the programme failed, and when the room
-        // last tried (loadProgramme); the same for the last write of a change
-        // the room made itself (persistProgramme).
+        // last tried (loadProgramme). Whether the database does not hold the
+        // programme as the room runs it, and when the room last wrote
+        // (persistProgramme).
         this.programmeUnread = false;
         this.programmeReadAt = 0;
         this.programmeUnsaved = false;
         this.programmeWrittenAt = 0;
+        // The ids of the saves the room took while the database did not hold
+        // its programme. They join programmeSaves once it does: a new
+        // instance after an unload must take them again.
+        this.pendingSaves = new Set();
 
         this.state = {
             roomId: id, // Send ID to client for validation
@@ -784,7 +790,7 @@ class Room {
         // and then: a block planned for now must still play, and a wake must
         // find the block as the room ran it.
         if (this.programmeUnread && Date.now() - this.programmeReadAt >= PROGRAMME_DB_RETRY_MS) this.loadProgramme();
-        if (this.programmeUnsaved && Date.now() - this.programmeWrittenAt >= PROGRAMME_DB_RETRY_MS) this.persistProgramme();
+        if (this.programmeUnsaved && Date.now() - this.programmeWrittenAt >= PROGRAMME_DB_RETRY_MS) this.persistProgramme({ retry: true });
         // While a block of the programme runs, it says what plays, not the queue.
         if (this.tickProgramme()) return;
         // An Apple room holds still while no host player can play.
@@ -1404,8 +1410,9 @@ class Room {
                     break;
                 }
                 // Unanswered while the room cannot read its programme
-                // (programmeRead) or the database does not take the save: the
-                // tab sends it again.
+                // (programmeRead) or the database does not hold it as the
+                // room runs it (persistProgramme): the tab sends the save
+                // again.
                 if (isOwner(this, ws) && (!this.programmeRead() || !this.handleProgrammeSave(ws, r.data))) break;
                 sendAck();
                 break;
@@ -1419,9 +1426,10 @@ class Room {
                     // Unanswered, as a save above.
                     if (!this.programmeRead()) break;
                     if (this.isProgrammeTarget(r.data)) {
-                        const done = message.type === "PROGRAMME_STOP" ? this.handleProgrammeStop() : this.handleProgrammeDelete();
-                        if (!done) break;
+                        if (message.type === "PROGRAMME_STOP") this.handleProgrammeStop();
+                        else this.handleProgrammeDelete();
                     }
+                    if (this.programmeUnsaved) break;
                 }
                 sendAck();
                 break;
@@ -1506,24 +1514,25 @@ class Room {
         return !this.programmeUnread;
     }
 
-    // Writes a programme of the room; whether the database took it.
-    writeProgramme(programme) {
+    // Writes the programme as the room runs it: its row, or no row without a
+    // programme. The room takes every change at once and writes it; while
+    // the database refuses, it writes again in tick() every
+    // PROGRAMME_DB_RETRY_MS (retry), not on every change, and leaves the
+    // owner's changes unanswered (handleMessage): the tab keeps them and
+    // sends them again, also to the room woken after an unload.
+    persistProgramme({ retry = false } = {}) {
+        if (this.programmeUnsaved && !retry) return;
         try {
-            db.saveRoomProgramme(programmes.programmeToRow(this.id, programme));
-            return true;
+            if (this.programme) db.saveRoomProgramme(programmes.programmeToRow(this.id, this.programme));
+            else db.deleteRoomProgramme(this.id);
+            this.programmeUnsaved = false;
+            for (const id of this.pendingSaves) this.rememberSave(id);
+            this.pendingSaves.clear();
         } catch (err) {
-            logger.error({ err }, `[Room ${this.id}] Saving the programme failed`);
-            return false;
+            this.programmeUnsaved = true;
+            logger.error({ err }, `[Room ${this.id}] Writing the programme failed`);
         }
-    }
-
-    // Writes a change the room made to its block itself: the lengths fixed
-    // at the start, a cut entry. Until the database takes it, the room writes
-    // again in tick() every PROGRAMME_DB_RETRY_MS. The owner's changes are
-    // written before the room takes them (handleProgrammeSave).
-    persistProgramme() {
         this.programmeWrittenAt = Date.now();
-        this.programmeUnsaved = !!this.programme && !this.writeProgramme(this.programme);
     }
 
     projectedProgramme(now = Date.now()) {
@@ -1839,9 +1848,9 @@ class Room {
         this.tickProgramme();
     }
 
-    // Takes the owner's save. Written before the room takes it: whether the
-    // database took it, else the save stays unanswered and the tab sends it
-    // again (handleMessage). A save the room refuses counts as answered.
+    // Takes the owner's save. Whether it is settled: refused, or held by the
+    // database with the rest of the programme (persistProgramme). Else it
+    // stays unanswered, and the tab sends it again (handleMessage).
     handleProgrammeSave(ws, { id, title, startsAt, items }) {
         const fail = (code, message) => {
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", code, message }));
@@ -1852,7 +1861,9 @@ class Room {
         // block that was stopped or deleted in between. The room knows them
         // also after it was unloaded, and after a restart the save of its
         // block by the block's id.
-        if (id && (this.programmeSaves.has(id) || (this.programme && this.programme.id === id))) return true;
+        if (id && (this.programmeSaves.has(id) || this.pendingSaves.has(id) || (this.programme && this.programme.id === id))) {
+            return !this.programmeUnsaved;
+        }
         if (!this.programmeAvailable()) {
             fail("PROGRAMME_UNAVAILABLE", "Only private YouTube channels can have a programme.");
             return true;
@@ -1873,7 +1884,8 @@ class Room {
         }
         // The check asks for the host's country: a video may be blocked there.
         const region = ws.country || (this.programme && this.programme.region) || null;
-        const next = {
+        if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
+        this.programme = {
             // The id the save carries: a stop or a delete can name it.
             id: id || crypto.randomUUID(),
             title: title.trim(),
@@ -1883,24 +1895,23 @@ class Room {
             endedAt: null,
             region,
         };
-        if (!this.writeProgramme(next)) return false;
-        if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
-        this.programme = next;
-        this.programmeUnsaved = false;
-        this.rememberSave(next.id);
+        this.pendingSaves.add(this.programme.id);
+        if (this.pendingSaves.size > PROGRAMME_SAVES_KEPT) this.pendingSaves.delete(this.pendingSaves.values().next().value);
         // Answers only for this list: the map never grows past it.
-        const wanted = new Set(next.items.map(item => item.videoId));
+        const wanted = new Set(this.programme.items.map(item => item.videoId));
         for (const id of [...this.programmeChecks.keys()]) {
             if (!wanted.has(id)) this.programmeChecks.delete(id);
         }
+        this.persistProgramme();
         this.programmeChecked = this.programme.items.every(item => this.programmeChecks.has(item.videoId));
         this.publishProgramme();
         this.refreshProgrammeChecks().catch(err =>
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
-        return true;
+        return !this.programmeUnsaved;
     }
 
-    // Keeps the id of a save the room took, past this instance (takenSaves).
+    // Keeps the id of a save the database holds, or a later state of the
+    // programme, past this instance (takenSaves).
     rememberSave(id) {
         const saves = this.programmeSaves;
         saves.add(id);
@@ -1930,34 +1941,22 @@ class Room {
         return this.programme.id === id || (Array.isArray(saves) && saves.includes(this.programme.id));
     }
 
-    // Stop and delete are written before the room takes them, as a save:
-    // whether the database took them.
     handleProgrammeStop() {
-        if (!this.programme || this.programme.endedAt != null) return true;
-        const ended = { ...this.programme, endedAt: Date.now() };
-        if (!this.writeProgramme(ended)) return false;
-        this.programme = ended;
-        this.programmeUnsaved = false;
+        if (!this.programme || this.programme.endedAt != null) return;
+        this.programme = { ...this.programme, endedAt: Date.now() };
+        this.persistProgramme();
         if (this.isProgrammePlaying()) this.endProgrammePlayback();
         else this.publishProgramme();
-        return true;
     }
 
     handleProgrammeDelete() {
-        if (!this.programme) return true;
-        try {
-            db.deleteRoomProgramme(this.id);
-        } catch (err) {
-            logger.error({ err }, `[Room ${this.id}] Deleting the programme failed`);
-            return false;
-        }
+        if (!this.programme) return;
         this.programme = null;
-        this.programmeUnsaved = false;
         this.programmeChecks.clear();
         this.programmeChecked = false;
+        this.persistProgramme();
         if (this.isProgrammePlaying()) this.endProgrammePlayback();
         else this.publishProgramme();
-        return true;
     }
 
     // Look a video up among the tracks this room actually holds. Used to keep

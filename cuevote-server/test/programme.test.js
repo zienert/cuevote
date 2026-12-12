@@ -713,12 +713,14 @@ describe('Room with a programme', () => {
   // 5 s it waits (db.js), the disk is full or the file is read-only.
   function refuseWrites(name) {
     const write = db[name];
-    db[name] = () => { throw new Error('SQLITE_BUSY: database is locked'); };
-    return () => { db[name] = write; };
+    const allow = () => { db[name] = write; };
+    allow.tries = 0;
+    db[name] = () => { allow.tries += 1; throw new Error('SQLITE_BUSY: database is locked'); };
+    return allow;
   }
   const acks = (ws) => ws._messages.filter(m => m.type === 'ACK').map(m => m.msgId);
 
-  it('leaves a stop or a save unanswered when the database does not take it, and takes it when it comes again', async () => {
+  it('takes a stop and a save at once when the database does not take them, and answers them once it holds them', async () => {
     const room = makeRoom();
     const phone = owner();
     let allow = null;
@@ -726,30 +728,37 @@ describe('Room with a programme', () => {
       await save(room, phone, plan([item('aaaaaaaaaaa')]));
       const planned = room.programme.id;
       allow = refuseWrites('saveRoomProgramme');
-      await room.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: 's1', payload: { id: planned } });
       const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-001', title: 'Später', startsAt: T0 + 60 * MIN });
-      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 's2', payload: later });
+      const both = async () => {
+        await room.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: 's1', payload: { id: planned } });
+        await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 's2', payload: later });
+        for (let i = 0; i < 5; i++) await settle();
+      };
+      await both();
       assert.deepEqual(acks(phone).filter(id => id.startsWith('s')), [], 'no answer while the database refuses');
-      assert.equal(room.programme.id, planned);
-      assert.equal(room.programme.endedAt, null, 'the room does not stop a block the database still has');
-      assert.equal(db.getRoomProgramme(room.id).ended_at, null);
-      assert.ok(!room.programmeSaves.has('phone-save-db-001'), 'a save the database did not take is not known');
+      assert.equal(room.programme.id, 'phone-save-db-001', 'the room runs the later block at once');
+      assert.equal(db.getRoomProgramme(room.id).id, planned, 'the database still holds the first block');
+      // The tab sends both again: still no answer, and nothing changes.
+      await both();
+      assert.deepEqual(acks(phone).filter(id => id.startsWith('s')), []);
+      assert.equal(room.programme.id, 'phone-save-db-001');
+      assert.equal(allow.tries, 1, 'one try while the database refuses, not one per change');
       allow();
       allow = null;
-      // The tab sends both again, in their order.
-      await room.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: 's1', payload: { id: planned } });
-      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 's2', payload: later });
-      for (let i = 0; i < 5; i++) await settle();
+      mock.timers.tick(30 * 1000);
+      room.tick();
+      assert.equal(db.getRoomProgramme(room.id).id, 'phone-save-db-001', 'written again');
+      await both();
       assert.deepEqual(acks(phone).filter(id => id.startsWith('s')), ['s1', 's2']);
-      assert.equal(room.programme.id, 'phone-save-db-001', 'the later block is planned');
-      assert.equal(db.getRoomProgramme(room.id).id, 'phone-save-db-001');
+      assert.equal(room.programme.id, 'phone-save-db-001');
+      assert.equal(room.programme.endedAt, null, 'the stop meant the first block');
     } finally {
       if (allow) allow();
       room.destroy();
     }
   });
 
-  it('leaves a delete unanswered when the database does not take it', async () => {
+  it('deletes at once when the database does not take it, and answers once the row is gone', async () => {
     const room = makeRoom();
     const phone = owner();
     let allow = null;
@@ -759,16 +768,85 @@ describe('Room with a programme', () => {
       allow = refuseWrites('deleteRoomProgramme');
       await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: 'd1', payload: { id: planned } });
       assert.deepEqual(acks(phone).filter(id => id.startsWith('d')), []);
-      assert.ok(room.programme, 'the block stays');
+      assert.equal(room.programme, null, 'the room has no block at once');
+      assert.ok(db.getRoomProgramme(room.id), 'the row stays for now');
       allow();
       allow = null;
+      mock.timers.tick(30 * 1000);
+      room.tick();
+      assert.equal(db.getRoomProgramme(room.id), undefined, 'deleted again');
       await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: 'd1', payload: { id: planned } });
       assert.deepEqual(acks(phone).filter(id => id.startsWith('d')), ['d1']);
-      assert.equal(room.programme, null);
-      assert.equal(db.getRoomProgramme(room.id), undefined);
     } finally {
       if (allow) allow();
       room.destroy();
+    }
+  });
+
+  it('plays the later plan, not the old block, when the database did not take the save before the start', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    let allow = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const first = room.programme.id;
+      mock.timers.tick(30 * MIN - 30 * 1000);
+      room.tick();
+      for (let i = 0; i < 5; i++) await settle();
+      // Thirty seconds before the start the host moves the block to a later
+      // hour; the database does not take it.
+      allow = refuseWrites('saveRoomProgramme');
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-002', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'm1', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      mock.timers.tick(40 * 1000);
+      room.tick();
+      assert.equal(room.programme.id, 'phone-save-db-002');
+      assert.ok(!room.isProgrammePlaying(), 'the old block does not start');
+      assert.equal(db.getRoomProgramme(room.id).id, first);
+      allow();
+      allow = null;
+      mock.timers.tick(30 * 1000);
+      room.tick();
+      assert.equal(db.getRoomProgramme(room.id).id, 'phone-save-db-002');
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'm1', payload: later });
+      assert.deepEqual(acks(phone).filter(id => id === 'm1'), ['m1']);
+      assert.equal(room.programme.id, 'phone-save-db-002', 'the later plan stays');
+    } finally {
+      if (allow) allow();
+      room.destroy();
+    }
+  });
+
+  it('takes a save again in the room woken after an unload when the database never held it', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    let allow = null;
+    let woken = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const first = room.programme.id;
+      allow = refuseWrites('saveRoomProgramme');
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-003', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'u1', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.programme.id, 'phone-save-db-003');
+      // The room is unloaded before the database takes the save.
+      room.destroy();
+      allow();
+      allow = null;
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      assert.equal(woken.programme.id, first, 'the database held the first block');
+      const tab = owner();
+      await woken.handleMessage(tab, { type: 'PROGRAMME_SAVE', msgId: 'u1', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.deepEqual(acks(tab), ['u1']);
+      assert.equal(woken.programme.id, 'phone-save-db-003', 'the woken room takes the save');
+      assert.equal(db.getRoomProgramme(room.id).id, 'phone-save-db-003');
+    } finally {
+      if (allow) allow();
+      if (!room.destroyed) room.destroy();
+      if (woken) woken.destroy();
     }
   });
 
