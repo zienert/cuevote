@@ -686,6 +686,29 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('asks YouTube no more and keeps nothing when the room is destroyed during the check', async () => {
+    // 51 videos: the check asks YouTube twice.
+    const ids = Array.from({ length: 51 }, (_, i) => `gone${String(i).padStart(7, '0')}`);
+    for (const id of ids) youtube[id] = { seconds: 60, title: `Clip ${id}` };
+    const room = makeRoom();
+    const answer = globalThis.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    globalThis.fetch = async (url) => { await held; return answer(url); };
+    try {
+      await room.handleMessage(owner(), { type: 'PROGRAMME_SAVE', payload: plan(ids.map(id => item(id))) });
+      await settle();
+      // The room is unloaded or deleted while YouTube answers.
+      room.destroy();
+      release();
+      for (let i = 0; i < 10; i++) await settle();
+      assert.equal(apiCalls.length, 1, 'no second question');
+      assert.equal(db.getVideo(ids[0]), undefined, 'no answer kept');
+    } finally {
+      globalThis.fetch = answer;
+    }
+  });
+
   it('takes no change of its programme while it cannot read it, and reads it again', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));

@@ -1612,6 +1612,9 @@ class Room {
             return answers;
         }
         for (const chunk of chunks) {
+            // A room destroyed meanwhile asks YouTube no more and keeps
+            // nothing; refreshProgrammeChecks drops its answers.
+            if (this.destroyed) break;
             try {
                 const url = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=snippet,status,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(url, {
@@ -1620,6 +1623,7 @@ class Room {
                 });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
+                if (this.destroyed) break;
                 const found = new Map((data.items || []).map(item => [item.id, item]));
                 for (const id of chunk) {
                     const item = found.get(id);
