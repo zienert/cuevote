@@ -43,6 +43,10 @@ const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
 // 5 s for a locked database (db.js), and the whole server waits with it: the
 // room does not try on every change meanwhile.
 const PROGRAMME_DB_RETRY_MS = 30 * 1000;
+// After a failed read, an owner's change makes the room read again at most
+// this often (programmeRead): the changes a tab sends together in their
+// order then all find the room as it was.
+const PROGRAMME_READ_GAP_MS = 5 * 1000;
 // How many ids of the saves it took a room keeps, to know a save that comes
 // again (handleProgrammeSave). A tab sends again only its newest one, but the
 // owner's other devices may save many times meanwhile: the editor saves a
@@ -1510,7 +1514,7 @@ class Room {
     // block: a stop or delete would do nothing and the block would come back
     // with the next read, and a save it knew would no more bring it back.
     programmeRead() {
-        if (this.programmeUnread) this.loadProgramme();
+        if (this.programmeUnread && Date.now() - this.programmeReadAt >= PROGRAMME_READ_GAP_MS) this.loadProgramme();
         return !this.programmeUnread;
     }
 

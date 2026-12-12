@@ -891,14 +891,60 @@ describe('Room with a programme', () => {
     try {
       woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
       assert.equal(woken.state.programme, null);
+      mock.timers.tick(20 * 1000);
       await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
       assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [], 'no answer while the room cannot read its programme');
       assert.ok(read(room.id), 'the block stays planned');
-      // The tab sends the delete again, and now the read works.
+      // The tab sends the delete again 20 s later, and now the read works.
+      mock.timers.tick(20 * 1000);
       await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
       assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1']);
       assert.equal(woken.state.programme, null);
       assert.equal(read(room.id), undefined, 'the block is deleted');
+    } finally {
+      db.getRoomProgramme = read;
+      if (woken) woken.destroy();
+    }
+  });
+
+  it('lets the changes a tab sends together find the room as it was, also when the read works again between them', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    const running = room.programme.id;
+    mock.timers.tick(30 * MIN + 5 * 1000);
+    room.tick();
+    assert.ok(room.isProgrammePlaying(), 'the block runs');
+    room.destroy();
+    // The room wakes and cannot read its programme; the next read works.
+    const read = db.getRoomProgramme;
+    let failures = 2;
+    db.getRoomProgramme = (id) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error('SQLITE_IOERR: disk I/O error');
+      }
+      return read(id);
+    };
+    const phone = owner();
+    let woken;
+    try {
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      const later = plan([item('ccccccccccc')], { id: 'phone-save-gap-001', title: 'Später', startsAt: T0 + 60 * MIN });
+      // The tab sends its stop, then a save made later, in this order.
+      const both = async () => {
+        await woken.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: '1', payload: { id: running } });
+        await woken.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: '2', payload: later });
+        for (let i = 0; i < 5; i++) await settle();
+      };
+      mock.timers.tick(20 * 1000);
+      await both();
+      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [], 'the save waits with the stop');
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error'), [], 'no refusal as a change of the running block');
+      mock.timers.tick(20 * 1000);
+      await both();
+      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1', '2']);
+      assert.equal(woken.programme.id, 'phone-save-gap-001', 'the later block is planned');
+      assert.equal(read(room.id).id, 'phone-save-gap-001');
     } finally {
       db.getRoomProgramme = read;
       if (woken) woken.destroy();
