@@ -45,10 +45,12 @@ const SUPERSEDES = {
   PROGRAMME_DELETE: ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"],
 };
 // A room change that a socket in the room took and did not answer within
-// this long was dropped on the way (the server's limit on messages, or an
-// error while it handled the change): it goes out on that socket again,
-// ROOM_CHANGE_RESENDS times this often and then once a minute until the
-// server answers, and on the next socket as above.
+// this long was dropped on the way (the server's limit on messages, an error
+// while it handled the change, a room that could not read or write its
+// programme): it goes out on that socket again, ROOM_CHANGE_RESENDS times
+// this often and then once a minute until the server answers, and on the
+// next socket as above. The room's other changes without an answer go out
+// with it, in the order they were made.
 const ROOM_CHANGE_RESEND_MS = 20 * 1000;
 const ROOM_CHANGE_RESENDS = 3;
 const ROOM_CHANGE_RESEND_LATER_MS = 60 * 1000;
@@ -445,11 +447,17 @@ export function WebSocketProvider({ children }) {
           // (ROOM_CHANGE_RESEND_MS), also while the page is hidden: a change
           // the server dropped would else wait until the host comes back,
           // maybe hours later.
+          // Once one is due, all of them go out again, in their order: a
+          // room that cannot read or write its programme answers none, and a
+          // save sent again on its own before a stop made earlier would meet
+          // the block that stop ends.
           if (ws.current === socket && inRoomRef.current) {
             const at = performance.now();
-            for (const change of roomChanges.current) {
-              const wait = change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS;
-              if (change.socket === socket && change.sentAt <= at - wait && sameRoom(change.roomId, roomIdRef.current)) {
+            const unanswered = roomChanges.current.filter(change => change.socket === socket && sameRoom(change.roomId, roomIdRef.current));
+            const due = unanswered.some(change =>
+              change.sentAt <= at - (change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS));
+            if (due) {
+              for (const change of unanswered) {
                 socket.send(JSON.stringify(change.message));
                 change.sentAt = at;
                 change.resends += 1;
