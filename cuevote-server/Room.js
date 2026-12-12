@@ -2585,9 +2585,10 @@ class Room {
 
     // Asks YouTube about a video a player refused, and keeps the answer for a
     // while (handlePlaybackError). One question per video at a time: every
-    // refused track of the video waits for it, except a block entry that finds
-    // it asked too long ago, as it most likely hangs. It never fails: no
-    // answer is 'check_failed'.
+    // refused track of the video waits for it, unless it was asked longer ago
+    // than PLAYBACK_CHECK_TIMEOUT_MS, as it then most likely hangs: the track
+    // asks anew and goes by the first real answer of the two
+    // (firstRealAnswer). It never fails: no answer is 'check_failed'.
     askVideoStatus(videoId) {
         const askedAt = Date.now();
         const question = (async () => {
@@ -2622,7 +2623,7 @@ class Room {
                 logger.error("[PlaybackError] API check failed:", e);
                 reason = 'check_failed';
             }
-            // Questions overlap only when a block entry asked past one that
+            // Questions overlap only when a refused track asked past one that
             // hangs. The older one, back later, leaves a newer answer in place;
             // its failure also leaves a real answer in place while that is
             // fresh.
@@ -2645,6 +2646,46 @@ class Room {
         };
         question.then(forget, forget);
         return question;
+    }
+
+    // A fresh real answer about a video that the cache holds, or null.
+    knownVideoStatus(videoId) {
+        const known = this.videoStatusCache.get(videoId);
+        return known && known.reason !== 'check_failed' && Date.now() - known.checkedAt < VIDEO_STATUS_TTL_MS
+            ? { reason: known.reason, item: known.item || null }
+            : null;
+    }
+
+    // YouTube's first real answer among questions about one video. When one
+    // fails or breaks, a fresh real answer the cache holds counts instead
+    // (another question brought it); else the wait goes on for the others.
+    // Once all failed, the failure counts; once all broke, the wait breaks.
+    firstRealAnswer(videoId, questions) {
+        return new Promise((resolve, reject) => {
+            let left = questions.length;
+            let failure = null;
+            let broken = null;
+            const failed = () => {
+                const known = this.knownVideoStatus(videoId);
+                if (known) resolve(known);
+                else if (--left === 0) {
+                    if (failure) resolve(failure);
+                    else reject(broken);
+                }
+            };
+            for (const question of questions) {
+                question.then(result => {
+                    if (result.reason !== 'check_failed') resolve(result);
+                    else {
+                        failure = result;
+                        failed();
+                    }
+                }, err => {
+                    broken = err;
+                    failed();
+                });
+            }
+        });
     }
 
     async handlePlaybackError(ws, { videoId, errorCode, trackId }) {
@@ -2691,7 +2732,8 @@ class Room {
         // asked, as on main; a block entry never goes by one, as the block
         // start lifted the throttle so that its entries get an answer.
         // Otherwise the track goes by the answer on its way, or asks anew past
-        // a question older than PLAYBACK_CHECK_TIMEOUT_MS.
+        // a question older than PLAYBACK_CHECK_TIMEOUT_MS and goes by the
+        // first real answer of the two.
         const cached = this.videoStatusCache.get(videoId);
         const fresh = !!cached && (now - cached.checkedAt) < VIDEO_STATUS_TTL_MS;
         const open = this.videoStatusQuestions.get(videoId);
@@ -2708,7 +2750,10 @@ class Room {
                 // One question per video at a time, as the answer is about the
                 // video: another track of it the player refuses meanwhile (a
                 // block may play it twice in a row) goes by the same answer.
-                const question = asking || this.askVideoStatus(videoId);
+                // Past one that most likely hangs the track asks anew, and the
+                // older one may still bring YouTube's answer first.
+                const own = asking || this.askVideoStatus(videoId);
+                const question = !asking && open ? this.firstRealAnswer(videoId, [own, open.question]) : own;
                 // A block entry plays without picture until it has its answer:
                 // it waits PLAYBACK_CHECK_TIMEOUT_MS at most, then goes as if
                 // YouTube could not be asked. A queue track waits as long as
@@ -2720,12 +2765,12 @@ class Room {
                     : await question;
                 reason = result.reason;
                 answer = result.item;
-                // A real answer that a question asked before this one brought
-                // meanwhile beats a failure of this one.
-                const known = reason === 'check_failed' ? this.videoStatusCache.get(videoId) : null;
-                if (known && known.reason !== 'check_failed' && Date.now() - known.checkedAt < VIDEO_STATUS_TTL_MS) {
+                // A real answer another question brought meanwhile beats a
+                // failure, also the end of an entry's ten seconds.
+                const known = reason === 'check_failed' ? this.knownVideoStatus(videoId) : null;
+                if (known) {
                     reason = known.reason;
-                    answer = known.item || null;
+                    answer = known.item;
                 }
                 isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             } finally {
