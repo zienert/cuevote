@@ -26,9 +26,9 @@ const PROGRAMME_CHECK_CALLS = 20;
 const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
 // How long the check waits for YouTube before it counts as no answer.
 const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
-// The same for the question about a track a player refused: until it is
-// answered, the track gets no decision, and a block entry plays without
-// picture.
+// The same for the question about a block entry a player refused: until it
+// is answered, the entry gets no decision and plays without picture. A queue
+// track waits for the answer as long as it takes.
 const PLAYBACK_CHECK_TIMEOUT_MS = 10 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
@@ -2607,7 +2607,7 @@ class Room {
             this.videoStatusChecksInFlight.add(checkKey);
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(PLAYBACK_CHECK_TIMEOUT_MS) });
+                const response = await fetch(apiUrl, failedEntry ? { signal: AbortSignal.timeout(PLAYBACK_CHECK_TIMEOUT_MS) } : undefined);
                 const data = await response.json();
 
                 if (!response.ok || data.error) {
