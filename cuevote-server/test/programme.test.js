@@ -581,6 +581,53 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('changes nothing when a save it took comes again, also after a stop or a delete', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const laptop = owner();
+    try {
+      const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-again', startsAt: Date.now() + 5 * 1000 });
+      await save(room, phone, sent);
+      mock.timers.tick(10 * 1000);
+      room.tick();
+      assert.equal(room.state.programme.phase, 'running');
+      // The answer to the phone's save was slow: the phone sends it again.
+      await save(room, phone, sent);
+      assert.ok(!phone._messages.some(m => m.type === 'error'), 'not refused as a change of the running block');
+      // The laptop stops the block, then deletes it; the save comes again each time.
+      await room.handleMessage(laptop, { type: 'PROGRAMME_STOP', payload: { id: 'phone-save-again' } });
+      await save(room, phone, sent);
+      assert.equal(room.state.programme.phase, 'ended', 'the stopped block stays stopped');
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: 'phone-save-again' } });
+      await save(room, phone, sent);
+      assert.equal(room.state.programme, null, 'the deleted block stays deleted');
+      // A save with an id of its own goes in.
+      await save(room, phone, plan([item('aaaaaaaaaaa')], { id: 'phone-save-newer', startsAt: Date.now() + MIN }));
+      assert.equal(room.programme.id, 'phone-save-newer');
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('knows the save of its block after a restart when it comes again', async () => {
+    const room = makeRoom();
+    const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-restart', startsAt: Date.now() + 5 * 1000 });
+    await save(room, owner(), sent);
+    room.destroy();
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      mock.timers.tick(10 * 1000);
+      again.tick();
+      await again.handleMessage(owner(), { type: 'PROGRAMME_STOP', payload: { id: 'phone-save-restart' } });
+      assert.equal(again.state.programme.phase, 'ended');
+      await save(again, owner(), sent);
+      assert.equal(again.state.programme.phase, 'ended', 'the stopped block stays stopped');
+    } finally {
+      again.destroy();
+    }
+  });
+
   it('takes up to 50 of the tab\'s saves with a stop or a delete', async () => {
     const room = makeRoom();
     const laptop = owner();

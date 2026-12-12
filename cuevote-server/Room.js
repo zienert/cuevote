@@ -38,6 +38,9 @@ const VIDEO_STATUS_TTL_MS = 5 * 60 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
+// How many ids of the saves it took a room keeps, to know a save that comes
+// again (handleProgrammeSave). A tab sends again only its newest one.
+const PROGRAMME_SAVES_KEPT = 100;
 // Player errors that say the video cannot play here: not found or private
 // (100), not embeddable (101, 150). Not 153, which a missing referrer causes
 // for every video.
@@ -201,6 +204,8 @@ class Room {
         this.programme = null;
         this.programmeChecks = new Map();
         this.programmeChecked = false;
+        // The ids of the saves the room took, oldest first.
+        this.programmeSaves = new Set();
         // When the room last asked YouTube about the programme, and when it
         // last began to renew old answers shortly before the start: a save
         // that asks YouTube nothing must not hold back that renewal.
@@ -1771,6 +1776,12 @@ class Room {
         const fail = (code, message) => {
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", code, message }));
         };
+        // A save the room took changes nothing when it comes again: a tab
+        // sends a save again while it has no answer (WebSocketProvider), also
+        // when the answer was only slow. Taken twice, it would bring back a
+        // block that was stopped or deleted in between. After a restart the
+        // room still knows the save of its block by the block's id.
+        if (id && (this.programmeSaves.has(id) || (this.programme && this.programme.id === id))) return;
         if (!this.programmeAvailable()) {
             fail("PROGRAMME_UNAVAILABLE", "Only private YouTube channels can have a programme.");
             return;
@@ -1802,6 +1813,8 @@ class Room {
             endedAt: null,
             region,
         };
+        this.programmeSaves.add(this.programme.id);
+        if (this.programmeSaves.size > PROGRAMME_SAVES_KEPT) this.programmeSaves.delete(this.programmeSaves.values().next().value);
         // Answers only for this list: the map never grows past it.
         const wanted = new Set(this.programme.items.map(item => item.videoId));
         for (const id of [...this.programmeChecks.keys()]) {
