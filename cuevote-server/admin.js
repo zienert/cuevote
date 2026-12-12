@@ -160,8 +160,11 @@ function deleteRoom(rooms, roomId) {
 
 function gdprDelete(rooms, clients, userId) {
     const dbDeleted = db.deleteUser(userId);
-    // Its open sockets act no more under the account (gdpr.js).
-    const signedOut = signOutSockets(clients, userId);
+    // Its open sockets act no more under the account (gdpr.js). Started
+    // without index.js's list of them, as some tests do, it can sign out none.
+    let signedOut = 0;
+    if (clients) signedOut = signOutSockets(clients, userId);
+    else logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
     const purge = purgeUserFromMemory(rooms, userId);
     logger.info(`[Admin][GDPR] Deleted user (redacted). Sockets signed out: ${signedOut}, rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
     return { ok: true, dbDeleted, signedOut, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
@@ -301,8 +304,9 @@ async function handle(req, res, rooms, clients, secrets) {
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
  * so existing deployments are unaffected until they opt in. `clients` are
  * index.js's open sockets: a GDPR deletion signs the account out of them.
+ * Without them, a deletion logs that it signed out none.
  */
-function start({ rooms, clients = new Set() }) {
+function start({ rooms, clients = null }) {
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {
