@@ -261,9 +261,13 @@ function ProgrammeEditor({ programme, onSave, onItsWay, onStop, onDelete, onClos
 		if (editor.confirmed && refusal) setRefusal(null);
 	}, [editor.confirmed, editor.sentKey, refusal]);
 	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed;
+	// A plan sent from here that the room does not show and the connection no
+	// longer carries: answered without going in, or made void by a stop or a
+	// delete (WebSocketProvider).
+	const lost = !!editor.sentKey && !editor.confirmed && !editor.pending && !!onItsWay && !onItsWay();
 	let saveState;
 	if (running) saveState = undefined;
-	else if (refused || (editor.problem && changedAt > 0)) saveState = 'notSaved';
+	else if (refused || lost || (editor.problem && changedAt > 0)) saveState = 'notSaved';
 	else if (editor.pending || (editor.sentKey && !editor.confirmed)) saveState = 'saving';
 	else if (editor.sentKey) saveState = 'saved';
 

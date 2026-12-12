@@ -37,7 +37,8 @@ const QUEUEABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "PLAY_PAUSE", "NEX
 // networks) still says it is open, and took the change nowhere.
 const ROOM_QUEUEABLE_TYPES = ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"];
 // What a newer change makes moot while it waits: a newer save replaces an
-// older one, and deleting the block replaces saving or stopping it.
+// older one, and deleting the block replaces saving or stopping it. A stop
+// also voids the saves whose start has passed (withoutStartedSaves).
 const SUPERSEDES = {
   PROGRAMME_SAVE: ["PROGRAMME_SAVE"],
   PROGRAMME_STOP: ["PROGRAMME_STOP"],
@@ -51,6 +52,19 @@ const ROOM_CHANGE_RESEND_MS = 20 * 1000;
 const ROOM_CHANGE_RESENDS = 3;
 
 const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+// The room changes without the saves for `roomId` whose start has passed: the
+// server would start each at once. After a stop or a delete, here or on
+// another device, they would bring the block back.
+const withoutStartedSaves = (changes, roomId, now = Date.now()) => changes.filter(change => !(
+  change.message.type === "PROGRAMME_SAVE" && sameRoom(change.roomId, roomId) && change.message.payload?.startsAt <= now));
+
+// Whether the block a page showed (`before`) is over by what it shows now
+// (`after`): stopped or deleted, here or on another device, or played out.
+// Each is { roomId, id, over }. A block another plan replaced is not over:
+// that plan is the newer change.
+const programmeOver = (before, after) => !!before && !!before.id && !before.over &&
+  sameRoom(before.roomId, after.roomId) && (after.id === before.id ? after.over : after.id == null);
 
 // Claims a guest identity: the stored one if this device has been a guest
 // before, otherwise a fresh one from the server.
@@ -101,6 +115,8 @@ export function WebSocketProvider({ children }) {
   // The room of the last full state, and whether this socket has had it.
   const roomIdRef = useRef(null);
   const inRoomRef = useRef(false);
+  // The block this page showed last (programmeOver).
+  const shownProgrammeRef = useRef(null);
   const pendingAcks = useRef(new Map());
   const ackCounter = useRef(0);
   const progressRef = useRef(0);
@@ -140,7 +156,9 @@ export function WebSocketProvider({ children }) {
       if (inRoom || roomIdRef.current) {
         const moot = SUPERSEDES[message.type];
         const change = { message, roomId: roomIdRef.current, socket: null, sentAt: 0, resends: 0 };
-        roomChanges.current = [...roomChanges.current.filter(waiting => !moot.includes(waiting.message.type)), change];
+        let waiting = roomChanges.current.filter(earlier => !moot.includes(earlier.message.type));
+        if (message.type === "PROGRAMME_STOP") waiting = withoutStartedSaves(waiting, roomIdRef.current);
+        roomChanges.current = [...waiting, change];
         if (inRoom) {
           ws.current.send(JSON.stringify(message));
           change.socket = ws.current;
@@ -197,6 +215,19 @@ export function WebSocketProvider({ children }) {
     let activePingInterval = null;
     let activeVisibilityHandler = null;
     let activeOnlineHandler = null;
+
+    // The block a state or a delta shows. Once the block shown before is over
+    // (programmeOver), the saves still waiting whose start has passed are
+    // void, before anything goes out again: a stop or a delete on another
+    // device would be undone.
+    const showProgramme = (programme) => {
+      const roomId = roomIdRef.current;
+      const shown = { roomId, id: programme?.id ?? null, over: !programme || programme.phase === "ended" };
+      if (programmeOver(shownProgrammeRef.current, shown)) {
+        roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
+      }
+      shownProgrammeRef.current = shown;
+    };
 
     const cleanupConnectionListeners = () => {
       if (activePingInterval) { clearInterval(activePingInterval); activePingInterval = null; }
@@ -290,6 +321,7 @@ export function WebSocketProvider({ children }) {
             setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
             inRoomRef.current = true;
+            showProgramme(message.payload?.programme);
             // What waits for this room goes out now, in the order it was made,
             // and so does what went out on an earlier socket without an ACK.
             // What went out on this socket is on its way: a full state comes
@@ -312,6 +344,7 @@ export function WebSocketProvider({ children }) {
             }
           } else if (message.type === "state_delta") {
             setState(prev => prev ? { ...prev, ...message.payload } : message.payload);
+            if (message.payload && "programme" in message.payload) showProgramme(message.payload.programme);
             if ('progress' in message.payload) {
               progressRef.current = message.payload.progress || 0;
               progressAtRef.current = Date.now();
