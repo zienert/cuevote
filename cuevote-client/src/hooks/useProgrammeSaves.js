@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect } from 'react';
 
 // As many as the server takes with a stop or a delete (schemas.js). A
 // connection that died without closing takes saves for at most some 17
 // seconds, until the heartbeat closes it, and the editor saves at most every
 // 0.7 seconds: some 25 saves.
 const MAX_SAVES = 50;
+
+// The ids of this tab's saves a channel has not shown yet, oldest first, by
+// channel, spelled as the provider compares rooms. They last as long as the
+// tab: a host who goes to the lobby or to another channel and comes back
+// still names them, and an id names no block in another channel.
+const unseenByRoom = new Map();
+const roomKey = (roomId) => String(roomId ?? '').trim().toLowerCase();
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
 	? crypto.randomUUID()
@@ -31,35 +38,30 @@ const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
  * @param {string|null|undefined} programmeId the id of the block the room shows
  */
 export function useProgrammeSaves(sendMessage, unsentRoomChange, roomId, programmeId) {
-	// The ids of this tab's saves the room has not shown yet, oldest first.
-	const unseen = useRef([]);
-
-	// Another channel: the saves for the last one name no block here.
-	useEffect(() => {
-		unseen.current = [];
-	}, [roomId]);
+	const room = roomKey(roomId);
 
 	// The room shows one of them: it and the ones before it are settled.
 	useEffect(() => {
-		const at = unseen.current.indexOf(programmeId);
-		if (at >= 0) unseen.current = unseen.current.slice(at + 1);
-	}, [programmeId]);
+		const unseen = unseenByRoom.get(room) || [];
+		const at = unseen.indexOf(programmeId);
+		if (at >= 0) unseenByRoom.set(room, unseen.slice(at + 1));
+	}, [room, programmeId]);
 
 	const save = useCallback((plan) => {
 		// A save still waiting for a connection never goes out: this one
 		// replaces it.
 		const replaced = unsentRoomChange('PROGRAMME_SAVE')?.payload?.id;
 		const id = newId();
-		const next = [...unseen.current.filter(known => known !== replaced), id];
+		const next = [...(unseenByRoom.get(room) || []).filter(known => known !== replaced), id];
 		// Over the limit, the first one stays: it went out closest to the
 		// last answer, so a connection that died took it in most likely.
-		unseen.current = next.length > MAX_SAVES ? [next[0], ...next.slice(1 - MAX_SAVES)] : next;
+		unseenByRoom.set(room, next.length > MAX_SAVES ? [next[0], ...next.slice(1 - MAX_SAVES)] : next);
 		sendMessage({ type: 'PROGRAMME_SAVE', payload: { ...plan, id } });
-	}, [sendMessage, unsentRoomChange]);
+	}, [room, sendMessage, unsentRoomChange]);
 
 	const target = useCallback(
-		() => ({ id: programmeId || null, saves: [...unseen.current] }),
-		[programmeId],
+		() => ({ id: programmeId || null, saves: [...(unseenByRoom.get(room) || [])] }),
+		[room, programmeId],
 	);
 
 	return { save, target };
