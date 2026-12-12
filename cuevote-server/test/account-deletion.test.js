@@ -5,18 +5,25 @@
 // tab or device, or the remote DJ. The real server in a child process with a
 // throwaway DB (helpers/server.js), one server per test. Each test stops its
 // server before it reads room_state: a room saves its state as it is unloaded.
+// The server's questions to YouTube wait until the test answers them
+// (helpers/held-fetch.js).
 //
 // A deletion signed out only the socket that asked for it, and the admin's
 // deletion none. The person's other sockets went on voting and suggesting
-// under the deleted account, and its id and name went back into the rooms and
-// into room_state.
+// under the deleted account. A suggestion whose answer from YouTube came after
+// the deletion was queued under the deleted account as well, also when it came
+// from a socket that had closed. Either way, the account's id and name went
+// back into the room, to everyone in it, and into room_state.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
-const { makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
+const path = require('node:path');
+const {
+  makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor, fetchLog, heldQuestion, answerHeld,
+} = require('./helpers/server');
 
 const ADMIN_TOKEN = 'admin-token-for-the-account-deletion-tests';
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -32,6 +39,18 @@ const track = (n) => ({
   id: `t-${n}`, videoId: `vid${String(n).padStart(8, '0')}`, title: `Song ${n}`, artist: 'Artist',
   thumbnail: '', duration: 300, score: 0, voters: {}, suggestedBy: OWNER.id, suggestedByUsername: OWNER.name,
 });
+
+// A video nobody has suggested yet, so the server asks YouTube about it.
+const newVideo = (n) => `lateVideo${String(n).padStart(2, '0')}`;
+// YouTube's answers, as far as Room.js reads them.
+const thumbnails = { high: { url: 'https://example.com/t.jpg' } };
+const ytVideo = (videoId) => ({
+  id: videoId,
+  snippet: { title: `New Song ${videoId}`, channelTitle: 'Channel', liveBroadcastContent: 'none', categoryId: '10', thumbnails },
+  status: { embeddable: true },
+  contentDetails: { duration: 'PT3M20S' },
+});
+const ytHit = (videoId) => ({ id: { videoId }, snippet: { title: `New Song ${videoId}`, channelTitle: 'Channel', liveBroadcastContent: 'none', thumbnails } });
 
 // Every message `ws` gets from now on, parsed.
 function heard(ws) {
@@ -53,6 +72,17 @@ function answerTo(ws, message) {
   return request(ws, { ...message, msgId }, (m) => m.type === 'error' || (m.type === 'ACK' && m.msgId === msgId));
 }
 
+// Suggests `query` and resolves once the server is through with it.
+function suggest(ws, query) {
+  const msgId = crypto.randomUUID();
+  return request(ws, { type: 'SUGGEST_SONG', payload: { query }, msgId }, (m) => m.type === 'ACK' && m.msgId === msgId);
+}
+
+// Resolves once `ws` has got everything the server sent it before this.
+function caughtUp(ws) {
+  return request(ws, { type: 'PING' }, (m) => m.type === 'PONG');
+}
+
 async function signIn(ws, token) {
   const reply = await request(ws, { type: 'RESUME_SESSION', payload: { token } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'SESSION_INVALID');
   assert.equal(reply.type, 'LOGIN_SUCCESS');
@@ -65,10 +95,10 @@ async function asGuest(ws) {
 }
 
 // The admin API of the server under test (admin.js).
-function admin(server, method, path) {
+function admin(server, method, urlPath) {
   return new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1', port: server.adminPort, method, path, agent: false,
+      host: '127.0.0.1', port: server.adminPort, method, path: urlPath, agent: false,
       headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
     }, async (res) => {
       let body = '';
@@ -122,8 +152,13 @@ describe('an account deleted while the person is connected elsewhere', () => {
     db.updateRoomSettings(roomId, { auto_refill: false });
     db.saveRoomState(roomId, { queue: [track(1), track(2)], currentTrack: track(1), progress: 0, isPlaying: false });
 
+    const fetchDir = fs.mkdtempSync(path.join(dir, `fetch-${n}-`));
     const adminPort = await freePort();
-    const server = await startServer({ cwd: dir, env: { ADMIN_TOKEN, ADMIN_PORT: String(adminPort) } });
+    const server = await startServer({
+      cwd: dir,
+      preload: [path.join(__dirname, 'helpers', 'held-fetch.js')],
+      env: { ADMIN_TOKEN, ADMIN_PORT: String(adminPort), YOUTUBE_API_KEY: 'test-key', CUEVOTE_TEST_FETCH_DIR: fetchDir },
+    });
     server.adminPort = adminPort;
     const sockets = [];
     const open = async () => {
@@ -133,14 +168,15 @@ describe('an account deleted while the person is connected elsewhere', () => {
     };
     try {
       await waitFor(async () => (await admin(server, 'GET', '/admin/health').catch(() => ({}))).status === 200, { what: 'the admin API' });
-      await run({ member, tokens, roomId, server, open, stop: () => server.stop() });
+      await run({ n, member, tokens, roomId, server, fetchDir, open });
     } finally {
       for (const ws of sockets) ws.terminate();
       await server.stop();
     }
   }
 
-  // The room, with the member on their phone and two other people in it.
+  // The room, with the member on their phone and two other people in it,
+  // and the member's laptop in the lobby.
   async function gather({ tokens, roomId, open }) {
     const phone = await open();
     await signIn(phone, tokens.phone);
@@ -151,12 +187,52 @@ describe('an account deleted while the person is connected elsewhere', () => {
     const guest = await open();
     const guestUser = await asGuest(guest);
     assert.equal((await joinRoom(guest, roomId)).type, 'state');
-    return { phone, other, guest, guestUser, heard: { phone: heard(phone), other: heard(other), guest: heard(guest) } };
+    const laptop = await open();
+    await signIn(laptop, tokens.laptop);
+    return {
+      phone, other, guest, guestUser, laptop,
+      heard: { phone: heard(phone), other: heard(other), guest: heard(guest) },
+      laptopHeard: heard(laptop),
+    };
+  }
+
+  const deleteOnLaptop = async ({ laptop }) => {
+    const done = await request(laptop, { type: 'DELETE_ACCOUNT' }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
+    assert.equal(done.type, 'DELETE_ACCOUNT_SUCCESS');
+  };
+
+  const deleteByAdmin = async ({ server, member }) => {
+    const deleted = await admin(server, 'POST', `/admin/users/${member.id}/gdpr-delete`);
+    assert.equal(deleted.status, 200);
+    return deleted.body;
+  };
+
+  // Neither the room nor anybody in it has anything of the member: nothing
+  // was queued, nothing with their name or id was sent, and once the server
+  // has stopped, nothing of them is in room_state.
+  async function assertNothingOfThem({ member, roomId, server }, room, { open = ['phone', 'other', 'guest'] } = {}) {
+    for (const who of open) await caughtUp(room[who]);
+    for (const [who, messages] of Object.entries(room.heard)) {
+      const text = JSON.stringify(messages);
+      assert.equal(text.includes(member.name), false, `the member's name, sent to the ${who}`);
+      assert.equal(text.includes(member.id), false, `the member's id, sent to the ${who}`);
+    }
+    const live = await admin(server, 'GET', `/admin/rooms/${roomId}`);
+    assert.deepEqual(live.body.state.queue.map((t) => t.id), ['t-1', 't-2'], 'nothing queued');
+    assert.deepEqual(live.body.state.pendingSuggestions, []);
+
+    await server.stop();
+    const saved = db.loadRoomState(roomId);
+    assert.deepEqual(saved.queue.map((t) => t.id), ['t-1', 't-2'], 'nothing saved as queued');
+    assert.equal(JSON.stringify(saved).includes(member.id), false, 'the member\'s id, saved');
+    assert.equal(JSON.stringify(saved).includes(member.name), false, 'the member\'s name, saved');
+    assert.equal(db.getUser(member.id), undefined, 'the account is gone');
   }
 
   // After the deletion: the phone can neither vote nor suggest as the member,
   // the other two still can, and the phone has been told.
-  async function assertSignedOut({ member, roomId, server }, { phone, other, guest, guestUser, heard: got }) {
+  async function assertSignedOut(scene, room) {
+    const { phone, other, guest, guestUser, heard: got } = room;
     const vote = await answerTo(phone, { type: 'VOTE', payload: { trackId: 't-2', voteType: 'up' } });
     assert.equal(vote.code, 'NO_IDENTITY', 'the phone cannot vote as the member');
     const suggestion = await answerTo(phone, { type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${KNOWN_VIDEO.id}` } });
@@ -166,53 +242,120 @@ describe('an account deleted while the person is connected elsewhere', () => {
     assert.equal((await answerTo(other, { type: 'VOTE', payload: { trackId: 't-2', voteType: 'up' } })).type, 'ACK');
     assert.equal((await answerTo(guest, { type: 'VOTE', payload: { trackId: 't-2', voteType: 'up' } })).type, 'ACK');
 
-    const live = await admin(server, 'GET', `/admin/rooms/${roomId}`);
+    const live = await admin(scene.server, 'GET', `/admin/rooms/${scene.roomId}`);
     assert.deepEqual(live.body.state.queue.map((t) => [t.id, t.score]), [['t-1', 0], ['t-2', 2]]);
-    for (const [who, messages] of Object.entries(got)) {
-      const text = JSON.stringify(messages);
-      assert.equal(text.includes(member.name), false, `the member's name, sent to the ${who}`);
-      assert.equal(text.includes(member.id), false, `the member's id, sent to the ${who}`);
-    }
     assert.equal(got.phone.some((m) => m.type === 'SESSION_INVALID'), true, 'the phone is told');
     assert.equal(got.other.some((m) => m.type === 'SESSION_INVALID'), false, 'another account stays signed in');
     assert.equal(got.guest.some((m) => m.type === 'SESSION_INVALID'), false, 'a guest stays signed in');
 
-    await server.stop();
-    const saved = db.loadRoomState(roomId);
-    assert.deepEqual(saved.queue.map((t) => t.id), ['t-1', 't-2'], 'nothing suggested');
-    assert.deepEqual(saved.queue[1].voters, { [OTHER.id]: 'up', [guestUser.id]: 'up' });
-    assert.equal(JSON.stringify(saved).includes(member.id), false, 'the member\'s id, saved');
-    assert.equal(JSON.stringify(saved).includes(member.name), false, 'the member\'s name, saved');
-    assert.equal(db.getUser(member.id), undefined, 'the account is gone');
+    await assertNothingOfThem(scene, room);
+    assert.deepEqual(db.loadRoomState(scene.roomId).queue[1].voters, { [OTHER.id]: 'up', [guestUser.id]: 'up' });
   }
 
   it('on another device: signs the member out of the phone, which can no longer vote or suggest as them', TIME_LIMIT, async () => {
     await withScene(async (scene) => {
       const room = await gather(scene);
-      const laptop = await scene.open();
-      await signIn(laptop, scene.tokens.laptop);
-      const laptopHeard = heard(laptop);
-
-      const done = await request(laptop, { type: 'DELETE_ACCOUNT' }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
-      assert.equal(done.type, 'DELETE_ACCOUNT_SUCCESS');
+      await deleteOnLaptop(room);
       await assertSignedOut(scene, room);
-      assert.equal(laptopHeard.some((m) => m.type === 'SESSION_INVALID'), false, 'the laptop hears DELETE_ACCOUNT_SUCCESS instead');
+      assert.equal(room.laptopHeard.some((m) => m.type === 'SESSION_INVALID'), false, 'the laptop hears DELETE_ACCOUNT_SUCCESS instead');
     });
   });
 
   it('by the admin: signs the member out of every device, which can no longer vote or suggest as them', TIME_LIMIT, async () => {
     await withScene(async (scene) => {
       const room = await gather(scene);
-      const laptop = await scene.open();
-      await signIn(laptop, scene.tokens.laptop);
-      const laptopHeard = heard(laptop);
-
-      const deleted = await admin(scene.server, 'POST', `/admin/users/${scene.member.id}/gdpr-delete`);
-      assert.equal(deleted.status, 200);
+      const result = await deleteByAdmin(scene);
       await assertSignedOut(scene, room);
-      assert.equal(deleted.body.signedOut, 2, 'the phone and the laptop');
+      assert.equal(result.signedOut, 2, 'the phone and the laptop');
       // The laptop's own connection: told meanwhile, but not necessarily heard yet.
-      await waitFor(() => laptopHeard.some((m) => m.type === 'SESSION_INVALID'), { timeoutMs: 5_000, what: 'SESSION_INVALID on the laptop' });
+      await waitFor(() => room.laptopHeard.some((m) => m.type === 'SESSION_INVALID'), { timeoutMs: 5_000, what: 'SESSION_INVALID on the laptop' });
     });
   });
+
+  // A suggestion by link to a video the server has not seen: it asks YouTube
+  // for the details, and the account is deleted before the answer comes.
+  for (const [how, remove] of [['on another device', deleteOnLaptop], ['by the admin', deleteByAdmin]]) {
+    it(`${how} while YouTube is asked about a suggestion: the late answer queues nothing`, TIME_LIMIT, async () => {
+      await withScene(async (scene) => {
+        const room = await gather(scene);
+        const video = newVideo(scene.n);
+        const through = suggest(room.phone, `https://youtu.be/${video}`);
+        const question = await heldQuestion(scene.fetchDir, (url) => url.includes(`id=${video}`));
+
+        await remove({ ...scene, ...room });
+        await answerHeld(scene.fetchDir, question.n, { items: [ytVideo(video)] });
+        await through;
+        assert.equal(room.heard.phone.some((m) => m.type === 'success'), false, 'no "Added" for the phone');
+        // Nor an error: the answer does nothing more.
+        assert.deepEqual(room.heard.phone.filter((m) => m.type === 'error'), []);
+        await assertNothingOfThem(scene, room);
+      });
+    });
+  }
+
+  it('on another device while YouTube searches: the late search answer asks nothing more and queues nothing', TIME_LIMIT, async () => {
+    await withScene(async (scene) => {
+      const room = await gather(scene);
+      const video = newVideo(scene.n);
+      const through = suggest(room.phone, `a song nobody searched for ${scene.n}`);
+      const search = await heldQuestion(scene.fetchDir, (url) => url.includes('/search?'));
+
+      await deleteOnLaptop(room);
+      await answerHeld(scene.fetchDir, search.n, { items: [ytHit(video)] });
+      // Asked for the video's details all the same, the server gets its
+      // answer: the test fails on what it does with it, not on a timeout.
+      let details;
+      await waitFor(() => room.heard.phone.some((m) => m.type === 'ACK')
+        || (details = fetchLog(scene.fetchDir).find((entry) => entry.url && entry.url.includes(`id=${video}`))), { what: 'the server to go on' });
+      if (details) await answerHeld(scene.fetchDir, details.n, { items: [ytVideo(video)] });
+      await through;
+      await assertNothingOfThem(scene, room);
+      assert.equal(details, undefined, 'nothing more is asked');
+    });
+  });
+
+  it('on another device while YouTube is asked, the phone closed: the late answer queues nothing', TIME_LIMIT, async () => {
+    await withScene(async (scene) => {
+      const room = await gather(scene);
+      const video = newVideo(scene.n);
+      room.phone.send(JSON.stringify({ type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${video}` } }));
+      const question = await heldQuestion(scene.fetchDir, (url) => url.includes(`id=${video}`));
+
+      // Gone before the deletion, the phone is not among the sockets it
+      // signs out: the account itself must be asked.
+      room.phone.terminate();
+      await waitFor(async () => (await admin(scene.server, 'GET', `/admin/rooms/${scene.roomId}`)).body.listeners === 2, { what: 'the server to see the phone gone' });
+      await deleteOnLaptop(room);
+      await answerHeld(scene.fetchDir, question.n, { items: [ytVideo(video)] });
+      await assertNothingOfThem(scene, room, { open: ['other', 'guest'] });
+    });
+  });
+
+  // Controls: for a member who keeps the account, the same late answers are
+  // queued with their name, as before. Without them, a check that refused
+  // every late answer would go unnoticed.
+  for (const [how, closed] of [['the phone open', false], ['the phone closed', true]]) {
+    it(`control, ${how}: the late answer for a member who keeps the account is queued with their name`, TIME_LIMIT, async () => {
+      await withScene(async (scene) => {
+        const room = await gather(scene);
+        const video = newVideo(scene.n);
+        const through = closed
+          ? room.phone.send(JSON.stringify({ type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${video}` } }))
+          : suggest(room.phone, `https://youtu.be/${video}`);
+        const question = await heldQuestion(scene.fetchDir, (url) => url.includes(`id=${video}`));
+        if (closed) {
+          room.phone.terminate();
+          await waitFor(async () => (await admin(scene.server, 'GET', `/admin/rooms/${scene.roomId}`)).body.listeners === 2, { what: 'the server to see the phone gone' });
+        }
+
+        await answerHeld(scene.fetchDir, question.n, { items: [ytVideo(video)] });
+        await through;
+        await caughtUp(room.other);
+        assert.equal(JSON.stringify(room.heard.other).includes(scene.member.name), true, 'the room hears who suggested it');
+        const live = await admin(scene.server, 'GET', `/admin/rooms/${scene.roomId}`);
+        const queued = live.body.state.queue.find((t) => t.videoId === video);
+        assert.equal(queued && queued.suggestedByUsername, scene.member.name);
+      });
+    });
+  }
 });
