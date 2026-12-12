@@ -12,12 +12,15 @@
 
 const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
 const OWNER = { id: 'owner-1', name: 'Room Owner' };
 const GUEST = { id: 'guest-1', name: 'Guest User' };
+const ADMIN_TOKEN = 'admin-token-for-these-tests';
 
 // What a destroyed room does once the late answer is in.
 const NOTHING = { sent: [], dbCalls: [], asked: [], stateChanged: false };
@@ -26,6 +29,7 @@ let Room;
 let db;
 let dbAsync;
 let gdpr;
+let admin;
 
 function mockWs(user) {
   const messages = [];
@@ -75,11 +79,14 @@ function spyOnDatabase() {
 }
 
 // Destroys the room while `pending` waits, then answers it (an Error fails
-// the question). Returns what the room did after the answer: the messages
+// the question). With `rooms`, the room also leaves the map, as every caller
+// of destroy() does it; `until` is what the answer still takes, such as an
+// HTTP response. Returns what the room did after the answer: the messages
 // its sockets got, its calls into the database, the questions it asked, and
 // whether its state changed.
-async function answerAfterDestroy(room, pending, answer) {
+async function answerAfterDestroy(room, pending, answer, { rooms, until } = {}) {
   room.destroy();
+  if (rooms) rooms.delete(room.id);
   const sockets = [...room.clients];
   const marks = sockets.map((ws) => ws._messages.length);
   const asked = questions.length;
@@ -88,6 +95,7 @@ async function answerAfterDestroy(room, pending, answer) {
   try {
     if (answer instanceof Error) pending.reject(answer);
     else pending.resolve(answer);
+    await until;
     await settle();
   } finally {
     spy.restore();
@@ -143,6 +151,21 @@ function makeRoom(provider = 'youtube') {
   });
   made.push(room);
   return room;
+}
+
+// The admin API (admin.js) on a free port, for the rooms given.
+function startAdmin(rooms) {
+  const saved = { ADMIN_TOKEN: process.env.ADMIN_TOKEN, ADMIN_PORT: process.env.ADMIN_PORT };
+  process.env.ADMIN_TOKEN = ADMIN_TOKEN;
+  process.env.ADMIN_PORT = '0';
+  try {
+    return admin.start({ rooms });
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 }
 
 // The owner and a guest join the room.
@@ -229,6 +252,7 @@ describe('a room destroyed while it waits for an answer', () => {
     dbAsync = require('../db-async');
     Room = require('../Room');
     gdpr = require('../gdpr');
+    admin = require('../admin');
     db.upsertUser({ id: OWNER.id, email: 'owner@example.test', name: OWNER.name, picture: '' });
     db.upsertUser({ id: GUEST.id, email: 'guest@example.test', name: GUEST.name, picture: '' });
     originalFetch = globalThis.fetch;
@@ -408,6 +432,41 @@ describe('a room destroyed while it waits for an answer', () => {
     const { room, pending, done } = await start.videoAsSong();
     assert.deepEqual(await answerAfterDestroy(room, pending, null), NOTHING);
     await done;
+  });
+
+  it('an admin action whose request comes in after the room went: does nothing and answers 409', async () => {
+    const room = makeRoom();
+    join(room);
+    play(room, [track(1), track(2)]);
+    const rooms = new Map([[room.id, room]]);
+    // The request has reached the room once admin.js looks it up.
+    const lookedUp = new Promise((resolve) => {
+      const get = rooms.get.bind(rooms);
+      rooms.get = (id) => { resolve(); return get(id); };
+    });
+    const server = startAdmin(rooms);
+    await once(server, 'listening');
+    try {
+      const req = http.request({
+        host: '127.0.0.1', port: server.address().port, method: 'POST', path: `/admin/rooms/${room.id}/skip`,
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' }, agent: false,
+      });
+      const response = once(req, 'response').then(async ([res]) => {
+        let body = '';
+        for await (const chunk of res) body += chunk;
+        return { status: res.statusCode, body: JSON.parse(body) };
+      });
+      req.write('{');
+      await lookedUp;
+      // The room is unloaded while the rest of the body is on its way.
+      const rest = { resolve: () => req.end('}') };
+      assert.deepEqual(await answerAfterDestroy(room, rest, undefined, { rooms, until: response }), NOTHING);
+      assert.deepEqual(await response, { status: 409, body: {
+        error: 'room_not_active', message: 'Room is not loaded in memory; live actions require an active room.',
+      } });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('sends nobody the state of a room deleted with its owner\'s account', async () => {

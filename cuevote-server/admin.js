@@ -246,14 +246,15 @@ async function handle(req, res, rooms, secrets) {
 
         // POST /admin/rooms/:id/:action → live moderation
         if (parts.length === 4 && M === 'POST') {
+            const notActive = () => sendJson(res, 409, {
+                error: 'room_not_active',
+                message: 'Room is not loaded in memory; live actions require an active room.',
+            });
             const room = rooms.get(roomId);
-            if (!room) {
-                return sendJson(res, 409, {
-                    error: 'room_not_active',
-                    message: 'Room is not loaded in memory; live actions require an active room.',
-                });
-            }
+            if (!room) return notActive();
             const body = await readBody(req);
+            // The room may have been unloaded or deleted while the body came in.
+            if (rooms.get(roomId) !== room) return notActive();
             const result = roomAction(room, parts[3], body, rooms, roomId);
             return sendJson(res, result.error ? 400 : 200, result);
         }
