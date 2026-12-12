@@ -333,8 +333,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, onStop, onDelete, onClos
 	// would undo the typing.
 	const [typedDate, setTypedDate] = useState(null);
 	const [typedTime, setTypedTime] = useState(null);
-	const dateValue = toDateInput(draft.startsAt);
-	const timeValue = toTimeInput(draft.startsAt);
+	// While the block runs, the fields show it as the server runs it, like the
+	// list: a change that did not reach the server before the start is no
+	// part of it.
+	const shown = running ? { title: programme.title || '', startsAt: programme.startsAt } : draft;
+	const dateValue = toDateInput(shown.startsAt);
+	const timeValue = toTimeInput(shown.startsAt);
 
 	// The links in the field, and what else stands there.
 	const lines = links.split('\n').map(linePieces);
@@ -471,7 +475,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, onStop, onDelete, onClos
 							<label className="col-span-2 flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2 md:col-span-1">
 								{t('programme.name')}
 								<input
-									value={draft.title}
+									value={shown.title}
 									maxLength={PROGRAMME_LIMITS.title}
 									disabled={!editor.editable}
 									onChange={(event) => editor.setTitle(event.target.value)}
