@@ -184,7 +184,9 @@ const start = {
     const room = makeRoom(provider);
     const { guest } = join(room);
     if (provider === 'youtube') play(room, [track(1), track(2)]);
-    const done = room.handleMessage(guest, { type: 'SUGGEST_SONG', payload: { query } });
+    // With a msgId, as the web client and the remote DJ send it: the ACK
+    // tells them the suggestion was taken.
+    const done = room.handleMessage(guest, { type: 'SUGGEST_SONG', payload: { query }, msgId: 'suggestion-1' });
     return { room, done, pending: await question(kind) };
   },
   async moreFromArtist() {

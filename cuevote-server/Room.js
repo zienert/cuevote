@@ -1112,7 +1112,8 @@ class Room {
 
     async handleMessage(ws, message) {
         const sendAck = () => {
-            if (message.msgId && ws.readyState === 1) {
+            // An ACK from a destroyed room would report a suggestion as taken.
+            if (message.msgId && ws.readyState === 1 && !this.destroyed) {
                 ws.send(JSON.stringify({ type: "ACK", msgId: message.msgId }));
             }
         };
