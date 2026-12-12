@@ -417,6 +417,15 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
+  it('a queue checked again in a new storefront, destroyed while Apple looks for an equivalent: changes nothing', async () => {
+    const { room, pending: lookup, done } = await start.storefrontChange();
+    lookup.resolve(new Map());
+    const pending = await question('equivalents');
+    const answer = new Map([[appleKey(2), appleVideo(2, 'Two (DE)')]]);
+    assert.deepEqual(await answerAfterDestroy(room, pending, answer), NOTHING);
+    await done;
+  });
+
   it('a queue checked again in a new storefront: changes nothing, whatever the lookup returns', async () => {
     const room = makeRoom('apple');
     const { owner } = join(room);
