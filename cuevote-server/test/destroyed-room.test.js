@@ -113,7 +113,8 @@ async function answerAndWatch(room, pending, answer, until) {
 }
 
 // Destroys the room while `pending` waits, then answers it. With `rooms`, the
-// room also leaves the map, as every caller of destroy() does it.
+// room also leaves the map, as the callers of destroy() do it unless a
+// deletion fails half-way.
 async function answerAfterDestroy(room, pending, answer, { rooms, until } = {}) {
   room.destroy();
   if (rooms) rooms.delete(room.id);
@@ -349,7 +350,7 @@ describe('a room destroyed while it waits for an answer', () => {
     fs.rmSync(workDir, { recursive: true, force: true });
   });
 
-  it('keeps its sockets, for admin.js to close, and sends them nothing more', TIME_LIMIT, () => {
+  it('keeps its sockets, for admin.js to close, and broadcasts nothing more', TIME_LIMIT, () => {
     const room = makeRoom();
     const { owner, guest } = join(room);
     play(room, [track(1), track(2)]);
@@ -366,8 +367,8 @@ describe('a room destroyed while it waits for an answer', () => {
     const room = makeRoom();
     const { owner, guest } = join(room);
     play(room, [track(61), track(62)]);
-    // A deletion that failed half-way: index.js passes the sockets' messages
-    // to the room still in the map, until admin.js closes them.
+    // A deletion that failed half-way leaves the room in the map, and
+    // index.js still passes it room messages.
     room.destroy();
     const did = await watch(room, async () => {
       await room.handleMessage(owner, { type: 'NEXT_TRACK' });
