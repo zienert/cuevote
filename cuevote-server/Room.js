@@ -798,7 +798,11 @@ class Room {
         // and then: a block planned for now must still play, and a wake must
         // find the block as the room ran it.
         if (this.programmeUnread && Date.now() - this.programmeReadAt >= PROGRAMME_DB_RETRY_MS) this.loadProgramme();
-        if (this.programmeUnsaved && Date.now() - this.programmeWrittenAt >= PROGRAMME_DB_RETRY_MS) this.persistProgramme({ retry: true });
+        if (this.programmeUnsaved && Date.now() - this.programmeWrittenAt >= PROGRAMME_DB_RETRY_MS) {
+            this.persistProgramme({ retry: true });
+            // The owner's editors say saving until the database holds it.
+            if (!this.programmeUnsaved && this.programme) this.publishProgramme();
+        }
         // While a block of the programme runs, it says what plays, not the queue.
         if (this.tickProgramme()) return;
         // An Apple room holds still while no host player can play.
@@ -1552,6 +1556,7 @@ class Room {
         if (!this.programme) return null;
         return programmes.projectProgramme(this.programme, this.programmeChecks, now, {
             checking: !this.programmeChecked || this.programmeChecking,
+            unsaved: this.programmeUnsaved,
         });
     }
 

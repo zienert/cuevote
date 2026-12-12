@@ -1010,6 +1010,41 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('tells the owner\'s devices while the database does not hold the programme, and again once it does', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    const visitor = guest();
+    room.addClient(tablet);
+    room.addClient(visitor);
+    const shown = (ws) => {
+      const sent = ws._messages.filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme);
+      return sent[sent.length - 1].payload.programme;
+    };
+    let allow = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      assert.equal(shown(tablet).unsaved, false);
+      allow = refuseWrites('saveRoomProgramme');
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-007', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'f1', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      // The owner's other device shows the later block, and that the
+      // database does not hold it yet. Guests learn nothing of it.
+      assert.equal(shown(tablet).id, 'phone-save-db-007');
+      assert.equal(shown(tablet).unsaved, true);
+      assert.equal('unsaved' in shown(visitor), false);
+      allow();
+      allow = null;
+      mock.timers.tick(30 * 1000);
+      room.tick();
+      assert.equal(shown(tablet).unsaved, false, 'told again once the database holds it');
+    } finally {
+      if (allow) allow();
+      room.destroy();
+    }
+  });
+
   it('writes the lengths fixed at the start again until the database takes them', async () => {
     const room = makeRoom();
     let allow = null;

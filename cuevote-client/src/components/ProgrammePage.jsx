@@ -267,12 +267,15 @@ function ProgrammeEditor({ programme, onSave, onItsWay, unanswered, onStop, onDe
 	const lost = !!editor.sentKey && !editor.confirmed && !editor.pending && !!onItsWay && !onItsWay();
 	// The room shows a change at once and answers it once its database holds
 	// it (Room.js): until then the change is not saved, also when the room
-	// shows it, and is lost with the room if this page goes.
+	// shows it, and is lost with the room if this page goes. The room also
+	// says so with its plan (`unsaved`), for the owner's other devices that
+	// show it.
 	const answered = !unanswered || !unanswered();
 	let saveState;
 	if (running) saveState = undefined;
 	else if (refused || lost || (editor.problem && changedAt > 0)) saveState = 'notSaved';
-	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered) saveState = 'saving';
+	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered
+		|| (editor.sentKey && programme?.unsaved)) saveState = 'saving';
 	else if (editor.sentKey) saveState = 'saved';
 
 	const clock = (ms) => programmeClock(ms, language);

@@ -192,8 +192,12 @@ function planProblem({ startsAt, items }, now) {
     return null;
 }
 
-/** What every viewer sees of the programme at `now`. Titles come from the check. */
-function projectProgramme(programme, checks, now, { checking = false } = {}) {
+/**
+ * What every viewer sees of the programme at `now`. Titles come from the check.
+ * `unsaved`: the database does not hold the programme as the room runs it
+ * (Room.persistProgramme); the owner's editors say it is saving.
+ */
+function projectProgramme(programme, checks, now, { checking = false, unsaved = false } = {}) {
     const at = programmeAt(programme, checks, now);
     return {
         id: programme.id,
@@ -204,6 +208,7 @@ function projectProgramme(programme, checks, now, { checking = false } = {}) {
         current: at.index,
         queueOpensAt: queueOpensAt(at, programme.startsAt),
         checking,
+        unsaved,
         items: programme.items.map((item, index) => {
             const check = checks.get(item.videoId) || null;
             const entry = at.entries[index];
@@ -243,7 +248,10 @@ function guestProgramme(projected) {
         delete shown.status;
         items.push(shown);
     });
-    return { ...projected, items, current };
+    const shown = { ...projected, items, current };
+    // Whether the database holds the programme is for the owner's editor.
+    delete shown.unsaved;
+    return shown;
 }
 
 function parseJson(text, fallback) {
