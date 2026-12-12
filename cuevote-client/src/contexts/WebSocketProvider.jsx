@@ -46,10 +46,12 @@ const SUPERSEDES = {
 };
 // A room change that a socket in the room took and did not answer within
 // this long was dropped on the way (the server's limit on messages, or an
-// error while it handled the change): it goes out on that socket again, up
-// to ROOM_CHANGE_RESENDS times, and else on the next socket as above.
+// error while it handled the change): it goes out on that socket again,
+// ROOM_CHANGE_RESENDS times this often and then once a minute until the
+// server answers, and on the next socket as above.
 const ROOM_CHANGE_RESEND_MS = 20 * 1000;
 const ROOM_CHANGE_RESENDS = 3;
+const ROOM_CHANGE_RESEND_LATER_MS = 60 * 1000;
 
 const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
@@ -444,11 +446,12 @@ export function WebSocketProvider({ children }) {
           // Room changes this socket took and did not answer
           // (ROOM_CHANGE_RESEND_MS).
           if (ws.current === socket && socket.readyState === WebSocket.OPEN && inRoomRef.current) {
-            const due = performance.now() - ROOM_CHANGE_RESEND_MS;
+            const now = performance.now();
             for (const change of roomChanges.current) {
-              if (change.socket === socket && change.sentAt <= due && change.resends < ROOM_CHANGE_RESENDS && sameRoom(change.roomId, roomIdRef.current)) {
+              const wait = change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS;
+              if (change.socket === socket && change.sentAt <= now - wait && sameRoom(change.roomId, roomIdRef.current)) {
                 socket.send(JSON.stringify(change.message));
-                change.sentAt = performance.now();
+                change.sentAt = now;
                 change.resends += 1;
               }
             }
