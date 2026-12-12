@@ -709,6 +709,90 @@ describe('Room with a programme', () => {
     }
   });
 
+  // The database refuses writes, as when another writer holds it past the
+  // 5 s it waits (db.js), the disk is full or the file is read-only.
+  function refuseWrites(name) {
+    const write = db[name];
+    db[name] = () => { throw new Error('SQLITE_BUSY: database is locked'); };
+    return () => { db[name] = write; };
+  }
+  const acks = (ws) => ws._messages.filter(m => m.type === 'ACK').map(m => m.msgId);
+
+  it('leaves a stop or a save unanswered when the database does not take it, and takes it when it comes again', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    let allow = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const planned = room.programme.id;
+      allow = refuseWrites('saveRoomProgramme');
+      await room.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: 's1', payload: { id: planned } });
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-001', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 's2', payload: later });
+      assert.deepEqual(acks(phone).filter(id => id.startsWith('s')), [], 'no answer while the database refuses');
+      assert.equal(room.programme.id, planned);
+      assert.equal(room.programme.endedAt, null, 'the room does not stop a block the database still has');
+      assert.equal(db.getRoomProgramme(room.id).ended_at, null);
+      assert.ok(!room.programmeSaves.has('phone-save-db-001'), 'a save the database did not take is not known');
+      allow();
+      allow = null;
+      // The tab sends both again, in their order.
+      await room.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: 's1', payload: { id: planned } });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 's2', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.deepEqual(acks(phone).filter(id => id.startsWith('s')), ['s1', 's2']);
+      assert.equal(room.programme.id, 'phone-save-db-001', 'the later block is planned');
+      assert.equal(db.getRoomProgramme(room.id).id, 'phone-save-db-001');
+    } finally {
+      if (allow) allow();
+      room.destroy();
+    }
+  });
+
+  it('leaves a delete unanswered when the database does not take it', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    let allow = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const planned = room.programme.id;
+      allow = refuseWrites('deleteRoomProgramme');
+      await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: 'd1', payload: { id: planned } });
+      assert.deepEqual(acks(phone).filter(id => id.startsWith('d')), []);
+      assert.ok(room.programme, 'the block stays');
+      allow();
+      allow = null;
+      await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: 'd1', payload: { id: planned } });
+      assert.deepEqual(acks(phone).filter(id => id.startsWith('d')), ['d1']);
+      assert.equal(room.programme, null);
+      assert.equal(db.getRoomProgramme(room.id), undefined);
+    } finally {
+      if (allow) allow();
+      room.destroy();
+    }
+  });
+
+  it('writes the lengths fixed at the start again until the database takes them', async () => {
+    const room = makeRoom();
+    let allow = null;
+    try {
+      await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+      allow = refuseWrites('saveRoomProgramme');
+      mock.timers.tick(30 * MIN + 5 * 1000);
+      room.tick();
+      assert.deepEqual(room.programme.lengths, [240], 'the block plays');
+      assert.equal(db.getRoomProgramme(room.id).lengths_json, null);
+      allow();
+      allow = null;
+      mock.timers.tick(30 * 1000);
+      room.tick();
+      assert.deepEqual(JSON.parse(db.getRoomProgramme(room.id).lengths_json), [240], 'written again');
+    } finally {
+      if (allow) allow();
+      room.destroy();
+    }
+  });
+
   it('takes no change of its programme while it cannot read it, and reads it again', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));
