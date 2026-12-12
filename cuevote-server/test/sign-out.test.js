@@ -4,7 +4,8 @@
 // An account deletion signs the account out of every socket that carries it
 // (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT) or by
 // the admin (admin.js). account-deletion.test.js covers both on the real
-// server; this covers an admin API started without the list of open sockets.
+// server; this covers the sockets it cannot reach there: one still closing,
+// and an admin API started without the list of open sockets.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -14,7 +15,49 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
+const { signOutSockets } = require('../gdpr');
+
 const MEMBER = { id: 'member-sub', name: 'Deleted Member' };
+
+function socket(user, readyState = 1) {
+  const heard = [];
+  return {
+    readyState,
+    user: user && { ...user },
+    send(data) { heard.push(JSON.parse(data).type); },
+    heard,
+  };
+}
+
+describe('signing a deleted account out of its sockets', () => {
+  it('signs out every socket of the account, open, asking, closing or closed, and tells only the open ones', () => {
+    const open = socket(MEMBER);
+    const asking = socket(MEMBER);
+    const closing = socket(MEMBER, 2); // CLOSING: still in index.js's list until it has closed
+    const closed = socket(MEMBER, 3);
+    const other = socket({ id: 'other-sub', name: 'Someone Else' });
+    const visitor = socket({ id: 'guest:abc', name: 'Guest', isGuest: true });
+    const nobody = socket(null);
+    const clients = new Set([open, asking, closing, closed, other, visitor, nobody]);
+
+    assert.equal(signOutSockets(clients, MEMBER.id, { except: asking }), 4);
+    assert.deepEqual([open, asking, closing, closed].map((ws) => ws.user), [null, null, null, null]);
+    assert.deepEqual(open.heard, ['SESSION_INVALID']);
+    // The asking socket hears DELETE_ACCOUNT_SUCCESS from index.js instead.
+    assert.deepEqual([asking.heard, closing.heard, closed.heard], [[], [], []]);
+    assert.deepEqual([other.user.id, visitor.user.id], ['other-sub', 'guest:abc']);
+    assert.deepEqual([other.heard, visitor.heard, nobody.heard], [[], [], []]);
+  });
+
+  it('signs out the rest when telling one socket fails', () => {
+    const broken = socket(MEMBER);
+    broken.send = () => { throw new Error('socket gone'); };
+    const open = socket(MEMBER);
+    assert.equal(signOutSockets(new Set([broken, open]), MEMBER.id), 2);
+    assert.deepEqual([broken.user, open.user], [null, null]);
+    assert.deepEqual(open.heard, ['SESSION_INVALID']);
+  });
+});
 
 describe('the admin GDPR deletion, started without the open sockets', () => {
   const ADMIN_TOKEN = 'admin-token-for-the-sign-out-tests';

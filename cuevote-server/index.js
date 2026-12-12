@@ -619,9 +619,11 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
 
-                    // 1b. Sign the account out of its other sockets (other tabs
-                    // and devices, the remote DJ): they would go on voting and
-                    // suggesting under it. Shared with the admin GDPR endpoint.
+                    // 1b. Sign the account out of every socket that carries it:
+                    // its other tabs and devices and the remote DJ would go on
+                    // voting and suggesting under it. This socket is counted
+                    // too; it hears DELETE_ACCOUNT_SUCCESS below, not
+                    // SESSION_INVALID. Shared with the admin GDPR endpoint.
                     const signedOut = gdpr.signOutSockets(clients, userId, { except: ws });
                     logger.info(`[GDPR] Signed the account out of ${signedOut} socket(s).`);
 
