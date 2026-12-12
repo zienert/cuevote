@@ -44,8 +44,10 @@ const APPLE_POSITION_SLACK_S = 0.75;
 const SEEK_AFTER_CHANGE_MS = 2000;
 
 // How long a request to YouTube waits for its answer. After that it fails as
-// one that cannot reach YouTube. Node's fetch sets no limit of its own: a
-// request that hung waited about five minutes (12.12.2026).
+// one that cannot reach YouTube. Node's fetch has no limit for the whole
+// request: it waits five minutes for the headers and five for each pause in
+// the body, so a request that hangs can take five minutes or longer (found
+// 12.12.2026).
 const YOUTUBE_TIMEOUT_MS = 10 * 1000;
 
 // Helper to check ownership

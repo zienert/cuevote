@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// A request to YouTube that never gets an answer. Node's fetch sets no time
-// limit of its own: such a request waited about five minutes before it
-// failed. A suggestion waited as long, and a video the player refused could
-// not be checked anew meanwhile (12.12.2026). Each request to YouTube now
-// gives up after ten seconds and ends as one that cannot reach YouTube.
+// A request to YouTube that never gets its whole answer. Node's fetch has no
+// limit for the whole request, only five minutes for the headers and five for
+// each pause in the body, so such a request could wait five minutes or longer
+// before it failed. A suggestion waited as long, and a video the player
+// refused could not be checked anew meanwhile (found 12.12.2026). Each
+// request to YouTube now gives up after ten seconds and ends as one that
+// cannot reach YouTube.
 //
 // Here a limit runs out when the test says so (runOut), not after ten
 // seconds: AbortSignal.timeout records the limit the room asks for and
