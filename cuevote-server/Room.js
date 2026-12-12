@@ -30,6 +30,9 @@ const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
 // until then it plays without picture. After it, the entry goes as if YouTube
 // could not be asked. A queue track waits as long as the answer takes.
 const PLAYBACK_CHECK_TIMEOUT_MS = 10 * 1000;
+// How long YouTube's answer about a refused video counts before a new refusal
+// asks again (handlePlaybackError, askVideoStatus).
+const VIDEO_STATUS_TTL_MS = 5 * 60 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
@@ -2614,7 +2617,7 @@ class Room {
             const keptNewer = !!kept && kept.checkedAt > askedAt;
             const keep = answered
                 ? keptAnswered && keptNewer
-                : keptNewer || (keptAnswered && Date.now() - kept.checkedAt < CACHE_TTL_MS);
+                : keptNewer || (keptAnswered && Date.now() - kept.checkedAt < VIDEO_STATUS_TTL_MS);
             if (!keep) this.videoStatusCache.set(videoId, { reason, item, checkedAt: askedAt });
             return { reason, item };
         })();
@@ -2645,7 +2648,6 @@ class Room {
 
         const now = Date.now();
         const THROTTLE_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours — IP blocks typically last hours, not minutes
-        const CACHE_TTL_MS = 5 * 60 * 1000;            // Re-check same video after 5 min
 
         let isGenuinelyUnavailable = true;
         let reason = 'unavailable';
@@ -2668,7 +2670,7 @@ class Room {
         const cached = this.videoStatusCache.get(videoId);
         const open = this.videoStatusQuestions.get(videoId);
         const asking = open && (!failedEntry || now - open.askedAt < PLAYBACK_CHECK_TIMEOUT_MS) ? open.question : null;
-        if (!open && cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
+        if (!open && cached && (now - cached.checkedAt) < VIDEO_STATUS_TTL_MS) {
             reason = cached.reason;
             answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');

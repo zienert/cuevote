@@ -1062,7 +1062,7 @@ describe('Room with a programme', () => {
     const host = owner();
     room.addClient(host);
     try {
-      await save(room, host, plan([item('samevideo02', 0, 20), item('samevideo02', 100, 200)]));
+      await save(room, host, plan([item('samevideo02', 0, 8), item('samevideo02', 100, 200)]));
       mock.timers.tick(30 * MIN + 2 * 1000);
       room.tick();
       const held = [];
@@ -1072,7 +1072,9 @@ describe('Room with a programme', () => {
       });
       const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo02', errorCode: 150 } });
       await settle();
-      for (let second = 0; second < 25; second++) {
+      // The first entry plays to its end; the question is younger than the
+      // ten seconds an entry waits.
+      for (let second = 0; second < 9; second++) {
         mock.timers.tick(1000);
         room.tick();
       }
@@ -1603,6 +1605,36 @@ describe('Room with a programme', () => {
       asked.release();
       for (let i = 0; i < 5; i++) await settle();
       assert.equal(room.videoStatusCache.get('hungvideo03').reason, 'not_embeddable', 'the real answer replaces the failure');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('keeps a real answer from the question that hung when the entry\'s own question fails after it', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo04', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo04&part=status,contentDetails&key=test-key'));
+      youtube.hungvideo04 = { seconds: 240, embeddable: false };
+      // The entry's own question is slow too.
+      let failOwn = null;
+      const answering = globalThis.fetch;
+      globalThis.fetch = (url, options) => {
+        if (!isRefusalQuestion(url) || asked.count < 1) return answering(url, options);
+        asked.count += 1;
+        return new Promise(resolve => { failOwn = () => resolve(failure()); });
+      };
+      await refuseEntry(room, host, 'hungvideo04');
+      assert.equal(asked.count, 2, 'the entry asks for itself');
+      // The question that hung answers first, then the entry's own one fails.
+      asked.release();
+      for (let i = 0; i < 5; i++) await settle();
+      failOwn();
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.videoStatusCache.get('hungvideo04').reason, 'not_embeddable', 'the real answer stays');
     } finally {
       globalThis.fetch = working;
       room.destroy();
