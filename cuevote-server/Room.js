@@ -48,7 +48,10 @@ const PROGRAMME_SAVES_KEPT = 1000;
 // new one (index.js), and a device whose answer got lost sends its save again
 // when it comes back, maybe only then. A restart forgets them: a room then
 // knows the save of its block by the block's id. The rooms that took a save
-// last stand last; past ROOMS_WITH_SAVES_KEPT the first ones go.
+// last stand last; past ROOMS_WITH_SAVES_KEPT the first ones go. A room id
+// holds the room's name: the ids go with a deleted room, at once when its
+// owner deletes it (handleDeleteRoom), else within minutes
+// (forgetDeletedRooms).
 const takenSaves = new Map();
 const ROOMS_WITH_SAVES_KEPT = 100;
 // Player errors that say the video cannot play here: not found or private
@@ -1846,6 +1849,16 @@ class Room {
         takenSaves.delete(this.id);
         takenSaves.set(this.id, saves);
         if (takenSaves.size > ROOMS_WITH_SAVES_KEPT) takenSaves.delete(takenSaves.keys().next().value);
+    }
+
+    // Forgets the save ids of the rooms that are gone: deleted by the admin,
+    // with their owner's account, or as empty rooms by the daily cleanup.
+    // index.js asks every few minutes; `exists` says whether a room is still
+    // there.
+    static forgetDeletedRooms(exists) {
+        for (const id of [...takenSaves.keys()]) {
+            if (!exists(id)) takenSaves.delete(id);
+        }
     }
 
     // Whether a stop or a delete is meant for the room's block. It names the

@@ -240,6 +240,11 @@ describe('Room with a programme', () => {
     return new Room(id, 'WG Kanalstraße', apiKey, { owner_id: 'owner-1', is_public: isPublic, provider });
   }
 
+  function makeRoomWithId(id) {
+    db.createRoom({ id, name: 'WG Kanalstraße', description: '', owner_id: 'owner-1', color: 'x', is_public: 0, password: null, provider: 'youtube' });
+    return new Room(id, 'WG Kanalstraße', 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+  }
+
   // Lets the async check (a stubbed fetch) finish.
   const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -648,6 +653,36 @@ describe('Room with a programme', () => {
       assert.equal(woken.programme.id, 'laptop-save-unload', 'the laptop\'s plan stays');
     } finally {
       woken.destroy();
+    }
+  });
+
+  it('forgets the saves a room took once the room is gone', async () => {
+    const room = makeRoom();
+    const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-gone' });
+    await save(room, owner(), sent);
+    room.destroy();
+    // index.js asks every few minutes; the room is still there.
+    Room.forgetDeletedRooms(id => !!db.getRoom(id));
+    const woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      await woken.handleMessage(owner(), { type: 'PROGRAMME_DELETE', payload: { id: 'phone-save-gone' } });
+      await save(woken, owner(), sent);
+      assert.equal(woken.state.programme, null, 'the room still knows the save');
+    } finally {
+      woken.destroy();
+    }
+    // The admin deletes the room. Its id never comes back; a room under it
+    // here only shows that the saves are forgotten.
+    db.deleteRoom(room.id);
+    Room.forgetDeletedRooms(id => !!db.getRoom(id));
+    const again = makeRoomWithId(room.id);
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      await save(again, owner(), sent);
+      assert.equal(again.programme && again.programme.id, 'phone-save-gone', 'the save is forgotten');
+    } finally {
+      again.destroy();
     }
   });
 
