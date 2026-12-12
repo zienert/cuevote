@@ -183,10 +183,9 @@ async function withAdmin(rooms, fn) {
   }
 }
 
-// A test that waits on admin.js times out after this. Its request gives up
-// two seconds before: the test then fails on its own and closes its server,
-// which would keep the run from ending.
-const HTTP_TEST = { timeout: 10_000 };
+// Each test fails after this instead of waiting for ever: a room still
+// running, or admin.js still listening, would keep the run from ending.
+const TIME_LIMIT = { timeout: 10_000 };
 
 // Sends admin.js a live action whose body is still on its way once admin.js
 // has the request, and has looked the room up if it does so before reading
@@ -197,7 +196,9 @@ async function holdAction(server, roomId, action) {
   const req = http.request({
     host: '127.0.0.1', port: server.address().port, method: 'POST', path: `/admin/rooms/${roomId}/${action}`,
     headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' }, agent: false,
-    signal: AbortSignal.timeout(HTTP_TEST.timeout - 2_000),
+    // Gives up before the test does: the test then fails on its own and
+    // closes its server.
+    signal: AbortSignal.timeout(TIME_LIMIT.timeout - 2_000),
   });
   const response = once(req, 'response').then(async ([res]) => {
     let body = '';
@@ -340,7 +341,7 @@ describe('a room destroyed while it waits for an answer', () => {
     fs.rmSync(workDir, { recursive: true, force: true });
   });
 
-  it('keeps its sockets, for admin.js to close, and sends them nothing more', () => {
+  it('keeps its sockets, for admin.js to close, and sends them nothing more', TIME_LIMIT, () => {
     const room = makeRoom();
     const { owner, guest } = join(room);
     play(room, [track(1), track(2)]);
@@ -353,19 +354,19 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.deepEqual([owner._messages.length, guest._messages.length], marks);
   });
 
-  it('a refusal check: shows no notice and skips nothing', async () => {
+  it('a refusal check: shows no notice and skips nothing', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.refusalCheck();
     assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [] })), NOTHING);
     await done;
   });
 
-  it('a refusal check that fails: pauses nothing', async () => {
+  it('a refusal check that fails: pauses nothing', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.refusalCheck();
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
 
-  it('the Auto-DJ: queues nothing and forgets nothing', async () => {
+  it('the Auto-DJ: queues nothing and forgets nothing', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.autoDj();
     // track(1) is not in the answer: gone on YouTube.
     const answer = reply({ items: [ytVideo(track(5).videoId), ytVideo(track(6).videoId)] });
@@ -373,12 +374,12 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
-  it('missing titles looked up on a join: fills in nothing', async () => {
+  it('missing titles looked up on a join: fills in nothing', TIME_LIMIT, async () => {
     const { room, pending } = await start.missingTitles();
     assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytVideo(track(1).videoId)] })), NOTHING);
   });
 
-  it('missing titles: fills in nothing, whatever the lookup returns', async () => {
+  it('missing titles: fills in nothing, whatever the lookup returns', TIME_LIMIT, async () => {
     const room = makeRoom();
     // A lookup that returns titles even for a destroyed room.
     const found = { title: 'Found', artist: 'Artist', thumbnail: '', duration: 200 };
@@ -389,14 +390,14 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.deepEqual(await answerAfterDestroy(room, pending, undefined), NOTHING);
   });
 
-  it('missing titles of a long queue: asks for no further part', async () => {
+  it('missing titles of a long queue: asks for no further part', TIME_LIMIT, async () => {
     // 51 titles: YouTube is asked in parts of 50. The first part fails.
     const { room, pending } = await start.missingTitles(51);
     const refused = { ok: false, status: 403, json: async () => ({}), text: async () => 'quotaExceeded' };
     assert.deepEqual(await answerAfterDestroy(room, pending, refused), NOTHING);
   });
 
-  it('a suggestion by link: queues nothing and answers nobody', async () => {
+  it('a suggestion by link: queues nothing and answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('https://youtu.be/newvideo001');
     assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytVideo('newvideo001')] })), NOTHING);
     await done;
@@ -404,75 +405,75 @@ describe('a room destroyed while it waits for an answer', () => {
 
   // Each test asks about a video or name of its own: on main, what one test
   // cached would let the next one skip its question.
-  it('a suggestion by link whose lookup fails: answers nobody', async () => {
+  it('a suggestion by link whose lookup fails: answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('https://youtu.be/newvideo002');
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
 
-  it('a suggestion by name: caches nothing and asks nothing more', async () => {
+  it('a suggestion by name: caches nothing and asks nothing more', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('a song by its name');
     assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytHit('newvideo003')] })), NOTHING);
     await done;
   });
 
-  it('a suggestion by name whose search fails: answers nobody', async () => {
+  it('a suggestion by name whose search fails: answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('another song by its name');
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
 
-  it('"more from this artist": caches nothing and answers nobody', async () => {
+  it('"more from this artist": caches nothing and answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.moreFromArtist();
     assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytHit('related0001')] })), NOTHING);
     await done;
   });
 
-  it('"more from this artist" whose search fails: answers nobody', async () => {
+  it('"more from this artist" whose search fails: answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.moreFromArtist(3);
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
 
-  it('an Apple Music suggestion: queues nothing and answers nobody', async () => {
+  it('an Apple Music suggestion: queues nothing and answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('new rules', 'apple');
     assert.deepEqual(await answerAfterDestroy(room, pending, { videos: [appleVideo(1, 'New Rules')], songs: [] }), NOTHING);
     await done;
   });
 
-  it('an Apple Music suggestion Apple has nothing for: answers nobody', async () => {
+  it('an Apple Music suggestion Apple has nothing for: answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('new rules', 'apple');
     assert.deepEqual(await answerAfterDestroy(room, pending, { videos: [], songs: [] }), NOTHING);
     await done;
   });
 
-  it('an Apple Music suggestion whose search fails: answers nobody', async () => {
+  it('an Apple Music suggestion whose search fails: answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('new rules', 'apple');
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
     await done;
   });
 
-  it('an Apple Music link the lookup misses: asks for no equivalent and answers nobody', async () => {
+  it('an Apple Music link the lookup misses: asks for no equivalent and answers nobody', TIME_LIMIT, async () => {
     const link = 'https://music.apple.com/nl/music-video/new-rules/1234567890';
     const { room, pending, done } = await start.suggestion(link, 'apple', 'lookup');
     assert.deepEqual(await answerAfterDestroy(room, pending, new Map()), NOTHING);
     await done;
   });
 
-  it('a queue checked again in a new storefront: changes nothing', async () => {
+  it('a queue checked again in a new storefront: changes nothing', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.storefrontChange();
     const answer = new Map([[appleKey(2), appleVideo(2, 'Two (DE)')]]);
     assert.deepEqual(await answerAfterDestroy(room, pending, answer), NOTHING);
     await done;
   });
 
-  it('a queue checked again in a new storefront that misses a title: asks for no equivalent', async () => {
+  it('a queue checked again in a new storefront that misses a title: asks for no equivalent', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.storefrontChange();
     assert.deepEqual(await answerAfterDestroy(room, pending, new Map()), NOTHING);
     await done;
   });
 
-  it('a queue checked again in a new storefront, destroyed while Apple looks for an equivalent: changes nothing', async () => {
+  it('a queue checked again in a new storefront, destroyed while Apple looks for an equivalent: changes nothing', TIME_LIMIT, async () => {
     const { room, pending: lookup, done } = await start.storefrontChange();
     lookup.resolve(new Map());
     const pending = await question('equivalents');
@@ -481,7 +482,7 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
-  it('a queue checked again in a new storefront: changes nothing, whatever the lookup returns', async () => {
+  it('a queue checked again in a new storefront: changes nothing, whatever the lookup returns', TIME_LIMIT, async () => {
     const room = makeRoom('apple');
     const { owner } = join(room);
     play(room, [appleTrack(1, 'One'), appleTrack(2, 'Two')]);
@@ -493,19 +494,19 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
-  it('a music video played as its song: swaps nothing', async () => {
+  it('a music video played as its song: swaps nothing', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.videoAsSong();
     assert.deepEqual(await answerAfterDestroy(room, pending, appleSong(11, 'One')), NOTHING);
     await done;
   });
 
-  it('a music video without a song: skips nothing', async () => {
+  it('a music video without a song: skips nothing', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.videoAsSong();
     assert.deepEqual(await answerAfterDestroy(room, pending, null), NOTHING);
     await done;
   });
 
-  it('an admin action whose request comes in after the room went: does nothing and answers 409', HTTP_TEST, async () => {
+  it('an admin action whose request comes in after the room went: does nothing and answers 409', TIME_LIMIT, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
@@ -518,7 +519,7 @@ describe('a room destroyed while it waits for an answer', () => {
     });
   });
 
-  it('an admin action whose request comes in after the room was loaded anew: acts on the room loaded now', HTTP_TEST, async () => {
+  it('an admin action whose request comes in after the room was loaded anew: acts on the room loaded now', TIME_LIMIT, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
@@ -537,7 +538,7 @@ describe('a room destroyed while it waits for an answer', () => {
     });
   });
 
-  it('an admin action whose request comes in after a deletion that failed half-way: does nothing and answers 409', HTTP_TEST, async () => {
+  it('an admin action whose request comes in after a deletion that failed half-way: does nothing and answers 409', TIME_LIMIT, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
@@ -551,7 +552,7 @@ describe('a room destroyed while it waits for an answer', () => {
     });
   });
 
-  it('sends nobody the state of a room deleted with its owner\'s account', async () => {
+  it('sends nobody the state of a room deleted with its owner\'s account', TIME_LIMIT, async () => {
     const leaver = { id: 'owner-2', name: 'Erika Mustermann' };
     db.upsertUser({ id: leaver.id, email: 'leaver@example.test', name: leaver.name, picture: '' });
     db.createRoom({ id: 'leaver-room', name: 'L', description: '', owner_id: leaver.id, color: 'x', is_public: 0, password: null, provider: 'youtube' });
@@ -590,7 +591,7 @@ describe('a room destroyed while it waits for an answer', () => {
 
   // Controls: in a room that is still there, the same answers act as before.
   // Without them, a guard that fired for every room would go unnoticed.
-  it('control: a suggestion by link is taken and acknowledged', async () => {
+  it('control: a suggestion by link is taken and acknowledged', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('https://youtu.be/livevideo01');
     const did = await answerAndWatch(room, pending, reply({ items: [ytVideo('livevideo01')] }));
     await done;
@@ -598,14 +599,14 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.stateChanged);
   });
 
-  it('control: a suggestion by link whose lookup fails tells the guest', async () => {
+  it('control: a suggestion by link whose lookup fails tells the guest', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('https://youtu.be/livevideo02');
     const did = await answerAndWatch(room, pending, failure());
     await done;
     assert.ok(did.sent.includes('error'), did.sent.join());
   });
 
-  it('control: a suggestion by name looks up the video it found', async () => {
+  it('control: a suggestion by name looks up the video it found', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('a live song by its name');
     const did = await answerAndWatch(room, pending, reply({ items: [ytHit('livevideo03')] }));
     assert.deepEqual(did.asked, ['fetch']);
@@ -613,28 +614,28 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
-  it('control: a suggestion by name whose search fails tells the guest', async () => {
+  it('control: a suggestion by name whose search fails tells the guest', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('another live song by its name');
     const did = await answerAndWatch(room, pending, failure());
     await done;
     assert.ok(did.sent.includes('error'), did.sent.join());
   });
 
-  it('control: "more from this artist" sends the result', async () => {
+  it('control: "more from this artist" sends the result', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.moreFromArtist(11);
     const did = await answerAndWatch(room, pending, reply({ items: [ytHit('related0002')] }));
     await done;
     assert.ok(did.sent.includes('SUGGESTION_RESULT'), did.sent.join());
   });
 
-  it('control: "more from this artist" whose search fails tells the owner', async () => {
+  it('control: "more from this artist" whose search fails tells the owner', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.moreFromArtist(13);
     const did = await answerAndWatch(room, pending, failure());
     await done;
     assert.ok(did.sent.includes('error'), did.sent.join());
   });
 
-  it('control: missing titles looked up on a join are filled in', async () => {
+  it('control: missing titles looked up on a join are filled in', TIME_LIMIT, async () => {
     const room = makeRoom();
     play(room, [track(21, { title: null }), track(22)]);
     join(room);
@@ -644,7 +645,7 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.sent.includes('state_delta'), did.sent.join());
   });
 
-  it('control: a refusal check shows the notice and skips the title', async () => {
+  it('control: a refusal check shows the notice and skips the title', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.refusalCheck(31);
     const did = await answerAndWatch(room, pending, reply({ items: [] }));
     await done;
@@ -652,7 +653,7 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.equal(room.state.currentTrack.id, 't32');
   });
 
-  it('control: the Auto-DJ queues what YouTube still has', async () => {
+  it('control: the Auto-DJ queues what YouTube still has', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.autoDj(35);
     // The Auto-DJ picks at random from the history: every pick is still there.
     const answer = reply({ items: [track(1), track(35), track(36)].map((t) => ytVideo(t.videoId)) });
@@ -662,7 +663,7 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.sent.includes('state_delta'), did.sent.join());
   });
 
-  it('control: an Apple Music suggestion is taken and acknowledged', async () => {
+  it('control: an Apple Music suggestion is taken and acknowledged', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('live rules', 'apple');
     const did = await answerAndWatch(room, pending, { videos: [appleVideo(51, 'Live Rules')], songs: [] });
     await done;
@@ -670,14 +671,14 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.stateChanged);
   });
 
-  it('control: an Apple Music suggestion whose search fails tells the guest', async () => {
+  it('control: an Apple Music suggestion whose search fails tells the guest', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.suggestion('a live song on Apple Music', 'apple');
     const did = await answerAndWatch(room, pending, failure());
     await done;
     assert.ok(did.sent.includes('error'), did.sent.join());
   });
 
-  it('control: an Apple Music link the lookup misses asks for an equivalent', async () => {
+  it('control: an Apple Music link the lookup misses asks for an equivalent', TIME_LIMIT, async () => {
     const link = 'https://music.apple.com/nl/music-video/live-rules/1234567891';
     const { room, pending, done } = await start.suggestion(link, 'apple', 'lookup');
     const did = await answerAndWatch(room, pending, new Map());
@@ -686,7 +687,7 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
-  it('control: a queue checked again in a new storefront takes what Apple has there', async () => {
+  it('control: a queue checked again in a new storefront takes what Apple has there', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.storefrontChange(41);
     const did = await answerAndWatch(room, pending, new Map([[appleKey(42), appleVideo(42, 'Two (DE)')]]));
     await done;
@@ -694,7 +695,7 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.sent.includes('state_delta'), did.sent.join());
   });
 
-  it('control: a music video played as its song is swapped for the song', async () => {
+  it('control: a music video played as its song is swapped for the song', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.videoAsSong(45);
     const did = await answerAndWatch(room, pending, appleSong(45, 'One'));
     await done;
@@ -702,7 +703,7 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.sent.includes('state_delta'), did.sent.join());
   });
 
-  it('control: an admin action whose request comes in late acts on the room', HTTP_TEST, async () => {
+  it('control: an admin action whose request comes in late acts on the room', TIME_LIMIT, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
