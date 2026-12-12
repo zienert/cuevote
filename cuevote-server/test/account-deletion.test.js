@@ -286,8 +286,10 @@ describe('an account deleted while the person is connected elsewhere', () => {
         await answerHeld(scene.fetchDir, question.n, { items: [ytVideo(video)] });
         await through;
         assert.equal(room.heard.phone.some((m) => m.type === 'success'), false, 'no "Added" for the phone');
-        // Nor an error: the answer does nothing more.
-        assert.deepEqual(room.heard.phone.filter((m) => m.type === 'error'), []);
+        // Signed out by the deletion, the phone hears why the suggestion
+        // ended: the refusal for a socket without an identity, nothing else.
+        assert.equal(room.heard.phone.some((m) => m.type === 'SESSION_INVALID'), true, 'the phone is told');
+        assert.deepEqual(room.heard.phone.filter((m) => m.type === 'error').map((m) => m.code), ['NO_IDENTITY']);
         await assertNothingOfThem(scene, room);
       });
     });
@@ -309,8 +311,11 @@ describe('an account deleted while the person is connected elsewhere', () => {
         || (details = fetchLog(scene.fetchDir).find((entry) => entry.url && entry.url.includes(`id=${video}`))), { what: 'the server to go on' });
       if (details) await answerHeld(scene.fetchDir, details.n, { items: [ytVideo(video)] });
       await through;
+      // Before the server stops, which tells every socket so.
+      const refused = room.heard.phone.filter((m) => m.type === 'error').map((m) => m.code);
       await assertNothingOfThem(scene, room);
       assert.equal(details, undefined, 'nothing more is asked');
+      assert.deepEqual(refused, ['NO_IDENTITY'], 'the phone hears why the suggestion ended');
     });
   });
 

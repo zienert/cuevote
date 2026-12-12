@@ -119,6 +119,16 @@ function speaksFor(ws, userId) {
     return !guest.hasAccount(ws) || !!db.getUser(userId);
 }
 
+// The refusal for a socket without an identity (canParticipate).
+const NO_IDENTITY = { code: "NO_IDENTITY", message: "Your session is not ready yet. Please reload the page." };
+
+// A suggestion stops because its socket no longer speaks for whoever made it.
+// The socket, if still open, gets the refusal for a socket without an
+// identity, so that its form stops waiting; the refusal names no one.
+function endSuggestion(ws) {
+    if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", ...NO_IDENTITY }));
+}
+
 // Fisher-Yates shuffle for unbiased randomization
 function shuffleArray(array) {
     for (let i = array.length - 1; i > 0; i--) {
@@ -296,7 +306,7 @@ class Room {
         // owner requires accounts, the other says this socket has no identity
         // yet. Reporting the first for the second tells people to sign in to a
         // room that never asked them to.
-        if (!ws.user) return { ok: false, code: "NO_IDENTITY", message: "Your session is not ready yet. Please reload the page." };
+        if (!ws.user) return { ok: false, ...NO_IDENTITY };
         if (this.state.requireLogin && ws.user.isGuest) {
             return { ok: false, code: "LOGIN_REQUIRED", message: "This channel requires a signed-in account." };
         }
@@ -1489,7 +1499,7 @@ class Room {
                         }
                     });
                     const searchData = await searchRes.json();
-                    if (!speaksFor(ws, userId)) return;
+                    if (!speaksFor(ws, userId)) return endSuggestion(ws);
 
                     if (searchData.items && searchData.items.length > 0) {
                         // Find first non-livestream
@@ -1578,7 +1588,7 @@ class Room {
                     }
                 });
                 const data = await response.json();
-                if (!speaksFor(ws, userId)) return;
+                if (!speaksFor(ws, userId)) return endSuggestion(ws);
 
                 if (data.items && data.items.length > 0) {
                     const videoData = data.items[0];
@@ -1707,7 +1717,7 @@ class Room {
             logger.error(`[Room ${this.id}] Apple Music catalog: ${e && e.code} ${e && e.message}`);
             return fail("Apple Music did not answer. Please try again.", "APPLE_MUSIC_CATALOG_ERROR");
         }
-        if (!speaksFor(ws, userId)) return null;
+        if (!speaksFor(ws, userId)) { endSuggestion(ws); return null; }
 
         if (isBanned(found.videoId)) return fail("This video has been banned from this channel.");
         if (this.state.maxDuration > 0 && !canBypass && found.duration > this.state.maxDuration) {

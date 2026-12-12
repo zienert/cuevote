@@ -102,9 +102,14 @@ async function answerAndWatch(room, sockets, pending, answer) {
 }
 
 // What a late answer does once the socket no longer speaks for the person:
-// nothing but the ACK to the socket. `dbCalls` is a read of the account
-// where the socket still carries it (see the closed socket below).
+// nothing but what `sent` lists. `dbCalls` is a read of the account where
+// the socket still carries it (see the closed socket below).
 const nothingBut = (sent, dbCalls = []) => ({ sent, dbCalls, asked: [], stateChanged: false });
+
+// An open socket hears the refusal for a socket without an identity, so that
+// its form stops waiting, and then the ACK.
+const REFUSED = ['error', 'ACK'];
+const refusals = (did) => JSON.parse(did.text)[0].filter((m) => m.type === 'error').map((m) => m.code);
 
 const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
 const thumbnails = { high: { url: 'https://example.com/t.jpg' } };
@@ -260,27 +265,29 @@ describe('a suggestion answered after its socket stopped speaking for the member
   // Each test asks about a video or name of its own: what one test cached
   // would let the next one skip its question.
 
-  it('Apple, the account deleted during the lookup of a link: queues nothing and tells nobody', TIME_LIMIT, async () => {
+  it('Apple, the account deleted during the lookup of a link: queues nothing and names nobody', TIME_LIMIT, async () => {
     const s = scene('apple');
     const { done, pending } = await suggest(s.room, s.phone, appleLink(101), 'lookup');
     await deleteByAdmin(s);
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, new Map([[appleKey(101), appleVideo(101, 'One')]]));
     assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
-  it('Apple, the account deleted during the search: queues nothing and tells nobody', TIME_LIMIT, async () => {
+  it('Apple, the account deleted during the search: queues nothing and names nobody', TIME_LIMIT, async () => {
     const s = scene('apple');
     const { done, pending } = await suggest(s.room, s.phone, 'new rules', 'search');
     await deleteByAdmin(s);
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, { videos: [appleVideo(102, 'New Rules')], songs: [] });
     assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
-  it('Apple, the account deleted while an equivalent is looked for: queues nothing and tells nobody', TIME_LIMIT, async () => {
+  it('Apple, the account deleted while an equivalent is looked for: queues nothing and names nobody', TIME_LIMIT, async () => {
     const s = scene('apple');
     const { done, pending: lookup } = await suggest(s.room, s.phone, appleLink(103), 'lookup');
     // Not in the host's storefront under this id: Apple is asked again.
@@ -289,11 +296,12 @@ describe('a suggestion answered after its socket stopped speaking for the member
     await deleteByAdmin(s);
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, new Map([[appleKey(103), appleVideo(104, 'Three')]]));
     assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
-  it('Apple, the socket closed and the account deleted during the lookup: queues nothing and tells nobody', TIME_LIMIT, async () => {
+  it('Apple, the socket closed and the account deleted during the lookup: queues nothing and names nobody', TIME_LIMIT, async () => {
     const s = scene('apple');
     const { done, pending } = await suggest(s.room, s.phone, appleLink(105), 'lookup');
     close(s);
@@ -303,16 +311,17 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
     // The account is asked: nobody signed this socket out.
     assert.deepEqual(did, { ...nothingBut([[], []], ['getUser']), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
-  it('Apple, the socket signed out during the lookup: queues nothing, and the suggestion ends without an error', TIME_LIMIT, async () => {
+  it('Apple, the socket signed out during the lookup: queues nothing and refuses', TIME_LIMIT, async () => {
     const s = scene('apple');
     const { done, pending } = await suggest(s.room, s.phone, appleLink(106), 'lookup');
     s.phone.user = null; // LOGOUT (index.js)
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, new Map([[appleKey(106), appleVideo(106, 'Six')]]));
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
   it('Apple, the socket signed in as someone else during the search: queues nothing in either name', TIME_LIMIT, async () => {
@@ -321,8 +330,9 @@ describe('a suggestion answered after its socket stopped speaking for the member
     s.phone.user = { ...OTHER }; // LOGIN with another account (index.js)
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, { videos: [appleVideo(107, 'Levitating')], songs: [] });
     assert.equal(did.text.includes(OTHER.name), false, 'the other account\'s name');
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
   it('YouTube, the socket signed in as someone else during the lookup of a link: queues nothing in either name', TIME_LIMIT, async () => {
@@ -331,8 +341,9 @@ describe('a suggestion answered after its socket stopped speaking for the member
     s.phone.user = { ...OTHER };
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, reply({ items: [ytVideo('latevideo01')] }));
     assert.equal(did.text.includes(OTHER.name), false, 'the other account\'s name');
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
   it('YouTube, the socket signed out during the search: asks nothing more, caches nothing, queues nothing', TIME_LIMIT, async () => {
@@ -340,8 +351,9 @@ describe('a suggestion answered after its socket stopped speaking for the member
     const { done, pending } = await suggest(s.room, s.phone, 'a song looked up by its name', 'fetch');
     s.phone.user = null;
     const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, reply({ items: [ytHit('latevideo02')] }));
-    assert.deepEqual(did, { ...nothingBut([['ACK'], []]), text: did.text });
-    assert.equal(await done, null, 'the suggestion ends without an error');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+    assert.deepEqual(refusals(did), ['NO_IDENTITY']);
+    assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
   // Controls: the same late answers for someone the socket still speaks for
