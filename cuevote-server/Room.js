@@ -177,7 +177,10 @@ class Room {
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
         this.networkThrottleUntil = 0;   // Timestamp: suppress API calls and pause queue during throttle window
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
-        this.videoStatusChecksInFlight = new Set(); // videoId:trackId mid-API-check; dedupes concurrent PLAYBACK_ERRORs for one track
+        this.videoStatusChecksInFlight = new Set(); // videoId:trackId:turn mid-API-check; dedupes the PLAYBACK_ERRORs of one play of a track
+        // Counts the changes of the current track: a track a programme block
+        // interrupted comes back with its id, but in a turn of its own.
+        this.currentTrackTurn = 0;
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
@@ -709,6 +712,7 @@ class Room {
         // Another queue entry, not the same one with a new duration.
         if ('currentTrack' in newState && newState.currentTrack?.id !== this.state.currentTrack?.id) {
             this.currentTrackSince = Date.now();
+            this.currentTrackTurn += 1;
         }
         this.state = { ...this.state, ...newState };
         if (trackChanged) this.persistLobbyPreview();
@@ -2566,8 +2570,10 @@ class Room {
         // A late report for a track that is no longer current: a block may
         // play the same video right after it.
         if (trackId && trackId !== this.state.currentTrack.id) return;
-        // The track that failed.
+        // The track that failed, and its turn: a track a block interrupted
+        // comes back after it with the same id.
         const failedId = this.state.currentTrack.id;
+        const failedTurn = this.currentTrackTurn;
         // Whether it is a block entry: the block may move on while YouTube is
         // asked below.
         const failedEntry = !!this.state.currentTrack.programmeId;
@@ -2602,7 +2608,7 @@ class Room {
             // passes the entry guard again and would skip twice. The lock
             // holds per track: the next entry of a block can be the same
             // video, and its own refusal needs an answer of its own.
-            const checkKey = `${videoId}:${failedId}`;
+            const checkKey = `${videoId}:${failedId}:${failedTurn}`;
             if (this.videoStatusChecksInFlight.has(checkKey)) return;
             this.videoStatusChecksInFlight.add(checkKey);
             try {
@@ -2666,9 +2672,10 @@ class Room {
 
         // Re-validate after the awaits above: tick() or a manual skip may have
         // advanced the queue during the API check — acting on the stale error
-        // now would skip a track that never failed. The id decides, as the
-        // next entry of a block can be the same video.
-        if (!this.state.currentTrack || this.state.currentTrack.id !== failedId) return;
+        // now would skip a track that never failed. The id and the turn
+        // decide: the next entry of a block can be the same video, and a
+        // track a block interrupted plays again after it with the same id.
+        if (!this.state.currentTrack || this.state.currentTrack.id !== failedId || this.currentTrackTurn !== failedTurn) return;
 
         // A block entry YouTube lets play in general, but not where the owner
         // is or not without an age check, cannot play for the owner: it is

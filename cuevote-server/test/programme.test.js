@@ -1400,6 +1400,45 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('does not decide a track a block interrupted on a report from before the block', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+      youtube.qqqqqqqqqqq = { seconds: 200 };
+      let release = null;
+      globalThis.fetch = (url, options) => {
+        if (!String(url).includes('qqqqqqqqqqq')) return working(url, options);
+        apiCalls.push(String(url));
+        return new Promise(resolve => { release = () => resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }); });
+      };
+      // Shortly before the block the player refuses a queue track, and
+      // YouTube is slow to answer.
+      mock.timers.tick(30 * MIN - 5 * 1000);
+      const track = queueTrack(room);
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'qqqqqqqqqqq', errorCode: 150 } });
+      await settle();
+      for (let second = 0; second < 500; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      assert.equal(room.state.currentTrack.id, track.id, 'after the block the queue track plays again');
+      assert.equal(room.state.isPlaying, true);
+      // Only now does the question from before the block fail.
+      release();
+      await refused;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.currentTrack.id, track.id);
+      assert.equal(room.state.isPlaying, true, 'the room keeps playing');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
