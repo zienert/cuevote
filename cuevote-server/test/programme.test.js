@@ -1332,6 +1332,54 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('keeps a real answer that comes back after a newer question about the same video failed', async () => {
+    const working = globalThis.fetch;
+    db.upsertVideo({ id: 'lateanswer1', title: 'Cached', artist: 'C', thumbnail: null, duration: 300, category_id: '10', language: null });
+    // YouTube cannot be asked before the start: the cuts play unverified.
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('lateanswer1', 0, 20), item('lateanswer1', 100, 120), item('lateanswer1', 200, 260)]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      assert.ok(room.programmeChecks.get('lateanswer1').unverified, 'the cuts play unverified');
+      let release = null;
+      let calls = 0;
+      globalThis.fetch = (url, options) => {
+        calls += 1;
+        // The first question is slow, then YouTube says why.
+        if (calls === 1) return new Promise(resolve => { release = () => resolve(working(url, options)); });
+        // The second fails at once.
+        if (calls === 2) { apiCalls.push(String(url)); return Promise.resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }); }
+        return working(url, options);
+      };
+      youtube.lateanswer1 = { seconds: 300, embeddable: false };
+      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lateanswer1', errorCode: 150 } });
+      await settle();
+      for (let second = 0; second < 20; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lateanswer1', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[1] < 20, 'the second cut is skipped');
+      // The answer to the first question comes back, then the third cut is refused.
+      release();
+      await first;
+      for (let i = 0; i < 5; i++) await settle();
+      mock.timers.tick(2000);
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lateanswer1', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[2] < 60, 'the third cut is skipped on the real answer');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });

@@ -2642,12 +2642,17 @@ class Room {
                 this.videoStatusChecksInFlight.delete(checkKey);
             }
             // Two tracks of one video can wait for answers at once (a block
-            // may play it twice in a row). An answer does not replace one
-            // asked for later, and a failed question does not replace a fresh
-            // answer: the track goes by that answer then.
+            // may play it twice in a row). An answer gives way only to an
+            // answer asked for later. A failed question gives way to any
+            // fresh answer, also to one asked for earlier. The track goes by
+            // the answer that stays.
             const kept = this.videoStatusCache.get(videoId);
-            if (kept && (kept.checkedAt > now
-                || (reason === 'check_failed' && kept.reason !== 'check_failed' && now - kept.checkedAt < CACHE_TTL_MS))) {
+            const answered = reason !== 'check_failed';
+            const keptAnswered = !!kept && kept.reason !== 'check_failed';
+            const keepKept = !!kept && (answered
+                ? keptAnswered && kept.checkedAt > now
+                : kept.checkedAt > now || (keptAnswered && now - kept.checkedAt < CACHE_TTL_MS));
+            if (keepKept) {
                 reason = kept.reason;
                 answer = kept.item || null;
                 isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
