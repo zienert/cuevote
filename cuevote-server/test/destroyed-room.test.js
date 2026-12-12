@@ -581,4 +581,74 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.equal(JSON.stringify(late).includes(leaver.name), false, 'the deleted owner\'s name');
     assert.deepEqual(late, []);
   });
+
+  // Controls: in a room that is still there, the same answers act as before.
+  // Without them, a guard that fired for every room would go unnoticed.
+  it('control: a suggestion by link is taken and acknowledged', async () => {
+    const { room, pending, done } = await start.suggestion('https://youtu.be/livevideo01');
+    const did = await answerAndWatch(room, pending, reply({ items: [ytVideo('livevideo01')] }));
+    await done;
+    assert.ok(did.sent.includes('ACK'), did.sent.join());
+    assert.ok(did.stateChanged);
+  });
+
+  it('control: a suggestion by link whose lookup fails tells the guest', async () => {
+    const { room, pending, done } = await start.suggestion('https://youtu.be/livevideo02');
+    const did = await answerAndWatch(room, pending, failure());
+    await done;
+    assert.ok(did.sent.includes('error'), did.sent.join());
+  });
+
+  it('control: a suggestion by name looks up the video it found', async () => {
+    const { room, pending, done } = await start.suggestion('a live song by its name');
+    const did = await answerAndWatch(room, pending, reply({ items: [ytHit('livevideo03')] }));
+    assert.deepEqual(did.asked, ['fetch']);
+    (await question('fetch')).resolve(reply({ items: [ytVideo('livevideo03')] }));
+    await done;
+  });
+
+  it('control: a suggestion by name whose search fails tells the guest', async () => {
+    const { room, pending, done } = await start.suggestion('another live song by its name');
+    const did = await answerAndWatch(room, pending, failure());
+    await done;
+    assert.ok(did.sent.includes('error'), did.sent.join());
+  });
+
+  it('control: "more from this artist" sends the result', async () => {
+    const { room, pending, done } = await start.moreFromArtist(11);
+    const did = await answerAndWatch(room, pending, reply({ items: [ytHit('related0002')] }));
+    await done;
+    assert.ok(did.sent.includes('SUGGESTION_RESULT'), did.sent.join());
+  });
+
+  it('control: "more from this artist" whose search fails tells the owner', async () => {
+    const { room, pending, done } = await start.moreFromArtist(13);
+    const did = await answerAndWatch(room, pending, failure());
+    await done;
+    assert.ok(did.sent.includes('error'), did.sent.join());
+  });
+
+  it('control: missing titles looked up on a join are filled in', async () => {
+    const room = makeRoom();
+    play(room, [track(21, { title: null }), track(22)]);
+    join(room);
+    const pending = await question('fetch');
+    const did = await answerAndWatch(room, pending, reply({ items: [ytVideo(track(21).videoId)] }));
+    assert.equal(room.state.currentTrack.title, `Title ${track(21).videoId}`);
+    assert.ok(did.sent.includes('state_delta'), did.sent.join());
+  });
+
+  it('control: an admin action whose request comes in late acts on the room', async () => {
+    const room = makeRoom();
+    join(room);
+    play(room, [track(1), track(2)]);
+    const rooms = new Map([[room.id, room]]);
+    await withAdmin(rooms, async (server) => {
+      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      const did = await answerAndWatch(room, rest, undefined, response);
+      assert.equal((await response).status, 200);
+      assert.equal(room.state.currentTrack.id, 't2');
+      assert.ok(did.sent.includes('state_delta'), did.sent.join());
+    });
+  });
 });
