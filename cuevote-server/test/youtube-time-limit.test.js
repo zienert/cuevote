@@ -6,6 +6,10 @@
 // failed. A suggestion waited as long, and a video the player refused could
 // not be checked anew meanwhile (12.12.2026). Each request to YouTube now
 // gives up after ten seconds and ends as one that cannot reach YouTube.
+//
+// Here a limit runs out when the test says so (runOut), not after ten
+// seconds: AbortSignal.timeout records the limit the room asks for and
+// returns a signal the test controls.
 
 const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -19,9 +23,6 @@ const GUEST = { id: 'guest-1', name: 'Guest User' };
 
 // The limit Room.js asks for each request to YouTube.
 const LIMIT_MS = 10_000;
-// Here a limit runs out after this instead, so that no test waits ten
-// seconds. The limit the room asked for is still recorded.
-const SHORT_MS = 20;
 
 // Each test fails after this instead of waiting for ever: a room still
 // running would keep the run from ending.
@@ -32,10 +33,15 @@ let db;
 let realFetch;
 let realTimeout;
 
-// The requests the room sent to YouTube, and the limits it asked
-// AbortSignal.timeout for.
+// The requests the room sent to YouTube, and for each call of
+// AbortSignal.timeout the limit asked for and the signal's controller.
 let requests = [];
 let limits = [];
+
+// The limit of request `i` runs out, as one of AbortSignal.timeout does.
+function runOut(i) {
+  limits[i].controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+}
 
 function mockWs(user) {
   const messages = [];
@@ -53,18 +59,30 @@ async function settle() {
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-// fetch, for a YouTube that cannot be reached: it fails at once, as Node's
-// fetch does without a network.
-function unreachable(url, init = {}) {
-  requests.push({ url, signal: init.signal });
-  return Promise.reject(new TypeError('fetch failed'));
+// Whether `promise` has settled by the time the room is idle.
+async function settles(promise) {
+  let settled = false;
+  promise.then(() => { settled = true; }, () => { settled = true; });
+  await settle();
+  return settled;
 }
 
-// fetch, for a YouTube that never answers. As with Node's fetch, the request
-// fails with its signal's reason once the signal aborts.
-function silent(url, init = {}) {
-  const { signal } = init;
-  requests.push({ url, signal });
+// What `promise` settles with. It has to settle soon.
+async function within(promise, what) {
+  let timer;
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(what)), 2_000);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Fails with the signal's reason once the signal aborts, as Node's fetch
+// does for a request or a body. Without a signal it never settles.
+function untilAborted(signal) {
   return new Promise((resolve, reject) => {
     if (!signal) return;
     if (signal.aborted) reject(signal.reason);
@@ -72,24 +90,36 @@ function silent(url, init = {}) {
   });
 }
 
-// Checks that every request so far went out with a limit of ten seconds.
-function assertLimited(count) {
-  assert.equal(requests.length, count, `the room sends ${count} request(s) to YouTube`);
-  for (const request of requests) assert.ok(request.signal, 'the request has a time limit');
-  assert.deepEqual(limits, requests.map(() => LIMIT_MS), 'of ten seconds each');
+// fetch, for a YouTube that cannot be reached: it fails at once, as Node's
+// fetch does without a network.
+function unreachable(url, init = {}) {
+  requests.push({ url, signal: init.signal });
+  return Promise.reject(new TypeError('fetch failed'));
 }
 
-// What `done` settles with. It has to settle soon after the limit ran out.
-async function finished(done) {
-  let timer;
-  const late = new Promise((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('the room still waits for YouTube')), 2_000);
+// fetch, for a YouTube that never answers.
+function silent(url, init = {}) {
+  requests.push({ url, signal: init.signal });
+  return untilAborted(init.signal);
+}
+
+// fetch, for a YouTube that sends the headers but never the body.
+function stalled(url, init = {}) {
+  requests.push({ url, signal: init.signal });
+  const body = () => untilAborted(init.signal);
+  return Promise.resolve({ ok: true, status: 200, json: body, text: body });
+}
+
+// Checks that each request so far went out with a limit of its own, of ten
+// seconds.
+function assertLimited(count) {
+  assert.equal(requests.length, count, `the room sends ${count} request(s) to YouTube`);
+  requests.forEach((request, i) => {
+    assert.ok(request.signal, 'the request has a time limit');
+    assert.equal(limits[i] && limits[i].ms, LIMIT_MS, 'of ten seconds');
+    assert.equal(request.signal, limits[i].controller.signal, 'a limit of its own');
   });
-  try {
-    return await Promise.race([done, late]);
-  } finally {
-    clearTimeout(timer);
-  }
+  assert.equal(limits.length, count, 'and no other');
 }
 
 const track = (n) => ({
@@ -133,8 +163,8 @@ const replies = (messages) => messages.filter((m) => m.type === 'error' || m.typ
 
 // Each way the room asks YouTube. `start` asks in `room` and returns `done`,
 // which settles once the room is through. `check` tests what the room did
-// without an answer: the same whether YouTube cannot be reached or never
-// answers.
+// without an answer: the same whether YouTube cannot be reached, never
+// answers, or never sends the body.
 const WAYS = [
   {
     name: 'the Auto-DJ and the title lookup (checkVideoAvailability)',
@@ -213,6 +243,12 @@ const WAYS = [
   },
 ];
 
+// How YouTube fails to answer in time, and the fetch that plays it.
+const HANGS = [
+  ['gets no answer', silent],
+  ['gets the headers but never the body', stalled],
+];
+
 describe('a request to YouTube without an answer', () => {
   let workDir;
   let originalCwd;
@@ -237,8 +273,9 @@ describe('a request to YouTube without an answer', () => {
     realFetch = globalThis.fetch;
     realTimeout = AbortSignal.timeout;
     AbortSignal.timeout = (ms) => {
-      limits.push(ms);
-      return realTimeout.call(AbortSignal, SHORT_MS);
+      const controller = new AbortController();
+      limits.push({ ms, controller });
+      return controller.signal;
     };
   });
 
@@ -264,20 +301,23 @@ describe('a request to YouTube without an answer', () => {
         globalThis.fetch = unreachable;
         const room = makeRoom();
         const run = way.start(room);
-        const result = await finished(run.done);
+        const result = await within(run.done, 'the room still waits');
         way.check({ ...run, result, room });
       });
 
-      it(`gets no answer: gives up after ten seconds and ${way.outcome}`, TIME_LIMIT, async () => {
-        globalThis.fetch = silent;
-        const room = makeRoom();
-        const run = way.start(room);
-        await settle();
-        assertLimited(1);
-        const result = await finished(run.done);
-        assert.ok(requests[0].signal.aborted, 'the request was given up');
-        way.check({ ...run, result, room });
-      });
+      for (const [hang, fetch] of HANGS) {
+        it(`${hang}: waits ten seconds, then ${way.outcome}`, TIME_LIMIT, async () => {
+          globalThis.fetch = fetch;
+          const room = makeRoom();
+          const run = way.start(room);
+          await settle();
+          assertLimited(1);
+          assert.equal(await settles(run.done), false, 'the room waits until the limit runs out');
+          runOut(0);
+          const result = await within(run.done, 'the room still waits after the limit ran out');
+          way.check({ ...run, result, room });
+        });
+      }
     });
   }
 
@@ -289,12 +329,15 @@ describe('a request to YouTube without an answer', () => {
     const done = room.checkVideoAvailability(ids);
     await settle();
     assertLimited(1);
-    const result = await finished(done);
+    runOut(0);
+    await settle();
     assertLimited(2);
-    assert.deepEqual(result, new Map(ids.map((id) => [id, null])));
+    assert.equal(await settles(done), false, 'the second part waits for its own limit');
+    runOut(1);
+    assert.deepEqual(await within(done, 'the room still waits'), new Map(ids.map((id) => [id, null])));
   });
 
-  it('YouTube sends the headers but never the body: gives up all the same', TIME_LIMIT, async () => {
+  it("Node's fetch: a limit that runs out during the body ends the body as well", TIME_LIMIT, async () => {
     // A server that answers 200 and then stops in the middle of the body.
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -302,17 +345,24 @@ describe('a request to YouTube without an answer', () => {
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const local = `http://127.0.0.1:${server.address().port}/`;
-    // Node's own fetch, sent to that server in place of YouTube.
-    globalThis.fetch = (url, init = {}) => {
+    // Node's own fetch, sent to that server in place of YouTube. `headers`
+    // settles once the headers of its answer are in.
+    let headersIn;
+    const headers = new Promise((resolve) => { headersIn = resolve; });
+    globalThis.fetch = async (url, init = {}) => {
       requests.push({ url, signal: init.signal });
-      return realFetch(local, init);
+      const response = await realFetch(local, init);
+      headersIn();
+      return response;
     };
     try {
       const room = makeRoom();
       const done = room.checkVideoAvailability([track(1).videoId]);
       assertLimited(1);
-      assert.deepEqual(await finished(done), new Map([[track(1).videoId, null]]));
-      assert.ok(requests[0].signal.aborted, 'the request was given up');
+      await within(headers, 'no headers from the local server');
+      assert.equal(await settles(done), false, 'the room waits for the rest of the body');
+      runOut(0);
+      assert.deepEqual(await within(done, 'the body still holds the room'), new Map([[track(1).videoId, null]]));
     } finally {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
