@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// A room destroyed while it waits for YouTube or Apple: its owner deleted the
-// account or the room, or nobody was left and it was unloaded. destroy()
-// leaves the sockets in `clients`, as admin.js closes them through it after a
-// deletion, and JOIN_ROOM leaves only rooms that are still loaded. By the time
-// the answer comes, a socket of the old room may be in another one. A room
-// deleted with its owner's account sent its state again, with the deleted
-// owner's name, to its former members (12.12.2026). The answer now reaches no
-// socket and no table, and the room asks nothing more.
+// A room destroyed while it waits for YouTube or Apple: the admin deleted it,
+// its owner deleted the account, or nobody was left and it was unloaded.
+// destroy() leaves the sockets in `clients`, as admin.js closes them through
+// it after a deletion, and JOIN_ROOM leaves only rooms that are still loaded.
+// By the time the answer comes, a socket of the old room may be in another
+// one. A room deleted with its owner's account sent its state again, with the
+// deleted owner's name, to its former members (12.12.2026). The answer now
+// reaches no socket and no table, and the room asks nothing more.
 
 const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');

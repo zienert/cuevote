@@ -2465,12 +2465,13 @@ class Room {
     }
 
     destroy() {
-        // A room unloaded or deleted while YouTube or Apple is asked: a newer
-        // instance may hold its state by the time the answer comes, and its
-        // members have gone, some of them to another room (JOIN_ROOM leaves
-        // only rooms still loaded). The answer acts no more, and the room
-        // sends nothing more. Its sockets stay in `clients`: admin.js closes
-        // them through it after deleting the room.
+        // A room unloaded, or deleted by the admin or with its owner's
+        // account, while YouTube or Apple is asked: a newer instance may hold
+        // its state by the time the answer comes, and its members have gone,
+        // some of them to another room (JOIN_ROOM leaves only rooms still
+        // loaded). The answer acts no more, and the room sends nothing more.
+        // Its sockets stay in `clients`: admin.js closes them through it
+        // after deleting the room.
         this.destroyed = true;
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
