@@ -20,6 +20,21 @@ const WebSocket = require('ws');
 const SERVER_DIR = path.resolve(__dirname, '..', '..');
 const ORIGIN = 'http://localhost:5173';
 
+// Servers started and not stopped yet. A test file can end while some still
+// run: --test-force-exit ends it with process.exit() once its tests are
+// through, even if a test or hook did not stop its server, and Node 20 and 22
+// end a file that runs past --test-timeout with SIGTERM, before its after()
+// hooks run. The servers are killed when the file's process exits, so none
+// goes on running on its own.
+const running = new Set();
+function killRunning() {
+  for (const child of running) child.kill('SIGKILL');
+}
+// SIGTERM would end the process without an 'exit' event.
+function exitOnTerm() {
+  process.exit(128 + 15);
+}
+
 /** A new, empty working directory for one server. */
 function makeWorkDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-test-'));
@@ -76,6 +91,18 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+  running.add(child);
+  if (running.size === 1) {
+    process.on('exit', killRunning);
+    process.on('SIGTERM', exitOnTerm);
+  }
+  child.once('exit', () => {
+    running.delete(child);
+    if (running.size === 0) {
+      process.removeListener('exit', killRunning);
+      process.removeListener('SIGTERM', exitOnTerm);
+    }
+  });
   let output = '';
   child.stdout.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
   child.stderr.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
