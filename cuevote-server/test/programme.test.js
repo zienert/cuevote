@@ -1054,7 +1054,7 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('asks YouTube again for the next entry of the same video when it fails while the first answer is out', async () => {
+  it('decides the next entry of the same video on the answer still on its way about the first', async () => {
     db.upsertVideo({ id: 'samevideo02', title: 'Twice again', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
     const working = globalThis.fetch;
     globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
@@ -1080,7 +1080,7 @@ describe('Room with a programme', () => {
       // The player refuses the second entry too, while the first answer is still out.
       const next = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo02', errorCode: 150 } });
       await settle();
-      assert.equal(held.length, 2, 'the second entry asks for itself');
+      assert.equal(held.length, 1, 'the second entry waits for the same answer');
       for (const release of held) release();
       await first;
       await next;
@@ -1234,51 +1234,6 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('keeps the newer answer when an older question about the same video comes back later', async () => {
-    youtube.threecuts01 = { seconds: 300 };
-    const working = globalThis.fetch;
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('threecuts01', 0, 20), item('threecuts01', 100, 120), item('threecuts01', 200, 260)]));
-      mock.timers.tick(30 * MIN + 2 * 1000);
-      room.tick();
-      let release = null;
-      let calls = 0;
-      globalThis.fetch = (url) => {
-        calls += 1;
-        if (calls > 1) return working(url);
-        apiCalls.push(String(url));
-        return new Promise(resolve => { release = () => resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }); });
-      };
-      // The player refuses the first cut; YouTube is slow to answer.
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'threecuts01', errorCode: 150 } });
-      await settle();
-      for (let second = 0; second < 25; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      // The second cut is refused too, and YouTube says why.
-      youtube.threecuts01 = { seconds: 300, embeddable: false };
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'threecuts01', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[1] < 20, 'the second cut is skipped');
-      // The first question fails late, then the third cut is refused.
-      release();
-      await first;
-      for (let i = 0; i < 5; i++) await settle();
-      mock.timers.tick(2000);
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'threecuts01', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[2] < 60, 'the third cut is skipped on the newer answer');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
   it('drops a late error report for an entry that is no longer current, also of the same video', async () => {
     youtube.latereport1 = { seconds: 300 };
     const room = makeRoom();
@@ -1308,94 +1263,6 @@ describe('Room with a programme', () => {
       for (let i = 0; i < 5; i++) await settle();
       assert.equal(apiCalls.length, asked + 1);
     } finally {
-      room.destroy();
-    }
-  });
-
-  it('gives YouTube a time limit to answer about a track the player refused', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    let signal = null;
-    try {
-      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
-      mock.timers.tick(30 * MIN + 3 * 1000);
-      room.tick();
-      globalThis.fetch = async (url, options) => { signal = options && options.signal; return working(url, options); };
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'aaaaaaaaaaa', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(signal instanceof AbortSignal);
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('keeps a real answer that comes back after a newer question about the same video failed', async () => {
-    const working = globalThis.fetch;
-    db.upsertVideo({ id: 'lateanswer1', title: 'Cached', artist: 'C', thumbnail: null, duration: 300, category_id: '10', language: null });
-    // YouTube cannot be asked before the start: the cuts play unverified.
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('lateanswer1', 0, 20), item('lateanswer1', 100, 120), item('lateanswer1', 200, 260)]));
-      mock.timers.tick(30 * MIN + 2 * 1000);
-      room.tick();
-      assert.ok(room.programmeChecks.get('lateanswer1').unverified, 'the cuts play unverified');
-      let release = null;
-      let calls = 0;
-      globalThis.fetch = (url, options) => {
-        calls += 1;
-        // The first question is slow, then YouTube says why.
-        if (calls === 1) return new Promise(resolve => { release = () => resolve(working(url, options)); });
-        // The second fails at once.
-        if (calls === 2) { apiCalls.push(String(url)); return Promise.resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }); }
-        return working(url, options);
-      };
-      youtube.lateanswer1 = { seconds: 300, embeddable: false };
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lateanswer1', errorCode: 150 } });
-      await settle();
-      for (let second = 0; second < 20; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lateanswer1', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[1] < 20, 'the second cut is skipped');
-      // The answer to the first question comes back, then the third cut is refused.
-      release();
-      await first;
-      for (let i = 0; i < 5; i++) await settle();
-      mock.timers.tick(2000);
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lateanswer1', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[2] < 60, 'the third cut is skipped on the real answer');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets YouTube take its time to answer about a queue track the player refused', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    let asked = null;
-    try {
-      youtube.qqqqqqqqqqq = { seconds: 200 };
-      queueTrack(room);
-      globalThis.fetch = async (url, options) => { asked = { signal: options && options.signal }; return working(url, options); };
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'qqqqqqqqqqq', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(asked, 'YouTube is asked');
-      assert.equal(asked.signal, undefined, 'without a time limit');
-    } finally {
-      globalThis.fetch = working;
       room.destroy();
     }
   });
@@ -1432,6 +1299,151 @@ describe('Room with a programme', () => {
       for (let i = 0; i < 5; i++) await settle();
       assert.equal(room.state.currentTrack.id, track.id);
       assert.equal(room.state.isPlaying, true, 'the room keeps playing');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('asks YouTube once about a video whose cuts the player refuses, and each refused cut goes by that answer', async () => {
+    const working = globalThis.fetch;
+    db.upsertVideo({ id: 'onequest001', title: 'Cached', artist: 'C', thumbnail: null, duration: 300, category_id: '10', language: null });
+    // YouTube cannot be asked before the start: the cuts play unverified.
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('onequest001', 0, 8), item('onequest001', 100, 120), item('onequest001', 200, 260)]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      assert.ok(room.programmeChecks.get('onequest001').unverified, 'the cuts play unverified');
+      const held = [];
+      globalThis.fetch = (url, options) => new Promise(resolve => {
+        held.push(() => resolve(working(url, options)));
+      });
+      youtube.onequest001 = { seconds: 300, embeddable: false };
+      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'onequest001', errorCode: 150 } });
+      await settle();
+      for (let second = 0; second < 9; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      assert.equal(room.programme.lengths[1], 20, 'the second cut plays');
+      const next = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'onequest001', errorCode: 150 } });
+      await settle();
+      assert.equal(held.length, 1, 'the second cut waits for the answer on its way');
+      held[0]();
+      await first;
+      await next;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[1] < 20, 'the second cut is skipped');
+      mock.timers.tick(2000);
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'onequest001', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(room.programme.lengths[2] < 60, 'the third cut is skipped on the same answer');
+      assert.equal(held.length, 1, 'YouTube is asked once');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('decides a queue track on the answer still on its way about an earlier track of the same video', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      youtube.twicequeue1 = { seconds: 200, embeddable: false };
+      queueTrack(room, 'queued-a', 'twicequeue1');
+      let release = null;
+      let calls = 0;
+      globalThis.fetch = (url, options) => {
+        calls += 1;
+        // The first question is slow; a second one would fail at once.
+        if (calls === 1) return new Promise(resolve => { release = () => resolve(working(url, options)); });
+        return Promise.resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
+      };
+      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicequeue1', errorCode: 150 } });
+      await settle();
+      // The host moves on to the same song, queued once more, and the player refuses it too.
+      const again = queueTrack(room, 'queued-b', 'twicequeue1');
+      const second = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicequeue1', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(calls, 1, 'it waits for the answer on its way');
+      release();
+      await first;
+      await second;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.notEqual(room.state.currentTrack?.id, again.id, 'the second track is skipped');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('lets a block entry wait at most ten seconds for YouTube\'s answer', async () => {
+    const working = globalThis.fetch;
+    for (const video of ['waitlimit01', 'waitlimit02']) {
+      db.upsertVideo({ id: video, title: 'Cached', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    }
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('waitlimit01'), item('waitlimit02')]));
+      mock.timers.tick(30 * MIN + 2 * 1000);
+      room.tick();
+      // YouTube does not answer.
+      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise(() => {}); };
+      const at = Date.now();
+      mock.timers.reset();
+      mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'waitlimit01', errorCode: 150 } });
+      await settle();
+      mock.timers.tick(9 * 1000);
+      await settle();
+      assert.equal(room.state.currentTrack.videoId, 'waitlimit01', 'the entry waits for the answer');
+      mock.timers.tick(1000);
+      await refused;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.currentTrack.videoId, 'waitlimit02', 'after ten seconds it is skipped as if YouTube could not be asked');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('lets a queue track wait for YouTube\'s answer as long as it takes, as before', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      const track = queueTrack(room);
+      let release = null;
+      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise(resolve => { release = () => resolve({ ok: true, json: async () => ({ items: [] }) }); }); };
+      const at = Date.now();
+      mock.timers.reset();
+      mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
+      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'qqqqqqqqqqq', errorCode: 150 } });
+      await settle();
+      mock.timers.tick(60 * 1000);
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.state.currentTrack.id, track.id, 'the track waits for the answer');
+      assert.ok(!host._messages.some(m => m.type === 'VIDEO_STATUS' || m.type === 'NETWORK_THROTTLE'));
+      // YouTube no longer knows the video: the track is skipped.
+      release();
+      await refused;
+      for (let i = 0; i < 5; i++) await settle();
+      assert.notEqual(room.state.currentTrack?.id, track.id, 'the track is skipped');
+      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.status === 'unavailable'));
       assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
     } finally {
       globalThis.fetch = working;

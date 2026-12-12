@@ -26,9 +26,9 @@ const PROGRAMME_CHECK_CALLS = 20;
 const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
 // How long the check waits for YouTube before it counts as no answer.
 const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
-// The same for the question about a block entry a player refused: until it
-// is answered, the entry gets no decision and plays without picture. A queue
-// track waits for the answer as long as it takes.
+// How long a block entry the player refused waits for YouTube's answer:
+// until then it plays without picture. After it, the entry goes as if YouTube
+// could not be asked. A queue track waits as long as the answer takes.
 const PLAYBACK_CHECK_TIMEOUT_MS = 10 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
@@ -176,7 +176,8 @@ class Room {
         this.ipBlockedVideos = new Map(); // videoId -> { failCount, lastFailedAt } for IP-blocked cooldown
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
         this.networkThrottleUntil = 0;   // Timestamp: suppress API calls and pause queue during throttle window
-        this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
+        this.videoStatusCache = new Map(); // videoId -> { reason, item, checkedAt } to avoid redundant API calls
+        this.videoStatusQuestions = new Map(); // videoId -> the question to YouTube on its way, shared by every refused track of the video
         this.videoStatusChecksInFlight = new Set(); // videoId:trackId:turn mid-API-check; dedupes the PLAYBACK_ERRORs of one play of a track
         // Counts the changes of the current track: a track a programme block
         // interrupted comes back with its id, but in a turn of its own.
@@ -2561,6 +2562,54 @@ class Room {
         }
     }
 
+    // Asks YouTube about a video a player refused, and keeps the answer for a
+    // while (handlePlaybackError). One question per video at a time: every
+    // refused track of the video waits for it. It never fails: no answer is
+    // 'check_failed'.
+    askVideoStatus(videoId) {
+        const askedAt = Date.now();
+        const question = (async () => {
+            let reason = 'unavailable';
+            let item = null;
+            try {
+                const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
+                const response = await fetch(apiUrl);
+                const data = await response.json();
+
+                if (!response.ok || data.error) {
+                    logger.error("[PlaybackError] YouTube API returned error:", data.error?.message || `HTTP ${response.status}`);
+                    reason = 'check_failed';
+                } else if (data.items && data.items.length > 0) {
+                    item = data.items[0];
+                    const status = item.status;
+                    if (status) {
+                        if (status.privacyStatus === 'private') {
+                            reason = 'private';
+                        } else if (status.uploadStatus === 'rejected') {
+                            reason = 'rejected';
+                        } else if (status.embeddable === false) {
+                            reason = 'not_embeddable';
+                        } else {
+                            // Playable from the server's IP: the owner's network is blocked.
+                            reason = 'ip_blocked';
+                        }
+                    }
+                }
+                // No items: video deleted or private (not returned by API).
+            } catch (e) {
+                logger.error("[PlaybackError] API check failed:", e);
+                reason = 'check_failed';
+            }
+            this.videoStatusCache.set(videoId, { reason, item, checkedAt: askedAt });
+            return { reason, item };
+        })();
+        this.videoStatusQuestions.set(videoId, question);
+        question.then(() => {
+            if (this.videoStatusQuestions.get(videoId) === question) this.videoStatusQuestions.delete(videoId);
+        });
+        return question;
+    }
+
     async handlePlaybackError(ws, { videoId, errorCode, trackId }) {
         if (this.metadata.provider === 'apple') {
             this.handleApplePlaybackError({ videoId, errorCode, trackId });
@@ -2595,75 +2644,43 @@ class Room {
             return;
         }
 
-        // Check per-video cache to avoid burning quota for the same video
+        // Check per-video cache to avoid burning quota for the same video.
+        // While YouTube is asked about the video, the answer on its way
+        // counts instead.
         const cached = this.videoStatusCache.get(videoId);
-        if (cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
+        const asking = this.videoStatusQuestions.get(videoId);
+        if (!asking && cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
             reason = cached.reason;
             answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
         } else if (this.apiKey) {
-            // The cache above is only written after the fetch resolves, so a
-            // second PLAYBACK_ERROR for the same track arriving mid-check
-            // passes the entry guard again and would skip twice. The lock
-            // holds per track: the next entry of a block can be the same
-            // video, and its own refusal needs an answer of its own.
+            // A second report of this play of the track while it waits for
+            // the answer adds nothing.
             const checkKey = `${videoId}:${failedId}:${failedTurn}`;
             if (this.videoStatusChecksInFlight.has(checkKey)) return;
             this.videoStatusChecksInFlight.add(checkKey);
+            let limit = null;
             try {
-                const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl, failedEntry ? { signal: AbortSignal.timeout(PLAYBACK_CHECK_TIMEOUT_MS) } : undefined);
-                const data = await response.json();
-
-                if (!response.ok || data.error) {
-                    logger.error("[PlaybackError] YouTube API returned error:", data.error?.message || `HTTP ${response.status}`);
-                    isGenuinelyUnavailable = false;
-                    reason = 'check_failed';
-                } else if (data.items && data.items.length > 0) {
-                    answer = data.items[0];
-                    const status = answer.status;
-                    if (status) {
-                        if (status.privacyStatus === 'private') {
-                            reason = 'private';
-                        } else if (status.uploadStatus === 'rejected') {
-                            reason = 'rejected';
-                        } else if (status.embeddable === false) {
-                            reason = 'not_embeddable';
-                        } else {
-                            isGenuinelyUnavailable = false;
-                            reason = 'ip_blocked';
-                        }
-                    }
-                    // If items exists but status is fine, video is playable from server's IP → IP block
-                } else {
-                    // No items: video deleted or private (not returned by API)
-                    reason = 'unavailable';
-                }
-            } catch (e) {
-                logger.error("[PlaybackError] API check failed:", e);
-                isGenuinelyUnavailable = false;
-                reason = 'check_failed';
-            } finally {
-                this.videoStatusChecksInFlight.delete(checkKey);
-            }
-            // Two tracks of one video can wait for answers at once (a block
-            // may play it twice in a row). An answer gives way only to an
-            // answer asked for later. A failed question gives way to any
-            // fresh answer, also to one asked for earlier. The track goes by
-            // the answer that stays.
-            const kept = this.videoStatusCache.get(videoId);
-            const answered = reason !== 'check_failed';
-            const keptAnswered = !!kept && kept.reason !== 'check_failed';
-            const keepKept = !!kept && (answered
-                ? keptAnswered && kept.checkedAt > now
-                : kept.checkedAt > now || (keptAnswered && now - kept.checkedAt < CACHE_TTL_MS));
-            if (keepKept) {
-                reason = kept.reason;
-                answer = kept.item || null;
+                // One question per video at a time, as the answer is about the
+                // video: another track of it the player refuses meanwhile (a
+                // block may play it twice in a row) goes by the same answer.
+                const question = asking || this.askVideoStatus(videoId);
+                // A block entry plays without picture until it has its answer:
+                // it waits PLAYBACK_CHECK_TIMEOUT_MS at most, then goes as if
+                // YouTube could not be asked. A queue track waits as long as
+                // the answer takes.
+                const result = failedEntry
+                    ? await Promise.race([question, new Promise(resolve => {
+                        limit = setTimeout(() => resolve({ reason: 'check_failed', item: null }), PLAYBACK_CHECK_TIMEOUT_MS);
+                    })])
+                    : await question;
+                reason = result.reason;
+                answer = result.item;
                 isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
-            } else {
-                this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
+            } finally {
+                clearTimeout(limit);
+                this.videoStatusChecksInFlight.delete(checkKey);
             }
         } else {
             isGenuinelyUnavailable = false;
