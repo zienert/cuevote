@@ -878,6 +878,86 @@ describe('Room with a programme', () => {
     }
   });
 
+  // Counts the tries of a database write and lets them through.
+  function countWrites(name) {
+    const write = db[name];
+    const restore = () => { db[name] = write; };
+    restore.tries = 0;
+    db[name] = (...args) => { restore.tries += 1; return write(...args); };
+    return restore;
+  }
+
+  it('writes nothing for a room deleted with its owner\'s account before the database took its programme', async () => {
+    const { purgeUserFromMemory } = require('../gdpr');
+    db.upsertUser({ id: 'owner-2', email: 'owner2@example.com', name: 'Owner Two', picture: '' });
+    const id = 'programme-room-account';
+    db.createRoom({ id, name: 'WG Kanalstraße', description: '', owner_id: 'owner-2', color: 'x', is_public: 0, password: null, provider: 'youtube' });
+    const room = new Room(id, 'WG Kanalstraße', 'test-key', { owner_id: 'owner-2', is_public: 0, provider: 'youtube' });
+    const phone = mockWs({ id: 'owner-2', name: 'Owner Two' });
+    let allow = null;
+    let saves = null;
+    let deletes = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      allow = refuseWrites('saveRoomProgramme');
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-005', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'a1', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(allow.tries, 1);
+      // The database takes writes again, and the owner deletes their account
+      // before the room's next try: the rows go first (index.js, admin.js).
+      allow();
+      allow = null;
+      db.deleteUser('owner-2');
+      saves = countWrites('saveRoomProgramme');
+      deletes = countWrites('deleteRoomProgramme');
+      const rooms = new Map([[id, room]]);
+      purgeUserFromMemory(rooms, 'owner-2');
+      assert.equal(rooms.size, 0, 'the room is gone');
+      assert.equal(saves.tries + deletes.tries, 0, 'no write for the deleted room');
+    } finally {
+      if (allow) allow();
+      if (saves) saves();
+      if (deletes) deletes();
+      if (!room.destroyed) room.destroy();
+    }
+  });
+
+  it('writes nothing for a room its owner deleted before the database took its programme', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    let allow = null;
+    let saves = null;
+    let deletes = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      allow = refuseWrites('saveRoomProgramme');
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-006', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'b1', payload: later });
+      await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: 'b2', payload: { id: 'phone-save-db-006' } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.programme, null);
+      // The database takes writes again, and the owner deletes the room
+      // before its next try. The room stays loaded until the cleanup
+      // unloads it (index.js).
+      allow();
+      allow = null;
+      await room.handleMessage(phone, { type: 'DELETE_ROOM' });
+      assert.equal(room.deleted, true);
+      saves = countWrites('saveRoomProgramme');
+      deletes = countWrites('deleteRoomProgramme');
+      mock.timers.tick(30 * 1000);
+      room.tick();
+      room.destroy();
+      assert.equal(saves.tries + deletes.tries, 0, 'no write for the deleted room');
+    } finally {
+      if (allow) allow();
+      if (saves) saves();
+      if (deletes) deletes();
+      if (!room.destroyed) room.destroy();
+    }
+  });
+
   it('writes the lengths fixed at the start again until the database takes them', async () => {
     const room = makeRoom();
     let allow = null;

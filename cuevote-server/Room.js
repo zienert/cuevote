@@ -1523,8 +1523,11 @@ class Room {
     // the database refuses, it writes again in tick() every
     // PROGRAMME_DB_RETRY_MS (retry), not on every change, and leaves the
     // owner's changes unanswered (handleMessage): the tab keeps them and
-    // sends them again, also to the room woken after an unload.
+    // sends them again, also to the room woken after an unload. A deleted
+    // room writes nothing: its rows went with it, a save would only fail,
+    // and a delete would bring its save ids back (takenSaves).
     persistProgramme({ retry = false } = {}) {
+        if (this.deleted) return;
         if (this.programmeUnsaved && !retry) return;
         try {
             if (this.programme) db.saveRoomProgramme(programmes.programmeToRow(this.id, this.programme));
