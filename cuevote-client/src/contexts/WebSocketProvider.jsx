@@ -46,11 +46,11 @@ const SUPERSEDES = {
 };
 // A room change that a socket in the room took and did not answer within
 // this long was dropped on the way (the server's limit on messages, an error
-// while it handled the change, a room that could not read or write its
-// programme): it goes out on that socket again, ROOM_CHANGE_RESENDS times
+// while it handled the change), or the room could not read or write its
+// programme yet: it goes out on that socket again, ROOM_CHANGE_RESENDS times
 // this often and then once a minute until the server answers, and on the
 // next socket as above. The room's other changes without an answer go out
-// with it, in the order they were made.
+// with it, in the order they were made, and before a new one.
 const ROOM_CHANGE_RESEND_MS = 20 * 1000;
 const ROOM_CHANGE_RESENDS = 3;
 const ROOM_CHANGE_RESEND_LATER_MS = 60 * 1000;
@@ -174,9 +174,21 @@ export function WebSocketProvider({ children }) {
           roomChanges.current = [...waiting, change];
         }
         if (inRoom) {
-          ws.current.send(JSON.stringify(message));
-          change.socket = ws.current;
-          change.sentAt = performance.now();
+          // The room's changes before it that went out on this socket
+          // without an answer go out again first, in their order: the room
+          // may not have taken them yet, and this one must not come first.
+          const socket = ws.current;
+          const at = performance.now();
+          for (const earlier of roomChanges.current) {
+            if (earlier === change) break;
+            if (earlier.socket === socket && sameRoom(earlier.roomId, roomIdRef.current)) {
+              socket.send(JSON.stringify(earlier.message));
+              earlier.sentAt = at;
+            }
+          }
+          socket.send(JSON.stringify(message));
+          change.socket = socket;
+          change.sentAt = at;
         }
       }
     } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
@@ -447,10 +459,10 @@ export function WebSocketProvider({ children }) {
           // (ROOM_CHANGE_RESEND_MS), also while the page is hidden: a change
           // the server dropped would else wait until the host comes back,
           // maybe hours later.
-          // Once one is due, all of them go out again, in their order: a
-          // room that cannot read or write its programme answers none, and a
-          // save sent again on its own before a stop made earlier would meet
-          // the block that stop ends.
+          // Once one is due, all of them go out again, in their order: one
+          // sent again on its own could reach the room before a change made
+          // earlier that the room has not taken yet, as when it could not
+          // read its programme.
           if (ws.current === socket && inRoomRef.current) {
             const at = performance.now();
             const unanswered = roomChanges.current.filter(change => change.socket === socket && sameRoom(change.roomId, roomIdRef.current));
