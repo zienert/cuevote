@@ -177,7 +177,7 @@ class Room {
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
         this.networkThrottleUntil = 0;   // Timestamp: suppress API calls and pause queue during throttle window
         this.videoStatusCache = new Map(); // videoId -> { reason, item, checkedAt } to avoid redundant API calls
-        this.videoStatusQuestions = new Map(); // videoId -> the question to YouTube on its way, shared by every refused track of the video
+        this.videoStatusQuestions = new Map(); // videoId -> { question, askedAt }: the question to YouTube on its way, shared by the refused tracks of the video
         this.videoStatusChecksInFlight = new Set(); // videoId:trackId:turn mid-API-check; dedupes the PLAYBACK_ERRORs of one play of a track
         // Counts the changes of the current track: a track a programme block
         // interrupted comes back with its id, but in a turn of its own.
@@ -2567,8 +2567,9 @@ class Room {
 
     // Asks YouTube about a video a player refused, and keeps the answer for a
     // while (handlePlaybackError). One question per video at a time: every
-    // refused track of the video waits for it. It never fails: no answer is
-    // 'check_failed'.
+    // refused track of the video waits for it, except a block entry that finds
+    // it asked too long ago, as it most likely hangs. It never fails: no
+    // answer is 'check_failed'.
     askVideoStatus(videoId) {
         const askedAt = Date.now();
         const question = (async () => {
@@ -2603,12 +2604,24 @@ class Room {
                 logger.error("[PlaybackError] API check failed:", e);
                 reason = 'check_failed';
             }
-            this.videoStatusCache.set(videoId, { reason, item, checkedAt: askedAt });
+            // Questions overlap only when a block entry asked past one that
+            // hangs. The older one, back later, leaves a newer answer in place;
+            // its failure also leaves a real answer in place while that is
+            // fresh.
+            const kept = this.videoStatusCache.get(videoId);
+            const answered = reason !== 'check_failed';
+            const keptAnswered = !!kept && kept.reason !== 'check_failed';
+            const keptNewer = !!kept && kept.checkedAt > askedAt;
+            const keep = answered
+                ? keptAnswered && keptNewer
+                : keptNewer || (keptAnswered && Date.now() - kept.checkedAt < CACHE_TTL_MS);
+            if (!keep) this.videoStatusCache.set(videoId, { reason, item, checkedAt: askedAt });
             return { reason, item };
         })();
-        this.videoStatusQuestions.set(videoId, question);
+        const open = { question, askedAt };
+        this.videoStatusQuestions.set(videoId, open);
         question.then(() => {
-            if (this.videoStatusQuestions.get(videoId) === question) this.videoStatusQuestions.delete(videoId);
+            if (this.videoStatusQuestions.get(videoId) === open) this.videoStatusQuestions.delete(videoId);
         });
         return question;
     }
@@ -2649,10 +2662,13 @@ class Room {
 
         // Check per-video cache to avoid burning quota for the same video.
         // While YouTube is asked about the video, the answer on its way
-        // counts instead.
+        // counts instead. A block entry has PLAYBACK_CHECK_TIMEOUT_MS for its
+        // answer: a question asked longer ago than that most likely hangs, so
+        // the entry asks anew.
         const cached = this.videoStatusCache.get(videoId);
-        const asking = this.videoStatusQuestions.get(videoId);
-        if (!asking && cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
+        const open = this.videoStatusQuestions.get(videoId);
+        const asking = open && (!failedEntry || now - open.askedAt < PLAYBACK_CHECK_TIMEOUT_MS) ? open.question : null;
+        if (!open && cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
             reason = cached.reason;
             answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');

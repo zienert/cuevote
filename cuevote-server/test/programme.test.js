@@ -1505,6 +1505,110 @@ describe('Room with a programme', () => {
     }
   });
 
+  // The question about a refused track, as handlePlaybackError asks it.
+  const isRefusalQuestion = (url) => String(url).includes('&part=status,contentDetails&');
+
+  // A queue track of the video is refused shortly before the block, and
+  // YouTube answers that question only when `release` is called (never, if
+  // it is not). The block's first entry, checked by YouTube, plays then.
+  async function blockAfterHungQuestion(room, host, working, videoId, firstAnswer) {
+    youtube[videoId] = { seconds: 240 };
+    await save(room, host, plan([item(videoId), item('bbbbbbbbbbb')]));
+    assert.ok(!room.programmeChecks.get(videoId).unverified, 'YouTube checked the entry');
+    const asked = { count: 0, release: null };
+    globalThis.fetch = (url, options) => {
+      if (!isRefusalQuestion(url)) return working(url, options);
+      apiCalls.push(String(url));
+      asked.count += 1;
+      if (asked.count > 1) return working(url, options);
+      return new Promise(resolve => { asked.release = () => resolve(firstAnswer()); });
+    };
+    mock.timers.tick(30 * MIN - 20 * 1000);
+    queueTrack(room, 'queued-hung', videoId);
+    room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150 } });
+    await settle();
+    for (let second = 0; second < 21; second++) {
+      mock.timers.tick(1000);
+      room.tick();
+    }
+    assert.ok(room.state.currentTrack.programmeId, 'the block plays its first entry');
+    return asked;
+  }
+
+  // The player refuses the playing entry; the ten seconds run on mocked timers.
+  async function refuseEntry(room, host, videoId) {
+    const at = Date.now();
+    mock.timers.reset();
+    mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
+    const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150 } });
+    await settle();
+    mock.timers.tick(10 * 1000);
+    await refused;
+    for (let i = 0; i < 5; i++) await settle();
+  }
+
+  const failure = () => ({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
+
+  it('gives a block entry a question of its own when the one about its video hangs', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo01', failure);
+      youtube.hungvideo01 = { seconds: 240, embeddable: false };
+      await refuseEntry(room, host, 'hungvideo01');
+      assert.equal(asked.count, 2, 'the entry asks for itself');
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the refused entry is skipped');
+      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('keeps the entry\'s answer when the question that hung fails later', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo02', failure);
+      youtube.hungvideo02 = { seconds: 240, embeddable: false };
+      await refuseEntry(room, host, 'hungvideo02');
+      assert.equal(asked.count, 2, 'the entry asks for itself');
+      asked.release();
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.videoStatusCache.get('hungvideo02').reason, 'not_embeddable', 'the newer answer stays');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('takes a real answer from the question that hung over a failed one of the entry', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo03', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo03&part=status,contentDetails&key=test-key'));
+      youtube.hungvideo03 = { seconds: 240, embeddable: false };
+      // YouTube fails the entry's own question.
+      const answering = globalThis.fetch;
+      globalThis.fetch = (url, options) => (isRefusalQuestion(url) && asked.count >= 1 ? (asked.count += 1, Promise.resolve(failure())) : answering(url, options));
+      await refuseEntry(room, host, 'hungvideo03');
+      assert.equal(asked.count, 2, 'the entry asks for itself');
+      assert.equal(room.videoStatusCache.get('hungvideo03').reason, 'check_failed');
+      asked.release();
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(room.videoStatusCache.get('hungvideo03').reason, 'not_embeddable', 'the real answer replaces the failure');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });
