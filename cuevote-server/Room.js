@@ -109,6 +109,34 @@ function viewerIdOf(ws) {
     return (ws && ws.user && ws.user.id) || '';
 }
 
+// Who makes a suggestion: the socket's user and, for an account, when the
+// account was made. Taken before YouTube or Apple is asked (speaksFor).
+function suggester(ws) {
+    const account = guest.hasAccount(ws) ? db.getUser(ws.user.id) : null;
+    return { id: ws.user.id, since: account ? account.created_at : null };
+}
+
+// Whether `ws` still speaks for `who`, who suggested before YouTube or Apple
+// was asked. Not once the socket has signed out or in as someone else, and
+// not once the account is deleted: gdpr.js signs a deleted account out of its
+// open sockets, but a socket that closed meanwhile keeps its user. So the
+// account must still be there, and be the same one, not one made anew under
+// the same Google id since.
+function speaksFor(ws, who) {
+    if (!ws.user || ws.user.id !== who.id) return false;
+    if (!guest.hasAccount(ws)) return true;
+    const account = db.getUser(who.id);
+    return !!account && account.created_at === who.since;
+}
+
+// A suggestion stops because its socket no longer speaks for whoever made it.
+// The socket, if still open, hears why, so that its form stops waiting; the
+// answer names no one.
+function endSuggestion(ws) {
+    if (ws.readyState !== 1) return; // 1: OPEN
+    ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
+}
+
 // Fisher-Yates shuffle for unbiased randomization
 function shuffleArray(array) {
     for (let i = array.length - 1; i > 0; i--) {
@@ -1384,6 +1412,11 @@ class Room {
             ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
             return;
         }
+        // Who suggests, and for an account since when it exists. After each
+        // answer from YouTube or Apple, the suggestion goes on only while the
+        // socket still speaks for them.
+        const who = suggester(ws);
+        const userId = who.id; // Trust server-side user object
 
         const isUserOwner = isOwner(this, ws);
         const canBypass = isUserOwner && this.state.ownerBypass;
@@ -1446,13 +1479,12 @@ class Room {
 
         // Apple Music rooms resolve suggestions in Apple's catalog, never on YouTube.
         if (this.metadata.provider === 'apple') {
-            const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass);
+            const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass, who);
             if (appleTrack) this.queueSuggestion(ws, appleTrack, { canBypass, isUserOwner, trackToReplaceId });
             return;
         }
 
         // const { query } = payload; // Already destructured above
-        const userId = ws.user.id; // Trust server-side user object
         let videoId = null;
 
         // 1. Resolve Video ID (URL or Search)
@@ -1477,6 +1509,7 @@ class Room {
                         }
                     });
                     const searchData = await searchRes.json();
+                    if (!speaksFor(ws, who)) return endSuggestion(ws);
 
                     if (searchData.items && searchData.items.length > 0) {
                         // Find first non-livestream
@@ -1565,6 +1598,7 @@ class Room {
                     }
                 });
                 const data = await response.json();
+                if (!speaksFor(ws, who)) return endSuggestion(ws);
 
                 if (data.items && data.items.length > 0) {
                     const videoData = data.items[0];
@@ -1656,8 +1690,8 @@ class Room {
     // Finds what a suggestion in an Apple Music room means: a music.apple.com
     // link, or a search in the host's country that prefers the original music
     // video (bestMatch). Sends the error itself and returns null when there is
-    // nothing to queue.
-    async resolveAppleSuggestion(ws, query, canBypass) {
+    // nothing to queue, also when the socket no longer speaks for `who`.
+    async resolveAppleSuggestion(ws, query, canBypass, who) {
         const fail = (message, code) => {
             ws.send(JSON.stringify(code ? { type: "error", code, message } : { type: "error", message }));
             return null;
@@ -1693,6 +1727,7 @@ class Room {
             logger.error(`[Room ${this.id}] Apple Music catalog: ${e && e.code} ${e && e.message}`);
             return fail("Apple Music did not answer. Please try again.", "APPLE_MUSIC_CATALOG_ERROR");
         }
+        if (!speaksFor(ws, who)) { endSuggestion(ws); return null; }
 
         if (isBanned(found.videoId)) return fail("This video has been banned from this channel.");
         if (this.state.maxDuration > 0 && !canBypass && found.duration > this.state.maxDuration) {
