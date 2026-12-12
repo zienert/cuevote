@@ -1797,6 +1797,37 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('forgets a question about a refused video that broke, so the next refusal asks anew', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    let questions = 0;
+    try {
+      youtube.brokenq0001 = { seconds: 240, embeddable: false };
+      globalThis.fetch = (url, options) => {
+        if (isRefusalQuestion(url)) questions += 1;
+        return working(url, options);
+      };
+      queueTrack(room, 'queued-broken', 'brokenq0001');
+      // Writing the answer breaks once.
+      room.videoStatusCache.set = () => {
+        delete room.videoStatusCache.set;
+        throw new Error('cache broke');
+      };
+      await assert.rejects(room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'brokenq0001', errorCode: 150 } }), /cache broke/);
+      for (let i = 0; i < 5; i++) await settle();
+      assert.ok(!room.videoStatusQuestions.has('brokenq0001'), 'the broken question is gone');
+      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'brokenq0001', errorCode: 150 } });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(questions, 2, 'the next refusal asks anew');
+      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'brokenq0001' && m.payload.status === 'not_embeddable'));
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('renews old answers shortly before the start, also after a save that asked YouTube nothing', async () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: T0 - 5 * 60 * MIN });

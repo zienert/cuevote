@@ -2623,9 +2623,12 @@ class Room {
         })();
         const open = { question, askedAt };
         this.videoStatusQuestions.set(videoId, open);
-        question.then(() => {
+        // Also when the question breaks: the next refusal then asks anew, and
+        // no rejection goes unhandled, which ends the server in production.
+        const forget = () => {
             if (this.videoStatusQuestions.get(videoId) === open) this.videoStatusQuestions.delete(videoId);
-        });
+        };
+        question.then(forget, forget);
         return question;
     }
 
