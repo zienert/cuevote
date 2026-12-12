@@ -1050,6 +1050,50 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('says only that the database holds the programme when it writes it while the block waits for YouTube at its start', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    const visitor = guest();
+    room.addClient(tablet);
+    room.addClient(visitor);
+    const phases = (ws) => ws._messages
+      .filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme)
+      .map(m => m.payload.programme.phase)
+      .filter((phase, i, all) => i === 0 || all[i - 1] !== phase);
+    const answer = globalThis.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    let allow = null;
+    try {
+      mock.timers.tick(30 * MIN - 25 * 1000);
+      allow = refuseWrites('saveRoomProgramme');
+      globalThis.fetch = async (url) => { await held; return answer(url); };
+      // A block 25 s ahead whose videos YouTube has not answered for yet.
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'w1', payload: plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]) });
+      for (let i = 0; i < 5; i++) await settle();
+      for (let second = 1; second <= 30; second++) {
+        mock.timers.tick(1000);
+        // Five seconds past the start the database takes writes again.
+        if (second === 30) { allow(); allow = null; }
+        room.tick();
+      }
+      assert.equal(room.state.programme.unsaved, false, 'written');
+      assert.equal(room.state.programme.phase, 'upcoming', 'still waiting for YouTube');
+      release();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      room.tick();
+      assert.deepEqual(phases(tablet), ['upcoming', 'running'], 'never over in between');
+      assert.deepEqual(phases(visitor), ['upcoming', 'running']);
+    } finally {
+      if (allow) allow();
+      release();
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
   it('writes the lengths fixed at the start again until the database takes them', async () => {
     const room = makeRoom();
     let allow = null;

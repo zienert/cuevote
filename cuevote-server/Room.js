@@ -801,7 +801,10 @@ class Room {
         if (this.programmeUnsaved && Date.now() - this.programmeWrittenAt >= PROGRAMME_DB_RETRY_MS) {
             this.persistProgramme({ retry: true });
             // The owner's editors say saving until the database holds it.
-            if (!this.programmeUnsaved && this.programme) this.publishProgramme();
+            // Only that changes: the block stays as the room last showed it,
+            // which tickProgramme holds while YouTube is asked at its start.
+            const shown = this.state.programme;
+            if (!this.programmeUnsaved && shown && shown.unsaved) this.updateState({ programme: { ...shown, unsaved: false } });
         }
         // While a block of the programme runs, it says what plays, not the queue.
         if (this.tickProgramme()) return;
