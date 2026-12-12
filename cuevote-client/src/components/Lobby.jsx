@@ -758,7 +758,10 @@ export function Lobby() {
                 </div>
             </header>
 
-            {lastError && (
+            {/* A refusal of a programme change belongs to the channel's
+                editor: the connection may send a change again while the
+                page shows the lobby (WebSocketProvider). */}
+            {lastError && !String(lastErrorCode || '').startsWith('PROGRAMME_') && (
                 <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
                     <div className="animate-fadeIn flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#2a1311] px-4 py-3 text-ink shadow-2xl">
                         <AlertCircle size={18} className="flex-none text-red-400" />
