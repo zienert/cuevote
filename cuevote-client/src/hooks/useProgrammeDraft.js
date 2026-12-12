@@ -82,6 +82,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const timerRef = useRef(null);
 	const latestRef = useRef(draft);
 	const saveRef = useLatestRef(save);
+	const onItsWayRef = useLatestRef(onItsWay);
 	const [sentKey, setSentKey] = useState(opening.key);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
@@ -133,10 +134,15 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	}, [send]);
 
 	// Sends the plan as it stands, changed or not: a block that is over,
-	// planned again with its start still ahead.
+	// planned again with its start still ahead. The same plan still on its
+	// way to the server goes out once: another click would add a save the
+	// server takes as well, and a stop or a delete has to name each of them.
 	const saveNow = useCallback(() => {
-		if (editable) send();
-	}, [editable, send]);
+		if (!editable) return;
+		const waiting = !timerRef.current && onItsWayRef.current ? onItsWayRef.current() : null;
+		if (waiting && planKey(waiting) === planKey(planOf(latestRef.current))) return;
+		send();
+	}, [editable, send, onItsWayRef]);
 	useEffect(() => () => {
 		if (timerRef.current) send();
 	}, [send]);
