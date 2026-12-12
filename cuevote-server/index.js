@@ -1065,7 +1065,7 @@ setInterval(() => {
     try {
         Room.forgetDeletedRooms(id => rooms.has(id) || !!db.getRoom(id));
     } catch (err) {
-        logger.error('Forgetting the save ids of deleted rooms failed:', err);
+        logger.error({ err }, 'Forgetting the save ids of deleted rooms failed');
     }
 }, 5 * 60 * 1000);
 
