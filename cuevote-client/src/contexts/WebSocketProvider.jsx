@@ -431,6 +431,22 @@ export function WebSocketProvider({ children }) {
 
       const pingInterval = setInterval(() => {
         if (socket.readyState === WebSocket.OPEN) {
+          // Room changes this socket took and did not answer
+          // (ROOM_CHANGE_RESEND_MS), also while the page is hidden: a change
+          // the server dropped would else wait until the host comes back,
+          // maybe hours later.
+          if (ws.current === socket && inRoomRef.current) {
+            const at = performance.now();
+            for (const change of roomChanges.current) {
+              const wait = change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS;
+              if (change.socket === socket && change.sentAt <= at - wait && sameRoom(change.roomId, roomIdRef.current)) {
+                socket.send(JSON.stringify(change.message));
+                change.sentAt = at;
+                change.resends += 1;
+              }
+            }
+          }
+
           if (wasHidden) return;
 
           socket.lastPingSent = Date.now();
@@ -441,20 +457,6 @@ export function WebSocketProvider({ children }) {
           if (!inGracePeriod && socket.lastPong && (now - socket.lastPong > 12000)) {
             console.warn("[WS] Heartbeat timeout! No PONG in 12s. Force closing.");
             socket.close();
-          }
-
-          // Room changes this socket took and did not answer
-          // (ROOM_CHANGE_RESEND_MS).
-          if (ws.current === socket && socket.readyState === WebSocket.OPEN && inRoomRef.current) {
-            const now = performance.now();
-            for (const change of roomChanges.current) {
-              const wait = change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS;
-              if (change.socket === socket && change.sentAt <= now - wait && sameRoom(change.roomId, roomIdRef.current)) {
-                socket.send(JSON.stringify(change.message));
-                change.sentAt = now;
-                change.resends += 1;
-              }
-            }
           }
         }
       }, 5000);
