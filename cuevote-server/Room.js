@@ -1112,8 +1112,7 @@ class Room {
 
     async handleMessage(ws, message) {
         // A deletion that failed half-way leaves the destroyed room in the
-        // map, and index.js passes it its sockets' messages until admin.js
-        // closes them: it acts on none.
+        // map, and index.js still passes it room messages: it handles none.
         if (this.destroyed) return;
         const sendAck = () => {
             // An ACK from a destroyed room would report a suggestion as taken.
@@ -2473,7 +2472,8 @@ class Room {
         // account, while YouTube or Apple is asked: a newer instance may hold
         // its state by the time the answer comes, and its members have gone,
         // some of them to another room (JOIN_ROOM leaves only rooms still
-        // loaded). The answer acts no more, and the room sends nothing more.
+        // loaded). The answer acts no more: the room broadcasts nothing,
+        // acknowledges nothing and handles no further room message.
         // Its sockets stay in `clients`: admin.js closes them through it
         // after deleting the room.
         this.destroyed = true;
