@@ -235,17 +235,17 @@ function join(room) {
 // Each starts a question in a room of its own and returns
 // { room, pending, done }; `done` settles once the room is through with it.
 const start = {
-  async refusalCheck() {
+  async refusalCheck(n = 1) {
     const room = makeRoom();
     const { owner } = join(room);
-    play(room, [track(1), track(2)]);
-    const done = room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: track(1).videoId, errorCode: 150 } });
+    play(room, [track(n), track(n + 1)]);
+    const done = room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: track(n).videoId, errorCode: 150 } });
     return { room, done, pending: await question('fetch') };
   },
-  async autoDj() {
+  async autoDj(n = 5) {
     const room = makeRoom();
     const { owner } = join(room);
-    room.state.history = [track(5), track(6)];
+    room.state.history = [track(n), track(n + 1)];
     room.state.autoRefill = true;
     play(room, [track(1)]);
     const done = room.handleMessage(owner, { type: 'NEXT_TRACK' });
@@ -275,19 +275,19 @@ const start = {
     return { room, done, pending: await question('fetch') };
   },
   // The host's player reports another country: the queue is checked again.
-  async storefrontChange() {
+  async storefrontChange(n = 1) {
     const room = makeRoom('apple');
     const { owner } = join(room);
-    play(room, [appleTrack(1, 'One'), appleTrack(2, 'Two')]);
+    play(room, [appleTrack(n, 'One'), appleTrack(n + 1, 'Two')]);
     const done = room.handleMessage(owner, { type: 'APPLE_STOREFRONT', payload: 'de' });
     return { room, done, pending: await question('lookup') };
   },
   // The host's player cannot play music videos and asks for the song.
-  async videoAsSong() {
+  async videoAsSong(n = 1) {
     const room = makeRoom('apple');
     const { owner } = join(room);
-    play(room, [appleTrack(1, 'One'), appleTrack(2, 'Two')]);
-    const done = room.handleMessage(owner, { type: 'APPLE_PLAY_AS_SONG', payload: { videoId: appleKey(1), trackId: 't1' } });
+    play(room, [appleTrack(n, 'One'), appleTrack(n + 1, 'Two')]);
+    const done = room.handleMessage(owner, { type: 'APPLE_PLAY_AS_SONG', payload: { videoId: appleKey(n), trackId: `t${n}` } });
     return { room, done, pending: await question('songForVideo') };
   },
 };
@@ -641,6 +641,64 @@ describe('a room destroyed while it waits for an answer', () => {
     const pending = await question('fetch');
     const did = await answerAndWatch(room, pending, reply({ items: [ytVideo(track(21).videoId)] }));
     assert.equal(room.state.currentTrack.title, `Title ${track(21).videoId}`);
+    assert.ok(did.sent.includes('state_delta'), did.sent.join());
+  });
+
+  it('control: a refusal check shows the notice and skips the title', async () => {
+    const { room, pending, done } = await start.refusalCheck(31);
+    const did = await answerAndWatch(room, pending, reply({ items: [] }));
+    await done;
+    assert.ok(did.sent.includes('VIDEO_STATUS'), did.sent.join());
+    assert.equal(room.state.currentTrack.id, 't32');
+  });
+
+  it('control: the Auto-DJ queues what YouTube still has', async () => {
+    const { room, pending, done } = await start.autoDj(35);
+    // The Auto-DJ picks at random from the history: every pick is still there.
+    const answer = reply({ items: [track(1), track(35), track(36)].map((t) => ytVideo(t.videoId)) });
+    const did = await answerAndWatch(room, pending, answer);
+    await done;
+    assert.ok(room.state.queue.some((t) => t.suggestedByUsername === 'Channel Mix'), JSON.stringify(room.state.queue));
+    assert.ok(did.sent.includes('state_delta'), did.sent.join());
+  });
+
+  it('control: an Apple Music suggestion is taken and acknowledged', async () => {
+    const { room, pending, done } = await start.suggestion('live rules', 'apple');
+    const did = await answerAndWatch(room, pending, { videos: [appleVideo(51, 'Live Rules')], songs: [] });
+    await done;
+    assert.ok(did.sent.includes('ACK'), did.sent.join());
+    assert.ok(did.stateChanged);
+  });
+
+  it('control: an Apple Music suggestion whose search fails tells the guest', async () => {
+    const { room, pending, done } = await start.suggestion('a live song on Apple Music', 'apple');
+    const did = await answerAndWatch(room, pending, failure());
+    await done;
+    assert.ok(did.sent.includes('error'), did.sent.join());
+  });
+
+  it('control: an Apple Music link the lookup misses asks for an equivalent', async () => {
+    const link = 'https://music.apple.com/nl/music-video/live-rules/1234567891';
+    const { room, pending, done } = await start.suggestion(link, 'apple', 'lookup');
+    const did = await answerAndWatch(room, pending, new Map());
+    assert.deepEqual(did.asked, ['equivalents']);
+    (await question('equivalents')).resolve(new Map());
+    await done;
+  });
+
+  it('control: a queue checked again in a new storefront takes what Apple has there', async () => {
+    const { room, pending, done } = await start.storefrontChange(41);
+    const did = await answerAndWatch(room, pending, new Map([[appleKey(42), appleVideo(42, 'Two (DE)')]]));
+    await done;
+    assert.equal(room.state.queue[1].title, 'Two (DE)');
+    assert.ok(did.sent.includes('state_delta'), did.sent.join());
+  });
+
+  it('control: a music video played as its song is swapped for the song', async () => {
+    const { room, pending, done } = await start.videoAsSong(45);
+    const did = await answerAndWatch(room, pending, appleSong(45, 'One'));
+    await done;
+    assert.equal(room.state.currentTrack.videoId, 'am:song:45');
     assert.ok(did.sent.includes('state_delta'), did.sent.join());
   });
 
