@@ -270,9 +270,9 @@ class Room {
             for (const [id, entry] of this.ipBlockedVideos) {
                 if (now - entry.lastFailedAt > 1800000) this.ipBlockedVideos.delete(id);
             }
-            // Evict expired videoStatusCache entries (5 min TTL)
+            // Evict expired videoStatusCache entries (VIDEO_STATUS_TTL_MS)
             for (const [id, entry] of this.videoStatusCache) {
-                if (now - entry.checkedAt > 300000) this.videoStatusCache.delete(id);
+                if (now - entry.checkedAt > VIDEO_STATUS_TTL_MS) this.videoStatusCache.delete(id);
             }
             // Cap knownVideos to prevent unbounded growth
             if (this.knownVideos.size > 5000) {
