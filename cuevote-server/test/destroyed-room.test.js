@@ -184,13 +184,11 @@ async function withAdmin(rooms, fn) {
 }
 
 // Sends admin.js a live action whose body is still on its way once admin.js
-// has looked the room up. `rest.resolve()` sends the rest of the body;
-// `response` is the answer's status and body.
-async function holdAction(server, rooms, roomId, action) {
-  const lookedUp = new Promise((resolve) => {
-    const get = rooms.get.bind(rooms);
-    rooms.get = (id) => { resolve(); return get(id); };
-  });
+// has the request, and has looked the room up if it does so before reading
+// the body. `rest.resolve()` sends the rest of the body; `response` is the
+// answer's status and body.
+async function holdAction(server, roomId, action) {
+  const arrived = once(server, 'request');
   const req = http.request({
     host: '127.0.0.1', port: server.address().port, method: 'POST', path: `/admin/rooms/${roomId}/${action}`,
     headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' }, agent: false,
@@ -201,9 +199,14 @@ async function holdAction(server, rooms, roomId, action) {
     return { status: res.statusCode, body: JSON.parse(body) };
   });
   req.write('{');
-  await lookedUp;
+  await arrived;
+  await new Promise((resolve) => setImmediate(resolve));
   return { rest: { resolve: () => req.end('}') }, response };
 }
+
+// A test that waits on a real HTTP answer fails after this, instead of
+// holding up the run.
+const HTTP_TEST = { timeout: 10_000 };
 
 const NOT_ACTIVE = {
   status: 409,
@@ -499,26 +502,26 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
-  it('an admin action whose request comes in after the room went: does nothing and answers 409', async () => {
+  it('an admin action whose request comes in after the room went: does nothing and answers 409', HTTP_TEST, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
     const rooms = new Map([[room.id, room]]);
     await withAdmin(rooms, async (server) => {
-      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      const { rest, response } = await holdAction(server, room.id, 'skip');
       // The room is unloaded while the rest of the body is on its way.
       assert.deepEqual(await answerAfterDestroy(room, rest, undefined, { rooms, until: response }), NOTHING);
       assert.deepEqual(await response, NOT_ACTIVE);
     });
   });
 
-  it('an admin action whose request comes in after the room was loaded anew: acts on the room loaded now', async () => {
+  it('an admin action whose request comes in after the room was loaded anew: acts on the room loaded now', HTTP_TEST, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
     const rooms = new Map([[room.id, room]]);
     await withAdmin(rooms, async (server) => {
-      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      const { rest, response } = await holdAction(server, room.id, 'skip');
       // Unloaded, and woken again by a join, while the body is on its way.
       room.destroy();
       const fresh = loadAgain(room);
@@ -531,13 +534,13 @@ describe('a room destroyed while it waits for an answer', () => {
     });
   });
 
-  it('an admin action whose request comes in after a deletion that failed half-way: does nothing and answers 409', async () => {
+  it('an admin action whose request comes in after a deletion that failed half-way: does nothing and answers 409', HTTP_TEST, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
     const rooms = new Map([[room.id, room]]);
     await withAdmin(rooms, async (server) => {
-      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      const { rest, response } = await holdAction(server, room.id, 'skip');
       // deleteRoom() in admin.js destroyed the room, then the database
       // failed: the room is still in the map.
       assert.deepEqual(await answerAfterDestroy(room, rest, undefined, { until: response }), NOTHING);
@@ -638,13 +641,13 @@ describe('a room destroyed while it waits for an answer', () => {
     assert.ok(did.sent.includes('state_delta'), did.sent.join());
   });
 
-  it('control: an admin action whose request comes in late acts on the room', async () => {
+  it('control: an admin action whose request comes in late acts on the room', HTTP_TEST, async () => {
     const room = makeRoom();
     join(room);
     play(room, [track(1), track(2)]);
     const rooms = new Map([[room.id, room]]);
     await withAdmin(rooms, async (server) => {
-      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      const { rest, response } = await holdAction(server, room.id, 'skip');
       const did = await answerAndWatch(room, rest, undefined, response);
       assert.equal((await response).status, 200);
       assert.equal(room.state.currentTrack.id, 't2');
