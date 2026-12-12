@@ -20,6 +20,15 @@ const WebSocket = require('ws');
 const SERVER_DIR = path.resolve(__dirname, '..', '..');
 const ORIGIN = 'http://localhost:5173';
 
+// Servers started and not stopped yet. Node 20 and 22 end a test file that
+// runs past --test-timeout with SIGTERM, and its after() hooks never run:
+// its servers would go on running on their own.
+const running = new Set();
+function stopRunningAndExit() {
+  for (const child of running) child.kill('SIGKILL');
+  process.exit(128 + 15);
+}
+
 /** A new, empty working directory for one server. */
 function makeWorkDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-test-'));
@@ -76,6 +85,12 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+  running.add(child);
+  if (running.size === 1) process.on('SIGTERM', stopRunningAndExit);
+  child.once('exit', () => {
+    running.delete(child);
+    if (running.size === 0) process.removeListener('SIGTERM', stopRunningAndExit);
+  });
   let output = '';
   child.stdout.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
   child.stderr.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
