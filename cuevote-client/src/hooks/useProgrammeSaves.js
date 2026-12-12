@@ -35,6 +35,9 @@ const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
  * A save that waited for a connection and was replaced before it had one
  * never reached the server: it leaves the list.
  *
+ * It also tells whether the channel has shown a save yet: an editor opened
+ * again does not go on from a save the channel showed and replaced since.
+ *
  * @param {(message: object) => void} sendMessage the provider's
  * @param {(type: string) => object|null} unsentRoomChange the provider's
  * @param {string|undefined} roomId the channel the page is in
@@ -69,5 +72,8 @@ export function useProgrammeSaves(sendMessage, unsentRoomChange, roomId, program
 		return { id: programmeId || null, saves: named.map(known => known.id) };
 	}, [room, programmeId]);
 
-	return { save, target };
+	// Whether the channel has not shown this save of the tab yet.
+	const unseen = useCallback((id) => (unseenByRoom.get(room) || []).some(known => known.id === id), [room]);
+
+	return { save, target, unseen };
 }

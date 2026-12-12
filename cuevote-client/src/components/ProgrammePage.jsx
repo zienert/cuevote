@@ -212,11 +212,11 @@ Help.propTypes = {
 	open: PropTypes.bool,
 };
 
-function ProgrammeEditor({ programme, onSave, onItsWay, unanswered, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
+function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
 	const ended = programme?.phase === 'ended';
-	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay });
+	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced });
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
@@ -718,6 +718,7 @@ ProgrammeEditor.propTypes = {
 	programme: PropTypes.object,
 	onSave: PropTypes.func.isRequired,
 	onItsWay: PropTypes.func,
+	replaced: PropTypes.func,
 	unanswered: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
@@ -792,6 +793,8 @@ ProgrammePage.propTypes = {
 	onSave: PropTypes.func.isRequired,
 	// The plan a save from this device still carries to the server, or null.
 	onItsWay: PropTypes.func,
+	// Whether the room showed that save and shows another plan since.
+	replaced: PropTypes.func,
 	// Whether a programme change from this device waits for the room's answer.
 	unanswered: PropTypes.func,
 	onStop: PropTypes.func.isRequired,

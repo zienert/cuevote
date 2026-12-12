@@ -2211,6 +2211,9 @@ function RoomBody() {
           programme={programme}
           onSave={programmeSaves.save}
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
+          // A save the room showed and replaced since went in: the editor
+          // opens on the newer plan the room shows (useProgrammeDraft).
+          replaced={(waiting) => waiting.id !== programme?.id && !programmeSaves.unseen(waiting.id)}
           unanswered={() => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type))}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.

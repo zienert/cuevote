@@ -65,14 +65,17 @@ function draftProblem(draft, now) {
  *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
- * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null }} options
+ * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null, replaced?: (plan: object) => boolean }} options
  *   editable is false while the block runs: the server refuses changes then.
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
+ *   replaced says whether the room showed that save and shows another plan
+ *   since, one another device saved: the editor opens on the room's plan then.
  */
-export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null } = {}) {
+export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null } = {}) {
 	const [opening] = useState(() => {
-		const plan = onItsWay ? onItsWay() : null;
+		const waiting = onItsWay ? onItsWay() : null;
+		const plan = waiting && !(replaced && replaced(waiting)) ? waiting : null;
 		const key = plan ? planKey(plan) : null;
 		return { plan, key, answered: !plan || key === (programme ? planKey(programme) : null) };
 	});
