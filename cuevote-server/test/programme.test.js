@@ -850,6 +850,34 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('writes a programme the database has not taken yet once more when the room is unloaded', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    let allow = null;
+    let woken = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      allow = refuseWrites('saveRoomProgramme');
+      const later = plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-004', title: 'Später', startsAt: T0 + 60 * MIN });
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'x1', payload: later });
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(allow.tries, 1);
+      // The database takes writes again, and the room is unloaded (or the
+      // server stops) before its next try.
+      allow();
+      allow = null;
+      mock.timers.tick(10 * 1000);
+      room.destroy();
+      assert.equal(db.getRoomProgramme(room.id).id, 'phone-save-db-004', 'written on the way out');
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      assert.equal(woken.programme.id, 'phone-save-db-004', 'the woken room has the later block');
+    } finally {
+      if (allow) allow();
+      if (!room.destroyed) room.destroy();
+      if (woken) woken.destroy();
+    }
+  });
+
   it('writes the lengths fixed at the start again until the database takes them', async () => {
     const room = makeRoom();
     let allow = null;

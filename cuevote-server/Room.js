@@ -3310,6 +3310,9 @@ class Room {
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);
+        // A programme change the database has not taken yet gets one more
+        // try (tick tries every 30 s): the room that wakes next reads the row.
+        if (this.programmeUnsaved) this.persistProgramme({ retry: true });
         try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
     }
 }
