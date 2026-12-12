@@ -15,7 +15,7 @@ const fs = require('fs');
 const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
-const { purgeUserFromMemory } = require('./gdpr');
+const { purgeUserFromMemory, signOutSockets } = require('./gdpr');
 
 function sendJson(res, code, obj) {
     const body = JSON.stringify(obj);
@@ -158,11 +158,13 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
-function gdprDelete(rooms, userId) {
+function gdprDelete(rooms, clients, userId) {
     const dbDeleted = db.deleteUser(userId);
+    // Its open sockets act no more under the account (gdpr.js).
+    const signedOut = signOutSockets(clients, userId);
     const purge = purgeUserFromMemory(rooms, userId);
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
-    return { ok: true, dbDeleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Sockets signed out: ${signedOut}, rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
+    return { ok: true, dbDeleted, signedOut, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
 }
 
 // Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
@@ -177,7 +179,7 @@ function mintSession(userId) {
     return { ok: true, token, expiresAt };
 }
 
-async function handle(req, res, rooms, secrets) {
+async function handle(req, res, rooms, clients, secrets) {
     const url = new URL(req.url, 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // e.g. ['admin','rooms','id','skip']
     const M = req.method;
@@ -263,7 +265,7 @@ async function handle(req, res, rooms, secrets) {
     if (parts[1] === 'users' && parts[3] === 'gdpr-delete' && M === 'POST') {
         const userId = parts[2];
         if (!userId) return sendJson(res, 400, { error: 'missing_user' });
-        try { return sendJson(res, 200, gdprDelete(rooms, userId)); }
+        try { return sendJson(res, 200, gdprDelete(rooms, clients, userId)); }
         catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
     }
 
@@ -297,9 +299,10 @@ async function handle(req, res, rooms, secrets) {
 
 /**
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
- * so existing deployments are unaffected until they opt in.
+ * so existing deployments are unaffected until they opt in. `clients` are
+ * index.js's open sockets: a GDPR deletion signs the account out of them.
  */
-function start({ rooms }) {
+function start({ rooms, clients = new Set() }) {
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {
@@ -319,7 +322,7 @@ function start({ rooms }) {
     }
 
     const server = http.createServer((req, res) => {
-        handle(req, res, rooms, { adminToken, mcpSecret }).catch((err) => {
+        handle(req, res, rooms, clients, { adminToken, mcpSecret }).catch((err) => {
             logger.error('[Admin] handler error:', err);
             try { sendJson(res, 500, { error: 'internal_error' }); } catch { /* ignore */ }
         });

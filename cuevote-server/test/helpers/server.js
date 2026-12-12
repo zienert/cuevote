@@ -184,4 +184,4 @@ function joinRoom(ws, roomId, password) {
   return request(ws, { type: 'JOIN_ROOM', payload }, (m) => m.type === 'state' || m.type === 'error');
 }
 
-module.exports = { ORIGIN, makeWorkDir, startServer, connect, request, joinRoom, waitFor };
+module.exports = { ORIGIN, makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor };

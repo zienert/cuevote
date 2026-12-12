@@ -202,10 +202,11 @@ function wakeRoom(roomId) {
     return room;
 }
 
-// Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
-adminApi.start({ rooms });
-
 const clients = new Set();
+
+// Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
+// Its GDPR deletion signs the account out of `clients` (gdpr.js).
+adminApi.start({ rooms, clients });
 
 // A socket that was a guest and has just signed in: hand its votes to the
 // account. Guest ids never appear in `users`, so nothing else would ever
@@ -617,6 +618,12 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", message: "Failed to delete account data." }));
                         return;
                     }
+
+                    // 1b. Sign the account out of its other sockets (other tabs
+                    // and devices, the remote DJ): they would go on voting and
+                    // suggesting under it. Shared with the admin GDPR endpoint.
+                    const signedOut = gdpr.signOutSockets(clients, userId, { except: ws });
+                    logger.info(`[GDPR] Signed the account out of ${signedOut} socket(s).`);
 
                     // 2 + 2b. Destroy owned rooms and scrub the user's PII from
                     // every remaining loaded room. Shared with the admin GDPR
