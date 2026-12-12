@@ -581,6 +581,21 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('takes up to 50 of the tab\'s saves with a stop or a delete', async () => {
+    const room = makeRoom();
+    const laptop = owner();
+    try {
+      await save(room, laptop, plan([item('aaaaaaaaaaa')], { id: 'laptop-save-first' }));
+      const later = Array.from({ length: 49 }, (_, i) => `laptop-save-${String(i).padStart(4, '0')}`);
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: null, saves: ['laptop-save-first', ...later, 'laptop-save-more'] } });
+      assert.ok(room.state.programme, 'more than 50 names no block');
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: null, saves: ['laptop-save-first', ...later] } });
+      assert.equal(room.state.programme, null, 'the block among 50 saves is deleted');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('deletes the block a tab saved by the id its save carried, also after a restart', async () => {
     const room = makeRoom();
     const phone = owner();

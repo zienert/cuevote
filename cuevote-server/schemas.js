@@ -159,10 +159,12 @@ const ProgrammeSavePayload = z.object({
 });
 
 // A stop or a delete names the block it is meant for: the one the tab shows,
-// and the tab's saves the room has not shown it yet (Room.js).
+// and the tab's saves the room has not shown it yet (Room.js). A connection
+// that died without closing takes some 25 saves before the client notices
+// (useProgrammeSaves.js).
 const ProgrammeTargetPayload = z.object({
   id: ProgrammeId.nullable().optional(),
-  saves: z.array(ProgrammeId).max(20).optional(),
+  saves: z.array(ProgrammeId).max(50).optional(),
 });
 
 // Remote DJ MCP: the web consent page sends this (over the user's authenticated

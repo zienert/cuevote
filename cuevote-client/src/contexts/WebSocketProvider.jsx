@@ -469,8 +469,15 @@ export function WebSocketProvider({ children }) {
     return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
   }, []);
 
+  // The newest change of this type for this room that has not gone out on a
+  // socket yet. A newer change of the same type replaces it before it does.
+  const unsentRoomChange = useCallback((type) => {
+    const waiting = roomChanges.current.filter(change => change.message.type === type && !change.socket && sameRoom(change.roomId, roomIdRef.current));
+    return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
+  }, []);
+
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, unsentRoomChange, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

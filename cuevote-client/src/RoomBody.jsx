@@ -130,6 +130,7 @@ function RoomBody() {
     isConnected,
     sendMessage,
     waitingRoomChange,
+    unsentRoomChange,
     lastError,
     lastErrorCode,
     lastErrorTimestamp,
@@ -348,7 +349,7 @@ function RoomBody() {
   } : undefined;
   // The editor's saves go out under ids this tab picks, so that a stop or a
   // delete can name them.
-  const programmeSaves = useProgrammeSaves(sendMessage, programme?.id);
+  const programmeSaves = useProgrammeSaves(sendMessage, unsentRoomChange, roomId, programme?.id);
 
   // The number at the list's button: the rows the list holds. On a phone
   // those are the block's entries still to come and the titles that wait; on
