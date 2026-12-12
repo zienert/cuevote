@@ -628,12 +628,38 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('changes nothing when a save it took comes again after the room was unloaded, also after a delete or a later save', async () => {
+    const room = makeRoom();
+    const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-unload' });
+    await save(room, owner(), sent);
+    // The phone's connection dies before the answer comes. The room empties,
+    // is unloaded, and the laptop wakes it (index.js).
+    room.destroy();
+    const woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      for (let i = 0; i < 5; i++) await settle();
+      await woken.handleMessage(owner(), { type: 'PROGRAMME_DELETE', payload: { id: 'phone-save-unload' } });
+      assert.equal(woken.state.programme, null);
+      // The phone comes back and sends its save again.
+      await save(woken, owner(), sent);
+      assert.equal(woken.state.programme, null, 'the deleted block stays deleted');
+      await save(woken, owner(), plan([item('bbbbbbbbbbb')], { id: 'laptop-save-unload' }));
+      await save(woken, owner(), sent);
+      assert.equal(woken.programme.id, 'laptop-save-unload', 'the laptop\'s plan stays');
+    } finally {
+      woken.destroy();
+    }
+  });
+
   it('knows the save of its block after a restart when it comes again', async () => {
     const room = makeRoom();
     const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-restart', startsAt: Date.now() + 5 * 1000 });
     await save(room, owner(), sent);
     room.destroy();
-    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    // A restart: the new process knows none of the saves the room took.
+    delete require.cache[require.resolve('../Room')];
+    const Restarted = require('../Room');
+    const again = new Restarted(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
     try {
       for (let i = 0; i < 5; i++) await settle();
       mock.timers.tick(10 * 1000);

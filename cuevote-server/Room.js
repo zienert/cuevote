@@ -43,6 +43,14 @@ const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
 // owner's other devices may save many times meanwhile: the editor saves a
 // moment after every change.
 const PROGRAMME_SAVES_KEPT = 1000;
+// The ids of the saves each room took (handleProgrammeSave), by room id. They
+// outlive the room's instance: an empty room is unloaded and woken again as a
+// new one (index.js), and a device whose answer got lost sends its save again
+// when it comes back, maybe only then. A restart forgets them: a room then
+// knows the save of its block by the block's id. The rooms that took a save
+// last stand last; past ROOMS_WITH_SAVES_KEPT the first ones go.
+const takenSaves = new Map();
+const ROOMS_WITH_SAVES_KEPT = 100;
 // Player errors that say the video cannot play here: not found or private
 // (100), not embeddable (101, 150). Not 153, which a missing referrer causes
 // for every video.
@@ -206,8 +214,9 @@ class Room {
         this.programme = null;
         this.programmeChecks = new Map();
         this.programmeChecked = false;
-        // The ids of the saves the room took, oldest first.
-        this.programmeSaves = new Set();
+        // The ids of the saves the room took, oldest first, also before it
+        // was last unloaded (takenSaves).
+        this.programmeSaves = takenSaves.get(id) || new Set();
         // When the room last asked YouTube about the programme, and when it
         // last began to renew old answers shortly before the start: a save
         // that asks YouTube nothing must not hold back that renewal.
@@ -1781,8 +1790,9 @@ class Room {
         // A save the room took changes nothing when it comes again: a tab
         // sends a save again while it has no answer (WebSocketProvider), also
         // when the answer was only slow. Taken twice, it would bring back a
-        // block that was stopped or deleted in between. After a restart the
-        // room still knows the save of its block by the block's id.
+        // block that was stopped or deleted in between. The room knows them
+        // also after it was unloaded, and after a restart the save of its
+        // block by the block's id.
         if (id && (this.programmeSaves.has(id) || (this.programme && this.programme.id === id))) return;
         if (!this.programmeAvailable()) {
             fail("PROGRAMME_UNAVAILABLE", "Only private YouTube channels can have a programme.");
@@ -1815,8 +1825,7 @@ class Room {
             endedAt: null,
             region,
         };
-        this.programmeSaves.add(this.programme.id);
-        if (this.programmeSaves.size > PROGRAMME_SAVES_KEPT) this.programmeSaves.delete(this.programmeSaves.values().next().value);
+        this.rememberSave(this.programme.id);
         // Answers only for this list: the map never grows past it.
         const wanted = new Set(this.programme.items.map(item => item.videoId));
         for (const id of [...this.programmeChecks.keys()]) {
@@ -1827,6 +1836,16 @@ class Room {
         this.publishProgramme();
         this.refreshProgrammeChecks().catch(err =>
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+    }
+
+    // Keeps the id of a save the room took, past this instance (takenSaves).
+    rememberSave(id) {
+        const saves = this.programmeSaves;
+        saves.add(id);
+        if (saves.size > PROGRAMME_SAVES_KEPT) saves.delete(saves.values().next().value);
+        takenSaves.delete(this.id);
+        takenSaves.set(this.id, saves);
+        if (takenSaves.size > ROOMS_WITH_SAVES_KEPT) takenSaves.delete(takenSaves.keys().next().value);
     }
 
     // Whether a stop or a delete is meant for the room's block. It names the
@@ -3060,6 +3079,7 @@ class Room {
 
             if (result.changes > 0) {
                 this.deleted = true;
+                takenSaves.delete(this.id);
                 ws.send(JSON.stringify({ type: "success", message: `Channel deleted. Goodbye!` }));
                 this.broadcast(JSON.stringify({ type: "ROOM_DELETED" }));
 
