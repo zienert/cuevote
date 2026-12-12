@@ -180,12 +180,12 @@ const start = {
     join(room);
     return { room, done: Promise.resolve(), pending: await question('fetch') };
   },
-  async suggestion(query, provider = 'youtube') {
+  async suggestion(query, provider = 'youtube', kind = provider === 'youtube' ? 'fetch' : 'search') {
     const room = makeRoom(provider);
     const { guest } = join(room);
     if (provider === 'youtube') play(room, [track(1), track(2)]);
     const done = room.handleMessage(guest, { type: 'SUGGEST_SONG', payload: { query } });
-    return { room, done, pending: await question(provider === 'youtube' ? 'fetch' : 'search') };
+    return { room, done, pending: await question(kind) };
   },
   async moreFromArtist() {
     const room = makeRoom();
@@ -364,10 +364,23 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
+  it('an Apple Music link the lookup misses: asks for no equivalent and answers nobody', async () => {
+    const link = 'https://music.apple.com/nl/music-video/new-rules/1234567890';
+    const { room, pending, done } = await start.suggestion(link, 'apple', 'lookup');
+    assert.deepEqual(await answerAfterDestroy(room, pending, new Map()), NOTHING);
+    await done;
+  });
+
   it('a queue checked again in a new storefront: changes nothing', async () => {
     const { room, pending, done } = await start.storefrontChange();
     const answer = new Map([[appleKey(2), appleVideo(2, 'Two (DE)')]]);
     assert.deepEqual(await answerAfterDestroy(room, pending, answer), NOTHING);
+    await done;
+  });
+
+  it('a queue checked again in a new storefront that misses a title: asks for no equivalent', async () => {
+    const { room, pending, done } = await start.storefrontChange();
+    assert.deepEqual(await answerAfterDestroy(room, pending, new Map()), NOTHING);
     await done;
   });
 

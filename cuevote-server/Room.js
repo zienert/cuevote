@@ -1018,6 +1018,7 @@ class Room {
         let equivalent = new Map();
         try {
             found = await appleCatalog.lookup(storefront, keys);
+            if (this.destroyed) return unchecked();
             const missing = keys.filter(key => !found.has(key));
             if (missing.length > 0 && appleCatalog.equivalents) {
                 equivalent = await appleCatalog.equivalents(storefront, missing);
@@ -1695,6 +1696,7 @@ class Room {
                 const key = appleTrackKey(link.kind, link.id);
                 if (isBanned(key)) return fail("This video has been banned from this channel.");
                 found = (await appleCatalog.lookup(storefront, [key])).get(key) || null;
+                if (this.destroyed) return null;
                 // A link from another country may carry an id the host's
                 // storefront files the same recording under another one.
                 if (!found) found = (await appleCatalog.equivalents(storefront, [key])).get(key) || null;
