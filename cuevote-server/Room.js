@@ -43,6 +43,11 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// How long a request to YouTube waits for its answer. After that it fails as
+// one that cannot reach YouTube. Node's fetch sets no limit of its own: a
+// request that hung waited about five minutes (12.12.2026).
+const YOUTUBE_TIMEOUT_MS = 10 * 1000;
+
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -1043,7 +1048,7 @@ class Room {
             const chunk = videoIds.slice(i, i + chunkSize);
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=status,snippet,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
 
                 if (!response.ok) {
                     const errorBody = await response.text().catch(() => '');
@@ -1348,7 +1353,8 @@ class Room {
             logger.info("[Suggestions] Fetching Search for query:", encodeURIComponent(query));
 
             const response = await fetch(apiUrl, {
-                headers: { 'Referer': process.env.URL || 'https://cuevote.com' }
+                headers: { 'Referer': process.env.URL || 'https://cuevote.com' },
+                signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
             });
             const data = await response.json();
             logger.info("[Suggestions] YouTube Response: items:", data.items?.length ?? 0);
@@ -1474,7 +1480,8 @@ class Room {
                     const searchRes = await fetch(searchUrl, {
                         headers: {
                             'Referer': process.env.URL || 'https://cuevote.com'
-                        }
+                        },
+                        signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
                     });
                     const searchData = await searchRes.json();
 
@@ -1562,7 +1569,8 @@ class Room {
                 const response = await fetch(apiUrl, {
                     headers: {
                         'Referer': process.env.URL || 'https://cuevote.com'
-                    }
+                    },
+                    signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
                 });
                 const data = await response.json();
 
@@ -2019,7 +2027,7 @@ class Room {
             this.videoStatusChecksInFlight.add(videoId);
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
                 const data = await response.json();
 
                 if (!response.ok || data.error) {
