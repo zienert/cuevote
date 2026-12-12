@@ -159,8 +159,18 @@ export function WebSocketProvider({ children }) {
         const moot = SUPERSEDES[message.type];
         const change = { message, roomId: roomIdRef.current, socket: null, sentAt: 0, resends: 0 };
         let waiting = roomChanges.current.filter(earlier => !moot.includes(earlier.message.type));
-        if (message.type === "PROGRAMME_STOP") waiting = withoutStartedSaves(waiting, roomIdRef.current);
-        roomChanges.current = [...waiting, change];
+        if (message.type === "PROGRAMME_STOP") {
+          // The saves left plan a later block, which the stop leaves. They go
+          // out after it, also again: before it, the server would refuse
+          // them as a change of the running block, or plan them and then
+          // stop them, as a stop names this tab's unseen saves.
+          waiting = withoutStartedSaves(waiting, roomIdRef.current);
+          const at = performance.now();
+          for (const later of waiting) later.sentAt = Math.max(later.sentAt, at);
+          roomChanges.current = [change, ...waiting];
+        } else {
+          roomChanges.current = [...waiting, change];
+        }
         if (inRoom) {
           ws.current.send(JSON.stringify(message));
           change.socket = ws.current;
