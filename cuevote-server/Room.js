@@ -244,6 +244,10 @@ class Room {
         this.programmeReadAt = 0;
         this.programmeUnsaved = false;
         this.programmeWrittenAt = 0;
+        // Set once the database dropped the room's rows: its owner deleted
+        // it (handleDeleteRoom) or their account (gdpr.js). Not `deleted`,
+        // which the admin's deletion sets before the row goes (admin.js).
+        this.rowsGone = false;
         // The ids of the saves the room took while the database did not hold
         // its programme. They join programmeSaves once it does: a new
         // instance after an unload must take them again.
@@ -1523,11 +1527,13 @@ class Room {
     // the database refuses, it writes again in tick() every
     // PROGRAMME_DB_RETRY_MS (retry), not on every change, and leaves the
     // owner's changes unanswered (handleMessage): the tab keeps them and
-    // sends them again, also to the room woken after an unload. A deleted
-    // room writes nothing: its rows went with it, a save would only fail,
-    // and a delete would bring its save ids back (takenSaves).
+    // sends them again, also to the room woken after an unload. A room
+    // whose rows are gone writes nothing: a save would only fail, and a
+    // delete would bring its save ids back (takenSaves). The admin's
+    // deletion destroys the room while its row is still there, so that
+    // write lands, also when the deletion fails.
     persistProgramme({ retry = false } = {}) {
-        if (this.deleted) return;
+        if (this.rowsGone) return;
         if (this.programmeUnsaved && !retry) return;
         try {
             if (this.programme) db.saveRoomProgramme(programmes.programmeToRow(this.id, this.programme));
@@ -3164,6 +3170,7 @@ class Room {
 
             if (result.changes > 0) {
                 this.deleted = true;
+                this.rowsGone = true;
                 takenSaves.delete(this.id);
                 ws.send(JSON.stringify({ type: "success", message: `Channel deleted. Goodbye!` }));
                 this.broadcast(JSON.stringify({ type: "ROOM_DELETED" }));

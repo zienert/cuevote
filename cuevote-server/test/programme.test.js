@@ -958,6 +958,58 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('writes a change the database has not taken yet when the admin\'s deletion of the room fails', async () => {
+    const http = require('http');
+    const token = 'test-admin-token-0123456789abcdef';
+    const env = { ADMIN_TOKEN: process.env.ADMIN_TOKEN, ADMIN_PORT: process.env.ADMIN_PORT };
+    process.env.ADMIN_TOKEN = token;
+    process.env.ADMIN_PORT = '0';
+    const room = makeRoom();
+    const rooms = new Map([[room.id, room]]);
+    const phone = owner();
+    const allows = [];
+    let server = null;
+    let woken = null;
+    try {
+      server = require('../admin').start({ rooms });
+      await new Promise(resolve => server.once('listening', resolve));
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const planned = room.programme.id;
+      // The database refuses writes while the owner deletes the block, and
+      // still when the admin deletes the room: that deletion fails.
+      for (const name of ['saveRoomProgramme', 'deleteRoomProgramme', 'deleteRoom']) allows.push(refuseWrites(name));
+      await room.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: 'c1', payload: { id: planned } });
+      const status = await new Promise((resolve, reject) => {
+        const req = http.request({
+          host: '127.0.0.1', port: server.address().port, method: 'DELETE', path: `/admin/rooms/${room.id}`,
+          headers: { Authorization: `Bearer ${token}` }, agent: false,
+        }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+        req.on('error', reject);
+        req.end();
+      });
+      assert.equal(status, 500, 'the deletion failed');
+      assert.ok(db.getRoom(room.id), 'the room stays');
+      assert.equal(db.getRoomProgramme(room.id).id, planned, 'with the block, for now');
+      // The database takes writes again, and the cleanup unloads the
+      // destroyed room (index.js) before anyone wakes it.
+      while (allows.length) allows.pop()();
+      room.destroy();
+      rooms.delete(room.id);
+      assert.equal(db.getRoomProgramme(room.id), undefined, 'the owner\'s deletion of the block is written');
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      assert.equal(woken.programme, null, 'the woken room has no block');
+    } finally {
+      while (allows.length) allows.pop()();
+      if (server) await new Promise(resolve => server.close(resolve));
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      if (!room.destroyed) room.destroy();
+      if (woken) woken.destroy();
+    }
+  });
+
   it('writes the lengths fixed at the start again until the database takes them', async () => {
     const room = makeRoom();
     let allow = null;
