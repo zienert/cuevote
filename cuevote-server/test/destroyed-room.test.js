@@ -78,15 +78,11 @@ function spyOnDatabase() {
   return { calls, restore: () => { for (const [mod, name, fn] of originals) mod[name] = fn; } };
 }
 
-// Destroys the room while `pending` waits, then answers it (an Error fails
-// the question). With `rooms`, the room also leaves the map, as every caller
-// of destroy() does it; `until` is what the answer still takes, such as an
-// HTTP response. Returns what the room did after the answer: the messages
-// its sockets got, its calls into the database, the questions it asked, and
-// whether its state changed.
-async function answerAfterDestroy(room, pending, answer, { rooms, until } = {}) {
-  room.destroy();
-  if (rooms) rooms.delete(room.id);
+// Answers `pending` (an Error fails the question) and returns what `room`
+// did after that: the messages its sockets got, its calls into the database,
+// the questions it asked, and whether its state changed. `until` is what the
+// answer still takes, such as an HTTP response.
+async function answerAndWatch(room, pending, answer, until) {
   const sockets = [...room.clients];
   const marks = sockets.map((ws) => ws._messages.length);
   const asked = questions.length;
@@ -106,6 +102,14 @@ async function answerAfterDestroy(room, pending, answer, { rooms, until } = {}) 
     asked: questions.slice(asked).map((q) => q.kind),
     stateChanged: JSON.stringify(room.state) !== state,
   };
+}
+
+// Destroys the room while `pending` waits, then answers it. With `rooms`, the
+// room also leaves the map, as every caller of destroy() does it.
+async function answerAfterDestroy(room, pending, answer, { rooms, until } = {}) {
+  room.destroy();
+  if (rooms) rooms.delete(room.id);
+  return answerAndWatch(room, pending, answer, until);
 }
 
 const failure = () => new Error('network down');
@@ -166,6 +170,51 @@ function startAdmin(rooms) {
       else process.env[name] = value;
     }
   }
+}
+
+// Runs `fn(server)` while admin.js listens for `rooms`, and stops it after.
+async function withAdmin(rooms, fn) {
+  const server = startAdmin(rooms);
+  try {
+    await once(server, 'listening');
+    return await fn(server);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+// Sends admin.js a live action whose body is still on its way once admin.js
+// has looked the room up. `rest.resolve()` sends the rest of the body;
+// `response` is the answer's status and body.
+async function holdAction(server, rooms, roomId, action) {
+  const lookedUp = new Promise((resolve) => {
+    const get = rooms.get.bind(rooms);
+    rooms.get = (id) => { resolve(); return get(id); };
+  });
+  const req = http.request({
+    host: '127.0.0.1', port: server.address().port, method: 'POST', path: `/admin/rooms/${roomId}/${action}`,
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' }, agent: false,
+  });
+  const response = once(req, 'response').then(async ([res]) => {
+    let body = '';
+    for await (const chunk of res) body += chunk;
+    return { status: res.statusCode, body: JSON.parse(body) };
+  });
+  req.write('{');
+  await lookedUp;
+  return { rest: { resolve: () => req.end('}') }, response };
+}
+
+const NOT_ACTIVE = {
+  status: 409,
+  body: { error: 'room_not_active', message: 'Room is not loaded in memory; live actions require an active room.' },
+};
+
+// The room loaded anew under its id, as index.js wakes a room someone joins.
+function loadAgain(room) {
+  const fresh = new Room(room.id, room.name, 'test-key', { owner_id: OWNER.id, provider: 'youtube', auto_refill: 0 });
+  made.push(fresh);
+  return fresh;
 }
 
 // The owner and a guest join the room.
@@ -455,34 +504,45 @@ describe('a room destroyed while it waits for an answer', () => {
     join(room);
     play(room, [track(1), track(2)]);
     const rooms = new Map([[room.id, room]]);
-    // The request has reached the room once admin.js looks it up.
-    const lookedUp = new Promise((resolve) => {
-      const get = rooms.get.bind(rooms);
-      rooms.get = (id) => { resolve(); return get(id); };
-    });
-    const server = startAdmin(rooms);
-    await once(server, 'listening');
-    try {
-      const req = http.request({
-        host: '127.0.0.1', port: server.address().port, method: 'POST', path: `/admin/rooms/${room.id}/skip`,
-        headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' }, agent: false,
-      });
-      const response = once(req, 'response').then(async ([res]) => {
-        let body = '';
-        for await (const chunk of res) body += chunk;
-        return { status: res.statusCode, body: JSON.parse(body) };
-      });
-      req.write('{');
-      await lookedUp;
+    await withAdmin(rooms, async (server) => {
+      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
       // The room is unloaded while the rest of the body is on its way.
-      const rest = { resolve: () => req.end('}') };
       assert.deepEqual(await answerAfterDestroy(room, rest, undefined, { rooms, until: response }), NOTHING);
-      assert.deepEqual(await response, { status: 409, body: {
-        error: 'room_not_active', message: 'Room is not loaded in memory; live actions require an active room.',
-      } });
-    } finally {
-      await new Promise((resolve) => server.close(resolve));
-    }
+      assert.deepEqual(await response, NOT_ACTIVE);
+    });
+  });
+
+  it('an admin action whose request comes in after the room was loaded anew: acts on the room loaded now', async () => {
+    const room = makeRoom();
+    join(room);
+    play(room, [track(1), track(2)]);
+    const rooms = new Map([[room.id, room]]);
+    await withAdmin(rooms, async (server) => {
+      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      // Unloaded, and woken again by a join, while the body is on its way.
+      room.destroy();
+      const fresh = loadAgain(room);
+      rooms.set(room.id, fresh);
+      play(fresh, [track(1), track(2)]);
+      const old = await answerAndWatch(room, rest, undefined, response);
+      assert.deepEqual([old.sent, old.stateChanged], [[], false], 'the old instance does nothing');
+      assert.equal((await response).status, 200);
+      assert.equal(fresh.state.currentTrack.id, 't2');
+    });
+  });
+
+  it('an admin action whose request comes in after a deletion that failed half-way: does nothing and answers 409', async () => {
+    const room = makeRoom();
+    join(room);
+    play(room, [track(1), track(2)]);
+    const rooms = new Map([[room.id, room]]);
+    await withAdmin(rooms, async (server) => {
+      const { rest, response } = await holdAction(server, rooms, room.id, 'skip');
+      // deleteRoom() in admin.js destroyed the room, then the database
+      // failed: the room is still in the map.
+      assert.deepEqual(await answerAfterDestroy(room, rest, undefined, { until: response }), NOTHING);
+      assert.deepEqual(await response, NOT_ACTIVE);
+    });
   });
 
   it('sends nobody the state of a room deleted with its owner\'s account', async () => {
