@@ -686,6 +686,66 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('takes no change of its programme while it cannot read it, and reads it again', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    const planned = room.programme.id;
+    room.destroy();
+    // The room wakes, and the database cannot be read, twice.
+    const read = db.getRoomProgramme;
+    let failures = 2;
+    db.getRoomProgramme = (id) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error('SQLITE_BUSY: database is locked');
+      }
+      return read(id);
+    };
+    const phone = owner();
+    let woken;
+    try {
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      assert.equal(woken.state.programme, null);
+      await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
+      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [], 'no answer while the room cannot read its programme');
+      assert.ok(read(room.id), 'the block stays planned');
+      // The tab sends the delete again, and now the read works.
+      await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
+      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1']);
+      assert.equal(woken.state.programme, null);
+      assert.equal(read(room.id), undefined, 'the block is deleted');
+    } finally {
+      db.getRoomProgramme = read;
+      if (woken) woken.destroy();
+    }
+  });
+
+  it('plays a block it could not read when it woke', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    room.destroy();
+    const read = db.getRoomProgramme;
+    db.getRoomProgramme = () => { throw new Error('SQLITE_BUSY: database is locked'); };
+    let woken;
+    try {
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    } finally {
+      db.getRoomProgramme = read;
+    }
+    try {
+      assert.equal(woken.state.programme, null);
+      mock.timers.tick(30 * 1000);
+      woken.tick();
+      for (let i = 0; i < 5; i++) await settle();
+      assert.equal(woken.state.programme.phase, 'upcoming', 'the room reads again');
+      mock.timers.tick(30 * MIN);
+      woken.tick();
+      assert.ok(woken.isProgrammePlaying(), 'the block plays at its start');
+    } finally {
+      woken.destroy();
+    }
+  });
+
   it('knows the save of its block after a restart when it comes again', async () => {
     const room = makeRoom();
     const sent = plan([item('aaaaaaaaaaa')], { id: 'phone-save-restart', startsAt: Date.now() + 5 * 1000 });

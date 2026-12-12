@@ -38,6 +38,10 @@ const VIDEO_STATUS_TTL_MS = 5 * 60 * 1000;
 // The daily cleanup clears the fixed lengths and the host's country this long
 // after the start (db.cleanupPastProgrammes): such a block is long over.
 const PROGRAMME_KEEP_MS = 28 * 24 * 60 * 60 * 1000;
+// How long a room that could not read its programme waits before it reads
+// again (loadProgramme). A read waits up to 5 s for a locked database
+// (db.js), and the whole server waits with it.
+const PROGRAMME_REREAD_MS = 30 * 1000;
 // How many ids of the saves it took a room keeps, to know a save that comes
 // again (handleProgrammeSave). A tab sends again only its newest one, but the
 // owner's other devices may save many times meanwhile: the editor saves a
@@ -227,6 +231,10 @@ class Room {
         this.programmeRenewedAt = 0;
         this.programmeChecking = false;
         this.programmeCheckCalls = [];
+        // Whether the last read of the programme failed, and when the room
+        // last tried (loadProgramme).
+        this.programmeUnread = false;
+        this.programmeReadAt = 0;
 
         this.state = {
             roomId: id, // Send ID to client for validation
@@ -769,6 +777,9 @@ class Room {
     }
 
     tick() {
+        // A room that could not read its programme tries again now and then:
+        // a block planned for now must still play.
+        if (this.programmeUnread && Date.now() - this.programmeReadAt >= PROGRAMME_REREAD_MS) this.loadProgramme();
         // While a block of the programme runs, it says what plays, not the queue.
         if (this.tickProgramme()) return;
         // An Apple room holds still while no host player can play.
@@ -1387,6 +1398,9 @@ class Room {
                     sendAck();
                     break;
                 }
+                // Unanswered while the room cannot read its programme: the
+                // tab sends the change again (programmeRead).
+                if (!this.programmeRead()) break;
                 if (isOwner(this, ws)) this.handleProgrammeSave(ws, r.data);
                 sendAck();
                 break;
@@ -1396,6 +1410,9 @@ class Room {
                 const r = schemas.ProgrammeTargetPayload.safeParse(message.payload);
                 if (!r.success) {
                     ws.send(JSON.stringify({ type: "error", code: "PROGRAMME_INVALID", message: "Invalid programme." }));
+                } else if (!this.programmeRead()) {
+                    // Unanswered, as a save above.
+                    break;
                 } else if (isOwner(this, ws) && this.isProgrammeTarget(r.data)) {
                     if (message.type === "PROGRAMME_STOP") this.handleProgrammeStop();
                     else this.handleProgrammeDelete();
@@ -1444,15 +1461,21 @@ class Room {
         return opensAt != null && now < opensAt ? opensAt : null;
     }
 
+    // Reads the room's programme. After a failed read the room runs without
+    // its block, so it reads again: in tick() every PROGRAMME_REREAD_MS, and
+    // before it takes a change of the programme (programmeRead).
     loadProgramme() {
         if (!this.programmeAvailable()) return;
         let row;
+        this.programmeReadAt = Date.now();
         try {
             row = db.getRoomProgramme(this.id);
         } catch (err) {
+            this.programmeUnread = true;
             logger.error({ err }, `[Room ${this.id}] Loading the programme failed`);
             return;
         }
+        this.programmeUnread = false;
         const programme = programmes.programmeFromRow(row);
         if (!programme) return;
         this.programme = programme;
@@ -1466,6 +1489,15 @@ class Room {
         this.publishProgramme();
         this.refreshProgrammeChecks().catch(err =>
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+    }
+
+    // Whether the room knows its programme, after one more read if the last
+    // failed. A change it takes before would act on a room without its
+    // block: a stop or delete would do nothing and the block would come back
+    // with the next read, and a save it knew would no more bring it back.
+    programmeRead() {
+        if (this.programmeUnread) this.loadProgramme();
+        return !this.programmeUnread;
     }
 
     persistProgramme() {
