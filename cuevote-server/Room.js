@@ -119,14 +119,12 @@ function speaksFor(ws, userId) {
     return !guest.hasAccount(ws) || !!db.getUser(userId);
 }
 
-// The refusal for a socket without an identity (canParticipate).
-const NO_IDENTITY = { code: "NO_IDENTITY", message: "Your session is not ready yet. Please reload the page." };
-
 // A suggestion stops because its socket no longer speaks for whoever made it.
-// The socket, if still open, gets the refusal for a socket without an
-// identity, so that its form stops waiting; the refusal names no one.
+// The socket, if still open, hears why, so that its form stops waiting; the
+// answer names no one.
 function endSuggestion(ws) {
-    if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", ...NO_IDENTITY }));
+    if (ws.readyState !== 1) return; // 1: OPEN
+    ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
 }
 
 // Fisher-Yates shuffle for unbiased randomization
@@ -306,7 +304,7 @@ class Room {
         // owner requires accounts, the other says this socket has no identity
         // yet. Reporting the first for the second tells people to sign in to a
         // room that never asked them to.
-        if (!ws.user) return { ok: false, ...NO_IDENTITY };
+        if (!ws.user) return { ok: false, code: "NO_IDENTITY", message: "Your session is not ready yet. Please reload the page." };
         if (this.state.requireLogin && ws.user.isGuest) {
             return { ok: false, code: "LOGIN_REQUIRED", message: "This channel requires a signed-in account." };
         }
