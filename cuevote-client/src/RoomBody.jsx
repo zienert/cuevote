@@ -2213,8 +2213,8 @@ function RoomBody() {
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
-          onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target() })}
-          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: programmeSaves.target() })}
+          onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target("PROGRAMME_STOP") })}
+          onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: programmeSaves.target("PROGRAMME_DELETE") })}
           onClose={() => setShowProgrammePage(false)}
           openedFrom={programmeOpener}
           errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
