@@ -202,6 +202,13 @@ async function deleteByAdmin({ rooms, clients, member }) {
   }
 }
 
+// The member signs up again with the same Google account: the same id, a new
+// account. At least a second later, as created_at counts seconds.
+async function makeAnew({ member }) {
+  await new Promise((resolve) => setTimeout(resolve, 1001 - (Date.now() % 1000)));
+  db.upsertUser({ id: member.id, email: `${member.id}@example.test`, name: member.name, picture: '' });
+}
+
 // The socket has closed: index.js takes it out of the room and out of its
 // sockets, so a deletion cannot sign it out.
 function close({ room, clients, phone }) {
@@ -311,6 +318,31 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
     // The account is asked: nobody signed this socket out.
     assert.deepEqual(did, { ...nothingBut([[], []], ['getUser']), text: did.text });
+    assert.equal(await done, null, 'the suggestion ends without throwing');
+  });
+
+  it('Apple, the socket closed, the account deleted and made anew during the lookup: queues nothing and names nobody', TIME_LIMIT, async () => {
+    const s = scene('apple');
+    const { done, pending } = await suggest(s.room, s.phone, appleLink(110), 'lookup');
+    close(s);
+    await deleteByAdmin(s);
+    await makeAnew(s);
+    const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, new Map([[appleKey(110), appleVideo(110, 'Ten')]]));
+    assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
+    assert.deepEqual(did, { ...nothingBut([[], []], ['getUser']), text: did.text });
+    assert.equal(await done, null, 'the suggestion ends without throwing');
+  });
+
+  it('YouTube, the account deleted and the phone signed in again to one made anew during the lookup: queues nothing', TIME_LIMIT, async () => {
+    const s = scene();
+    const { done, pending } = await suggest(s.room, s.phone, 'https://youtu.be/latevideo04', 'fetch');
+    await deleteByAdmin(s);
+    await makeAnew(s);
+    s.phone.user = { ...s.member }; // LOGIN on the same socket (index.js)
+    const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, reply({ items: [ytVideo('latevideo04')] }));
+    assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
+    assert.deepEqual(did, { ...nothingBut([REFUSED, []], ['getUser']), text: did.text });
+    assert.deepEqual(refusals(did), ['IDENTITY_CHANGED']);
     assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
