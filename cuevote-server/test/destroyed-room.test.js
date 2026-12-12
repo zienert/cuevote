@@ -246,10 +246,17 @@ describe('a room destroyed while it waits for an answer', () => {
     process.env.NODE_ENV = 'test';
     originalCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-destroyed-'));
-    // db.js and the worker of db-async.js open ./cuevote.db.
+    // db.js opens ./cuevote.db as it loads.
     process.chdir(workDir);
     db = require('../db');
     dbAsync = require('../db-async');
+    // db-async.js writes through a worker thread that opens ./cuevote.db once
+    // it has started, which can be after after() has left the temp folder:
+    // in the folder `npm test` runs in, on the server the live database.
+    // Here those writes go nowhere; the spy still sees each call.
+    for (const name of Object.keys(dbAsync)) {
+      if (name !== 'shutdown') dbAsync[name] = () => {};
+    }
     Room = require('../Room');
     gdpr = require('../gdpr');
     admin = require('../admin');
@@ -274,8 +281,6 @@ describe('a room destroyed while it waits for an answer', () => {
   after(() => {
     globalThis.fetch = originalFetch;
     Room.setAppleCatalog(null);
-    // The worker thread keeps the process alive otherwise.
-    try { dbAsync.shutdown(); } catch { /* never started */ }
     process.chdir(originalCwd);
     fs.rmSync(workDir, { recursive: true, force: true });
   });
