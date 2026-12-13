@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { WebSocketContext } from './WebSocketContext';
+import { signOutOfAndroidApp } from '../utils/nativeBridge';
 
 const getWebSocketUrl = () => {
   const envUrl = import.meta.env.VITE_WS_URL;
@@ -113,7 +114,12 @@ export function WebSocketProvider({ children }) {
     if (import.meta.env.DEV) {
       console.log("Sending Access Token to Backend...", tokenResponse);
     }
-    sendMessage({ type: "LOGIN", payload: { token: tokenResponse.access_token } });
+    // The Android app signs in natively and brings an ID token; the web and
+    // iOS sign-in bring an access token.
+    const payload = tokenResponse.id_token
+      ? { idToken: tokenResponse.id_token }
+      : { token: tokenResponse.access_token };
+    sendMessage({ type: "LOGIN", payload });
   }, [sendMessage]);
 
   const handleLogout = useCallback(() => {
@@ -125,6 +131,7 @@ export function WebSocketProvider({ children }) {
     }
     setUser(null);
     userRef.current = null;
+    signOutOfAndroidApp();
     // Signing out drops the account, not the ability to take part: pick the
     // guest identity back up so voting keeps working in an open room.
     if (joinedRoomRef.current) {

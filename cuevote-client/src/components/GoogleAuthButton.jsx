@@ -4,6 +4,7 @@ import React from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { Consent } from '../contexts/ConsentContext';
 import { GoogleGIcon } from './GoogleGIcon';
+import { canSignInWithAndroidApp, signInWithAndroidApp } from '../utils/nativeBridge';
 
 // Logic-only component that uses the hook (must be inside GoogleOAuthProvider)
 function RealAuthButton({ onLoginSuccess, className, render }) {
@@ -11,6 +12,17 @@ function RealAuthButton({ onLoginSuccess, className, render }) {
 		onSuccess: onLoginSuccess,
 		onError: (err) => console.error("Google Login Error:", err),
 	});
+
+	// Android app 1.1.0 and later: Google's sign-in refuses to run in a
+	// WebView, so the app signs in with Credential Manager and hands back an
+	// ID token. Older app versions fall through to the web sign-in below.
+	const startLogin = canSignInWithAndroidApp()
+		? () => {
+			signInWithAndroidApp().then((idToken) => {
+				if (idToken) onLoginSuccess({ id_token: idToken });
+			});
+		}
+		: login;
 
 	if (render) {
 		// Native Bridge Check
@@ -32,13 +44,13 @@ function RealAuthButton({ onLoginSuccess, className, render }) {
 			return render(performNativeLogin, false);
 		}
 
-		return render(login, false); // disabled = false
+		return render(startLogin, false); // disabled = false
 	}
 
 	// Fallback button for callers that do not supply `render`. Multi-colour G icon
 	// + "Sign in with Google" text per Google Branding Guidelines.
 	return (
-		<button onClick={() => login()} className={className}>
+		<button onClick={() => startLogin()} className={className}>
 			<GoogleGIcon className="w-5 h-5" />
 			Sign in with Google
 		</button>

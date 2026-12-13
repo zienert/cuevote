@@ -35,3 +35,45 @@ export function setAndroidQrButton(show) {
 		bridge.toggleQRButton(!!show);
 	}
 }
+
+/** Whether the Android app signs in with Google itself (app 1.1.0 and later). */
+export function canSignInWithAndroidApp() {
+	return hasMessageBridge();
+}
+
+let pendingSignIn = null;
+
+/**
+ * Asks the Android app to sign in with Google (Credential Manager). Google's
+ * sign-in refuses to run inside a WebView, so the app does it natively and
+ * answers with an ID token. Resolves with the token, or with null when the
+ * user closed the sign-in or it failed; the app shows its own message then.
+ */
+export function signInWithAndroidApp() {
+	if (!hasMessageBridge()) return Promise.resolve(null);
+	if (pendingSignIn) return pendingSignIn;
+	const bridge = androidBridge();
+	pendingSignIn = new Promise((resolve) => {
+		const onMessage = (event) => {
+			let reply;
+			try {
+				reply = JSON.parse(event.data);
+			} catch {
+				return;
+			}
+			if (reply?.type !== 'googleSignInResult') return;
+			bridge.removeEventListener('message', onMessage);
+			pendingSignIn = null;
+			if (import.meta.env.DEV && reply.error) console.warn('Android sign-in:', reply.error);
+			resolve(typeof reply.idToken === 'string' && reply.idToken ? reply.idToken : null);
+		};
+		bridge.addEventListener('message', onMessage);
+		post({ type: 'googleSignIn' });
+	});
+	return pendingSignIn;
+}
+
+/** Tells the Android app the user signed out, so it forgets the Google credential. */
+export function signOutOfAndroidApp() {
+	if (hasMessageBridge()) post({ type: 'googleSignOut' });
+}
