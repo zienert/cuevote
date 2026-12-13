@@ -61,6 +61,13 @@ private const val START_URL = "https://cuevote.com"
 // The CueVote page on screen, kept across a recreated activity.
 private const val STATE_URL = "cuevote.url"
 
+// When the WebView's renderer was last lost, for the whole app process, so a
+// recreated activity still knows. A loss within this window of the previous
+// one shows the offline view instead of starting the page once more, which
+// could otherwise repeat without end.
+private const val RENDERER_RETRY_WINDOW_MS = 60_000L
+private var lastRendererLoss = 0L
+
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
     if (uri == null) return false
     return uri.scheme?.lowercase() == "https" && uri.host?.lowercase() in CUEVOTE_HOSTS
@@ -114,6 +121,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     private var wasOffline = false
     // The page itself failed to load, so the WebView holds only its error page.
     private var pageFailed = false
+    // The WebView's renderer is gone and the WebView destroyed. Only Retry,
+    // which recreates the activity, brings the page back.
+    private var rendererGone = false
     private var reconnectHandler: android.os.Handler? = null
     private var reconnectRunnable: Runnable? = null
 
@@ -218,6 +228,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         
         // Retry Button Logic
         fun retryLoad() {
+            if (rendererGone) {
+                recreate()
+                return
+            }
             pageFailed = false
             offlineView.visibility = android.view.View.GONE
             loadingView.visibility = android.view.View.VISIBLE // Show loader
@@ -285,13 +299,27 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
             // The page's renderer crashed, or Android ended it to free memory.
             // Unhandled, Android would end the whole app with it. Start the
-            // screen afresh instead; the page restores its session itself.
+            // screen afresh once instead; the page restores its session itself.
+            // Lost again soon after, the offline view stays until Retry.
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                android.util.Log.w("CueVote", "WebView renderer gone; starting the page again")
                 appleSignIn?.close()
                 container.removeView(webView)
                 webView.destroy()
-                recreate()
+                rendererGone = true
+                historyBack.isEnabled = false
+                val now = android.os.SystemClock.elapsedRealtime()
+                val again = lastRendererLoss != 0L && now - lastRendererLoss < RENDERER_RETRY_WINDOW_MS
+                lastRendererLoss = now
+                if (again) {
+                    android.util.Log.w("CueVote", "WebView renderer gone again; showing the offline view")
+                    pageFailed = true
+                    fab.hide()
+                    loadingView.visibility = android.view.View.GONE
+                    offlineView.visibility = android.view.View.VISIBLE
+                } else {
+                    android.util.Log.w("CueVote", "WebView renderer gone; starting the page again")
+                    recreate()
+                }
                 return true
             }
         }
@@ -439,6 +467,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 runOnUiThread {
+                    // Without a renderer there is nothing to reconnect.
+                    if (rendererGone) return@runOnUiThread
                     if (::webView.isInitialized && pageFailed) {
                         // The page never loaded, so there is nothing to reconnect:
                         // load it again, as the Retry button does, debounced too.
@@ -486,7 +516,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized) {
+        if (::webView.isInitialized && !rendererGone) {
             webView.onResume()
             webView.evaluateJavascript("window.cuevoteReconnect && window.cuevoteReconnect()", null)
         }
@@ -494,7 +524,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     override fun onPause() {
         super.onPause()
-        if (::webView.isInitialized) {
+        if (::webView.isInitialized && !rendererGone) {
             webView.onPause()
         }
     }
@@ -577,6 +607,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     // QRScanListener Implementation
     override fun onScanComplete(url: String) {
+        if (rendererGone) return
         // Loads the app starts bypass shouldOverrideUrlLoading, so the scanned
         // text is checked strictly here (see cueVoteLinkFromQr).
         val link = cueVoteLinkFromQr(url)
