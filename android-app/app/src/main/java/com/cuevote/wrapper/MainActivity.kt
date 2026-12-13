@@ -103,9 +103,6 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     private var reconnectHandler: android.os.Handler? = null
     private var reconnectRunnable: Runnable? = null
 
-    // User agent for Apple's sign-in page: the WebView's own, minus the WebView marker.
-    private var appleUserAgent: String? = null
-
     // The Apple Music sign-in currently on screen, if any.
     internal var appleSignIn: AppleSignInWindow? = null
 
@@ -175,14 +172,15 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             
             cacheMode = WebSettings.LOAD_DEFAULT
 
-            // Custom User Agent for detection
-            val defaultUserAgent = userAgentString
-            val sanitizedUserAgent = defaultUserAgent.replace("; wv", "")
+            // The WebView's own user agent, its "; wv" marker included: pages
+            // see what they run in, and Google's sign-in, which refuses
+            // embedded WebViews on purpose, is done natively by this app.
+            // CueVoteWrapper/<version> tells the web app that it runs in this
+            // app, and in which version.
             val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
             val isTelevision = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
             val tvSuffix = if (isTelevision) " AndroidTV" else ""
-            userAgentString = "$sanitizedUserAgent CueVoteWrapper/1.0$tvSuffix"
-            appleUserAgent = sanitizedUserAgent
+            userAgentString = "$userAgentString CueVoteWrapper/${BuildConfig.VERSION_NAME}$tvSuffix"
         }
 
         // 3. Inject Offline Layout
@@ -264,11 +262,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 // destroyed. It never gets the CueVoteAndroid interface.
                 val popup = WebView(this@MainActivity)
                 popup.settings.apply {
-                    // Apple's sign-in is a script-driven page, and like CueVote
-                    // it should see a plain Chrome rather than a WebView.
+                    // Apple's sign-in is a script-driven page. It gets the
+                    // WebView's own user agent.
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    userAgentString = appleUserAgent
                 }
                 var signIn: AppleSignInWindow? = null
                 popup.webViewClient = object : WebViewClient() {
