@@ -131,6 +131,38 @@ describe('user-content safety over the wire', () => {
     });
   });
 
+  describe('removal from a channel', () => {
+    it('keeps a removed account out, and a guest whose identity arrives after it joined', async () => {
+      const owner = await signIn('owner');
+      await request(owner, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+
+      // A guest that has an identity, then is removed.
+      const visitor = await open('192.0.2.77');
+      const minted = await request(visitor, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      const guestToken = minted.payload.guestToken;
+      await request(visitor, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      const suggestedBy = minted.payload.user.id;
+      assert.ok(suggestedBy.startsWith('guest:'));
+
+      // As the owner's REMOVE_PARTICIPANT leaves it (covered in
+      // moderation.test.js; a suggestion here would need YouTube).
+      const cwd = process.cwd();
+      process.chdir(dir);
+      const db = require('../db');
+      process.chdir(cwd);
+      db.addRoomRemoval(ROOM, suggestedBy, null);
+
+      // On its next visit it joins first and says who it is after.
+      const late = await open('192.0.2.78');
+      await request(late, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      const refused = await request(late, { type: 'GUEST_SESSION', payload: { token: guestToken } }, (m) => m.type === 'error' && m.code === 'REMOVED_FROM_ROOM');
+      assert.equal(refused.code, 'REMOVED_FROM_ROOM');
+
+      const again = await request(late, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state' || m.type === 'error');
+      assert.equal(again.code, 'REMOVED_FROM_ROOM');
+    });
+  });
+
   describe('reports', () => {
     it('answers a report, and a repeat as a repeat', async () => {
       const alice = await signIn('alice');

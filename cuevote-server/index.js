@@ -225,6 +225,20 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
+// Someone a channel's owner removed can get in before their identity arrives:
+// a guest's socket joins first and says who it is next, and a sign-in can turn
+// a socket into a removed account. Checked whenever the identity changes.
+function keepOutIfRemoved(ws) {
+    if (!ws.user || !ws.roomId) return;
+    const room = rooms.get(ws.roomId);
+    if (!room || room.metadata.owner_id === ws.user.id) return;
+    try {
+        if (db.isRemovedFromRoom(room.id, ws.user.id)) room.ejectUser(ws.user.id);
+    } catch (e) {
+        logger.error({ err: e }, '[Moderation] Removal check failed');
+    }
+}
+
 // Per-IP socket cap. The existing per-socket message rate limit
 // (60 msg / 10s) is trivially bypassed by opening many sockets;
 // this caps the concurrent footprint. Generous default (20) covers
@@ -452,6 +466,7 @@ wss.on("connection", (ws, req) => {
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
                         moderation.loadBlocks(ws);
+                        keepOutIfRemoved(ws);
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we
                         // know who they are.
@@ -518,6 +533,7 @@ wss.on("connection", (ws, req) => {
                     // A guest's blocks live on its device, which sends them
                     // next (BLOCKS_SYNC).
                     moderation.setSocketBlocks(ws, []);
+                    keepOutIfRemoved(ws);
                     ws.send(JSON.stringify({
                         type: "GUEST_SESSION_OK",
                         payload: { user: ws.user, guestToken }
@@ -545,6 +561,7 @@ wss.on("connection", (ws, req) => {
                             ws.user = user;
                             adoptGuestIdentity(ws, previousIdentity);
                             moderation.loadBlocks(ws);
+                            keepOutIfRemoved(ws);
                             const resumePayload = { user: ws.user, sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
@@ -666,6 +683,13 @@ wss.on("connection", (ws, req) => {
                     const target = findRoom(roomId);
                     if (!target) {
                         ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
+                        return;
+                    }
+
+                    // Removed by the owner: kept out, with or without the
+                    // password.
+                    if (ws.user && ws.user.id !== target.ownerId && db.isRemovedFromRoom(target.id, ws.user.id)) {
+                        ws.send(JSON.stringify({ type: "error", code: "REMOVED_FROM_ROOM", message: "The host removed you from this channel." }));
                         return;
                     }
 

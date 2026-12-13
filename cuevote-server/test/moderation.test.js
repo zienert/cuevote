@@ -350,6 +350,77 @@ describe('moderation', () => {
     });
   });
 
+  describe('removal from a channel', () => {
+    const send = (room, ws, type, payload) => room.handleMessage(ws, { type, payload });
+
+    it('takes the person out, keeps their entries out, and lists them for the owner', async () => {
+      const room = openRoom('rm', 'owner', [
+        track('rm0', 'alice'),
+        track('rm1', 'bob'),
+        track('rm2', 'alice', { voters: { bob: 'up' }, score: 1 }),
+      ]);
+      const owner = socket(account('owner'), { roomId: 'rm' });
+      const bob = socket(account('bob'), { roomId: 'rm' });
+      const bobAgain = socket(account('bob'), { roomId: 'rm' });
+      for (const ws of [owner, bob, bobAgain]) room.addClient(ws);
+
+      await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'rm1' });
+
+      for (const ws of [bob, bobAgain]) {
+        assert.equal(ws._messages.at(-1).code, 'REMOVED_FROM_ROOM');
+        assert.equal(room.clients.has(ws), false);
+        assert.equal(ws.roomId, null);
+      }
+      assert.deepEqual(room.state.queue.map((t) => t.id), ['rm0', 'rm2']);
+      assert.equal(room.state.queue[1].score, 0);
+      assert.equal(db.isRemovedFromRoom('rm', 'bob'), true);
+      const removed = owner._messages.find((m) => m.type === 'PARTICIPANT_REMOVED');
+      assert.deepEqual(removed.payload, { name: 'Person bob' });
+      const list = owner._messages.filter((m) => m.type === 'REMOVED_LIST').at(-1).payload.items;
+      assert.equal(list.length, 1);
+      assert.equal(list[0].name, 'Person bob');
+      assert.equal(JSON.stringify(list).includes('"bob"'), false, 'names only, no ids');
+    });
+
+    it('lets only the owner remove, and not themselves', async () => {
+      const room = rooms.get('rm');
+      const alice = socket(account('alice'), { roomId: 'rm' });
+      room.addClient(alice);
+      await send(room, alice, 'REMOVE_PARTICIPANT', { trackId: 'rm2' });
+      assert.equal(db.isRemovedFromRoom('rm', 'alice'), false);
+      room.state.queue.push(track('rm3', 'owner'));
+      const owner = socket(account('owner'), { roomId: 'rm' });
+      room.addClient(owner);
+      await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'rm3' });
+      assert.equal(owner._messages.at(-1).code, 'CANNOT_TARGET_SELF');
+      await send(room, alice, 'LIST_REMOVED');
+      assert.equal(alice._messages.some((m) => m.type === 'REMOVED_LIST'), false);
+    });
+
+    it('lets the owner take a removal back', async () => {
+      const room = rooms.get('rm');
+      const owner = socket(account('owner'), { roomId: 'rm' });
+      room.addClient(owner);
+      await send(room, owner, 'LIST_REMOVED');
+      const [entry] = owner._messages.at(-1).payload.items;
+      await send(room, owner, 'UNREMOVE_PARTICIPANT', { removalId: entry.id });
+      assert.equal(db.isRemovedFromRoom('rm', 'bob'), false);
+      assert.deepEqual(owner._messages.at(-1).payload.items, []);
+    });
+
+    it('removes a guest by its id and names it by its tag', async () => {
+      const visitor = guest.userFromId('rm-guest');
+      const room = openRoom('rm-guest-room', 'owner', [track('g0', 'owner'), track('g1', visitor.id, { suggestedByIsGuest: true, suggestedByUsername: visitor.name })]);
+      const owner = socket(account('owner'), { roomId: 'rm-guest-room' });
+      room.addClient(owner);
+      await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'g1' });
+      assert.equal(db.isRemovedFromRoom('rm-guest-room', visitor.id), true);
+      const [entry] = owner._messages.at(-1).payload.items;
+      assert.equal(entry.name, null);
+      assert.equal(entry.guestTag, visitor.guestTag);
+    });
+  });
+
   describe('lobby', () => {
     it('hides a channel at three voices, where all guests together are one', () => {
       openRoom('hide-me', 'owner');

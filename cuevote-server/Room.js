@@ -1290,6 +1290,24 @@ class Room {
                 if (isOwner(this, ws)) this.handleRemoveFromLibrary(r.data);
                 break;
             }
+            case "REMOVE_PARTICIPANT": {
+                const r = schemas.TrackIdPayload.safeParse(message.payload);
+                if (!r.success) break;
+                if (isOwner(this, ws)) this.handleRemoveParticipant(ws, r.data);
+                break;
+            }
+            case "UNREMOVE_PARTICIPANT": {
+                const r = schemas.RemovalIdPayload.safeParse(message.payload);
+                if (!r.success) break;
+                if (isOwner(this, ws)) {
+                    db.deleteRoomRemoval(this.id, r.data.removalId);
+                    this.sendRemovedList(ws);
+                }
+                break;
+            }
+            case "LIST_REMOVED":
+                if (isOwner(this, ws)) this.sendRemovedList(ws);
+                break;
             case "DELETE_ROOM":
                 if (isOwner(this, ws)) {
                     this.handleDeleteRoom(ws);
@@ -2362,6 +2380,48 @@ class Room {
         if (!removed && !votesTaken) return 0;
         this.updateState({ queue: sortUpcoming([...head, ...upcoming]), pendingSuggestions: keptPending });
         return removed;
+    }
+
+    // The owner takes someone out of this channel and keeps them out: their
+    // sockets leave, a JOIN_ROOM is refused (index.js), and their upcoming
+    // entries and votes go (purgeParticipant). The owner points at an entry the
+    // person suggested; their list of removals shows names only.
+    handleRemoveParticipant(ws, { trackId }) {
+        const person = moderation.personBehind(this.findTrack(trackId));
+        if (!person) {
+            ws.send(JSON.stringify({ type: "error", code: "TARGET_GONE", message: "This entry is no longer there." }));
+            return;
+        }
+        if (person.id === this.metadata.owner_id) {
+            ws.send(JSON.stringify({ type: "error", code: "CANNOT_TARGET_SELF", message: "That is you." }));
+            return;
+        }
+        db.addRoomRemoval(this.id, person.id, person.isGuest ? null : person.name);
+        this.purgeParticipant(person.id);
+        this.ejectUser(person.id);
+        ws.send(JSON.stringify({ type: "PARTICIPANT_REMOVED", payload: moderation.nameFields(person.id, person.name) }));
+        this.sendRemovedList(ws);
+    }
+
+    // Every socket of one person leaves this channel.
+    ejectUser(userId) {
+        for (const client of [...this.clients]) {
+            if (!client.user || client.user.id !== userId) continue;
+            if (client.readyState === 1) {
+                client.send(JSON.stringify({ type: "error", code: "REMOVED_FROM_ROOM", message: "The host removed you from this channel." }));
+            }
+            this.removeClient(client);
+            client.roomId = null;
+        }
+    }
+
+    sendRemovedList(ws) {
+        const items = db.listRoomRemovals(this.id).map((r) => ({
+            id: r.id,
+            ...moderation.nameFields(r.user_id, r.label),
+            at: r.created_at,
+        }));
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: "REMOVED_LIST", payload: { items } }));
     }
 
     handleDeleteRoom(ws) {

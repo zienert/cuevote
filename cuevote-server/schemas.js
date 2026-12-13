@@ -192,6 +192,11 @@ const BlocksSyncPayload = z.object({
   })).max(500),
 });
 
+// An owner lifts a removal by the id of its row in their own list.
+const RemovalIdPayload = z.object({
+  removalId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+
 const WebSocketMessage = z.object({
   type: z.string().min(1).max(50),
   payload: z.any().optional(),
@@ -223,5 +228,6 @@ module.exports = {
   ReportPayload,
   UnblockPayload,
   BlocksSyncPayload,
+  RemovalIdPayload,
   WebSocketMessage,
 };

@@ -738,8 +738,10 @@ module.exports = {
   isRemovedFromRoom: (roomId, userId) => !!db.prepare(
     'SELECT 1 FROM room_removals WHERE room_id = ? AND user_id = ?',
   ).get(roomId, userId),
+  // user_id is for the server, to tell a guest from an account; the owner's
+  // list shows names only.
   listRoomRemovals: (roomId) => db.prepare(
-    'SELECT id, label, created_at FROM room_removals WHERE room_id = ? ORDER BY created_at DESC, id DESC',
+    'SELECT id, user_id, label, created_at FROM room_removals WHERE room_id = ? ORDER BY created_at DESC, id DESC',
   ).all(roomId),
   deleteRoomRemoval: (roomId, removalId) => db.prepare(
     'DELETE FROM room_removals WHERE room_id = ? AND id = ?',
