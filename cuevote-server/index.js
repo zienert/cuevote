@@ -714,6 +714,11 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: "ACCOUNT_REQUIRED", message: "You must be logged in to create a room." }));
                         return;
                     }
+                    if (moderation.isBanned(ws.user.id)) {
+                        const refusal = moderation.bannedRefusal();
+                        ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+                        return;
+                    }
                     const createResult = schemas.CreateRoomPayload.safeParse(parsedMessage.payload);
                     if (!createResult.success) {
                         ws.send(JSON.stringify({ type: "error", message: "Invalid room data. Name is required (max 100 chars)." }));

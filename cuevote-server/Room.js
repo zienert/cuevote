@@ -9,6 +9,7 @@ const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
+const moderation = require("./moderation");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -290,6 +291,7 @@ class Room {
         if (this.state.requireLogin && ws.user.isGuest) {
             return { ok: false, code: "LOGIN_REQUIRED", message: "This channel requires a signed-in account." };
         }
+        if (moderation.isBanned(ws.user.id)) return moderation.bannedRefusal();
         return { ok: true };
     }
 
@@ -2301,6 +2303,30 @@ class Room {
                 this.updateState({ queue: newQueue });
             }
         }
+    }
+
+    // Someone shut out of this channel, or of CueVote: their upcoming entries
+    // and pending suggestions leave, and their votes on what is still to come
+    // are taken back. What plays now plays on. Returns the entries removed.
+    purgeParticipant(userId) {
+        if (!userId) return 0;
+        const takeBackVote = (track) => {
+            const vote = track.voters ? track.voters[userId] : undefined;
+            if (vote === undefined) return track;
+            const { [userId]: _gone, ...voters } = track.voters;
+            return { ...track, voters, score: (track.score || 0) - (vote === 'up' ? 1 : -1) };
+        };
+        const queue = this.state.queue || [];
+        const head = queue.slice(0, 1);
+        const kept = queue.slice(1).filter((t) => t.suggestedBy !== userId);
+        const pending = this.state.pendingSuggestions || [];
+        const keptPending = pending.filter((t) => t.suggestedBy !== userId);
+        const removed = (queue.length - head.length - kept.length) + (pending.length - keptPending.length);
+        const upcoming = kept.map(takeBackVote);
+        const votesTaken = upcoming.some((t, i) => t !== kept[i]);
+        if (!removed && !votesTaken) return 0;
+        this.updateState({ queue: sortUpcoming([...head, ...upcoming]), pendingSuggestions: keptPending });
+        return removed;
     }
 
     handleDeleteRoom(ws) {

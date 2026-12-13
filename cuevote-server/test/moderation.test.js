@@ -191,6 +191,58 @@ describe('moderation', () => {
     });
   });
 
+  describe('bans', () => {
+    it('stops a banned person from voting and suggesting', async () => {
+      const room = openRoom('ban-vote', 'owner', [track('b0', 'owner'), track('b1', 'owner')]);
+      const ws = socket(account('dave'), { roomId: 'ban-vote' });
+      room.addClient(ws);
+      moderation.banUser('dave', { reason: 'spam' });
+      assert.equal(room.canParticipate(ws).code, 'BANNED');
+      room.handleVote(ws, { trackId: 'b1', voteType: 'up' });
+      assert.equal(ws._messages.at(-1).code, 'BANNED');
+      assert.equal(room.state.queue[1].score, 0);
+      await room.handleSuggestSong(ws, { query: 'anything' });
+      assert.equal(ws._messages.at(-1).code, 'BANNED');
+      moderation.unbanUser('dave');
+      assert.equal(room.canParticipate(ws).ok, true);
+    });
+
+    it('takes their upcoming entries, pending suggestions and votes out, and lets the current one play', () => {
+      const room = openRoom('ban-purge', 'owner', [
+        track('p0', 'erin'),
+        track('p1', 'erin'),
+        track('p2', 'alice', { voters: { erin: 'up', alice: 'up' }, score: 2 }),
+        track('p3', 'alice', { voters: { erin: 'down' }, score: -1 }),
+      ]);
+      room.state.pendingSuggestions = [track('q1', 'erin'), track('q2', 'alice')];
+      const result = moderation.banUser('erin');
+      assert.equal(result.removedEntries, 2);
+      assert.deepEqual(room.state.queue.map((t) => t.id), ['p0', 'p2', 'p3']);
+      const p2 = room.state.queue.find((t) => t.id === 'p2');
+      assert.deepEqual(p2.voters, { alice: 'up' });
+      assert.equal(p2.score, 1);
+      assert.equal(room.state.queue.find((t) => t.id === 'p3').score, 0);
+      assert.deepEqual(room.state.pendingSuggestions.map((t) => t.id), ['q2']);
+      moderation.unbanUser('erin');
+    });
+
+    it('takes a banned owner\'s channels out of the lobby until the ban is lifted', () => {
+      openRoom('ban-owner-room', 'grace');
+      moderation.banUser('grace');
+      assert.equal(moderation.isHiddenFromLobby('ban-owner-room'), true);
+      assert.deepEqual(moderation.unbanUser('grace'), { ok: true, lifted: true });
+      assert.equal(moderation.isHiddenFromLobby('ban-owner-room'), false);
+      assert.deepEqual(moderation.unbanUser('grace'), { ok: true, lifted: false });
+    });
+
+    it('bans a guest id too', () => {
+      const id = guest.userFromId('ban-guest').id;
+      moderation.banUser(id);
+      assert.equal(moderation.isBanned(id), true);
+      moderation.unbanUser(id);
+    });
+  });
+
   describe('lobby', () => {
     it('hides a channel at three voices, where all guests together are one', () => {
       openRoom('hide-me', 'owner');

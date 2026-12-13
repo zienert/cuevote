@@ -83,6 +83,40 @@ function isHiddenFromLobby(roomId) {
     return hidden.has(roomId);
 }
 
+const BANNED_MESSAGE = 'Your account can no longer take part in CueVote. If you think this is a mistake, write to abuse@cuevote.com.';
+
+function bannedRefusal() {
+    return fail('BANNED', BANNED_MESSAGE);
+}
+
+/**
+ * Shuts a person out of taking part, everywhere: no voting, suggesting or
+ * creating channels. Their upcoming entries and pending suggestions leave
+ * every loaded channel, and their votes on what is still to come are taken
+ * back. Their own channels leave the lobby.
+ */
+function banUser(userId, { reason = null, reportId = null } = {}) {
+    const id = String(userId);
+    db.addBan(id, { reason, reportId });
+    refresh();
+    let removedEntries = 0;
+    for (const room of ctx.rooms.values()) {
+        try {
+            removedEntries += room.purgeParticipant(id);
+        } catch (err) {
+            logger.error({ err }, `[Moderation] Could not clear a banned person's entries in ${room.id}`);
+        }
+    }
+    logger.info(`[Moderation] Ban added (id redacted). Entries removed: ${removedEntries}.`);
+    return { ok: true, removedEntries };
+}
+
+function unbanUser(userId) {
+    const lifted = db.removeBan(String(userId)) > 0;
+    refresh();
+    return { ok: true, lifted };
+}
+
 // ---- Who is behind an entry
 
 /** The person who suggested a track, or null for the Auto-DJ or a deleted account. */
@@ -219,7 +253,10 @@ module.exports = {
     init,
     refresh,
     isBanned,
+    bannedRefusal,
     isHiddenFromLobby,
+    banUser,
+    unbanUser,
     personBehind,
     nameFields,
     fileReport,

@@ -7,15 +7,29 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const net = require('node:net');
 const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol'];
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory'];
+const MINT_SECRET = 'm'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
 const ROOM = 'e2e-room';
 
 describe('user-content safety over the wire', () => {
   let dir;
   let server;
+  let adminPort;
   const sockets = [];
 
   const open = async (ip = '192.0.2.10') => {
@@ -55,13 +69,38 @@ describe('user-content safety over the wire', () => {
       db.createSession(token(id), id, expires);
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
-    server = await startServer({ cwd: dir });
+    db.createRoom({ id: 'mallory-room', name: 'Mallory Mix', description: '', owner_id: 'mallory', color: 'x', is_public: 1, password: null });
+    db.addBan('mallory', { reason: 'test' });
+    adminPort = await freePort();
+    server = await startServer({ cwd: dir, env: { MCP_SESSION_SECRET: MINT_SECRET, ADMIN_PORT: String(adminPort) } });
   });
 
   after(async () => {
     for (const ws of sockets) ws.terminate();
     if (server) await server.stop();
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('bans', () => {
+    it('refuses a new channel from a banned account', async () => {
+      const ws = await signIn('mallory');
+      const reply = await request(ws, { type: 'CREATE_ROOM', payload: { name: 'Another one' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+      assert.equal(reply.code, 'BANNED');
+    });
+
+    it('keeps a banned owner\'s channel out of the lobby', async () => {
+      assert.ok(!(await lobby()).includes('mallory-room'));
+    });
+
+    it('mints no session for a banned person\'s AI', async () => {
+      const res = await fetch(`http://127.0.0.1:${adminPort}/internal/mint-session`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${MINT_SECRET}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: 'mallory' }),
+      });
+      assert.equal(res.status, 403);
+      assert.deepEqual(await res.json(), { error: 'user_banned' });
+    });
   });
 
   describe('reports', () => {

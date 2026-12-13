@@ -16,6 +16,7 @@ const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
 const { purgeUserFromMemory } = require('./gdpr');
+const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
     const body = JSON.stringify(obj);
@@ -170,6 +171,8 @@ function gdprDelete(rooms, userId) {
 function mintSession(userId) {
     const user = db.getUser(userId);
     if (!user) return { error: 'user_not_found' };
+    // A banned person's AI cannot act for them either.
+    if (moderation.isBanned(userId)) return { error: 'user_banned' };
     const token = crypto.randomBytes(32).toString('hex');
     const ttl = parseInt(process.env.MCP_SESSION_TTL || '3600', 10);
     const expiresAt = Math.floor(Date.now() / 1000) + ttl;
@@ -194,7 +197,8 @@ async function handle(req, res, rooms, secrets) {
             const userId = body && body.userId ? String(body.userId) : '';
             if (!userId) return sendJson(res, 400, { error: 'missing_userId' });
             const result = mintSession(userId);
-            return sendJson(res, result.error ? 404 : 200, result);
+            const status = !result.error ? 200 : result.error === 'user_banned' ? 403 : 404;
+            return sendJson(res, status, result);
         }
         return sendJson(res, 404, { error: 'not_found' });
     }
