@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Storage for reports, bans, blocks and removals (migration 013): duplicates,
-// and retention in both daily-cleanup paths.
+// retention in both daily-cleanup paths, and account deletion.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -164,6 +164,37 @@ describe('moderation storage', () => {
       const { kept } = seed();
       assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1 });
       check(kept);
+    });
+  });
+
+  describe('account deletion', () => {
+    it('removes what is about the person or written by them, and keeps the rest', () => {
+      raw.exec('DELETE FROM reports; DELETE FROM user_bans; DELETE FROM user_blocks; DELETE FROM room_removals;');
+      db.upsertUser({ id: 'leaver', email: 'leaver@example.test', name: 'Leaver', picture: '' });
+      db.createRoom({ id: 'leaver-room', name: 'Leaver Party', description: '', owner_id: 'leaver', color: 'x', is_public: 1, password: null });
+
+      const about = db.insertReport(report({ kind: 'person', target_key: 'person:leaver', target_user: 'leaver', reporter: db.reporterKey('owner-b') }));
+      const filed = db.insertReport(report({ kind: 'person', target_key: 'person:user-c', target_user: 'user-c', reporter: db.reporterKey('leaver') }));
+      const inTheirRoom = db.insertReport(report({ kind: 'track', target_key: 'track:leaver-room:v1', room_id: 'leaver-room', room_name: 'Leaver Party', target_user: 'user-c', reporter: db.reporterKey('owner-b') }));
+      const unrelated = db.insertReport(report({ kind: 'person', target_key: 'person:owner-b', target_user: 'owner-b', reporter: db.reporterKey('user-c') }));
+      db.addBlock('leaver', 'user-c', 'User C');
+      db.addBlock('owner-a', 'leaver', 'Leaver');
+      db.addBlock('owner-a', 'user-c', 'User C');
+      db.addBan('leaver', { reason: 'spam' });
+      db.addRoomRemoval('r1', 'leaver', 'Leaver');
+      db.addRoomRemoval('leaver-room', 'user-c', 'User C');
+
+      db.deleteUser('leaver');
+
+      assert.equal(db.getReport(about.id), undefined);
+      assert.equal(db.getReport(filed.id), undefined);
+      const kept = db.getReport(inTheirRoom.id);
+      assert.equal(kept.room_id, null);
+      assert.equal(kept.room_name, null);
+      assert.ok(db.getReport(unrelated.id));
+      assert.deepEqual(raw.prepare("SELECT blocker_id, blocked_id FROM user_blocks").all(), [{ blocker_id: 'owner-a', blocked_id: 'user-c' }]);
+      assert.equal(db.getBan('leaver'), undefined);
+      assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM room_removals').get().n, 0);
     });
   });
 });

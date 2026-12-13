@@ -368,6 +368,23 @@ module.exports = {
     logger.info('[DB DELETE] Starting cleanup for user (ID redacted).');
 
     const transaction = db.transaction(() => {
+      // Moderation data about the person, or written by them (migration 013):
+      // reports about them and the hashed trace of the reports they filed,
+      // their blocks both ways, a ban, removals from other people's channels.
+      // Reports about others that were filed in the person's own channels stay
+      // with the operator, but lose the channel's id and name: both are text
+      // the person wrote. Their own channels go below; removals from those
+      // go with them (CASCADE).
+      const ownRooms = db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id);
+      const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ?');
+      for (const roomId of ownRooms) unlinkRoom.run(roomId);
+      const mod = {
+        reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
+        blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
+        bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
+        removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
+      };
+
       // Sessions
       const s1 = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 
@@ -389,7 +406,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Removals: ${mod.removals}`);
     });
 
     try {
