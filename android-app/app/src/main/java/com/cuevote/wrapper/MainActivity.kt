@@ -166,8 +166,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             loadWithOverviewMode = true
             setSupportZoom(false)
             
-            // Popup settings
-            javaScriptCanOpenWindowsAutomatically = true
+            // Popups: window.open works only after a tap (the WebView's
+            // default), and every popup goes through onCreateWindow below.
+            javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true)
             
             cacheMode = WebSettings.LOAD_DEFAULT
@@ -254,6 +255,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // in front of the user.
         webView.webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+                // Like a browser's popup blocker: without a tap, no window. Any
+                // frame can ask for one, an ad in the YouTube player included.
+                if (!isUserGesture) return false
                 val message = resultMsg ?: return false
                 val transport = message.obj as? WebView.WebViewTransport ?: return false
                 // The popup's first navigation decides what it becomes. Until
