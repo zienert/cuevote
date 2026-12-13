@@ -23,6 +23,7 @@ function freePort() {
 
 const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory'];
 const MINT_SECRET = 'm'.repeat(32);
+const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
 const ROOM = 'e2e-room';
 
@@ -76,7 +77,7 @@ describe('user-content safety over the wire', () => {
     const entry = (id, by) => ({ id, videoId: `vid${id.padStart(8, '0')}`, title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {}, suggestedBy: by, suggestedByUsername: `Person ${by}` });
     db.saveRoomState(ROOM, { queue: [entry('1', 'owner'), entry('2', 'bob'), entry('3', 'alice')], currentTrack: entry('1', 'owner'), progress: 0, isPlaying: false });
     adminPort = await freePort();
-    server = await startServer({ cwd: dir, env: { MCP_SESSION_SECRET: MINT_SECRET, ADMIN_PORT: String(adminPort) } });
+    server = await startServer({ cwd: dir, env: { MCP_SESSION_SECRET: MINT_SECRET, ADMIN_TOKEN, ADMIN_PORT: String(adminPort) } });
   });
 
   after(async () => {
@@ -221,6 +222,92 @@ describe('user-content safety over the wire', () => {
       assert.ok(!(await lobby()).includes(ROOM), 'three accounts are');
       const owner = await signIn('owner');
       assert.ok((await lobby('my_channels', owner)).includes(ROOM));
+    });
+  });
+
+  describe('operator API', () => {
+    const admin = async (method, path, body) => {
+      const res = await fetch(`http://127.0.0.1:${adminPort}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, json: await res.json() };
+    };
+
+    it('lists open reports without who sent them', async () => {
+      const { status, json } = await admin('GET', '/admin/reports');
+      assert.equal(status, 200);
+      const ours = json.reports.filter((r) => r.room_id === ROOM);
+      assert.equal(ours.length, 3);
+      for (const r of ours) {
+        assert.equal(r.reporter, undefined);
+        assert.equal(r.target_user, 'owner');
+      }
+    });
+
+    it('shows one report with the count on its target and the lobby state', async () => {
+      const { json: list } = await admin('GET', '/admin/reports');
+      const first = list.reports.find((r) => r.room_id === ROOM);
+      const { status, json } = await admin('GET', `/admin/reports/${first.id}`);
+      assert.equal(status, 200);
+      assert.deepEqual(json.openOnTarget, { reports: 3, reporters: 3 });
+      assert.equal(json.hiddenFromLobby, true);
+      assert.equal(json.targetBanned, false);
+      assert.equal((await admin('GET', '/admin/reports/999999')).status, 404);
+      assert.equal((await admin('GET', '/admin/reports?status=maybe')).status, 400);
+    });
+
+    it('dismisses every open report on a target at once, and the channel comes back', async () => {
+      const { json: list } = await admin('GET', '/admin/reports');
+      const first = list.reports.find((r) => r.room_id === ROOM);
+      const bad = await admin('POST', `/admin/reports/${first.id}/resolve`, { status: 'ignored' });
+      assert.equal(bad.status, 400);
+      const { json } = await admin('POST', `/admin/reports/${first.id}/resolve`, { status: 'dismissed', resolution: 'harmless name' });
+      assert.deepEqual(json, { ok: true, changed: 3, scope: 'target' });
+      assert.ok((await lobby()).includes(ROOM));
+      const { json: decided } = await admin('GET', '/admin/reports?status=dismissed');
+      assert.equal(decided.reports.filter((r) => r.room_id === ROOM).length, 3);
+    });
+
+    it('bans the person a report is about and closes the reports on them', async () => {
+      const alice = await signIn('alice');
+      await request(alice, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      const filed = await request(alice, { type: 'REPORT', payload: { kind: 'person', trackId: '2', reason: 'harassment' } }, (m) => m.type === 'REPORT_RECEIVED' || m.type === 'error');
+      assert.equal(filed.type, 'REPORT_RECEIVED');
+      const { json: list } = await admin('GET', '/admin/reports');
+      const report = list.reports.find((r) => r.kind === 'person');
+      assert.equal(report.target_user, 'bob');
+
+      const { status, json } = await admin('POST', `/admin/reports/${report.id}/ban`, {});
+      assert.equal(status, 200);
+      assert.equal(json.userId, 'bob');
+      assert.equal(json.resolved, 1);
+      const { json: bans } = await admin('GET', '/admin/bans');
+      const ban = bans.bans.find((b) => b.user_id === 'bob');
+      assert.equal(ban.report_id, report.id);
+      assert.equal((await admin('GET', `/admin/reports/${report.id}`)).json.targetBanned, true);
+
+      const bob = await signIn('bob');
+      const vote = await request(bob, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      assert.ok(vote);
+      const refused = await request(bob, { type: 'VOTE', payload: { trackId: '3', voteType: 'up' } }, (m) => m.type === 'error');
+      assert.equal(refused.code, 'BANNED');
+
+      assert.deepEqual((await admin('POST', '/admin/users/bob/unban')).json, { ok: true, lifted: true });
+    });
+
+    it('bans and unbans a guest id through the path, encoded as the MCP sends it', async () => {
+      const id = 'guest:abc123';
+      assert.equal((await admin('POST', `/admin/users/${encodeURIComponent(id)}/ban`, { reason: 'spam' })).status, 200);
+      const { json } = await admin('GET', '/admin/bans');
+      assert.ok(json.bans.some((b) => b.user_id === id && b.reason === 'spam'));
+      assert.deepEqual((await admin('POST', `/admin/users/${encodeURIComponent(id)}/unban`)).json, { ok: true, lifted: true });
+    });
+
+    it('refuses everything without the token', async () => {
+      const res = await fetch(`http://127.0.0.1:${adminPort}/admin/reports`);
+      assert.equal(res.status, 401);
     });
   });
 });
