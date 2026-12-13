@@ -42,7 +42,10 @@ android {
             if (project.hasProperty("CUEVOTE_KEYSTORE_FILE")) {
                 signingConfig = signingConfigs.release
             }
-            minifyEnabled = false
+            // R8 shrinks code and resources. The app holds no JavaScript
+            // interface, so nothing the page calls can be renamed away.
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
