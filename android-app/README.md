@@ -56,8 +56,8 @@ Then build the bundle for Play and an APK for direct installs:
 Sign in with Google needs an **Android** OAuth client in the same Google Cloud
 project as the web client, with package name `com.cuevote.wrapper` and the
 SHA-1 of every key that signs the installed app: the upload key, and with Play
-App Signing also Play's app signing key (Play Console > Test and release > App
-integrity). The app asks for tokens issued to the web client ID,
+App Signing also Play's app signing key (shown in Play Console on the page
+"App integrity"). The app asks for tokens issued to the web client ID,
 `CUEVOTE_GOOGLE_WEB_CLIENT_ID` in `gradle.properties`.
 
 ## Configuration
