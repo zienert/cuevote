@@ -28,6 +28,7 @@ const roomPassword = require('./room-password');
 const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
 const { createIdTokenVerifier } = require('./google-id-token');
+const { createNonceStore } = require('./login-nonce');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
 
@@ -116,7 +117,10 @@ const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
 // The Android app signs in with Credential Manager, which returns an ID token
 // issued for the web client ID (see google-id-token.js).
-const verifyGoogleIdToken = createIdTokenVerifier({ audience: GOOGLE_CLIENT_ID });
+// Each token the app brings with a nonce must name one issued here
+// (GET_LOGIN_NONCE), once.
+const googleLoginNonces = createNonceStore();
+const verifyGoogleIdToken = createIdTokenVerifier({ audience: GOOGLE_CLIENT_ID, nonces: googleLoginNonces });
 
 async function verifyGoogleToken(token) {
     try {
@@ -463,6 +467,13 @@ wss.on("connection", (ws, req) => {
                         logger.error("[LOGIN FAILURE] Error Details:", e);
                         ws.send(JSON.stringify({ type: "error", message: "Login failed. Please try again." }));
                     }
+                    return;
+                }
+                case "GET_LOGIN_NONCE": {
+                    // A one-time nonce for the app's Google sign-in (see
+                    // login-nonce.js). null while none can be issued; the
+                    // sign-in then goes ahead without one.
+                    ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: { nonce: googleLoginNonces.issue() } }));
                     return;
                 }
                 case "GUEST_SESSION": {
