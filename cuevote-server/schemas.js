@@ -7,6 +7,17 @@ const { z } = require('zod');
 const LoginPayload = z.union([
   z.object({ token: z.string().min(1).max(4096) }),
   z.object({ idToken: z.string().min(1).max(4096) }),
+  // Sign in with Apple through the iOS app (apple-sign-in.js). Apple sends
+  // the name only on the first sign-in, so it is optional.
+  z.object({
+    apple: z.object({
+      identityToken: z.string().min(1).max(8192),
+      authorizationCode: z.string().min(1).max(1024).optional(),
+      nonce: z.string().min(16).max(128),
+      givenName: z.string().max(100).optional(),
+      familyName: z.string().max(100).optional(),
+    }),
+  }),
 ]);
 
 const ResumeSessionPayload = z.object({

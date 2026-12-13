@@ -73,6 +73,7 @@ describe('Google ID token verification', () => {
     assert.deepEqual(account, {
       sub: '110169484474386276334',
       email: 'guest@example.com',
+      email_verified: true,
       name: 'Test User',
       picture: 'https://lh3.googleusercontent.com/a/test',
     });

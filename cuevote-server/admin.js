@@ -160,8 +160,11 @@ function deleteRoom(rooms, roomId) {
 }
 
 function gdprDelete(rooms, userId) {
+    // Read before the rows go; revoked at Apple after (as DELETE_ACCOUNT).
+    const appleTokens = appleSignInRef ? appleSignInRef.tokensForUser(userId) : [];
     const dbDeleted = db.deleteUser(userId);
     const purge = purgeUserFromMemory(rooms, userId);
+    if (appleTokens.length) appleSignInRef.revokeAll(appleTokens).catch((err) => logger.error({ err }, '[Admin][GDPR] Revoking Apple tokens failed'));
     logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
     return { ok: true, dbDeleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
 }
@@ -406,7 +409,10 @@ async function handle(req, res, rooms, secrets) {
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
  * so existing deployments are unaffected until they opt in.
  */
-function start({ rooms }) {
+let appleSignInRef = null;
+
+function start({ rooms, appleSignIn = null }) {
+    appleSignInRef = appleSignIn;
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {

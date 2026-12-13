@@ -55,14 +55,14 @@ function healthy(port) {
  * answers /health. Extra `env` is added to a minimal environment, so nothing
  * from the developer's shell (ADMIN_TOKEN, API keys) leaks into the test.
  */
-async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
+async function startServer({ cwd, env = {}, timeoutMs = 30_000, preload = [] }) {
   const port = await freePort();
   const bcryptLog = path.join(cwd, 'bcrypt-calls.log');
   fs.writeFileSync(bcryptLog, '');
 
   const child = spawn(
     process.execPath,
-    ['--require', path.join(__dirname, 'server-probe.js'), path.join(SERVER_DIR, 'index.js')],
+    ['--require', path.join(__dirname, 'server-probe.js'), ...preload.flatMap((file) => ['--require', file]), path.join(SERVER_DIR, 'index.js')],
     {
       cwd,
       env: {

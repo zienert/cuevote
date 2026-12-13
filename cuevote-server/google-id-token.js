@@ -24,16 +24,16 @@ function loadJose() {
  * Returns `verify(idToken)`, which resolves with { sub, email, name, picture }
  * for a valid token and rejects otherwise.
  *
- * - `audience`: the OAuth client ID the token must be issued for. The app asks
- *   Credential Manager for a token for the web client ID (serverClientId),
- *   the same GOOGLE_CLIENT_ID the access-token sign-in accepts.
+ * - `audience`: the OAuth client ID(s) the token may be issued for. The
+ *   Android app asks Credential Manager for a token for the web client ID
+ *   (serverClientId); the iOS app signs in with its own client ID.
  * - `jwksUrl`: where the signing keys come from; Google's by default. jose
  *   caches them and fetches again when a token names an unknown key.
  */
 function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL } = {}) {
   let keys = null;
   return async function verifyIdToken(idToken) {
-    if (!audience) throw new Error('No Google client ID configured');
+    if (!audience || (Array.isArray(audience) && audience.length === 0)) throw new Error('No Google client ID configured');
     const { createRemoteJWKSet, jwtVerify } = await loadJose();
     keys ??= createRemoteJWKSet(new URL(jwksUrl));
     const { payload } = await jwtVerify(idToken, keys, {
@@ -54,6 +54,7 @@ function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL } = {}) {
     return {
       sub: payload.sub,
       email: payload.email,
+      email_verified: true,
       name: payload.name,
       picture: payload.picture,
     };
