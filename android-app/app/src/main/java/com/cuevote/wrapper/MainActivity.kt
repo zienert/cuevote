@@ -18,7 +18,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import android.content.Context
-import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
 import android.view.Gravity
 import android.content.Intent
@@ -32,7 +31,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 
-import androidx.annotation.Keep
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONException
+import org.json.JSONObject
 
 import android.os.Message
 import android.view.View
@@ -45,9 +47,15 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 
 // The origins this wrapper will load. Everything else belongs in the system
 // browser: the app has no address bar, so a foreign page here is
-// indistinguishable from CueVote, and window.CueVoteAndroid is injected into
-// whatever document happens to be loaded.
+// indistinguishable from CueVote.
 private val CUEVOTE_HOSTS = setOf("cuevote.com", "www.cuevote.com")
+
+// The page's bridge to the app, window.CueVoteAndroid. WebView injects it only
+// into frames of these origins, so the YouTube player and whatever it loads
+// never see it, and the app answers CueVote's top-level page only (APP-03).
+// Versions before 1.1.0 used addJavascriptInterface, which reaches every frame;
+// cuevote-client/src/utils/nativeBridge.js speaks both.
+private val BRIDGE_ORIGINS = setOf("https://cuevote.com", "https://www.cuevote.com")
 private const val START_URL = "https://cuevote.com"
 
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
@@ -283,7 +291,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 // The popup's first navigation decides what it becomes. Until
                 // then it is never attached to the view hierarchy; anything but
                 // Apple's sign-in goes to the system browser and the WebView is
-                // destroyed. It never gets the CueVoteAndroid interface.
+                // destroyed. It never gets the CueVoteAndroid bridge.
                 val popup = WebView(this@MainActivity)
                 popup.settings.apply {
                     // Apple's sign-in is a script-driven page. It gets the
@@ -347,8 +355,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             }
         }
 
-        // Inject JS Interface for Detection
-        // webView.addJavascriptInterface(...) -> Moved down to have access to FAB
+        // The bridge applies to documents loaded after this call.
+        installBridge()
 
         // Load the production URL
         webView.loadUrl(START_URL)
@@ -385,8 +393,6 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // Set Content View
         setContentView(container)
         
-        // Pass WebView and FAB reference to Interface
-        webView.addJavascriptInterface(WebAppInterface(this, webView, fab, hasCamera), "CueVoteAndroid")
         onBackPressedDispatcher.addCallback(this, historyBack)
 
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -463,9 +469,34 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         super.onDestroy()
     }
 
+    private fun installBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            // Only WebView versions from before 2020 lack it. The page then
+            // gets no bridge: no QR button, and no native Google sign-in.
+            android.util.Log.w("CueVote", "WebView has no WEB_MESSAGE_LISTENER; the page gets no bridge")
+            return
+        }
+        WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", BRIDGE_ORIGINS) { _, message, sourceOrigin, isMainFrame, _ ->
+            // Called on the main thread. WebView already limits the origins.
+            if (!isMainFrame || !isCueVoteUrl(sourceOrigin)) return@addWebMessageListener
+            val data = message.data ?: return@addWebMessageListener
+            val json = try { JSONObject(data) } catch (_: JSONException) { return@addWebMessageListener }
+            when (json.optString("type")) {
+                "qrButton" -> showQrButton(json.optBoolean("show"))
+            }
+        }
+    }
+
+    private fun showQrButton(show: Boolean) {
+        // Only where a camera exists. The page asks without knowing the
+        // hardware; withholding the button keeps camera-less devices (Android
+        // TV, some tablets) from opening a scanner that cannot work.
+        if (show && hasCamera) fab.show() else fab.hide()
+    }
+
     private fun startQRScan() {
         // Defensive: the FAB is already withheld from camera-less devices (see
-        // WebAppInterface.toggleQRButton), so this path should be unreachable there. If it
+        // showQrButton), so this path should be unreachable there. If it
         // is somehow reached, no-op instead of opening the scanner against hardware that
         // does not exist. Deliberately no user-facing string — the wrapper has no native
         // i18n, and all localized copy lives in the web layer's translation system.
@@ -622,38 +653,5 @@ internal class AppleSignInWindow(
         (popup.parent as? ViewGroup)?.removeView(popup)
         popup.stopLoading()
         popup.destroy()
-    }
-}
-
-@Keep
-class WebAppInterface(
-    private val mContext: Context,
-    private val webView: WebView,
-    private val fab: FloatingActionButton,
-    private val hasCamera: Boolean
-) {
-    @JavascriptInterface
-    fun isNative(): Boolean {
-        return true
-    }
-
-    @JavascriptInterface
-    fun toggleQRButton(show: Boolean) {
-        val activity = mContext as? MainActivity ?: return
-        activity.runOnUiThread {
-            // addJavascriptInterface is not origin-bound — the object is exposed
-            // to whatever document is loaded, so the check belongs here.
-            if (!isCueVoteUrl(webView.url)) return@runOnUiThread
-
-            // Only surface the scan button where a camera exists. The web layer requests it
-            // without knowing the hardware; withholding it here keeps camera-less devices
-            // (Android TV, some tablets) from opening a scanner that cannot work — and adds
-            // no native string, so the wrapper's lack of i18n is not a concern.
-            if (show && hasCamera) {
-                fab.show()
-            } else {
-                fab.hide()
-            }
-        }
     }
 }
