@@ -2,9 +2,12 @@
 // Copyright (c) 2026 Julian Zienert
 const { z } = require('zod');
 
-const LoginPayload = z.object({
-  token: z.string().min(1).max(4096),
-});
+// LOGIN carries one Google credential: an access token (web and iOS sign-in)
+// or an ID token (the Android app's sign-in through Credential Manager).
+const LoginPayload = z.union([
+  z.object({ token: z.string().min(1).max(4096) }),
+  z.object({ idToken: z.string().min(1).max(4096) }),
+]);
 
 const ResumeSessionPayload = z.object({
   token: z.string().min(1).max(256),

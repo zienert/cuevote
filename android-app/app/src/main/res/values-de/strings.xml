@@ -1,0 +1,8 @@
+<resources>
+    <string name="sign_in_unavailable_title">Google-Anmeldung nicht verfügbar</string>
+    <string name="sign_in_unavailable_message">Die Anmeldung mit Google braucht die Google Play-Dienste. Auf diesem Gerät fehlen sie, sind ausgeschaltet oder veraltet. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
+    <string name="sign_in_no_account_title">Kein Google-Konto auf diesem Gerät</string>
+    <string name="sign_in_no_account_message">Füge in den Geräteeinstellungen ein Google-Konto hinzu und versuche es dann noch einmal. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
+    <string name="sign_in_failed_title">Die Google-Anmeldung hat nicht geklappt</string>
+    <string name="sign_in_failed_message">Bitte versuche es später noch einmal. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
+</resources>
