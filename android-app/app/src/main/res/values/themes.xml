@@ -7,6 +7,23 @@
         <!-- The system bars are transparent (edge to edge); this color shows
              behind them, and at startup before the page has loaded. -->
         <item name="android:windowBackground">@color/cuevote_background</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.CueVote.MaterialAlertDialog</item>
+    </style>
+
+    <!-- Native dialogs (Google sign-in) look like CueVote's own: a neutral
+         surface instead of Material 3's tinted default, white title, orange
+         action and 16dp corners. -->
+    <style name="ThemeOverlay.CueVote.MaterialAlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurfaceContainerHigh">#171717</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="colorOnSurfaceVariant">#D4D4D4</item>
+        <item name="colorPrimary">#FB923C</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.CueVote.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearance.CueVote.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
     </style>
 
     <style name="TransparentBottomSheetDialog" parent="Theme.MaterialComponents.BottomSheetDialog">

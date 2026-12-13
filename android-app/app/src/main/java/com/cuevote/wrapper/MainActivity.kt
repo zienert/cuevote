@@ -126,6 +126,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         }
     }
 
+    private val googleSignIn = GoogleSignIn(this)
+
     // Whether this device has any camera (front, back, or external/USB). Since the TV
     // change relaxed the camera uses-features to required="false", the app also installs
     // on camera-less devices (Android TV, some Wi-Fi tablets). The QR scanner needs a live
@@ -470,20 +472,22 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     }
 
     private fun installBridge() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", BRIDGE_ORIGINS) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+                // Called on the main thread. WebView already limits the origins.
+                if (!isMainFrame || !isCueVoteUrl(sourceOrigin)) return@addWebMessageListener
+                val data = message.data ?: return@addWebMessageListener
+                val json = try { JSONObject(data) } catch (_: JSONException) { return@addWebMessageListener }
+                when (json.optString("type")) {
+                    "qrButton" -> showQrButton(json.optBoolean("show"))
+                    "googleSignIn" -> googleSignIn.signIn(replyProxy)
+                    "googleSignOut" -> googleSignIn.signOut()
+                }
+            }
+        } else {
             // Only WebView versions from before 2020 lack it. The page then
             // gets no bridge: no QR button, and no native Google sign-in.
             android.util.Log.w("CueVote", "WebView has no WEB_MESSAGE_LISTENER; the page gets no bridge")
-            return
-        }
-        WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", BRIDGE_ORIGINS) { _, message, sourceOrigin, isMainFrame, _ ->
-            // Called on the main thread. WebView already limits the origins.
-            if (!isMainFrame || !isCueVoteUrl(sourceOrigin)) return@addWebMessageListener
-            val data = message.data ?: return@addWebMessageListener
-            val json = try { JSONObject(data) } catch (_: JSONException) { return@addWebMessageListener }
-            when (json.optString("type")) {
-                "qrButton" -> showQrButton(json.optBoolean("show"))
-            }
         }
     }
 
@@ -498,8 +502,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // Defensive: the FAB is already withheld from camera-less devices (see
         // showQrButton), so this path should be unreachable there. If it
         // is somehow reached, no-op instead of opening the scanner against hardware that
-        // does not exist. Deliberately no user-facing string — the wrapper has no native
-        // i18n, and all localized copy lives in the web layer's translation system.
+        // does not exist. Deliberately silent: nobody can tap their way here.
         if (!hasCamera) {
             android.util.Log.w("CueVote", "QR scan requested on a device without a camera; ignoring")
             return
