@@ -384,8 +384,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // Load the production URL
         webView.loadUrl(START_URL)
 
-        // Add WebView to container
-        container.addView(webView)
+        // The WebView goes underneath the offline and loading views, so they
+        // cover the page when they are shown.
+        container.addView(webView, 0)
 
         // 4. Create Floating Action Button (QR Scan)
         fab = FloatingActionButton(this)
