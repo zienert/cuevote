@@ -56,6 +56,9 @@ export function SafetyProvider({ children }) {
 	const [accountBlocks, setAccountBlocks] = useState(null);
 	const [removed, setRemoved] = useState(null);
 	const [localTerms, setLocalTerms] = useState(() => Number(readLocal(TERMS_KEY, 0)) || 0);
+	// The account that agreed on this page, until its next sign-in brings the
+	// stored version along.
+	const [agreedAccount, setAgreedAccount] = useState(null);
 	// What the next answer from the server belongs to.
 	const pendingRef = useRef(null);
 	const termsNextRef = useRef(null);
@@ -80,11 +83,11 @@ export function SafetyProvider({ children }) {
 				// account (the server answers with BLOCK_LIST, imported).
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
+				// What this device agreed to never counts for an account: another
+				// person may have agreed here. An account answers for itself.
 				const local = Number(readLocal(TERMS_KEY, 0)) || 0;
 				const account = Number(payload.user?.terms_version) || 0;
-				if (local >= TERMS_VERSION && account < TERMS_VERSION) {
-					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
-				} else if (account >= TERMS_VERSION && local < TERMS_VERSION) {
+				if (account >= TERMS_VERSION && local < TERMS_VERSION) {
 					writeLocal(TERMS_KEY, TERMS_VERSION);
 					setLocalTerms(TERMS_VERSION);
 				}
@@ -165,8 +168,11 @@ export function SafetyProvider({ children }) {
 		}
 	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t]);
 
-	const termsAccepted = localTerms >= TERMS_VERSION
-		|| (!!user && !user.isGuest && (Number(user.terms_version) || 0) >= TERMS_VERSION);
+	// A guest by this device's answer, an account by its own.
+	const isAccountUser = !!user && !user.isGuest;
+	const termsAccepted = isAccountUser
+		? (Number(user.terms_version) || 0) >= TERMS_VERSION || agreedAccount === user.id
+		: localTerms >= TERMS_VERSION;
 
 	// Runs `next` at once when the terms were accepted; otherwise asks first and
 	// runs it after "Agree". Returns whether it ran now.
@@ -184,7 +190,9 @@ export function SafetyProvider({ children }) {
 		writeLocal(TERMS_KEY, TERMS_VERSION);
 		setLocalTerms(TERMS_VERSION);
 		// An account keeps it on the server; a guest's socket needs it too.
-		if (userRef.current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+		const current = userRef.current;
+		if (current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+		if (current && !current.isGuest) setAgreedAccount(current.id);
 		const next = termsNextRef.current;
 		termsNextRef.current = null;
 		setSheet(null);
