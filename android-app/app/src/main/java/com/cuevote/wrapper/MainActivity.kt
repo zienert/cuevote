@@ -101,6 +101,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     private lateinit var fab: FloatingActionButton
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var wasOffline = false
+    // The page itself failed to load, so the WebView holds only its error page.
+    private var pageFailed = false
     private var reconnectHandler: android.os.Handler? = null
     private var reconnectRunnable: Runnable? = null
 
@@ -197,13 +199,15 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         container.addView(loadingView)
         
         // Retry Button Logic
-        val btnRetry = offlineView.findViewById<android.widget.Button>(R.id.btn_retry)
-        btnRetry.setOnClickListener {
+        fun retryLoad() {
+            pageFailed = false
             offlineView.visibility = android.view.View.GONE
-             loadingView.visibility = android.view.View.VISIBLE // Show loader
+            loadingView.visibility = android.view.View.VISIBLE // Show loader
             webView.visibility = android.view.View.VISIBLE
             webView.reload()
         }
+        val btnRetry = offlineView.findViewById<android.widget.Button>(R.id.btn_retry)
+        btnRetry.setOnClickListener { retryLoad() }
 
         // Web Client to keep links internal & Handle Errors
         webView.webViewClient = object : WebViewClient() {
@@ -252,6 +256,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame != true) return
                 runOnUiThread {
+                    pageFailed = true
                     loadingView.visibility = android.view.View.GONE
                     webView.visibility = android.view.View.GONE
                     offlineView.visibility = android.view.View.VISIBLE
@@ -392,7 +397,14 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 runOnUiThread {
-                    if (::webView.isInitialized) {
+                    if (::webView.isInitialized && pageFailed) {
+                        // The page never loaded, so there is nothing to reconnect:
+                        // load it again, as the Retry button does, debounced too.
+                        reconnectRunnable?.let { reconnectHandler?.removeCallbacks(it) }
+                        val runnable = Runnable { if (pageFailed) retryLoad() }
+                        reconnectRunnable = runnable
+                        reconnectHandler?.postDelayed(runnable, 1000)
+                    } else if (::webView.isInitialized) {
                         offlineView.visibility = android.view.View.GONE
                         webView.visibility = android.view.View.VISIBLE
                         // Only reconnect if we were actually offline, debounced
