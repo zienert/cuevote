@@ -58,6 +58,8 @@ private val CUEVOTE_HOSTS = setOf("cuevote.com", "www.cuevote.com")
 // cuevote-client/src/utils/nativeBridge.js speaks both.
 private val BRIDGE_ORIGINS = setOf("https://cuevote.com", "https://www.cuevote.com")
 private const val START_URL = "https://cuevote.com"
+// The CueVote page on screen, kept across a recreated activity.
+private const val STATE_URL = "cuevote.url"
 
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
     if (uri == null) return false
@@ -114,6 +116,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     private var pageFailed = false
     private var reconnectHandler: android.os.Handler? = null
     private var reconnectRunnable: Runnable? = null
+
+    // The last CueVote page the main frame showed. A change of font size,
+    // language, display density or keyboard recreates the activity; it then
+    // opens this page again instead of the lobby.
+    private var currentUrl: String? = null
 
     // The Apple Music sign-in currently on screen, if any.
     internal var appleSignIn: AppleSignInWindow? = null
@@ -252,6 +259,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (isCueVoteUrl(url)) currentUrl = url
                 // Hide Loader when done
                 loadingView.visibility = android.view.View.GONE
                 historyBack.isEnabled = webView.canGoBack()
@@ -260,6 +268,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             // Also called for the page's own pushState navigations.
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (isCueVoteUrl(url)) currentUrl = url
                 historyBack.isEnabled = webView.canGoBack()
             }
 
@@ -381,8 +390,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // The bridge applies to documents loaded after this call.
         installBridge()
 
-        // Load the production URL
-        webView.loadUrl(START_URL)
+        // The page that was open before the activity was recreated, else the
+        // lobby. Only a CueVote page qualifies.
+        val restored = savedInstanceState?.getString(STATE_URL)?.takeIf { isCueVoteUrl(it) }
+        currentUrl = restored
+        webView.loadUrl(restored ?: START_URL)
 
         // The WebView goes underneath the offline and loading views, so they
         // cover the page when they are shown.
@@ -465,6 +477,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             }
         }
         cm.registerNetworkCallback(request, networkCallback!!)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        currentUrl?.let { outState.putString(STATE_URL, it) }
     }
 
     override fun onResume() {
