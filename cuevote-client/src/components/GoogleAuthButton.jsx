@@ -4,7 +4,7 @@ import React from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { Consent } from '../contexts/ConsentContext';
 import { GoogleGIcon } from './GoogleGIcon';
-import { canSignInWithAndroidApp, signInWithAndroidApp } from '../utils/nativeBridge';
+import { canSignInWithAndroidApp, iosAppCan, signInWithAndroidApp, signInWithGoogleInIOSApp } from '../utils/nativeBridge';
 
 // Logic-only component that uses the hook (must be inside GoogleOAuthProvider)
 function RealAuthButton({ onLoginSuccess, className, render }) {
@@ -16,17 +16,25 @@ function RealAuthButton({ onLoginSuccess, className, render }) {
 	// Android app 1.1.0 and later: Google's sign-in refuses to run in a
 	// WebView, so the app signs in with Credential Manager and hands back an
 	// ID token. Older app versions fall through to the web sign-in below.
+	// iOS app 1.0 and later: the same, through ASWebAuthenticationSession.
 	const startLogin = canSignInWithAndroidApp()
 		? () => {
 			signInWithAndroidApp().then((idToken) => {
 				if (idToken) onLoginSuccess({ id_token: idToken });
 			});
 		}
-		: login;
+		: iosAppCan('googleIdToken')
+			? () => {
+				signInWithGoogleInIOSApp().then((idToken) => {
+					if (idToken) onLoginSuccess({ id_token: idToken });
+				});
+			}
+			: login;
 
 	if (render) {
-		// Native Bridge Check
-		const isNativeWrapper = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nativeGoogleLogin;
+		// Early iOS builds: their own handler, which answers with an access
+		// token. The server still accepts those.
+		const isNativeWrapper = !iosAppCan('googleIdToken') && window.webkit?.messageHandlers?.nativeGoogleLogin;
 
 		if (isNativeWrapper) {
 			const performNativeLogin = () => {
