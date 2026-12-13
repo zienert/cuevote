@@ -10,6 +10,7 @@ const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
 const moderation = require("./moderation");
+const { publicName } = require("./content-filter");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -1619,7 +1620,7 @@ class Room {
                 score: 0,
                 voters: {},
                 suggestedBy: userId,
-                suggestedByUsername: ws.user.name,
+                suggestedByUsername: publicName(ws.user),
                 suggestedByIsGuest: !!ws.user.isGuest,
                 suggestedByGuestTag: ws.user.guestTag,
                 language: cachedVideo.language // Restore language from cache
@@ -1688,7 +1689,7 @@ class Room {
                         score: 0,
                         voters: {},
                         suggestedBy: userId,
-                        suggestedByUsername: ws.user.name,
+                        suggestedByUsername: publicName(ws.user),
                         suggestedByIsGuest: !!ws.user.isGuest,
                         suggestedByGuestTag: ws.user.guestTag,
                         language: videoData.snippet.defaultAudioLanguage || videoData.snippet.defaultLanguage
@@ -1779,7 +1780,7 @@ class Room {
             score: 0,
             voters: {},
             suggestedBy: ws.user.id,
-            suggestedByUsername: ws.user.name,
+            suggestedByUsername: publicName(ws.user),
             suggestedByIsGuest: !!ws.user.isGuest,
             suggestedByGuestTag: ws.user.guestTag,
         };
@@ -2504,7 +2505,8 @@ class Room {
             if (updated.suggestedBy === fromId) {
                 const { suggestedByGuestTag: _tag, ...rest } = updated;
                 updated = { ...rest, suggestedBy: toId, suggestedByIsGuest: false };
-                if (toName) updated.suggestedByUsername = toName;
+                // null: the account's name is not shown (content-filter.publicName).
+                if (toName !== undefined) updated.suggestedByUsername = toName;
             }
 
             return updated;

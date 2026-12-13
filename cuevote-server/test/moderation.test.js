@@ -421,6 +421,18 @@ describe('moderation', () => {
     });
   });
 
+  describe('account names', () => {
+    it('shows no name on entries of an account whose name is objectionable', () => {
+      const visitor = guest.userFromId('named-later');
+      const room = openRoom('names', 'owner', [track('nm0', 'owner'), track('nm1', visitor.id, { suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag, suggestedByUsername: visitor.name })]);
+      room.mergeIdentity(visitor.id, 'alice', require('../content-filter').publicName({ id: 'alice', name: 'Fuck Face' }));
+      const entry = room.state.queue[1];
+      assert.equal(entry.suggestedBy, 'alice');
+      assert.equal(entry.suggestedByUsername, null);
+      assert.equal(entry.suggestedByIsGuest, false);
+    });
+  });
+
   describe('terms', () => {
     it('keeps an account\'s acceptance on the server', () => {
       const ws = socket(account('frank'));

@@ -23,6 +23,7 @@ const db = require('./db');
 const dbAsync = require('./db-async');
 const gdpr = require('./gdpr');
 const moderation = require('./moderation');
+const { isObjectionable, publicName } = require('./content-filter');
 const guest = require('./guest');
 const clientIp = require('./client-ip');
 const roomPassword = require('./room-password');
@@ -219,7 +220,7 @@ function adoptGuestIdentity(ws, previousIdentity) {
     ws.guestToken = undefined;
     if (!ws.roomId || !rooms.has(ws.roomId)) return;
     try {
-        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, ws.user.name);
+        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
     }
@@ -754,7 +755,17 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", message: "Invalid room data. Name is required (max 100 chars)." }));
                         return;
                     }
-                    const { name, description, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
+                    const { name, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
+                    // The name is shown in the lobby: a word on the list is
+                    // refused, so its author can pick another. The description
+                    // is written by the app ("Hosted by <account name>"), so a
+                    // hit there is most likely the Google name: replaced, not
+                    // refused, which would leave the person unable to host.
+                    if (isObjectionable(name)) {
+                        ws.send(JSON.stringify({ type: "error", code: "TEXT_NOT_ALLOWED", message: "This name contains a word that is not allowed on CueVote. Please choose another." }));
+                        return;
+                    }
+                    const description = isObjectionable(createResult.data.description) ? undefined : createResult.data.description;
                     // An Apple room cannot play anything without developer tokens.
                     if (provider === 'apple' && !appleMusicTokens.enabled) {
                         ws.send(JSON.stringify({ type: "error", code: "APPLE_MUSIC_UNAVAILABLE", message: "Apple Music is not available on this server." }));
@@ -868,6 +879,8 @@ wss.on("connection", (ws, req) => {
                         // out of the lobby until the operator decides. The
                         // owner still sees it among their own channels.
                         if (!showMyChannels && moderation.isHiddenFromLobby(room.id)) continue;
+                        // Named before the word filter existed.
+                        if (!showMyChannels && isObjectionable(room.name)) continue;
                         if (showMyChannels) {
                             if (room.metadata.owner_id === ws.user.id) {
                                 roomList.push(room.getSummary());
@@ -899,6 +912,7 @@ wss.on("connection", (ws, req) => {
                             return;
                         }
                         if (!showMyChannels && moderation.isHiddenFromLobby(dbr.id)) return;
+                        if (!showMyChannels && isObjectionable(dbr.name)) return;
 
                         if (!activeIds.has(dbr.id)) {
                             let lobbyPreview = null;
@@ -931,6 +945,8 @@ wss.on("connection", (ws, req) => {
                         if (activeRoom && activeRoom.metadata.password) {
                             roomItem.is_protected = true;
                         }
+                        // "Hosted by <account name>" from before the filter.
+                        if (isObjectionable(roomItem.description)) roomItem.description = null;
                     }
 
                     // Sort: active rooms first (by listener count desc), then idle rooms (by name)

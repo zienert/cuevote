@@ -71,6 +71,8 @@ describe('user-content safety over the wire', () => {
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
     db.createRoom({ id: 'mallory-room', name: 'Mallory Mix', description: '', owner_id: 'mallory', color: 'x', is_public: 1, password: null });
     db.addBan('mallory', { reason: 'test' });
+    db.createRoom({ id: 'old-name', name: 'Fuck Mondays', description: '', owner_id: 'alice', color: 'x', is_public: 1, password: null });
+    db.createRoom({ id: 'old-host', name: 'Old Host', description: 'Hosted by Cunt Face', owner_id: 'alice', color: 'x', is_public: 1, password: null });
     const entry = (id, by) => ({ id, videoId: `vid${id.padStart(8, '0')}`, title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {}, suggestedBy: by, suggestedByUsername: `Person ${by}` });
     db.saveRoomState(ROOM, { queue: [entry('1', 'owner'), entry('2', 'bob'), entry('3', 'alice')], currentTrack: entry('1', 'owner'), progress: 0, isPlaying: false });
     adminPort = await freePort();
@@ -172,6 +174,29 @@ describe('user-content safety over the wire', () => {
       const later = await open();
       const login = await request(later, { type: 'RESUME_SESSION', payload: { token: token('bob') } }, (m) => m.type === 'LOGIN_SUCCESS');
       assert.equal(login.payload.user.terms_version, 1);
+    });
+  });
+
+  describe('word filter', () => {
+    const create = (ws, payload) => request(ws, { type: 'CREATE_ROOM', payload }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+
+    it('refuses a channel name with a word on the list', async () => {
+      const reply = await create(await signIn('alice'), { name: 'F.U.C.K Mondays' });
+      assert.equal(reply.code, 'TEXT_NOT_ALLOWED');
+    });
+
+    it('opens the channel, without the description, when only the account name trips it', async () => {
+      const reply = await create(await signIn('alice'), { name: 'Sunday Brunch', description: 'Hosted by Cunt Face' });
+      assert.equal(reply.type, 'ROOM_CREATED');
+      assert.equal(reply.payload.description, 'Community Station');
+    });
+
+    it('keeps channels named before the filter out of the lobby, and their bad descriptions too', async () => {
+      const alice = await signIn('alice');
+      const list = await request(await open(), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST');
+      assert.ok(!list.payload.some((r) => r.id === 'old-name'));
+      assert.equal(list.payload.find((r) => r.id === 'old-host').description, null);
+      assert.ok((await lobby('my_channels', alice)).includes('old-name'), 'the owner still sees it');
     });
   });
 
