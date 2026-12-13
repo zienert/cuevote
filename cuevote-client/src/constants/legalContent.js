@@ -9,8 +9,18 @@ const withEnglishContent = (enRef, overrides) => ({
 	...overrides,
 	terms: enRef.terms,
 	privacy: enRef.privacy,
-	imprint: enRef.imprint
+	imprint: enRef.imprint,
+	dates: enRef.dates
 });
+
+// When each tab's text last changed (ISO dates), per language, because a
+// translation can lag behind the English text. LegalPage formats them.
+const EN_DATES = {
+	terms: '2026-12-13',
+	privacy: '2026-12-13',
+	imprint: '2026-05-17',
+	attributions: '2026-11-13',
+};
 
 // English content defined first so LEGAL_CONTENT is built in one assignment (no mutation = no TDZ).
 const enContent = {
@@ -19,6 +29,7 @@ const enContent = {
 		back: "Back",
 		center: "Legal Center",
 		lastUpdated: "Last updated",
+		dates: EN_DATES,
 		tabs: {
 			terms: { label: 'Terms of Service', desc: "Agreements & Usage" },
 			privacy: { label: 'Privacy Policy', desc: "GDPR & Data" },
@@ -411,7 +422,18 @@ const nlContent = {
 
 export const LEGAL_CONTENT = {
 	en: enContent,
-	nl: nlContent,
+	// The Dutch terms and privacy policy above lack the sections added for the
+	// app stores (reporting, blocking, bans, account deletion and its
+	// #delete-account anchor). Until a Dutch translation of them is approved,
+	// Dutch shows the English terms and privacy policy inside the Dutch page;
+	// the colophon stays Dutch.
+	nl: {
+		...nlContent,
+		terms: enContent.terms,
+		privacy: enContent.privacy,
+		disclaimer: "Let op: de Nederlandse vertaling van de voorwaarden en het privacybeleid wordt bijgewerkt. Tot die tijd tonen we hier de Engelse versie. Alleen de Engelse versie is juridisch bindend.",
+		dates: { ...EN_DATES, imprint: '2026-05-17' },
+	},
 	de: withEnglishContent(enContent, {
 		title: "Transparenz & Vertrauen",
 		subtitle: "Wir glauben an offene Kommunikation. Hier finden Sie alles, was Sie darüber wissen müssen, wie wir arbeiten, Ihre Daten schützen und Ihre Rechte respektieren.",

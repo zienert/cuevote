@@ -57,13 +57,10 @@ export function LegalPage() {
         { id: 'attributions', label: content.tabs.attributions.label, icon: Package, desc: content.tabs.attributions.desc },
     ];
 
-    const dates = {
-        terms: "December 13, 2026",
-        privacy: "December 13, 2026",
-        imprint: "May 17, 2026",
-        attributions: "November 13, 2026"
-    };
-    const LastUpdated = dates[activeTab];
+    // The date of the text this language shows, in this language's format.
+    const LastUpdated = new Intl.DateTimeFormat(currentLang === 'en' ? 'en-US' : currentLang, {
+        year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+    }).format(new Date(`${content.dates[activeTab]}T00:00:00Z`));
 
     return (
         <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
