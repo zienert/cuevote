@@ -613,7 +613,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         val link = cueVoteLinkFromQr(url)
         if (link == null) {
             if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
-                android.widget.Toast.makeText(this, "Invalid QR Code: Domain not trusted", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this, R.string.qr_not_cuevote, android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -666,7 +666,7 @@ internal class AppleSignInWindow(
         val close = ImageButton(activity).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setBackgroundColor(Color.TRANSPARENT)
-            // The wrapper has no translations of its own; the system's word is localized.
+            // The system's word, localized in every language.
             contentDescription = activity.getString(android.R.string.cancel)
             setOnClickListener { dialog.dismiss() }
         }
