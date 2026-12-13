@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// The ID-token check of the Android app's sign-in, against a key generated
+// here and a local stand-in for Google's JWKS endpoint.
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { createIdTokenVerifier } = require('../google-id-token');
+const schemas = require('../schemas');
+
+const AUDIENCE = '123-web.apps.googleusercontent.com';
+const KID = 'test-key-1';
+
+let jose;
+let signingKey;
+let otherKey;
+let server;
+let jwksUrl;
+let jwksRequests = 0;
+
+/** A token as Google issues it, with `claims` and `header` overriding the defaults. */
+async function makeToken({ claims = {}, header = {}, key = signingKey } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  return new jose.SignJWT({
+    iss: 'https://accounts.google.com',
+    aud: AUDIENCE,
+    azp: '123-android.apps.googleusercontent.com',
+    sub: '110169484474386276334',
+    email: 'guest@example.com',
+    email_verified: true,
+    name: 'Test User',
+    picture: 'https://lh3.googleusercontent.com/a/test',
+    iat: now,
+    exp: now + 3600,
+    ...claims,
+  })
+    .setProtectedHeader({ alg: 'RS256', kid: KID, typ: 'JWT', ...header })
+    .sign(key);
+}
+
+function verifier() {
+  return createIdTokenVerifier({ audience: AUDIENCE, jwksUrl });
+}
+
+before(async () => {
+  jose = await import('jose');
+  const pair = await jose.generateKeyPair('RS256');
+  signingKey = pair.privateKey;
+  otherKey = (await jose.generateKeyPair('RS256')).privateKey;
+  const publicJwk = { ...(await jose.exportJWK(pair.publicKey)), kid: KID, alg: 'RS256', use: 'sig' };
+
+  server = http.createServer((req, res) => {
+    if (req.url !== '/oauth2/v3/certs') {
+      res.writeHead(404).end();
+      return;
+    }
+    jwksRequests++;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ keys: [publicJwk] }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  jwksUrl = `http://127.0.0.1:${server.address().port}/oauth2/v3/certs`;
+});
+
+after(() => new Promise((resolve) => server.close(resolve)));
+
+describe('Google ID token verification', () => {
+  it('accepts a valid token and returns the account', async () => {
+    const before = jwksRequests;
+    const account = await verifier()(await makeToken());
+    assert.deepEqual(account, {
+      sub: '110169484474386276334',
+      email: 'guest@example.com',
+      name: 'Test User',
+      picture: 'https://lh3.googleusercontent.com/a/test',
+    });
+    assert.ok(jwksRequests > before, 'the keys came from the JWKS endpoint');
+  });
+
+  it('accepts the issuer without scheme, which Google also uses', async () => {
+    const account = await verifier()(await makeToken({ claims: { iss: 'accounts.google.com' } }));
+    assert.equal(account.sub, '110169484474386276334');
+  });
+
+  it('rejects a token for another client ID', async () => {
+    const token = await makeToken({ claims: { aud: 'someone-else.apps.googleusercontent.com' } });
+    await assert.rejects(verifier()(token), { code: 'ERR_JWT_CLAIM_VALIDATION_FAILED', claim: 'aud' });
+  });
+
+  it('rejects an expired token', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await makeToken({ claims: { iat: now - 7200, exp: now - 3600 } });
+    await assert.rejects(verifier()(token), { code: 'ERR_JWT_EXPIRED' });
+  });
+
+  it('rejects a token signed with another key', async () => {
+    const token = await makeToken({ key: otherKey });
+    await assert.rejects(verifier()(token), { code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED' });
+  });
+
+  it('rejects a token whose claims were changed after signing', async () => {
+    const [header, , signature] = (await makeToken()).split('.');
+    const forged = Buffer.from(JSON.stringify({
+      iss: 'https://accounts.google.com',
+      aud: AUDIENCE,
+      sub: 'someone-else',
+      email_verified: true,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })).toString('base64url');
+    await assert.rejects(verifier()(`${header}.${forged}.${signature}`), { code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED' });
+  });
+
+  it('rejects a token from another issuer', async () => {
+    const token = await makeToken({ claims: { iss: 'https://evil.example' } });
+    await assert.rejects(verifier()(token), { code: 'ERR_JWT_CLAIM_VALIDATION_FAILED', claim: 'iss' });
+  });
+
+  it('rejects an account whose email is not verified', async () => {
+    const token = await makeToken({ claims: { email_verified: false } });
+    await assert.rejects(verifier()(token), /email is not verified/);
+  });
+
+  it('rejects a token signed with a shared secret instead of Google\'s key', async () => {
+    const secret = new TextEncoder().encode('a-secret-anyone-could-pick-0123456789');
+    const token = await new jose.SignJWT({ sub: 'x', aud: AUDIENCE, iss: 'https://accounts.google.com', email_verified: true })
+      .setProtectedHeader({ alg: 'HS256', kid: KID })
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(secret);
+    await assert.rejects(verifier()(token), { code: 'ERR_JOSE_ALG_NOT_ALLOWED' });
+  });
+
+  it('rejects a token naming a key Google does not publish', async () => {
+    const token = await makeToken({ header: { kid: 'unknown-key' } });
+    await assert.rejects(verifier()(token), { code: 'ERR_JWKS_NO_MATCHING_KEY' });
+  });
+
+  it('rejects anything that is not a JWT', async () => {
+    await assert.rejects(verifier()('ya29.an-access-token'), { code: 'ERR_JWS_INVALID' });
+  });
+
+  it('rejects every token while no client ID is configured', async () => {
+    const verify = createIdTokenVerifier({ audience: undefined, jwksUrl });
+    await assert.rejects(verify(await makeToken()), /No Google client ID configured/);
+  });
+});
+
+describe('LoginPayload with an ID token', () => {
+  it('accepts { idToken }', () => {
+    const result = schemas.LoginPayload.safeParse({ idToken: 'eyJhbGciOiJSUzI1NiJ9.e30.sig' });
+    assert.ok(result.success);
+    assert.deepEqual(result.data, { idToken: 'eyJhbGciOiJSUzI1NiJ9.e30.sig' });
+  });
+
+  it('still accepts { token }', () => {
+    const result = schemas.LoginPayload.safeParse({ token: 'ya29.abcdef' });
+    assert.ok(result.success);
+    assert.deepEqual(result.data, { token: 'ya29.abcdef' });
+  });
+
+  it('rejects an empty or oversized ID token', () => {
+    assert.ok(!schemas.LoginPayload.safeParse({ idToken: '' }).success);
+    assert.ok(!schemas.LoginPayload.safeParse({ idToken: 'x'.repeat(4097) }).success);
+  });
+});

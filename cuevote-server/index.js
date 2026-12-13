@@ -27,6 +27,7 @@ const clientIp = require('./client-ip');
 const roomPassword = require('./room-password');
 const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
+const { createIdTokenVerifier } = require('./google-id-token');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
 
@@ -113,6 +114,9 @@ const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
+// The Android app signs in with Credential Manager, which returns an ID token
+// issued for the web client ID (see google-id-token.js).
+const verifyGoogleIdToken = createIdTokenVerifier({ audience: GOOGLE_CLIENT_ID });
 
 async function verifyGoogleToken(token) {
     try {
@@ -412,10 +416,12 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     sendAck();
-                    const { token } = loginResult.data;
+                    const credential = loginResult.data;
                         logger.info("[LOGIN TRACE] Processing login request...");
                         try {
-                            const payload = await verifyGoogleToken(token);
+                            const payload = credential.idToken
+                                ? await verifyGoogleIdToken(credential.idToken)
+                                : await verifyGoogleToken(credential.token);
                             logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
 
                         const userData = {
