@@ -40,6 +40,7 @@ const LOBBY_HIDE_WEIGHT = 3;
 const MAX_BLOCKS = 500;
 
 const REFRESH_MS = 60 * 60 * 1000;
+const WEBHOOK_TIMEOUT_MS = 5000;
 
 const ctx = { rooms: new Map(), clients: new Set() };
 let refreshTimer = null;
@@ -396,7 +397,16 @@ function fileReport(ws, data) {
 
     if (target.row.kind === 'room') refresh();
     const open = db.openReportCount(target.row.target_key);
-    logger.info(`[Report] #${result.id} ${target.row.kind}/${data.reason}; open on this target: ${open.reports} from ${open.reporters}.${isHiddenFromLobby(target.row.room_id) ? ' Channel out of the lobby.' : ''}`);
+    const hiddenNow = target.row.kind === 'room' && isHiddenFromLobby(target.row.room_id);
+    logger.info(`[Report] #${result.id} ${target.row.kind}/${data.reason}; open on this target: ${open.reports} from ${open.reporters}.${hiddenNow ? ' Channel out of the lobby.' : ''}`);
+    notifyOperator({
+        event: 'report',
+        id: result.id,
+        kind: target.row.kind,
+        reason: data.reason,
+        openReports: open.reports,
+        hiddenFromLobby: hiddenNow,
+    });
     return { ok: true, duplicate: false };
 }
 
@@ -405,6 +415,34 @@ function resolveReport(id, { status, resolution = null, scope = 'target' }) {
     const changed = db.resolveReports({ id, status, resolution, scope });
     refresh();
     return changed;
+}
+
+// Off unless REPORT_WEBHOOK_URL is set. Carries no names, ids, notes or
+// channel names: what happened and how often, so the operator knows to look.
+// The text field is for Slack-style incoming webhooks.
+function notifyOperator(event) {
+    const url = process.env.REPORT_WEBHOOK_URL;
+    if (!url) return;
+    let parsed;
+    try {
+        parsed = new URL(url);
+    } catch {
+        logger.warn('[Report] REPORT_WEBHOOK_URL is not a valid URL; no notification sent.');
+        return;
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
+    const text = `CueVote: new report #${event.id} (${event.kind}, ${event.reason}). Open reports on this target: ${event.openReports}.${event.hiddenFromLobby ? ' The channel is out of the lobby until you decide.' : ''}`;
+    fetch(parsed, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...event, text }),
+        signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        redirect: 'error',
+    }).then((res) => {
+        if (!res.ok) logger.warn(`[Report] Webhook answered ${res.status}.`);
+    }).catch((err) => {
+        logger.warn(`[Report] Webhook failed: ${err.name}.`);
+    });
 }
 
 // ---- Terms
@@ -451,4 +489,5 @@ module.exports = {
     fileReport,
     resolveReport,
     acceptTerms,
+    notifyOperator,
 };

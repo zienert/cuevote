@@ -455,6 +455,73 @@ describe('moderation', () => {
     });
   });
 
+  describe('operator notification', () => {
+    const http = require('node:http');
+
+    async function listen() {
+      const received = [];
+      const server = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (chunk) => { body += chunk; });
+        req.on('end', () => {
+          received.push({ headers: req.headers, body: JSON.parse(body) });
+          res.end('ok');
+        });
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      return { received, server, url: `http://127.0.0.1:${server.address().port}/hook` };
+    }
+
+    const waitFor = async (check) => {
+      for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 20));
+    };
+
+    it('sends nothing unless REPORT_WEBHOOK_URL is set', async () => {
+      const hook = await listen();
+      delete process.env.REPORT_WEBHOOK_URL;
+      openRoom('hook-off', 'owner', [track('ho0', 'owner'), track('ho1', 'bob')]);
+      moderation.fileReport(socket(account('alice'), { roomId: 'hook-off' }), { kind: 'track', trackId: 'ho1', reason: 'spam' });
+      await new Promise((r) => setTimeout(r, 100));
+      assert.equal(hook.received.length, 0);
+      hook.server.close();
+    });
+
+    it('sends what happened and how often, without names, notes or channel names', async () => {
+      const hook = await listen();
+      process.env.REPORT_WEBHOOK_URL = hook.url;
+      try {
+        openRoom('hook-on', 'owner', [track('hn0', 'owner'), track('hn1', 'ivan')]);
+        const filed = moderation.fileReport(socket(account('henry'), { roomId: 'hook-on' }), { kind: 'person', trackId: 'hn1', reason: 'harassment', note: 'Ivan keeps insulting people' });
+        assert.deepEqual(filed, { ok: true, duplicate: false });
+        await waitFor(() => hook.received.length > 0);
+        const [{ body, headers }] = hook.received;
+        assert.equal(headers['content-type'], 'application/json');
+        assert.deepEqual(Object.keys(body).sort(), ['event', 'hiddenFromLobby', 'id', 'kind', 'openReports', 'reason', 'text']);
+        assert.equal(body.kind, 'person');
+        assert.equal(body.reason, 'harassment');
+        const all = JSON.stringify(body);
+        for (const secret of ['ivan', 'Ivan', 'insulting', 'hook-on', 'henry']) assert.ok(!all.includes(secret), secret);
+      } finally {
+        delete process.env.REPORT_WEBHOOK_URL;
+        hook.server.close();
+      }
+    });
+
+    it('does not page anyone for a repeat', async () => {
+      const hook = await listen();
+      process.env.REPORT_WEBHOOK_URL = hook.url;
+      try {
+        const filed = moderation.fileReport(socket(account('henry'), { roomId: 'hook-on' }), { kind: 'person', trackId: 'hn1', reason: 'harassment' });
+        assert.equal(filed.duplicate, true);
+        await new Promise((r) => setTimeout(r, 100));
+        assert.equal(hook.received.length, 0);
+      } finally {
+        delete process.env.REPORT_WEBHOOK_URL;
+        hook.server.close();
+      }
+    });
+  });
+
   describe('lobby', () => {
     it('hides a channel at three voices, where all guests together are one', () => {
       openRoom('hide-me', 'owner');
