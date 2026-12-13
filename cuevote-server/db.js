@@ -145,6 +145,9 @@ runMigrations(db);
 // reporterKey). Stored, not configured: it has to outlive a restart, or a
 // person could report the same thing again after every deploy, and it is
 // never needed anywhere else.
+// How long a ban outlives the deleted account at most (ban_markers).
+const BAN_MARKER_DAYS = 730;
+
 let reportKeySecret = null;
 function getReportKeySecret() {
   if (reportKeySecret) return reportKeySecret;
@@ -381,6 +384,11 @@ module.exports = {
       const mod = {
         reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
+        // A ban leaves only a keyed hash of the sign-in identity behind, so
+        // the next account of that identity is banned again (ban_markers).
+        banMarkers: module.exports.getBan(userId)
+          ? module.exports.addBanMarker('google', userId, module.exports.getBan(userId).reason)
+          : 0,
         bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
         removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
       };
@@ -406,7 +414,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Removals: ${mod.removals}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}`);
     });
 
     try {
@@ -714,7 +722,40 @@ module.exports = {
     INSERT INTO user_bans (user_id, reason, report_id) VALUES (?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET reason = excluded.reason, report_id = excluded.report_id
   `).run(userId, reason, reportId).changes,
-  removeBan: (userId) => db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
+  // Lifting a ban also lifts the marker a deleted account of the same
+  // identity left behind; otherwise the next sign-in would ban again.
+  removeBan: (userId) => {
+    const tx = db.transaction(() => {
+      const lifted = db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes;
+      const markers = String(userId).startsWith('guest:') ? 0
+        : db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?').run(module.exports.banMarkerKey('google', userId)).changes;
+      return lifted + markers;
+    });
+    return tx();
+  },
+
+  // Ban markers (migration 013): a ban that outlives account deletion, kept as
+  // a keyed hash of provider and account subject. Kept until the operator
+  // lifts it, at most BAN_MARKER_DAYS after the deletion.
+  banMarkerKey: (provider, subject) => module.exports.reporterKey(`ban:${provider}:${subject}`),
+  addBanMarker: (provider, subject, reason = null) => db.prepare(`
+    INSERT INTO ban_markers (identity_hash, reason, expires_at) VALUES (?, ?, unixepoch() + ?)
+    ON CONFLICT(identity_hash) DO NOTHING
+  `).run(module.exports.banMarkerKey(provider, subject), reason, BAN_MARKER_DAYS * 24 * 60 * 60).changes,
+  // Bans the account again when its sign-in identity left a live marker.
+  // Returns true when it did.
+  applyBanMarker: (provider, subject, userId) => {
+    const marker = db.prepare('SELECT reason FROM ban_markers WHERE identity_hash = ? AND expires_at > unixepoch()')
+      .get(module.exports.banMarkerKey(provider, subject));
+    if (!marker) return false;
+    db.prepare(`
+      INSERT INTO user_bans (user_id, reason, report_id) VALUES (?, ?, NULL)
+      ON CONFLICT(user_id) DO NOTHING
+    `).run(userId, marker.reason);
+    return true;
+  },
+  listBanMarkers: () => db.prepare('SELECT identity_hash, reason, created_at, expires_at FROM ban_markers ORDER BY created_at DESC').all(),
+  removeBanMarker: (identityHash) => db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?').run(identityHash).changes,
   // Channels whose owner is banned: they leave the lobby with their owner.
   roomsOfBannedOwners: () => db.prepare(
     'SELECT id FROM rooms WHERE owner_id IN (SELECT user_id FROM user_bans)',
@@ -754,7 +795,7 @@ module.exports = {
 
   cleanupModerationData: () => {
     const removed = purgeModerationData(db);
-    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}.`);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}.`);
     return removed;
   },
 

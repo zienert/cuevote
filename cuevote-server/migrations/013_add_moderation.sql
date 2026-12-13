@@ -42,6 +42,17 @@ CREATE TABLE user_bans (
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
+-- A ban that outlives the deletion of the banned account. Only a keyed hash of
+-- the sign-in identity (db.banMarkerKey) is kept, so a new account of the same
+-- identity is banned again at sign-in. The operator can lift it; it expires two
+-- years after the account was deleted.
+CREATE TABLE ban_markers (
+  identity_hash TEXT PRIMARY KEY,
+  reason TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at INTEGER NOT NULL
+);
+
 -- Whom a signed-in person has blocked. Guests keep their blocks on their own
 -- device. The name is the one the blocker saw, for their own list.
 CREATE TABLE user_blocks (

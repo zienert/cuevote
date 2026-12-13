@@ -120,7 +120,10 @@ function purgeModerationData(db, nowSeconds = Math.floor(Date.now() / 1000)) {
   const guestBans = db.prepare(
     "DELETE FROM user_bans WHERE user_id LIKE 'guest:%' AND created_at < ?",
   ).run(daysAgo(MODERATION_RETENTION_DAYS.guestBan)).changes;
-  return { decided, open, guestBans };
+  const banMarkers = db.prepare(
+    'DELETE FROM ban_markers WHERE expires_at <= ?',
+  ).run(nowSeconds).changes;
+  return { decided, open, guestBans, banMarkers };
 }
 
 module.exports = { stripStateMetadata, scrubUserFromState, purgeModerationData, MODERATION_RETENTION_DAYS };

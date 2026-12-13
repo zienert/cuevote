@@ -451,6 +451,9 @@ wss.on("connection", (ws, req) => {
                         const previousIdentity = ws.user;
                         try {
                             ws.user = db.loginUser(userData, sessionToken, expiresAt);
+                            // A ban the identity carried before deleting an
+                            // earlier account applies to this one too.
+                            if (db.applyBanMarker('google', payload.sub, ws.user.id)) moderation.refresh();
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
