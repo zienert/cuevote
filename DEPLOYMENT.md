@@ -122,6 +122,20 @@ ACTIVE_CHANNEL_DAYS=60
 # APPLE_MUSIC_TEAM_ID=ABCDE12345
 # APPLE_MUSIC_KEY_ID=FGHIJ67890
 # APPLE_MUSIC_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_FGHIJ67890.p8
+#
+# Sign in with Apple (iOS app). Off unless the first four are set; while off,
+# the app shows no Apple button and the server refuses Apple sign-ins. The key
+# is a separate key with "Sign in with Apple" enabled (Keys), stored like the
+# MusicKit key. APPLE_BUNDLE_ID is the iOS app's bundle ID; APPLE_SERVICES_ID
+# only for a later sign-in on the website. Refresh tokens are stored encrypted
+# with a key derived from this private key: keep the old key until accounts
+# are migrated, or deleting an account cannot revoke its token at Apple. See
+# "Sign in with Apple (optional)" in section 5.
+# APPLE_TEAM_ID=ABCDE12345
+# APPLE_SIWA_KEY_ID=KLMNO12345
+# APPLE_SIWA_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_KLMNO12345.p8
+# APPLE_BUNDLE_ID=com.cuevote.app
+# APPLE_SERVICES_ID=com.cuevote.web
 ```
 
 > **MCP ops server (optional):** rather than setting `ADMIN_TOKEN` by hand, run
@@ -296,6 +310,16 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
     }
 
+    # Universal links for the iOS app. Apple's CDN fetches this file from
+    # both hosts in the app's entitlements (apex and www): HTTPS, no
+    # redirect, JSON. Exact match, so /.well-known/acme-challenge/ stays as
+    # it is. The file comes with the client build (public/.well-known/).
+    location = /.well-known/apple-app-site-association {
+        types { }
+        default_type application/json;
+        try_files $uri =404;
+    }
+
     # Proxy WebSocket connections
     location /ws {
         proxy_pass http://localhost:8080;
@@ -369,6 +393,30 @@ host has connected Apple Music on a computer once.
 An Apple channel plays only while the owner's player can play: with no player
 for 15 s it holds its position and waits (guests see that), and goes on when
 the player is back. After deploying a new client, reload the host's tab.
+
+### Sign in with Apple and universal links (optional, iOS app)
+
+The iOS app offers Sign in with Apple next to Google (App Store Review
+Guideline 4.8) and opens channel links (`/room/<id>`) directly.
+
+1. In Apple Developer: the App ID of the iOS app (`APPLE_BUNDLE_ID`) has the
+   capabilities Sign in with Apple and Associated Domains. Create a key with
+   Sign in with Apple enabled for that App ID (Keys) and download it once.
+2. Copy the key like the MusicKit key (step 1 above) and set `APPLE_TEAM_ID`,
+   `APPLE_SIWA_KEY_ID`, `APPLE_SIWA_PRIVATE_KEY_PATH` and `APPLE_BUNDLE_ID`
+   (section 3). Restart the server: the log shows no `[Apple]` warning.
+3. Add the `apple-app-site-association` location from the server block above.
+   If the bundle ID or team changes, change `appIDs` in
+   `cuevote-client/public/.well-known/apple-app-site-association` too.
+4. Check both hosts:
+   `curl -sI https://your-domain.com/.well-known/apple-app-site-association`
+   and the same for `www.` answer `200` with `application/json`, no redirect.
+   Apple's CDN caches the file; after a change,
+   `https://app-site-association.cdn-apple.com/a/v1/your-domain.com` shows
+   what Apple has.
+
+Deleting an account revokes its Apple tokens at Apple in the background
+(three tries); the log says how many went through.
 
 ## 6. SSL Setup (Optional but Recommended)
 
