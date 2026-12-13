@@ -35,6 +35,17 @@ function socket(user, { roomId = null, netKey } = {}) {
 }
 
 const account = (id) => ({ id, name: `Person ${id}` });
+// The raw connection, for moving times back.
+let raw = null;
+const rawDb = () => (raw ??= new (require('better-sqlite3'))(path.join(dir, 'cuevote.db')));
+// A signed-in account with a users row, created `days` ago.
+function accountAged(id, days) {
+  db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
+  rawDb().prepare('UPDATE users SET created_at = unixepoch() - ? WHERE id = ?').run(days * 86400, id);
+  return account(id);
+}
+const oldAccount = (id) => accountAged(id, 8);
+const newAccount = (id) => accountAged(id, 1);
 const track = (id, suggestedBy, extra = {}) => ({
   id, videoId: `vid-${id}`, title: `Song ${id}`, artist: 'Artist', score: 0, voters: {},
   suggestedBy, suggestedByUsername: suggestedBy ? `Person ${suggestedBy}` : null, ...extra,
@@ -523,22 +534,39 @@ describe('moderation', () => {
   });
 
   describe('lobby', () => {
-    it('hides a channel at three voices, where all guests together are one', () => {
+    it('hides a channel at three accounts older than a week; guests and new accounts do not count', () => {
       openRoom('hide-me', 'owner');
       const report = (user) => moderation.fileReport(socket(user), { kind: 'room', roomId: 'hide-me', reason: 'hateful' });
       report(guest.userFromId('lobby-g1'));
       report(guest.userFromId('lobby-g2'));
       report(guest.userFromId('lobby-g3'));
-      assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'guests alone');
-      report(account('alice'));
-      assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'one account and guests');
-      report(account('bob'));
-      assert.equal(moderation.isHiddenFromLobby('hide-me'), true, 'two accounts and guests');
+      report(newAccount('fresh-1'));
+      report(newAccount('fresh-2'));
+      report(newAccount('fresh-3'));
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'guests and new accounts');
+      report(oldAccount('alice'));
+      report(oldAccount('bob'));
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'two established accounts');
+      report(oldAccount('carol'));
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), true, 'three established accounts');
+    });
+
+    it('shows the channel again after 72 hours without a decision', () => {
+      openRoom('stale-hide', 'owner');
+      for (const id of ['stale-r1', 'stale-r2', 'stale-r3']) {
+        const filed = moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'stale-hide', reason: 'spam' });
+        assert.equal(filed.ok, true, JSON.stringify(filed));
+      }
+      assert.equal(moderation.isHiddenFromLobby('stale-hide'), true);
+      rawDb().prepare("UPDATE reports SET created_at = created_at - 72 * 3600 WHERE target_key = 'room:stale-hide'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('stale-hide'), false);
+      assert.equal(db.openReportCount('room:stale-hide').reports, 3, 'the reports stay open for the operator');
     });
 
     it('shows the channel again once the operator decides', () => {
       const [open] = db.listReports({ status: 'open', limit: 200 }).filter((r) => r.target_key === 'room:hide-me');
-      assert.equal(moderation.resolveReport(open.id, { status: 'dismissed' }), 5);
+      assert.equal(moderation.resolveReport(open.id, { status: 'dismissed' }), 9);
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
       assert.equal(reportRow(open.id).status, 'dismissed');
     });

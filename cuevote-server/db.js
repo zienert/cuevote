@@ -657,12 +657,12 @@ module.exports = {
       if (existing) return { id: existing.id, duplicate: true };
       const info = db.prepare(`
         INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
-          target_user, target_name, reporter, reporter_is_guest)
+          target_user, target_name, reporter, reporter_is_guest, reporter_established)
         VALUES (@kind, @reason, @note, @target_key, @room_id, @room_name, @video_id, @video_title,
-          @target_user, @target_name, @reporter, @reporter_is_guest)
+          @target_user, @target_name, @reporter, @reporter_is_guest, @reporter_established)
       `).run({
         note: null, room_id: null, room_name: null, video_id: null, video_title: null,
-        target_user: null, target_name: null, reporter_is_guest: 0, ...report,
+        target_user: null, target_name: null, reporter_is_guest: 0, reporter_established: 0, ...report,
       });
       return { id: Number(info.lastInsertRowid), duplicate: false };
     });
@@ -677,12 +677,12 @@ module.exports = {
 
   // Per channel with open channel reports: distinct signed-in reporters, and
   // whether any guest reported it too.
-  openRoomReportTally: () => db.prepare(`
-    SELECT room_id,
-      COUNT(DISTINCT CASE WHEN reporter_is_guest = 0 THEN reporter END) AS accounts,
-      MAX(reporter_is_guest) AS any_guest
-    FROM reports WHERE status = 'open' AND kind = 'room' AND room_id IS NOT NULL
-    GROUP BY room_id
+  // Open channel reports that can take a channel out of the lobby: those of
+  // accounts that were at least 7 days old when they reported. Oldest first.
+  openLobbyReports: () => db.prepare(`
+    SELECT room_id, reporter, created_at FROM reports
+    WHERE status = 'open' AND kind = 'room' AND room_id IS NOT NULL AND reporter_established = 1
+    ORDER BY created_at ASC, id ASC
   `).all(),
 
   listReports: ({ status = 'open', limit = 50 } = {}) => {

@@ -76,13 +76,12 @@ describe('moderation storage', () => {
     assert.notEqual(later.id, first.id);
   });
 
-  it('tallies distinct signed-in reporters and any guest per channel', () => {
-    db.insertReport(report({ reporter: db.reporterKey('reporter-2') }));
+  it('lists only the channel reports of established accounts for the lobby', () => {
+    db.insertReport(report({ reporter: db.reporterKey('reporter-2'), reporter_established: 1 }));
+    db.insertReport(report({ reporter: db.reporterKey('reporter-new') }));
     db.insertReport(report({ reporter: db.reporterKey('guest:g1'), reporter_is_guest: 1 }));
-    db.insertReport(report({ reporter: db.reporterKey('guest:g2'), reporter_is_guest: 1 }));
-    const r1 = db.openRoomReportTally().find((row) => row.room_id === 'r1');
-    assert.equal(r1.accounts, 2);
-    assert.equal(r1.any_guest, 1);
+    const r1 = db.openLobbyReports().filter((row) => row.room_id === 'r1');
+    assert.deepEqual(r1.map((row) => row.reporter), [db.reporterKey('reporter-2')]);
   });
 
   it('decides every open report about a target at once', () => {

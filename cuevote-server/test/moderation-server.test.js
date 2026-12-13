@@ -8,6 +8,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
+const path = require('node:path');
 const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
 
 function freePort() {
@@ -68,6 +69,13 @@ describe('user-content safety over the wire', () => {
     for (const id of PEOPLE) {
       db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
       db.createSession(token(id), id, expires);
+    }
+    // Accounts older than a week, whose channel reports count toward the lobby.
+    {
+      const Database = require('better-sqlite3');
+      const raw = new Database(path.join(dir, 'cuevote.db'));
+      raw.prepare('UPDATE users SET created_at = unixepoch() - 8 * 86400').run();
+      raw.close();
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
     db.createRoom({ id: 'mallory-room', name: 'Mallory Mix', description: '', owner_id: 'mallory', color: 'x', is_public: 1, password: null });

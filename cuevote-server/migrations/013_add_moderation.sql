@@ -20,6 +20,9 @@ CREATE TABLE reports (
   target_name TEXT,
   reporter TEXT NOT NULL,
   reporter_is_guest INTEGER NOT NULL DEFAULT 0,
+  -- 1 when a signed-in account at least 7 days old filed it. Only these count
+  -- toward taking a channel out of the lobby.
+  reporter_established INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
   resolution TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
