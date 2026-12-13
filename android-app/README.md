@@ -3,10 +3,16 @@
 This is a native Android wrapper for the CueVote web application.
 
 ## Purpose
-- **Always On Screen**: Keeps the device awake while the app is open.
+- **Always On Screen**: Keeps the screen on while the app is open.
 - **Autoplay Fix**: Disables the "User Gesture Requirement" so videos play automatically.
+- **Sign in with Google**: Google's sign-in does not run inside a WebView, so the app signs in natively with Credential Manager and hands the page an ID token.
+- **QR scanner**: Opens CueVote links from a QR code.
+
+The page talks to the app over `window.CueVoteAndroid`, a message bridge that exists only on https://cuevote.com and https://www.cuevote.com (see `installBridge` in `MainActivity.kt` and `cuevote-client/src/utils/nativeBridge.js`).
 
 ## How to Build
+
+Needs JDK 17. The Gradle wrapper downloads Gradle itself and checks its checksum.
 
 1.  **Install Android Studio**
     - [Download here](https://developer.android.com/studio).
@@ -25,9 +31,39 @@ This is a native Android wrapper for the CueVote web application.
     - Menu: `Build` > `Build Bundle(s) / APK(s)` > `Build APK(s)`.
     - Locate the APK in `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Configuration
-The App URL is hardcoded in `MainActivity.kt`:
-```kotlin
-webView.loadUrl("https://cuevote.com")
+## Release build (Google Play)
+
+The release build is signed with the upload key and shrunk with R8. Put the
+signing values in `~/.gradle/gradle.properties`, never in this repository:
+
+```properties
+CUEVOTE_KEYSTORE_FILE=/absolute/path/to/upload-keystore.jks
+CUEVOTE_KEYSTORE_PASSWORD=...
+CUEVOTE_KEY_ALIAS=...
+CUEVOTE_KEY_PASSWORD=...
 ```
-Change this if you need to point to a different environment.
+
+Then build the bundle for Play and an APK for direct installs:
+
+```sh
+./gradlew bundleRelease assembleRelease
+```
+
+- Bundle: `app/build/outputs/bundle/release/app-release.aab` (it carries the R8 mapping for Play's crash reports)
+- APK: `app/build/outputs/apk/release/app-release.apk`
+- Fingerprints of the signing key: `./gradlew signingReport`
+
+Sign in with Google needs an **Android** OAuth client in the same Google Cloud
+project as the web client, with package name `com.cuevote.wrapper` and the
+SHA-1 of every key that signs the installed app: the upload key, and with Play
+App Signing also Play's app signing key (Play Console > Test and release > App
+integrity). The app asks for tokens issued to the web client ID,
+`CUEVOTE_GOOGLE_WEB_CLIENT_ID` in `gradle.properties`.
+
+## Configuration
+The start URL is `START_URL` at the top of `MainActivity.kt`:
+```kotlin
+private const val START_URL = "https://cuevote.com"
+```
+Change this if you need to point to a different environment. Pages outside
+cuevote.com open in the system browser.
