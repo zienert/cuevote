@@ -48,6 +48,7 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 // indistinguishable from CueVote, and window.CueVoteAndroid is injected into
 // whatever document happens to be loaded.
 private val CUEVOTE_HOSTS = setOf("cuevote.com", "www.cuevote.com")
+private const val START_URL = "https://cuevote.com"
 
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
     if (uri == null) return false
@@ -220,6 +221,20 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 return true
             }
             
+            // shouldOverrideUrlLoading does not see POST navigations or loads
+            // the app starts itself, so this second gate checks every page the
+            // main frame starts. A foreign page is stopped, handed to the
+            // system browser and replaced by the last CueVote page (APP-04).
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (isCueVoteUrl(url)) return
+                webView.stopLoading()
+                this@MainActivity.openExternally(
+                    try { android.net.Uri.parse(url) } catch (_: Exception) { null }
+                )
+                if (webView.canGoBack()) webView.goBack() else webView.loadUrl(START_URL)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 // Hide Loader when done
@@ -331,7 +346,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // webView.addJavascriptInterface(...) -> Moved down to have access to FAB
 
         // Load the production URL
-        webView.loadUrl("https://cuevote.com")
+        webView.loadUrl(START_URL)
 
         // Add WebView to container
         container.addView(webView)
@@ -471,33 +486,21 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     }
 
     // QRScanListener Implementation
-    override fun onScanComplete(contents: String) {
-        var finalUrl: String? = null
-
-        // 1. Check if it's a URL
-        if (contents.startsWith("http://") || contents.startsWith("https://")) {
-            try {
-                val uri = android.net.Uri.parse(contents)
-                // A QR code is attacker-supplied input — same allowlist the
-                // WebView enforces, so a scan cannot be what loads a foreign
-                // origin next to the JS interface.
-                if (isCueVoteUrl(uri)) {
-                    finalUrl = contents
-                } else {
-                     android.widget.Toast.makeText(this, "Invalid QR Code: Domain not trusted", android.widget.Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {
-               // Invalid URI
+    override fun onScanComplete(url: String) {
+        // Loads the app starts bypass shouldOverrideUrlLoading, so the scanned
+        // text is checked strictly here (see cueVoteLinkFromQr).
+        val link = cueVoteLinkFromQr(url)
+        if (link == null) {
+            if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+                android.widget.Toast.makeText(this, "Invalid QR Code: Domain not trusted", android.widget.Toast.LENGTH_LONG).show()
             }
+            return
         }
-
-        finalUrl?.let {
-            // webView.loadUrl triggers a full page reload, which tears down the JS
-            // context before the Lobby useEffect cleanup can call toggleQRButton(false).
-            // Hide the FAB from Kotlin so it doesn't linger over the room view.
-            fab.hide()
-            webView.loadUrl(it)
-        }
+        // webView.loadUrl triggers a full page reload, which tears down the JS
+        // context before the Lobby useEffect cleanup can call toggleQRButton(false).
+        // Hide the FAB from Kotlin so it doesn't linger over the room view.
+        fab.hide()
+        webView.loadUrl(link)
     }
 
     override fun onScanCancelled() {
