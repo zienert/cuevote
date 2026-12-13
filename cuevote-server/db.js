@@ -154,6 +154,13 @@ function getReportKeySecret() {
   return reportKeySecret;
 }
 
+// An account without a usable email address (see signInWithIdentity) gets one
+// under a reserved name that no mail can reach (RFC 2606).
+const PLACEHOLDER_EMAIL_DOMAIN = '@no-email.cuevote.invalid';
+function placeholderEmail(provider, subject) {
+  return `${provider}-${crypto.createHash('sha256').update(String(subject)).digest('hex').slice(0, 32)}${PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
 const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
   target_user, target_name, reporter_is_guest, status, resolution, created_at, resolved_at`;
 
@@ -195,6 +202,78 @@ module.exports = {
     transaction();
     return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   },
+
+  // Sign-in through a provider identity (migration 014): the account the
+  // identity opens, linked or created on first use, plus a new session, in
+  // one transaction. `identity`:
+  //   provider, subject: 'google' or 'apple' and the provider's account id
+  //   email: the address the provider reports, if any
+  //   emailVerified: the provider vouches for the address; only then may a
+  //     first sign-in join an existing account that has this address (Apple:
+  //     also not a private relay address, which never matches anyway)
+  //   name, picture: shown in channels; Apple sends a name only once
+  //   newUserId: the id of an account created for this identity
+  // Returns the user row and how it was found: 'identity', 'legacy' (a Google
+  // account from before migration 014), 'email' (linked now) or 'created'.
+  signInWithIdentity: (identity, sessionToken, expiresAt) => {
+    const transaction = db.transaction(() => {
+      const { provider, subject } = identity;
+      const name = typeof identity.name === 'string' && identity.name.trim() ? identity.name.trim().slice(0, 100) : null;
+      const picture = typeof identity.picture === 'string' ? identity.picture : null;
+      const email = typeof identity.email === 'string' && identity.email.trim() ? identity.email.trim() : null;
+      const link = (userId) => db.prepare('INSERT INTO user_identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
+
+      let how = 'identity';
+      let userId = db.prepare('SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
+      if (!userId && provider === 'google' && module.exports.getUser(subject)) {
+        how = 'legacy';
+        userId = subject;
+        link(userId);
+      }
+      // An account holds at most one identity per provider: a second Google
+      // account that now has the address of an older one (addresses can move
+      // between accounts) gets its own account, not the older one.
+      if (!userId && email && identity.emailVerified) {
+        const existing = module.exports.getUserByEmail(email);
+        const taken = existing && db.prepare('SELECT 1 FROM user_identities WHERE user_id = ? AND provider = ?').get(existing.id, provider);
+        if (existing && existing.id !== 'system' && !taken) {
+          how = 'email';
+          userId = existing.id;
+          link(userId);
+        }
+      }
+      if (!userId) {
+        how = 'created';
+        userId = identity.newUserId;
+        // users.email is unique and required. An address another account
+        // already has (and that did not qualify for linking above), or none
+        // at all, becomes a placeholder that is never shown or mailed.
+        const free = email && !module.exports.getUserByEmail(email);
+        db.prepare('INSERT INTO users (id, email, name, picture) VALUES (?, ?, ?, ?)')
+          .run(userId, free ? email : placeholderEmail(provider, subject), name, picture || '');
+        link(userId);
+      } else if (provider === 'google') {
+        // As before 014: Google's name and picture follow the account.
+        db.prepare('UPDATE users SET name = COALESCE(?, name), picture = COALESCE(?, picture) WHERE id = ?').run(name, picture, userId);
+      } else if (name) {
+        db.prepare("UPDATE users SET name = ? WHERE id = ? AND (name IS NULL OR name = '')").run(name, userId);
+      }
+      module.exports.createSession(sessionToken, userId, expiresAt);
+      return { user: module.exports.getUser(userId), how };
+    });
+    return transaction();
+  },
+
+  setIdentityRefreshToken: (provider, subject, encrypted) => {
+    db.prepare('UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?').run(encrypted, provider, subject);
+  },
+
+  // The stored refresh tokens of an account's identities of one provider.
+  listIdentityRefreshTokens: (userId, provider) => db.prepare(
+    'SELECT refresh_token FROM user_identities WHERE user_id = ? AND provider = ? AND refresh_token IS NOT NULL',
+  ).all(userId, provider).map((row) => row.refresh_token),
+
+  isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
 
   // Room Management
   createRoom: (room) => {
@@ -384,6 +463,10 @@ module.exports = {
         bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
         removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
       };
+
+      // Sign-in identities (migration 014); revoking Apple's tokens is up to
+      // the caller, which reads them before this runs.
+      db.prepare('DELETE FROM user_identities WHERE user_id = ?').run(userId);
 
       // Sessions
       const s1 = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);

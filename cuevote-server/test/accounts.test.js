@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// Which account a Google or Apple sign-in opens (db.signInWithIdentity,
+// migration 014), on a throwaway database.
+
+const { describe, it, before } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+let db;
+const signIn = (identity) => db.signInWithIdentity(identity, crypto.randomBytes(32).toString('hex'), Math.floor(Date.now() / 1000) + 3600);
+const google = (sub, email, extra = {}) => ({ provider: 'google', subject: sub, email, emailVerified: true, name: `G ${sub}`, picture: 'https://example.test/p.png', newUserId: sub, ...extra });
+const apple = (sub, email, extra = {}) => ({ provider: 'apple', subject: sub, email, emailVerified: true, name: null, picture: '', newUserId: `apple:${sub}`, ...extra });
+
+before(() => {
+  process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-accounts-')));
+  db = require('../db');
+});
+
+describe('sign-in identities', () => {
+  it('keeps Google accounts from before the migration under their Google id', () => {
+    db.upsertUser({ id: 'g-legacy', email: 'legacy@example.test', name: 'Old', picture: '' });
+    const { user, how } = signIn(google('g-legacy', 'legacy@example.test'));
+    assert.equal(how, 'legacy');
+    assert.equal(user.id, 'g-legacy');
+    assert.equal(user.name, 'G g-legacy');
+    assert.equal(signIn(google('g-legacy', 'legacy@example.test')).how, 'identity');
+  });
+
+  it('creates new Google accounts with the Google subject as id', () => {
+    const { user, how } = signIn(google('g-new', 'new@example.test'));
+    assert.equal(how, 'created');
+    assert.equal(user.id, 'g-new');
+    assert.equal(user.email, 'new@example.test');
+  });
+
+  it('gives a new Apple account its own id and Apple\'s name', () => {
+    const { user, how } = signIn(apple('a-1', 'a1@example.test', { name: 'Ada Lovelace' }));
+    assert.equal(how, 'created');
+    assert.equal(user.id, 'apple:a-1');
+    assert.equal(user.name, 'Ada Lovelace');
+    // Apple sends the name once; later sign-ins without it keep it.
+    assert.equal(signIn(apple('a-1', 'a1@example.test')).user.name, 'Ada Lovelace');
+  });
+
+  it('links Apple to an existing account with the same verified, non-relay address', () => {
+    const { user, how } = signIn(apple('a-2', 'new@example.test'));
+    assert.equal(how, 'email');
+    assert.equal(user.id, 'g-new');
+    assert.equal(signIn(apple('a-2', 'new@example.test')).user.id, 'g-new');
+  });
+
+  it('does not link without a verified address, and keeps the address unique', () => {
+    const { user, how } = signIn(apple('a-3', 'legacy@example.test', { emailVerified: false }));
+    assert.equal(how, 'created');
+    assert.equal(user.id, 'apple:a-3');
+    assert.ok(db.isPlaceholderEmail(user.email));
+    assert.equal(db.getUserByEmail('legacy@example.test').id, 'g-legacy');
+  });
+
+  it('gives an Apple account without an address a placeholder', () => {
+    const { user } = signIn(apple('a-4', null));
+    assert.ok(db.isPlaceholderEmail(user.email));
+    assert.ok(user.email.endsWith('.invalid'));
+  });
+
+  it('lets a Google sign-in join an Apple account with the same verified address', () => {
+    signIn(apple('a-5', 'shared@example.test'));
+    assert.equal(signIn(google('g-5', 'shared@example.test')).user.id, 'apple:a-5');
+    const unverified = signIn(google('g-6', 'shared@example.test', { emailVerified: false }));
+    assert.equal(unverified.how, 'created');
+    assert.equal(unverified.user.id, 'g-6');
+    assert.ok(db.isPlaceholderEmail(unverified.user.email));
+  });
+
+  it('never links a second identity of the same provider by address', () => {
+    // g-new has the address new@example.test and a Google identity already.
+    const second = signIn(google('g-other', 'new@example.test'));
+    assert.equal(second.how, 'created');
+    assert.equal(second.user.id, 'g-other');
+    assert.ok(db.isPlaceholderEmail(second.user.email));
+    // a-2 is linked to g-new; another Apple ID with the address gets its own.
+    assert.equal(signIn(apple('a-8', 'new@example.test')).user.id, 'apple:a-8');
+  });
+
+  it('deletes the identities with the account, and lists Apple tokens until then', () => {
+    signIn(apple('a-7', 'a7@example.test'));
+    db.setIdentityRefreshToken('apple', 'a-7', 'v1.encrypted');
+    assert.deepEqual(db.listIdentityRefreshTokens('apple:a-7', 'apple'), ['v1.encrypted']);
+    db.deleteUser('apple:a-7');
+    assert.deepEqual(db.listIdentityRefreshTokens('apple:a-7', 'apple'), []);
+    assert.equal(db.getUser('apple:a-7'), undefined);
+    // The same Apple ID signs in again: a fresh account.
+    assert.equal(signIn(apple('a-7', 'a7@example.test')).how, 'created');
+  });
+});
