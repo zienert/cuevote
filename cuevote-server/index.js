@@ -753,6 +753,11 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }
+                    if (!moderation.hasAcceptedTerms(ws)) {
+                        const refusal = moderation.termsRefusal();
+                        ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+                        return;
+                    }
                     const createResult = schemas.CreateRoomPayload.safeParse(parsedMessage.payload);
                     if (!createResult.success) {
                         ws.send(JSON.stringify({ type: "error", message: "Invalid room data. Name is required (max 100 chars)." }));

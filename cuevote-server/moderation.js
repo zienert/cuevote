@@ -473,9 +473,27 @@ function notifyOperator(event) {
 
 // ---- Terms
 
+/**
+ * Whether this socket's person accepted the current terms: an account by its
+ * stored version, a guest by the ACCEPT_TERMS its device sent on this socket.
+ */
+function hasAcceptedTerms(ws) {
+    if (!ws || !ws.user) return false;
+    if (ws.termsVersion === TERMS_VERSION) return true;
+    if (ws.user.isGuest) return false;
+    return ws.user.terms_version === TERMS_VERSION;
+}
+
+/** The refusal before someone suggests or opens a channel without the current rules. */
+function termsRefusal() {
+    return fail('TERMS_REQUIRED', 'Please accept the community rules first.');
+}
+
 /** Records that a signed-in person accepted the terms. A guest's device keeps it. */
 function acceptTerms(ws, version) {
     if (version !== TERMS_VERSION) return fail('TERMS_OUTDATED', 'Please reload the page to see the current terms.');
+    // A guest's device keeps its answer and sends it on every new socket.
+    ws.termsVersion = version;
     if (ws.user && !ws.user.isGuest) {
         const user = db.acceptTerms(ws.user.id, version);
         if (user) {
@@ -515,5 +533,7 @@ module.exports = {
     fileReport,
     resolveReport,
     acceptTerms,
+    hasAcceptedTerms,
+    termsRefusal,
     notifyOperator,
 };

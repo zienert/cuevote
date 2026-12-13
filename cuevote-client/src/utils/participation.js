@@ -38,6 +38,7 @@ export function participationErrorKey(code) {
 		case 'CANNOT_TARGET_SELF': return 'errors.cannotTargetSelf';
 		case 'BLOCK_LIMIT': return 'errors.blockLimit';
 		case 'TERMS_OUTDATED': return 'errors.termsOutdated';
+		case 'TERMS_REQUIRED': return 'errors.termsRequired';
 		default: return null;
 	}
 }

@@ -22,7 +22,8 @@ export default {
 		"targetGone": "This is no longer there.",
 		"cannotTargetSelf": "You cannot report or block yourself.",
 		"blockLimit": "Your list of blocked people is full.",
-		"termsOutdated": "The terms have changed. Please reload the page."
+		"termsOutdated": "The terms have changed. Please reload the page.",
+		"termsRequired": "Please agree to the rules, then try again."
 	},
 	"connectAi": {
 		"willSendTo": "Approval will be sent to",

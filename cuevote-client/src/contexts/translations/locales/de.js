@@ -22,7 +22,8 @@ export default {
 		"targetGone": "Das ist nicht mehr da.",
 		"cannotTargetSelf": "Du kannst dich nicht selbst melden oder blockieren.",
 		"blockLimit": "Deine Liste blockierter Personen ist voll.",
-		"termsOutdated": "Die Nutzungsbedingungen haben sich geändert. Bitte lade die Seite neu."
+		"termsOutdated": "Die Nutzungsbedingungen haben sich geändert. Bitte lade die Seite neu.",
+		"termsRequired": "Bitte stimme den Regeln zu und versuche es dann noch einmal."
 	},
 	"connectAi": {
 		"willSendTo": "Bestätigung geht an",

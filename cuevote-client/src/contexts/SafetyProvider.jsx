@@ -95,6 +95,11 @@ export function SafetyProvider({ children }) {
 				// A guest's blocks live here; the server hears them on every new identity.
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
+				// So does a guest's acceptance of the rules, which the server
+				// needs before a suggestion.
+				if ((Number(readLocal(TERMS_KEY, 0)) || 0) >= TERMS_VERSION) {
+					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+				}
 				setAccountBlocks(null);
 				break;
 			}
@@ -136,6 +141,15 @@ export function SafetyProvider({ children }) {
 				setRemoved(Array.isArray(payload.items) ? payload.items : []);
 				break;
 			case "error":
+				// The server wants the current rules accepted before a
+				// suggestion or a new channel. Ask; the person tries again.
+				if (message.code === "TERMS_REQUIRED") {
+					pendingRef.current = null;
+					termsNextRef.current = null;
+					setBusy(false);
+					setSheet({ type: "terms" });
+					break;
+				}
 				// The lobby and the room show the refusal themselves, translated.
 				// A report sheet steps aside so that it can be seen.
 				if (pendingRef.current === "report") {
@@ -169,8 +183,8 @@ export function SafetyProvider({ children }) {
 	const acceptTerms = useCallback(() => {
 		writeLocal(TERMS_KEY, TERMS_VERSION);
 		setLocalTerms(TERMS_VERSION);
-		const account = userRef.current;
-		if (account && !account.isGuest) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+		// An account keeps it on the server; a guest's socket needs it too.
+		if (userRef.current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
 		const next = termsNextRef.current;
 		termsNextRef.current = null;
 		setSheet(null);

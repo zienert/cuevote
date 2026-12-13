@@ -464,6 +464,31 @@ describe('moderation', () => {
       assert.equal(moderation.acceptTerms(ws, moderation.TERMS_VERSION + 1).code, 'TERMS_OUTDATED');
       assert.equal(db.getUser('grace').terms_version, null);
     });
+
+    it('refuses a suggestion until the rules are accepted', async () => {
+      const room = openRoom('terms-room', 'owner');
+      const ws = socket(account('heidi'), { roomId: 'terms-room' });
+      ws.termsVersion = undefined;
+      await room.handleSuggestSong(ws, { query: 'anything' });
+      assert.equal(ws._messages.at(-1).code, 'TERMS_REQUIRED');
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.equal(moderation.hasAcceptedTerms(ws), true);
+    });
+
+    it('counts a guest\'s acceptance for the socket that sent it only', () => {
+      const ws = socket(guest.userFromId('terms-guest-2'));
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.equal(moderation.hasAcceptedTerms(ws), true);
+      assert.equal(moderation.hasAcceptedTerms(socket(guest.userFromId('terms-guest-2'))), false);
+    });
+
+    it('counts an account\'s stored acceptance on every socket', () => {
+      db.upsertUser({ id: 'ivan', email: 'ivan@example.test', name: 'Ivan', picture: '' });
+      db.acceptTerms('ivan', moderation.TERMS_VERSION);
+      assert.equal(moderation.hasAcceptedTerms(socket(db.getUser('ivan'))), true);
+    });
   });
 
   describe('operator notification', () => {
