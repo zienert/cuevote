@@ -9,6 +9,8 @@ const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
+const moderation = require("./moderation");
+const { publicName } = require("./content-filter");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -77,11 +79,36 @@ function parseISO8601Duration(duration) {
 // over localhost; the same is now true of the socket.
 const TRACK_COLLECTIONS = ['queue', 'history', 'pendingSuggestions', 'bannedVideos'];
 
-function projectTrack(track, viewerId) {
+// Someone the viewer blocked: their upcoming entries and pending suggestions
+// are left out of what the viewer gets (queue[0] plays for everyone and
+// stays), and the entries that stay carry no name. Nobody else is affected,
+// and the blocked person cannot tell.
+//
+// In place of the id, a viewer learns what it may do with an entry: `mine`
+// (it suggested it), `byPerson` (somebody else did, not the Auto-DJ, so the
+// person can be reported, blocked or removed), or `hiddenSuggester` (it
+// blocked whoever did).
+const LEFT_OUT = Symbol('left out');
+
+function projectTrack(track, viewer, canLeaveOut = false) {
     if (!track || typeof track !== 'object') return track;
-    const { voters, suggestedBy, ...rest } = track;
-    const myVote = viewerId && voters ? voters[viewerId] : undefined;
-    return myVote ? { ...rest, myVote } : rest;
+    const { voters, suggestedBy, ...out } = track;
+    const myVote = viewer.id && voters ? voters[viewer.id] : undefined;
+    if (myVote) out.myVote = myVote;
+    if (suggestedBy && suggestedBy !== AUTO_DJ) {
+        if (viewer.id && suggestedBy === viewer.id) {
+            out.mine = true;
+        } else if (viewer.blocks && viewer.blocks.has(suggestedBy)) {
+            if (canLeaveOut) return LEFT_OUT;
+            delete out.suggestedByUsername;
+            delete out.suggestedByIsGuest;
+            delete out.suggestedByGuestTag;
+            out.hiddenSuggester = true;
+        } else {
+            out.byPerson = true;
+        }
+    }
+    return out;
 }
 
 // A copy of a state — or of a delta — with those fields removed and the viewer's
@@ -91,22 +118,31 @@ function projectTrack(track, viewerId) {
 // `ownerId` is the owner's account id as well. A viewer only needs to know
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
-function projectState(state, viewerId) {
+function projectState(state, viewer) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
-    if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
+    if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewer);
     for (const key of TRACK_COLLECTIONS) {
-        if (Array.isArray(out[key])) out[key] = out[key].map(t => projectTrack(t, viewerId));
+        if (!Array.isArray(out[key])) continue;
+        const canLeaveOut = key === 'queue' || key === 'pendingSuggestions';
+        out[key] = out[key]
+            .map((t, i) => projectTrack(t, viewer, canLeaveOut && !(key === 'queue' && i === 0)))
+            .filter((t) => t !== LEFT_OUT);
     }
     if ('ownerId' in out) {
-        out.isOwner = !!viewerId && viewerId === out.ownerId;
+        out.isOwner = !!viewer.id && viewer.id === out.ownerId;
         if (!out.isOwner) delete out.ownerId;
     }
     return out;
 }
 
-function viewerIdOf(ws) {
-    return (ws && ws.user && ws.user.id) || '';
+// Who is looking, as far as projection cares: their id, and whom they block.
+function viewerOf(ws) {
+    return {
+        id: (ws && ws.user && ws.user.id) || '',
+        blocks: ws && ws.blocks && ws.blocks.size ? ws.blocks : null,
+        key: `${(ws && ws.user && ws.user.id) || ''}|${(ws && ws.blockSig) || ''}`,
+    };
 }
 
 // Fisher-Yates shuffle for unbiased randomization
@@ -290,6 +326,7 @@ class Room {
         if (this.state.requireLogin && ws.user.isGuest) {
             return { ok: false, code: "LOGIN_REQUIRED", message: "This channel requires a signed-in account." };
         }
+        if (moderation.isBanned(ws.user.id)) return moderation.bannedRefusal();
         return { ok: true };
     }
 
@@ -338,7 +375,7 @@ class Room {
         }
 
         try {
-            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) });
+            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerOf(ws)) });
             if (ws.readyState === 1) {
                 ws.send(payload);
             }
@@ -564,23 +601,24 @@ class Room {
     sendStateTo(ws) {
         if (!ws || ws.readyState !== 1) return;
         try {
-            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) }));
+            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerOf(ws)) }));
         } catch (e) {
             logger.error(`ERROR sending state to client ${ws.id}:`, e);
         }
     }
 
-    // Serialize once per distinct viewer identity, not once per socket: every
-    // guest shares one projection, and so do a user's several tabs.
+    // Serialize once per distinct viewer, not once per socket: sockets without
+    // an identity share one projection, and so do a user's several tabs, as
+    // long as they block the same people.
     broadcastProjected(type, payload) {
         const byViewer = new Map();
         for (const client of this.clients) {
             if (client.readyState !== 1) continue;
-            const viewerId = viewerIdOf(client);
-            let message = byViewer.get(viewerId);
+            const viewer = viewerOf(client);
+            let message = byViewer.get(viewer.key);
             if (message === undefined) {
-                message = JSON.stringify({ type, payload: projectState(payload, viewerId) });
-                byViewer.set(viewerId, message);
+                message = JSON.stringify({ type, payload: projectState(payload, viewer) });
+                byViewer.set(viewer.key, message);
             }
             client.send(message);
         }
@@ -1253,6 +1291,24 @@ class Room {
                 if (isOwner(this, ws)) this.handleRemoveFromLibrary(r.data);
                 break;
             }
+            case "REMOVE_PARTICIPANT": {
+                const r = schemas.TrackIdPayload.safeParse(message.payload);
+                if (!r.success) break;
+                if (isOwner(this, ws)) this.handleRemoveParticipant(ws, r.data);
+                break;
+            }
+            case "UNREMOVE_PARTICIPANT": {
+                const r = schemas.RemovalIdPayload.safeParse(message.payload);
+                if (!r.success) break;
+                if (isOwner(this, ws)) {
+                    db.deleteRoomRemoval(this.id, r.data.removalId);
+                    this.sendRemovedList(ws);
+                }
+                break;
+            }
+            case "LIST_REMOVED":
+                if (isOwner(this, ws)) this.sendRemovedList(ws);
+                break;
             case "DELETE_ROOM":
                 if (isOwner(this, ws)) {
                     this.handleDeleteRoom(ws);
@@ -1272,6 +1328,20 @@ class Room {
                 break;
             }
         }
+    }
+
+    // A queue entry by its id, wherever it is: playing, queued, waiting for
+    // review, or played. Reports, blocks and removals name a person through
+    // an entry they suggested, never by their id.
+    findTrack(trackId) {
+        if (!trackId) return null;
+        const current = this.state.currentTrack;
+        if (current && current.id === trackId) return current;
+        for (const key of ['queue', 'pendingSuggestions', 'history']) {
+            const found = (this.state[key] || []).find((t) => t && t.id === trackId);
+            if (found) return found;
+        }
+        return null;
     }
 
     // Look a video up among the tracks this room actually holds. Used to keep
@@ -1550,7 +1620,7 @@ class Room {
                 score: 0,
                 voters: {},
                 suggestedBy: userId,
-                suggestedByUsername: ws.user.name,
+                suggestedByUsername: publicName(ws.user),
                 suggestedByIsGuest: !!ws.user.isGuest,
                 suggestedByGuestTag: ws.user.guestTag,
                 language: cachedVideo.language // Restore language from cache
@@ -1619,7 +1689,7 @@ class Room {
                         score: 0,
                         voters: {},
                         suggestedBy: userId,
-                        suggestedByUsername: ws.user.name,
+                        suggestedByUsername: publicName(ws.user),
                         suggestedByIsGuest: !!ws.user.isGuest,
                         suggestedByGuestTag: ws.user.guestTag,
                         language: videoData.snippet.defaultAudioLanguage || videoData.snippet.defaultLanguage
@@ -1710,7 +1780,7 @@ class Room {
             score: 0,
             voters: {},
             suggestedBy: ws.user.id,
-            suggestedByUsername: ws.user.name,
+            suggestedByUsername: publicName(ws.user),
             suggestedByIsGuest: !!ws.user.isGuest,
             suggestedByGuestTag: ws.user.guestTag,
         };
@@ -2289,6 +2359,72 @@ class Room {
         }
     }
 
+    // Someone shut out of this channel, or of CueVote: their upcoming entries
+    // and pending suggestions leave, and their votes on what is still to come
+    // are taken back. What plays now plays on. Returns the entries removed.
+    purgeParticipant(userId) {
+        if (!userId) return 0;
+        const takeBackVote = (track) => {
+            const vote = track.voters ? track.voters[userId] : undefined;
+            if (vote === undefined) return track;
+            const { [userId]: _gone, ...voters } = track.voters;
+            return { ...track, voters, score: (track.score || 0) - (vote === 'up' ? 1 : -1) };
+        };
+        const queue = this.state.queue || [];
+        const head = queue.slice(0, 1);
+        const kept = queue.slice(1).filter((t) => t.suggestedBy !== userId);
+        const pending = this.state.pendingSuggestions || [];
+        const keptPending = pending.filter((t) => t.suggestedBy !== userId);
+        const removed = (queue.length - head.length - kept.length) + (pending.length - keptPending.length);
+        const upcoming = kept.map(takeBackVote);
+        const votesTaken = upcoming.some((t, i) => t !== kept[i]);
+        if (!removed && !votesTaken) return 0;
+        this.updateState({ queue: sortUpcoming([...head, ...upcoming]), pendingSuggestions: keptPending });
+        return removed;
+    }
+
+    // The owner takes someone out of this channel and keeps them out: their
+    // sockets leave, a JOIN_ROOM is refused (index.js), and their upcoming
+    // entries and votes go (purgeParticipant). The owner points at an entry the
+    // person suggested; their list of removals shows names only.
+    handleRemoveParticipant(ws, { trackId }) {
+        const person = moderation.personBehind(this.findTrack(trackId));
+        if (!person) {
+            ws.send(JSON.stringify({ type: "error", code: "TARGET_GONE", message: "This entry is no longer there." }));
+            return;
+        }
+        if (person.id === this.metadata.owner_id) {
+            ws.send(JSON.stringify({ type: "error", code: "CANNOT_TARGET_SELF", message: "That is you." }));
+            return;
+        }
+        db.addRoomRemoval(this.id, person.id, person.isGuest ? null : person.name);
+        this.purgeParticipant(person.id);
+        this.ejectUser(person.id);
+        ws.send(JSON.stringify({ type: "PARTICIPANT_REMOVED", payload: moderation.nameFields(person.id, person.name) }));
+        this.sendRemovedList(ws);
+    }
+
+    // Every socket of one person leaves this channel.
+    ejectUser(userId) {
+        for (const client of [...this.clients]) {
+            if (!client.user || client.user.id !== userId) continue;
+            if (client.readyState === 1) {
+                client.send(JSON.stringify({ type: "error", code: "REMOVED_FROM_ROOM", message: "The host removed you from this channel." }));
+            }
+            this.removeClient(client);
+            client.roomId = null;
+        }
+    }
+
+    sendRemovedList(ws) {
+        const items = db.listRoomRemovals(this.id).map((r) => ({
+            id: r.id,
+            ...moderation.nameFields(r.user_id, r.label),
+            at: r.created_at,
+        }));
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: "REMOVED_LIST", payload: { items } }));
+    }
+
     handleDeleteRoom(ws) {
         logger.info(`[Room ${this.id}] DELETING ROOM initiated by owner.`);
         ws.send(JSON.stringify({ type: "info", message: "Processing deletion..." }));
@@ -2369,7 +2505,8 @@ class Room {
             if (updated.suggestedBy === fromId) {
                 const { suggestedByGuestTag: _tag, ...rest } = updated;
                 updated = { ...rest, suggestedBy: toId, suggestedByIsGuest: false };
-                if (toName) updated.suggestedByUsername = toName;
+                // null: the account's name is not shown (content-filter.publicName).
+                if (toName !== undefined) updated.suggestedByUsername = toName;
             }
 
             return updated;

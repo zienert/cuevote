@@ -24,6 +24,7 @@ pure read-only console without ever touching the live server.
 |---|---|---|
 | **Read-only ops** — `list_rooms`, `get_room`, `find_user`, `platform_stats`, `db_health` | stdio | read access to `cuevote.db` (defaults to the sibling server DB) |
 | **Live ops / moderation** — `list_active_rooms`, `get_live_room`, `skip_track`, `ban_video`, `approve_suggestion`, `delete_room`, `gdpr_delete_user`, `run_maintenance`, … | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
+| **Reports and bans** — `list_reports`, `get_report`, `resolve_report`, `ban_user`, `unban_user`, `list_bans` | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
 | **AI DJ** — `cv_list_rooms`, `cv_join_room`, `cv_now_playing`, `cv_get_queue`, `cv_suggest`, `cv_vote`, `cv_skip`, `cv_play_pause` | stdio (single-user via session token) **or** HTTP (multi-user via OAuth) | a `CUEVOTE_SESSION_TOKEN`, or the public OAuth deploy |
 
 ## Install & build
@@ -107,6 +108,11 @@ is gated on the YouTube quota review. Users then add
   `CUEVOTE_OAUTH_DEV_USER` empty in production.
 - Email (PII) is returned only by the explicit user/GDPR tools, never in lists.
 - Destructive tools require `confirm: true` and are written to the audit log.
+- Reports carry text other people wrote (channel names, titles, display names,
+  notes). The report tools print it as JSON strings under a notice that it is
+  data, but a model that reads it can still be steered by it. Keep a human
+  decision in front of `ban_user`: an `ask` permission rule for it in the
+  client is the simplest way. Who sent a report never leaves the server.
 - The audit log also records the OAuth lifecycle of the public DJ server:
   `oauth_client_registered`, `oauth_consent_requested`, `oauth_consent_granted`,
   `oauth_consent_failed`, `oauth_token_issued`, `oauth_token_revoked`,

@@ -16,6 +16,7 @@ const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
 const { purgeUserFromMemory } = require('./gdpr');
+const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
     const body = JSON.stringify(obj);
@@ -167,9 +168,68 @@ function gdprDelete(rooms, userId) {
 
 // Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
 // open a WS connection AS that user after it has authenticated them via OAuth.
+// ---- Reports and bans (operator moderation)
+
+const REPORT_LIST_STATUSES = new Set(['open', 'resolved', 'dismissed', 'all']);
+const DECISIONS = new Set(['resolved', 'dismissed']);
+const TEXT_MAX = 500;
+
+// A path segment as the MCP sends it (encodeURIComponent); guest ids carry a colon.
+function segment(raw) {
+    try { return decodeURIComponent(raw || ''); } catch { return ''; }
+}
+
+function shortText(value) {
+    if (value === undefined || value === null || value === '') return null;
+    return String(value).slice(0, TEXT_MAX);
+}
+
+// One report with what the operator needs to decide: how many reports and
+// reporters there are on the same target, whether the person is banned, and
+// whether the channel is out of the lobby. Who reported is never included.
+function reportView(report) {
+    const open = db.openReportCount(report.target_key);
+    return {
+        report,
+        openOnTarget: open,
+        targetBanned: report.target_user ? moderation.isBanned(report.target_user) : false,
+        hiddenFromLobby: report.room_id ? moderation.isHiddenFromLobby(report.room_id) : false,
+    };
+}
+
+function resolveReport(reportId, body) {
+    const report = db.getReport(reportId);
+    if (!report) return { status: 404, json: { error: 'report_not_found' } };
+    const status = body.status;
+    if (!DECISIONS.has(status)) return { status: 400, json: { error: 'invalid_status', message: "status must be 'resolved' or 'dismissed'" } };
+    const scope = body.scope === 'report' ? 'report' : 'target';
+    const changed = moderation.resolveReport(reportId, { status, resolution: shortText(body.resolution), scope });
+    return { status: 200, json: { ok: true, changed, scope } };
+}
+
+// Bans the person a report is about: the suggester for an entry or a person,
+// the owner for a channel. Unless resolve is false, every open report on the
+// same target is closed as resolved.
+function banFromReport(reportId, body) {
+    const report = db.getReport(reportId);
+    if (!report) return { status: 404, json: { error: 'report_not_found' } };
+    if (!report.target_user) {
+        return { status: 409, json: { error: 'no_person', message: 'Nobody stands behind this report (Auto-DJ, or the account was deleted).' } };
+    }
+    const reason = shortText(body.reason) || `report #${reportId}: ${report.reason}`;
+    const result = moderation.banUser(report.target_user, { reason, reportId });
+    let resolved = 0;
+    if (body.resolve !== false) {
+        resolved = moderation.resolveReport(reportId, { status: 'resolved', resolution: shortText(body.resolution) || 'banned', scope: 'target' });
+    }
+    return { status: 200, json: { ...result, resolved, userId: report.target_user } };
+}
+
 function mintSession(userId) {
     const user = db.getUser(userId);
     if (!user) return { error: 'user_not_found' };
+    // A banned person's AI cannot act for them either.
+    if (moderation.isBanned(userId)) return { error: 'user_banned' };
     const token = crypto.randomBytes(32).toString('hex');
     const ttl = parseInt(process.env.MCP_SESSION_TTL || '3600', 10);
     const expiresAt = Math.floor(Date.now() / 1000) + ttl;
@@ -194,7 +254,8 @@ async function handle(req, res, rooms, secrets) {
             const userId = body && body.userId ? String(body.userId) : '';
             if (!userId) return sendJson(res, 400, { error: 'missing_userId' });
             const result = mintSession(userId);
-            return sendJson(res, result.error ? 404 : 200, result);
+            const status = !result.error ? 200 : result.error === 'user_banned' ? 403 : 404;
+            return sendJson(res, status, result);
         }
         return sendJson(res, 404, { error: 'not_found' });
     }
@@ -257,6 +318,52 @@ async function handle(req, res, rooms, secrets) {
             const result = roomAction(room, parts[3], body, rooms, roomId);
             return sendJson(res, result.error ? 400 : 200, result);
         }
+    }
+
+    // /admin/reports ...
+    if (parts[1] === 'reports') {
+        // GET /admin/reports?status=open|resolved|dismissed|all&limit=N
+        if (parts.length === 2 && M === 'GET') {
+            const status = url.searchParams.get('status') || 'open';
+            if (!REPORT_LIST_STATUSES.has(status)) return sendJson(res, 400, { error: 'invalid_status' });
+            const limit = parseInt(url.searchParams.get('limit') || '50', 10);
+            return sendJson(res, 200, { reports: db.listReports({ status, limit }) });
+        }
+        const reportId = /^\d{1,12}$/.test(parts[2] || '') ? Number(parts[2]) : null;
+        if (!reportId) return sendJson(res, 404, { error: 'not_found' });
+
+        // GET /admin/reports/:id
+        if (parts.length === 3 && M === 'GET') {
+            const report = db.getReport(reportId);
+            if (!report) return sendJson(res, 404, { error: 'report_not_found' });
+            return sendJson(res, 200, reportView(report));
+        }
+        // POST /admin/reports/:id/resolve {status, resolution?, scope?}
+        if (parts.length === 4 && parts[3] === 'resolve' && M === 'POST') {
+            const result = resolveReport(reportId, await readBody(req));
+            return sendJson(res, result.status, result.json);
+        }
+        // POST /admin/reports/:id/ban {reason?, resolution?, resolve?}
+        if (parts.length === 4 && parts[3] === 'ban' && M === 'POST') {
+            const result = banFromReport(reportId, await readBody(req));
+            return sendJson(res, result.status, result.json);
+        }
+        return sendJson(res, 404, { error: 'not_found' });
+    }
+
+    // GET /admin/bans
+    if (parts[1] === 'bans' && parts.length === 2 && M === 'GET') {
+        return sendJson(res, 200, { bans: db.listBans() });
+    }
+
+    // POST /admin/users/:id/ban {reason?, reportId?} and /unban
+    if (parts[1] === 'users' && parts.length === 4 && (parts[3] === 'ban' || parts[3] === 'unban') && M === 'POST') {
+        const userId = segment(parts[2]);
+        if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
+        if (parts[3] === 'unban') return sendJson(res, 200, moderation.unbanUser(userId));
+        const body = await readBody(req);
+        const reportId = Number.isSafeInteger(body.reportId) && body.reportId > 0 ? body.reportId : null;
+        return sendJson(res, 200, moderation.banUser(userId, { reason: shortText(body.reason), reportId }));
     }
 
     // POST /admin/users/:id/gdpr-delete

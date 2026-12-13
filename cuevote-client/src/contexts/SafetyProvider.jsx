@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// Reports, blocks, an owner's removals and the one-time terms, for the lobby
+// and the room alike. The server decides everything (moderation.js); this
+// keeps the sheets, the answers, and what a device has to remember itself:
+// a guest's block list and that the terms were accepted here.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PropTypes from "prop-types";
+import { SafetyContext } from "./SafetyContext";
+import { Language } from "./LanguageContext";
+import { useWebSocketContext } from "../hooks/useWebSocketContext";
+import { useLatestRef } from "../hooks/useLatestRef";
+import { Toast } from "../components/Toast";
+import { ReportSheet, BlockedSheet, TermsSheet, RoomMenuSheet, RemovedSheet } from "../components/safety/SafetySheets";
+import { TERMS_VERSION, TERMS_KEY, BLOCKS_KEY, MAX_BLOCKS } from "../constants/safety";
+
+function readLocal(key, fallback) {
+	try {
+		const raw = localStorage.getItem(key);
+		return raw ? JSON.parse(raw) : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+function writeLocal(key, value) {
+	try {
+		if (value === null) localStorage.removeItem(key);
+		else localStorage.setItem(key, JSON.stringify(value));
+	} catch {
+		// Private mode or a full disk: this visit still works.
+	}
+}
+
+const storedBlocks = () => {
+	const list = readLocal(BLOCKS_KEY, []);
+	return Array.isArray(list) ? list.filter((item) => item && typeof item.token === "string") : [];
+};
+
+// What the server needs to apply a device's list: the sealed tokens.
+const syncPayload = (list) => ({
+	items: list.slice(-MAX_BLOCKS).map(({ token, name }) => ({ token, name: typeof name === "string" ? name : null })),
+});
+
+export function SafetyProvider({ children }) {
+	const { t } = Language.useLanguage();
+	const { sendMessage, addMessageListener, user } = useWebSocketContext();
+	const userRef = useLatestRef(user);
+
+	// One sheet at a time: { type: 'report' | 'blocked' | 'terms' | 'room' | 'removed', ... }.
+	const [sheet, setSheet] = useState(null);
+	const [busy, setBusy] = useState(false);
+	const [toast, setToast] = useState(null);
+	const [localBlocks, setLocalBlocks] = useState(storedBlocks);
+	const [accountBlocks, setAccountBlocks] = useState(null);
+	const [removed, setRemoved] = useState(null);
+	const [localTerms, setLocalTerms] = useState(() => Number(readLocal(TERMS_KEY, 0)) || 0);
+	// What the next answer from the server belongs to.
+	const pendingRef = useRef(null);
+	const termsNextRef = useRef(null);
+
+	const saveLocalBlocks = useCallback((list) => {
+		setLocalBlocks(list);
+		writeLocal(BLOCKS_KEY, list.length ? list : null);
+	}, []);
+
+	const closeSheet = useCallback(() => {
+		setSheet(null);
+		setBusy(false);
+		pendingRef.current = null;
+		termsNextRef.current = null;
+	}, []);
+
+	useEffect(() => addMessageListener((message) => {
+		const payload = message.payload || {};
+		switch (message.type) {
+			case "LOGIN_SUCCESS": {
+				// A list kept on this device while signed out moves into the
+				// account (the server answers with BLOCK_LIST, imported).
+				const list = storedBlocks();
+				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
+				const local = Number(readLocal(TERMS_KEY, 0)) || 0;
+				const account = Number(payload.user?.terms_version) || 0;
+				if (local >= TERMS_VERSION && account < TERMS_VERSION) {
+					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+				} else if (account >= TERMS_VERSION && local < TERMS_VERSION) {
+					writeLocal(TERMS_KEY, TERMS_VERSION);
+					setLocalTerms(TERMS_VERSION);
+				}
+				setAccountBlocks(null);
+				break;
+			}
+			case "GUEST_SESSION_OK": {
+				// A guest's blocks live here; the server hears them on every new identity.
+				const list = storedBlocks();
+				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
+				setAccountBlocks(null);
+				break;
+			}
+			case "REPORT_RECEIVED":
+				if (pendingRef.current === "report") {
+					pendingRef.current = null;
+					setBusy(false);
+					setSheet(null);
+				}
+				setToast({ type: "success", message: t("safety.reportSent") });
+				break;
+			case "BLOCKED": {
+				if (pendingRef.current === "block") pendingRef.current = null;
+				if (userRef.current?.isGuest) {
+					saveLocalBlocks([...storedBlocks(), payload].slice(-MAX_BLOCKS));
+				} else {
+					setAccountBlocks((list) => (list ? [payload, ...list] : list));
+				}
+				setToast({ type: "success", message: t("safety.blockedToast") });
+				break;
+			}
+			case "UNBLOCKED": {
+				const token = payload.token;
+				const list = storedBlocks();
+				if (list.some((item) => item.token === token)) saveLocalBlocks(list.filter((item) => item.token !== token));
+				setAccountBlocks((current) => (current ? current.filter((item) => item.token !== token) : current));
+				break;
+			}
+			case "BLOCK_LIST":
+				if (payload.local) break;
+				if (payload.imported) saveLocalBlocks([]);
+				setAccountBlocks(Array.isArray(payload.items) ? payload.items : []);
+				break;
+			case "PARTICIPANT_REMOVED":
+				if (pendingRef.current === "remove") pendingRef.current = null;
+				setToast({ type: "success", message: t("safety.removedToast") });
+				break;
+			case "REMOVED_LIST":
+				setRemoved(Array.isArray(payload.items) ? payload.items : []);
+				break;
+			case "error":
+				// The lobby and the room show the refusal themselves, translated.
+				// A report sheet steps aside so that it can be seen.
+				if (pendingRef.current === "report") {
+					pendingRef.current = null;
+					setBusy(false);
+					setSheet(null);
+				} else if (pendingRef.current) {
+					pendingRef.current = null;
+				}
+				break;
+			default:
+				break;
+		}
+	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t]);
+
+	const termsAccepted = localTerms >= TERMS_VERSION
+		|| (!!user && !user.isGuest && (Number(user.terms_version) || 0) >= TERMS_VERSION);
+
+	// Runs `next` at once when the terms were accepted; otherwise asks first and
+	// runs it after "Agree". Returns whether it ran now.
+	const requireTerms = useCallback((next) => {
+		if (termsAccepted) {
+			next();
+			return true;
+		}
+		termsNextRef.current = next;
+		setSheet({ type: "terms" });
+		return false;
+	}, [termsAccepted]);
+
+	const acceptTerms = useCallback(() => {
+		writeLocal(TERMS_KEY, TERMS_VERSION);
+		setLocalTerms(TERMS_VERSION);
+		const account = userRef.current;
+		if (account && !account.isGuest) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+		const next = termsNextRef.current;
+		termsNextRef.current = null;
+		setSheet(null);
+		if (next) next();
+	}, [sendMessage, userRef]);
+
+	const openReport = useCallback((target) => {
+		setBusy(false);
+		pendingRef.current = null;
+		setSheet({ type: "report", target });
+	}, []);
+
+	const sendReport = useCallback((payload) => {
+		pendingRef.current = "report";
+		setBusy(true);
+		sendMessage({ type: "REPORT", payload });
+	}, [sendMessage]);
+
+	const block = useCallback((track) => {
+		if (!track?.id) return;
+		pendingRef.current = "block";
+		sendMessage({ type: "BLOCK_USER", payload: { trackId: track.id } });
+	}, [sendMessage]);
+
+	const unblock = useCallback((token) => {
+		sendMessage({ type: "UNBLOCK_USER", payload: { token } });
+	}, [sendMessage]);
+
+	const removeParticipant = useCallback((track) => {
+		if (!track?.id) return;
+		pendingRef.current = "remove";
+		sendMessage({ type: "REMOVE_PARTICIPANT", payload: { trackId: track.id } });
+	}, [sendMessage]);
+
+	const openBlocked = useCallback(() => {
+		// An account's list is on the server; a guest's is right here.
+		if (userRef.current && !userRef.current.isGuest) {
+			setAccountBlocks(null);
+			sendMessage({ type: "LIST_BLOCKS" });
+		}
+		setSheet({ type: "blocked" });
+	}, [sendMessage, userRef]);
+
+	const openRemoved = useCallback(() => {
+		setRemoved(null);
+		sendMessage({ type: "LIST_REMOVED" });
+		setSheet({ type: "removed" });
+	}, [sendMessage]);
+
+	const openRoomMenu = useCallback((room) => setSheet({ type: "room", room }), []);
+
+	const isAccount = !!user && !user.isGuest;
+	const value = useMemo(() => ({
+		termsAccepted,
+		requireTerms,
+		openReport,
+		openRoomMenu,
+		openBlocked,
+		openRemoved,
+		block,
+		removeParticipant,
+	}), [termsAccepted, requireTerms, openReport, openRoomMenu, openBlocked, openRemoved, block, removeParticipant]);
+
+	const room = sheet?.type === "room" ? sheet.room : null;
+	// Stable, so that the toast's timer is not restarted by every render.
+	const dismissToast = useCallback(() => setToast(null), []);
+
+	return (
+		<SafetyContext.Provider value={value}>
+			{children}
+			<ReportSheet
+				open={sheet?.type === "report"}
+				target={sheet?.type === "report" ? sheet.target : null}
+				busy={busy}
+				onSend={sendReport}
+				onClose={closeSheet}
+			/>
+			<BlockedSheet
+				open={sheet?.type === "blocked"}
+				items={isAccount ? accountBlocks : localBlocks}
+				local={!isAccount}
+				onUnblock={unblock}
+				onClose={closeSheet}
+			/>
+			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} />
+			<RoomMenuSheet
+				open={sheet?.type === "room"}
+				isOwner={!!room?.isOwner}
+				onReport={() => setSheet({ type: "report", target: { kind: "room", roomId: room?.roomId, name: room?.name } })}
+				onBlocked={openBlocked}
+				onClose={closeSheet}
+			/>
+			<RemovedSheet
+				open={sheet?.type === "removed"}
+				items={removed}
+				onLetBackIn={(removalId) => sendMessage({ type: "UNREMOVE_PARTICIPANT", payload: { removalId } })}
+				onClose={closeSheet}
+			/>
+			{toast && <Toast key={toast.message} message={toast.message} type={toast.type} onClose={dismissToast} duration={4000} />}
+		</SafetyContext.Provider>
+	);
+}
+
+SafetyProvider.propTypes = {
+	children: PropTypes.node,
+};

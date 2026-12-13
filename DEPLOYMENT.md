@@ -96,6 +96,13 @@ ACTIVE_CHANNEL_DAYS=60
 # ADMIN_PORT=8081
 # ADMIN_HOST=127.0.0.1
 #
+# Report notification (off by default). When set, every new report sends one
+# POST with JSON {event, id, kind, reason, openReports, hiddenFromLobby, text}:
+# no names, ids, notes or channel names. Works with Slack-style incoming
+# webhooks (they read "text"). http or https only; redirects are refused. The
+# URL itself is a secret: keep it out of logs and the repo.
+# REPORT_WEBHOOK_URL=https://hooks.example.com/your-secret-path
+#
 # Public remote DJ MCP (cuevote-mcp/DESIGN-remote-dj.md). MCP_SESSION_SECRET
 # enables the localhost internal "mint a WS session for a user" route used by
 # the OAuth-authenticated DJ service. Leave unset until you deploy that service.

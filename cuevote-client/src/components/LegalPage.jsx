@@ -38,6 +38,14 @@ export function LegalPage() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }, [activeTab]);
 
+    // A link such as /legal?tab=privacy#delete-account lands on that section
+    // (app stores link there for account deletion).
+    useEffect(() => {
+        if (!content) return;
+        const target = window.location.hash.slice(1);
+        if (target) document.getElementById(target)?.scrollIntoView({ block: 'start' });
+    }, [content]);
+
     if (!content) {
         return <SpinnerScreen />;
     }
@@ -50,8 +58,8 @@ export function LegalPage() {
     ];
 
     const dates = {
-        terms: "November 13, 2026",
-        privacy: "November 14, 2026",
+        terms: "December 13, 2026",
+        privacy: "December 13, 2026",
         imprint: "May 17, 2026",
         attributions: "November 13, 2026"
     };
@@ -176,7 +184,7 @@ export function LegalPage() {
                                         </div>
 
                                         {content.privacy.sections.map((section, idx) => (
-                                            <div key={idx} className="mb-6">
+                                            <div key={idx} id={section.id} className="mb-6 scroll-mt-32">
                                                 <h3>{section.title}</h3>
                                                 {section.content && <p dangerouslySetInnerHTML={dangerousHtml(section.content)} />}
                                                 {section.intro && <p>{section.intro}</p>}

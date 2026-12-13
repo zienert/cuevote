@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
+const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, purgeModerationData } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -139,6 +140,22 @@ db.exec(`
 // Run versioned migrations (new migrations go in migrations/ directory)
 const { runMigrations } = require('./migrator');
 runMigrations(db);
+
+// The key that turns a reporter's id into the hash a report keeps (see
+// reporterKey). Stored, not configured: it has to outlive a restart, or a
+// person could report the same thing again after every deploy, and it is
+// never needed anywhere else.
+let reportKeySecret = null;
+function getReportKeySecret() {
+  if (reportKeySecret) return reportKeySecret;
+  const generated = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT OR IGNORE INTO server_config (key, value) VALUES (?, ?)').run('report_key_secret', generated);
+  reportKeySecret = db.prepare('SELECT value FROM server_config WHERE key = ?').get('report_key_secret').value;
+  return reportKeySecret;
+}
+
+const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
+  target_user, target_name, reporter_is_guest, status, resolution, created_at, resolved_at`;
 
 module.exports = {
   getUser: (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id),
@@ -351,6 +368,23 @@ module.exports = {
     logger.info('[DB DELETE] Starting cleanup for user (ID redacted).');
 
     const transaction = db.transaction(() => {
+      // Moderation data about the person, or written by them (migration 013):
+      // reports about them and the hashed trace of the reports they filed,
+      // their blocks both ways, a ban, removals from other people's channels.
+      // Reports about others that were filed in the person's own channels stay
+      // with the operator, but lose the channel's id and name: both are text
+      // the person wrote. Their own channels go below; removals from those
+      // go with them (CASCADE).
+      const ownRooms = db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id);
+      const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ?');
+      for (const roomId of ownRooms) unlinkRoom.run(roomId);
+      const mod = {
+        reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
+        blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
+        bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
+        removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
+      };
+
       // Sessions
       const s1 = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 
@@ -372,7 +406,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Removals: ${mod.removals}`);
     });
 
     try {
@@ -598,6 +632,132 @@ module.exports = {
     return result.changes;
   },
 
+  // ---- Moderation (migration 013, rules in moderation.js) ----
+
+  // A report keeps the reporter only as this hash: the same person gives the
+  // same value, so a repeat counts once and distinct reporters can be counted,
+  // and account deletion can find their reports. It does not say who it is.
+  reporterKey: (id) => crypto.createHmac('sha256', getReportKeySecret()).update(String(id)).digest('base64url'),
+
+  // Files a report, or finds the open one this reporter already filed about
+  // the same target. Returns { id, duplicate }.
+  insertReport: (report) => {
+    const tx = db.transaction(() => {
+      const existing = db.prepare(
+        "SELECT id FROM reports WHERE reporter = ? AND target_key = ? AND status = 'open'",
+      ).get(report.reporter, report.target_key);
+      if (existing) return { id: existing.id, duplicate: true };
+      const info = db.prepare(`
+        INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
+          target_user, target_name, reporter, reporter_is_guest)
+        VALUES (@kind, @reason, @note, @target_key, @room_id, @room_name, @video_id, @video_title,
+          @target_user, @target_name, @reporter, @reporter_is_guest)
+      `).run({
+        note: null, room_id: null, room_name: null, video_id: null, video_title: null,
+        target_user: null, target_name: null, reporter_is_guest: 0, ...report,
+      });
+      return { id: Number(info.lastInsertRowid), duplicate: false };
+    });
+    return tx();
+  },
+
+  // Open reports about one target, and how many different people filed them.
+  openReportCount: (targetKey) => db.prepare(`
+    SELECT COUNT(*) AS reports, COUNT(DISTINCT reporter) AS reporters
+    FROM reports WHERE target_key = ? AND status = 'open'
+  `).get(targetKey),
+
+  // Per channel with open channel reports: distinct signed-in reporters, and
+  // whether any guest reported it too.
+  openRoomReportTally: () => db.prepare(`
+    SELECT room_id,
+      COUNT(DISTINCT CASE WHEN reporter_is_guest = 0 THEN reporter END) AS accounts,
+      MAX(reporter_is_guest) AS any_guest
+    FROM reports WHERE status = 'open' AND kind = 'room' AND room_id IS NOT NULL
+    GROUP BY room_id
+  `).all(),
+
+  listReports: ({ status = 'open', limit = 50 } = {}) => {
+    const cap = Math.max(1, Math.min(200, limit | 0 || 50));
+    if (status === 'all') {
+      return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY created_at DESC, id DESC LIMIT ?`).all(cap);
+    }
+    return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT ?`).all(status, cap);
+  },
+
+  getReport: (id) => db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`).get(id),
+
+  // Decides one report, or with scope 'target' every open report about the
+  // same target at once. Returns how many reports changed.
+  resolveReports: ({ id, status, resolution = null, scope = 'target' }) => {
+    const report = db.prepare('SELECT target_key, status FROM reports WHERE id = ?').get(id);
+    if (!report) return 0;
+    const now = Math.floor(Date.now() / 1000);
+    const tx = db.transaction(() => {
+      let changes = 0;
+      if (scope === 'target') {
+        changes += db.prepare(`
+          UPDATE reports SET status = ?, resolution = ?, resolved_at = ?
+          WHERE target_key = ? AND status = 'open' AND id != ?
+        `).run(status, resolution, now, report.target_key, id).changes;
+      }
+      changes += db.prepare('UPDATE reports SET status = ?, resolution = ?, resolved_at = ? WHERE id = ?')
+        .run(status, resolution, now, id).changes;
+      return changes;
+    });
+    return tx();
+  },
+
+  listBans: () => db.prepare('SELECT user_id, reason, report_id, created_at FROM user_bans ORDER BY created_at DESC').all(),
+  getBan: (userId) => db.prepare('SELECT user_id, reason, report_id, created_at FROM user_bans WHERE user_id = ?').get(userId),
+  addBan: (userId, { reason = null, reportId = null } = {}) => db.prepare(`
+    INSERT INTO user_bans (user_id, reason, report_id) VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET reason = excluded.reason, report_id = excluded.report_id
+  `).run(userId, reason, reportId).changes,
+  removeBan: (userId) => db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
+  // Channels whose owner is banned: they leave the lobby with their owner.
+  roomsOfBannedOwners: () => db.prepare(
+    'SELECT id FROM rooms WHERE owner_id IN (SELECT user_id FROM user_bans)',
+  ).all().map(r => r.id),
+
+  listBlocks: (blockerId) => db.prepare(
+    'SELECT blocked_id, blocked_name, created_at FROM user_blocks WHERE blocker_id = ? ORDER BY created_at DESC',
+  ).all(blockerId),
+  addBlock: (blockerId, blockedId, name = null) => db.prepare(`
+    INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name) VALUES (?, ?, ?)
+    ON CONFLICT(blocker_id, blocked_id) DO UPDATE SET blocked_name = excluded.blocked_name
+  `).run(blockerId, blockedId, name).changes,
+  removeBlock: (blockerId, blockedId) => db.prepare(
+    'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
+  ).run(blockerId, blockedId).changes,
+
+  addRoomRemoval: (roomId, userId, label = null) => db.prepare(`
+    INSERT INTO room_removals (room_id, user_id, label) VALUES (?, ?, ?)
+    ON CONFLICT(room_id, user_id) DO UPDATE SET label = excluded.label
+  `).run(roomId, userId, label).changes,
+  isRemovedFromRoom: (roomId, userId) => !!db.prepare(
+    'SELECT 1 FROM room_removals WHERE room_id = ? AND user_id = ?',
+  ).get(roomId, userId),
+  // user_id is for the server, to tell a guest from an account; the owner's
+  // list shows names only.
+  listRoomRemovals: (roomId) => db.prepare(
+    'SELECT id, user_id, label, created_at FROM room_removals WHERE room_id = ? ORDER BY created_at DESC, id DESC',
+  ).all(roomId),
+  deleteRoomRemoval: (roomId, removalId) => db.prepare(
+    'DELETE FROM room_removals WHERE room_id = ? AND id = ?',
+  ).run(roomId, removalId).changes,
+
+  acceptTerms: (userId, version) => {
+    db.prepare('UPDATE users SET terms_version = ?, terms_accepted_at = unixepoch() WHERE id = ?').run(version, userId);
+    return module.exports.getUser(userId);
+  },
+
+  cleanupModerationData: () => {
+    const removed = purgeModerationData(db);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}.`);
+    return removed;
+  },
+
   // Atomic daily cleanup: batch all cleanup operations in one transaction
   runDailyCleanup: () => {
     const transaction = db.transaction(() => {
@@ -608,6 +768,7 @@ module.exports = {
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
       module.exports.cleanupEmptyRooms();
+      module.exports.cleanupModerationData();
     });
     transaction();
   }

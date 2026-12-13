@@ -17,6 +17,7 @@ export function Queue({
   onPreview,
   votesEnabled = true,
   onDelete,
+  isOwner = false,
   onRecommend,
   onAdd,
   activeSuggestionId,
@@ -60,6 +61,8 @@ export function Queue({
             suggestions={suggestions}
             isFetchingSuggestions={isFetchingSuggestions}
             queueVideoIds={queueVideoIds}
+            safetyActions
+            isOwner={isOwner}
           />
         </div>
       ))}
@@ -80,6 +83,7 @@ Queue.propTypes = {
   onPreview: PropTypes.func,
   votesEnabled: PropTypes.bool,
   onDelete: PropTypes.func,
+  isOwner: PropTypes.bool,
   onRecommend: PropTypes.func,
   onAdd: PropTypes.func,
   activeSuggestionId: PropTypes.string,
