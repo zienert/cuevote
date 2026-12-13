@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// Storage for reports, bans, blocks and removals (migration 013).
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Database = require('better-sqlite3');
+
+describe('moderation storage', () => {
+  let dir;
+  let cwd;
+  let db;
+  let raw; // a second connection, as the write worker has
+
+  const report = (over = {}) => ({
+    kind: 'room', reason: 'spam', target_key: 'room:r1', room_id: 'r1', room_name: 'Room One',
+    target_user: 'owner-a', reporter: db.reporterKey('reporter-1'), reporter_is_guest: 0, ...over,
+  });
+
+  before(() => {
+    cwd = process.cwd();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-moddb-'));
+    process.chdir(dir);
+    db = require('../db');
+    raw = new Database(path.join(dir, 'cuevote.db'));
+    raw.pragma('foreign_keys = ON');
+    for (const id of ['owner-a', 'owner-b', 'user-c']) {
+      db.upsertUser({ id, email: `${id}@example.test`, name: id, picture: '' });
+    }
+    db.createRoom({ id: 'r1', name: 'Room One', description: '', owner_id: 'owner-a', color: 'x', is_public: 1, password: null });
+    db.createRoom({ id: 'r2', name: 'Room Two', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+  });
+
+  after(() => {
+    raw.close();
+    process.chdir(cwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('adds the terms columns to users', () => {
+    const user = db.acceptTerms('user-c', 1);
+    assert.equal(user.terms_version, 1);
+    assert.ok(user.terms_accepted_at > 0);
+  });
+
+  it('keys reporters by a hash, not by their id', () => {
+    const key = db.reporterKey('reporter-1');
+    assert.equal(key, db.reporterKey('reporter-1'));
+    assert.notEqual(key, db.reporterKey('reporter-2'));
+    assert.ok(!key.includes('reporter-1'));
+  });
+
+  it('counts a repeat by the same reporter once', () => {
+    const first = db.insertReport(report());
+    const again = db.insertReport(report({ reason: 'hateful', note: 'second try' }));
+    assert.equal(first.duplicate, false);
+    assert.equal(again.duplicate, true);
+    assert.equal(again.id, first.id);
+    assert.deepEqual(db.openReportCount('room:r1'), { reports: 1, reporters: 1 });
+  });
+
+  it('takes a new report from the same reporter once the old one is decided', () => {
+    const first = db.insertReport(report({ target_key: 'room:r2', room_id: 'r2', target_user: 'owner-b' }));
+    assert.equal(db.resolveReports({ id: first.id, status: 'dismissed', scope: 'report' }), 1);
+    const later = db.insertReport(report({ target_key: 'room:r2', room_id: 'r2', target_user: 'owner-b' }));
+    assert.equal(later.duplicate, false);
+    assert.notEqual(later.id, first.id);
+  });
+
+  it('tallies distinct signed-in reporters and any guest per channel', () => {
+    db.insertReport(report({ reporter: db.reporterKey('reporter-2') }));
+    db.insertReport(report({ reporter: db.reporterKey('guest:g1'), reporter_is_guest: 1 }));
+    db.insertReport(report({ reporter: db.reporterKey('guest:g2'), reporter_is_guest: 1 }));
+    const r1 = db.openRoomReportTally().find((row) => row.room_id === 'r1');
+    assert.equal(r1.accounts, 2);
+    assert.equal(r1.any_guest, 1);
+  });
+
+  it('decides every open report about a target at once', () => {
+    const { id } = db.insertReport(report({ reporter: db.reporterKey('reporter-3') }));
+    const changed = db.resolveReports({ id, status: 'resolved', resolution: 'channel deleted' });
+    assert.equal(changed, 5);
+    assert.deepEqual(db.openReportCount('room:r1'), { reports: 0, reporters: 0 });
+    assert.equal(db.getReport(id).resolution, 'channel deleted');
+  });
+
+  it('never hands out the reporter hash', () => {
+    const [row] = db.listReports({ status: 'all', limit: 1 });
+    assert.equal(row.reporter, undefined);
+    assert.equal(db.getReport(row.id).reporter, undefined);
+  });
+
+  it('bans, lists and lifts', () => {
+    db.addBan('user-c', { reason: 'spam' });
+    assert.equal(db.getBan('user-c').reason, 'spam');
+    db.addBan('owner-b', { reason: 'hate' });
+    assert.deepEqual(db.roomsOfBannedOwners(), ['r2']);
+    assert.equal(db.removeBan('owner-b'), 1);
+    assert.deepEqual(db.roomsOfBannedOwners(), []);
+  });
+
+  it('keeps blocks per account', () => {
+    db.addBlock('owner-a', 'user-c', 'User C');
+    db.addBlock('owner-a', 'guest:g9', 'Guest G9');
+    assert.deepEqual(db.listBlocks('owner-a').map((b) => b.blocked_id).sort(), ['guest:g9', 'user-c']);
+    assert.equal(db.removeBlock('owner-a', 'guest:g9'), 1);
+  });
+
+  it('keeps removals per channel and drops them with the channel', () => {
+    db.addRoomRemoval('r1', 'guest:g5', 'Guest G5');
+    assert.equal(db.isRemovedFromRoom('r1', 'guest:g5'), true);
+    assert.equal(db.isRemovedFromRoom('r2', 'guest:g5'), false);
+    db.createRoom({ id: 'r3', name: 'Room Three', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+    db.addRoomRemoval('r3', 'user-c', 'User C');
+    db.deleteRoom('r3');
+    assert.equal(db.isRemovedFromRoom('r3', 'user-c'), false);
+    const [removal] = db.listRoomRemovals('r1');
+    assert.equal(db.deleteRoomRemoval('r2', removal.id), 0, 'another channel cannot lift it');
+    assert.equal(db.deleteRoomRemoval('r1', removal.id), 1);
+  });
+});
