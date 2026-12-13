@@ -178,6 +178,20 @@ const ReportPayload = z.union([
   }),
 ]);
 
+// A block list travels as sealed tokens (moderation.sealId), never as ids.
+// A guest's device keeps its list and sends it after it has an identity; the
+// name is what the device shows in its own list.
+const SEALED_TOKEN_MAX = 200;
+const UnblockPayload = z.object({
+  token: z.string().min(1).max(SEALED_TOKEN_MAX),
+});
+const BlocksSyncPayload = z.object({
+  items: z.array(z.object({
+    token: z.string().min(1).max(SEALED_TOKEN_MAX),
+    name: z.string().max(200).nullish(),
+  })).max(500),
+});
+
 const WebSocketMessage = z.object({
   type: z.string().min(1).max(50),
   payload: z.any().optional(),
@@ -207,5 +221,7 @@ module.exports = {
   McpAuthorizePayload,
   GuestSessionPayload,
   ReportPayload,
+  UnblockPayload,
+  BlocksSyncPayload,
   WebSocketMessage,
 };

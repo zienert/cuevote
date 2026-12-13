@@ -71,6 +71,8 @@ describe('user-content safety over the wire', () => {
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
     db.createRoom({ id: 'mallory-room', name: 'Mallory Mix', description: '', owner_id: 'mallory', color: 'x', is_public: 1, password: null });
     db.addBan('mallory', { reason: 'test' });
+    const entry = (id, by) => ({ id, videoId: `vid${id.padStart(8, '0')}`, title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {}, suggestedBy: by, suggestedByUsername: `Person ${by}` });
+    db.saveRoomState(ROOM, { queue: [entry('1', 'owner'), entry('2', 'bob'), entry('3', 'alice')], currentTrack: entry('1', 'owner'), progress: 0, isPlaying: false });
     adminPort = await freePort();
     server = await startServer({ cwd: dir, env: { MCP_SESSION_SECRET: MINT_SECRET, ADMIN_PORT: String(adminPort) } });
   });
@@ -100,6 +102,32 @@ describe('user-content safety over the wire', () => {
       });
       assert.equal(res.status, 403);
       assert.deepEqual(await res.json(), { error: 'user_banned' });
+    });
+  });
+
+  describe('blocks', () => {
+    it('blocks the person behind an entry and lists them by name', async () => {
+      const carol = await signIn('carol');
+      const state = await request(carol, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      assert.equal(state.payload.queue.find((t) => t.id === '2').byPerson, true);
+
+      const blocked = await request(carol, { type: 'BLOCK_USER', payload: { trackId: '2' } }, (m) => m.type === 'BLOCKED' || m.type === 'error');
+      assert.equal(blocked.type, 'BLOCKED');
+      assert.equal(blocked.payload.name, 'Person bob');
+
+      const list = await request(carol, { type: 'LIST_BLOCKS' }, (m) => m.type === 'BLOCK_LIST');
+      assert.deepEqual(list.payload.items.map((i) => i.name), ['Person bob']);
+      assert.equal(list.payload.local, false);
+
+      const unblocked = await request(carol, { type: 'UNBLOCK_USER', payload: { token: list.payload.items[0].token } }, (m) => m.type === 'UNBLOCKED');
+      assert.equal(unblocked.payload.token, list.payload.items[0].token);
+    });
+
+    it('tells a guest that its list lives on its device', async () => {
+      const ws = await open();
+      await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      const list = await request(ws, { type: 'LIST_BLOCKS' }, (m) => m.type === 'BLOCK_LIST');
+      assert.deepEqual(list.payload, { items: [], local: true });
     });
   });
 

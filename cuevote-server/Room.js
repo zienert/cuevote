@@ -78,11 +78,36 @@ function parseISO8601Duration(duration) {
 // over localhost; the same is now true of the socket.
 const TRACK_COLLECTIONS = ['queue', 'history', 'pendingSuggestions', 'bannedVideos'];
 
-function projectTrack(track, viewerId) {
+// Someone the viewer blocked: their upcoming entries and pending suggestions
+// are left out of what the viewer gets (queue[0] plays for everyone and
+// stays), and the entries that stay carry no name. Nobody else is affected,
+// and the blocked person cannot tell.
+//
+// In place of the id, a viewer learns what it may do with an entry: `mine`
+// (it suggested it), `byPerson` (somebody else did, not the Auto-DJ, so the
+// person can be reported, blocked or removed), or `hiddenSuggester` (it
+// blocked whoever did).
+const LEFT_OUT = Symbol('left out');
+
+function projectTrack(track, viewer, canLeaveOut = false) {
     if (!track || typeof track !== 'object') return track;
-    const { voters, suggestedBy, ...rest } = track;
-    const myVote = viewerId && voters ? voters[viewerId] : undefined;
-    return myVote ? { ...rest, myVote } : rest;
+    const { voters, suggestedBy, ...out } = track;
+    const myVote = viewer.id && voters ? voters[viewer.id] : undefined;
+    if (myVote) out.myVote = myVote;
+    if (suggestedBy && suggestedBy !== AUTO_DJ) {
+        if (viewer.id && suggestedBy === viewer.id) {
+            out.mine = true;
+        } else if (viewer.blocks && viewer.blocks.has(suggestedBy)) {
+            if (canLeaveOut) return LEFT_OUT;
+            delete out.suggestedByUsername;
+            delete out.suggestedByIsGuest;
+            delete out.suggestedByGuestTag;
+            out.hiddenSuggester = true;
+        } else {
+            out.byPerson = true;
+        }
+    }
+    return out;
 }
 
 // A copy of a state — or of a delta — with those fields removed and the viewer's
@@ -92,22 +117,31 @@ function projectTrack(track, viewerId) {
 // `ownerId` is the owner's account id as well. A viewer only needs to know
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
-function projectState(state, viewerId) {
+function projectState(state, viewer) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
-    if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
+    if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewer);
     for (const key of TRACK_COLLECTIONS) {
-        if (Array.isArray(out[key])) out[key] = out[key].map(t => projectTrack(t, viewerId));
+        if (!Array.isArray(out[key])) continue;
+        const canLeaveOut = key === 'queue' || key === 'pendingSuggestions';
+        out[key] = out[key]
+            .map((t, i) => projectTrack(t, viewer, canLeaveOut && !(key === 'queue' && i === 0)))
+            .filter((t) => t !== LEFT_OUT);
     }
     if ('ownerId' in out) {
-        out.isOwner = !!viewerId && viewerId === out.ownerId;
+        out.isOwner = !!viewer.id && viewer.id === out.ownerId;
         if (!out.isOwner) delete out.ownerId;
     }
     return out;
 }
 
-function viewerIdOf(ws) {
-    return (ws && ws.user && ws.user.id) || '';
+// Who is looking, as far as projection cares: their id, and whom they block.
+function viewerOf(ws) {
+    return {
+        id: (ws && ws.user && ws.user.id) || '',
+        blocks: ws && ws.blocks && ws.blocks.size ? ws.blocks : null,
+        key: `${(ws && ws.user && ws.user.id) || ''}|${(ws && ws.blockSig) || ''}`,
+    };
 }
 
 // Fisher-Yates shuffle for unbiased randomization
@@ -340,7 +374,7 @@ class Room {
         }
 
         try {
-            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) });
+            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerOf(ws)) });
             if (ws.readyState === 1) {
                 ws.send(payload);
             }
@@ -566,23 +600,24 @@ class Room {
     sendStateTo(ws) {
         if (!ws || ws.readyState !== 1) return;
         try {
-            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) }));
+            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerOf(ws)) }));
         } catch (e) {
             logger.error(`ERROR sending state to client ${ws.id}:`, e);
         }
     }
 
-    // Serialize once per distinct viewer identity, not once per socket: every
-    // guest shares one projection, and so do a user's several tabs.
+    // Serialize once per distinct viewer, not once per socket: sockets without
+    // an identity share one projection, and so do a user's several tabs, as
+    // long as they block the same people.
     broadcastProjected(type, payload) {
         const byViewer = new Map();
         for (const client of this.clients) {
             if (client.readyState !== 1) continue;
-            const viewerId = viewerIdOf(client);
-            let message = byViewer.get(viewerId);
+            const viewer = viewerOf(client);
+            let message = byViewer.get(viewer.key);
             if (message === undefined) {
-                message = JSON.stringify({ type, payload: projectState(payload, viewerId) });
-                byViewer.set(viewerId, message);
+                message = JSON.stringify({ type, payload: projectState(payload, viewer) });
+                byViewer.set(viewer.key, message);
             }
             client.send(message);
         }

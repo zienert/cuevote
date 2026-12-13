@@ -11,8 +11,10 @@
 // only as a keyed hash (db.reporterKey).
 //
 // Clients never see a person's id. They point at a person through a queue entry
-// (its trackId), and the server looks up who suggested it.
+// (its trackId), and the server looks up who suggested it. A block list goes
+// back to its owner as sealed tokens (sealId), which only this server can read.
 
+const crypto = require('crypto');
 const db = require('./db');
 const logger = require('./logger');
 const guest = require('./guest');
@@ -29,6 +31,10 @@ const REPORT_NOTE_MAX = 300;
 // a guest id costs nothing (60 per address every 10 minutes). The channel
 // keeps working for anyone with its link.
 const LOBBY_HIDE_WEIGHT = 3;
+
+// A block list is a short list of people. The cap keeps a script from filling
+// the table through one account.
+const MAX_BLOCKS = 500;
 
 const REFRESH_MS = 60 * 60 * 1000;
 
@@ -142,6 +148,159 @@ function findTarget(ws, trackId) {
     const room = ws.roomId && ctx.rooms.get(ws.roomId);
     const track = room ? room.findTrack(trackId) : null;
     return { room, track, person: personBehind(track) };
+}
+
+// ---- Sealed ids: a person's id as only this server can read it
+
+let sealKey = null;
+const SEAL_AAD = Buffer.from('cuevote-person');
+
+function getSealKey() {
+    if (sealKey) return sealKey;
+    sealKey = Buffer.from(db.setConfigIfAbsent('person_seal_key', crypto.randomBytes(32).toString('hex')), 'hex');
+    return sealKey;
+}
+
+function sealId(id) {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', getSealKey(), iv);
+    cipher.setAAD(SEAL_AAD);
+    const body = Buffer.concat([cipher.update(String(id), 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, body, cipher.getAuthTag()]).toString('base64url');
+}
+
+function openSealed(token) {
+    if (typeof token !== 'string' || token.length > 512) return null;
+    try {
+        const raw = Buffer.from(token, 'base64url');
+        if (raw.length < 12 + 1 + 16) return null;
+        const decipher = crypto.createDecipheriv('aes-256-gcm', getSealKey(), raw.subarray(0, 12));
+        decipher.setAAD(SEAL_AAD);
+        decipher.setAuthTag(raw.subarray(raw.length - 16));
+        return Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]).toString('utf8');
+    } catch {
+        return null;
+    }
+}
+
+// ---- Blocks
+
+function viewerId(ws) {
+    return (ws && ws.user && ws.user.id) || '';
+}
+
+// A socket's block set, and a short signature of it: Room caches one copy of
+// the state per viewer, and two sockets of one viewer only share it when they
+// hide the same people.
+function setSocketBlocks(ws, ids) {
+    ws.blocks = new Set(ids);
+    ws.blockSig = ws.blocks.size
+        ? crypto.createHash('sha256').update([...ws.blocks].sort().join('\n')).digest('base64url').slice(0, 16)
+        : '';
+}
+
+function resendState(ws) {
+    const room = ws.roomId && ctx.rooms.get(ws.roomId);
+    if (room) room.sendStateTo(ws);
+}
+
+// Every socket of one viewer: a person's tabs and devices hide the same people.
+function updateViewerBlocks(id, change) {
+    for (const client of ctx.clients) {
+        if (viewerId(client) !== id) continue;
+        const next = new Set(client.blocks || []);
+        change(next);
+        setSocketBlocks(client, next);
+        resendState(client);
+    }
+}
+
+/** After sign-in: the account's blocks. A guest's come from its device (syncBlocks). */
+function loadBlocks(ws) {
+    if (!ws.user || ws.user.isGuest) {
+        setSocketBlocks(ws, []);
+        return;
+    }
+    try {
+        setSocketBlocks(ws, db.listBlocks(ws.user.id).map((b) => b.blocked_id));
+    } catch (err) {
+        logger.error({ err }, '[Moderation] Could not load blocks');
+        setSocketBlocks(ws, []);
+    }
+}
+
+function blockItem(id, name, at) {
+    return { token: sealId(id), ...nameFields(id, name), at };
+}
+
+function block(ws, trackId) {
+    if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
+    const { person } = findTarget(ws, trackId);
+    if (!person) return fail('TARGET_GONE', 'This entry is no longer there.');
+    if (person.id === ws.user.id) return fail('CANNOT_TARGET_SELF', 'That is you.');
+    if ((ws.blocks?.size || 0) >= MAX_BLOCKS) return fail('BLOCK_LIMIT', 'Your block list is full.');
+    if (!ws.user.isGuest) db.addBlock(ws.user.id, person.id, isGuestId(person.id) ? null : person.name);
+    updateViewerBlocks(ws.user.id, (set) => set.add(person.id));
+    return { ok: true, item: blockItem(person.id, person.name, Math.floor(Date.now() / 1000)) };
+}
+
+function unblock(ws, token) {
+    if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
+    const id = openSealed(token);
+    // An unreadable token blocks nobody; the client drops it from its list.
+    if (id) {
+        if (!ws.user.isGuest) db.removeBlock(ws.user.id, id);
+        updateViewerBlocks(ws.user.id, (set) => set.delete(id));
+    }
+    return { ok: true, token };
+}
+
+/** An account's block list; null for a guest, whose list lives on its device. */
+function listBlocks(ws) {
+    if (!ws.user || ws.user.isGuest) return null;
+    return db.listBlocks(ws.user.id).map((b) => blockItem(b.blocked_id, b.blocked_name, b.created_at));
+}
+
+/**
+ * A guest's device sends its block list after it has an identity, so the
+ * server can hide those people for it. When the device has signed in since,
+ * the list moves into the account instead (`imported`), and the device can
+ * forget it.
+ */
+function syncBlocks(ws, items) {
+    if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
+    const entries = [];
+    for (const item of (items || []).slice(0, MAX_BLOCKS)) {
+        const id = openSealed(item && item.token);
+        if (!id || id === ws.user.id) continue;
+        const name = typeof item.name === 'string' ? item.name.slice(0, 100) : null;
+        entries.push({ id, name });
+    }
+    if (ws.user.isGuest) {
+        updateViewerBlocks(ws.user.id, (set) => {
+            set.clear();
+            for (const e of entries) set.add(e.id);
+        });
+        return { ok: true, imported: false };
+    }
+    for (const e of entries) db.addBlock(ws.user.id, e.id, isGuestId(e.id) ? null : e.name);
+    const ids = db.listBlocks(ws.user.id).map((b) => b.blocked_id);
+    updateViewerBlocks(ws.user.id, (set) => {
+        set.clear();
+        for (const id of ids) set.add(id);
+    });
+    return { ok: true, imported: true, items: listBlocks(ws) };
+}
+
+/** Account deletion: nobody keeps hiding an id that no longer exists. */
+function forgetUser(userId) {
+    refresh();
+    for (const client of ctx.clients) {
+        if (!client.blocks || !client.blocks.has(userId)) continue;
+        const next = new Set(client.blocks);
+        next.delete(userId);
+        setSocketBlocks(client, next);
+    }
 }
 
 // ---- Reports
@@ -259,6 +418,15 @@ module.exports = {
     unbanUser,
     personBehind,
     nameFields,
+    sealId,
+    openSealed,
+    setSocketBlocks,
+    loadBlocks,
+    block,
+    unblock,
+    listBlocks,
+    syncBlocks,
+    forgetUser,
     fileReport,
     resolveReport,
 };

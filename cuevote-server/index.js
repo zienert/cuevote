@@ -451,6 +451,7 @@ wss.on("connection", (ws, req) => {
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
+                        moderation.loadBlocks(ws);
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we
                         // know who they are.
@@ -514,6 +515,9 @@ wss.on("connection", (ws, req) => {
 
                     ws.user = guest.userFromId(guestId);
                     ws.guestToken = guestToken;
+                    // A guest's blocks live on its device, which sends them
+                    // next (BLOCKS_SYNC).
+                    moderation.setSocketBlocks(ws, []);
                     ws.send(JSON.stringify({
                         type: "GUEST_SESSION_OK",
                         payload: { user: ws.user, guestToken }
@@ -540,6 +544,7 @@ wss.on("connection", (ws, req) => {
                             const previousIdentity = ws.user;
                             ws.user = user;
                             adoptGuestIdentity(ws, previousIdentity);
+                            moderation.loadBlocks(ws);
                             const resumePayload = { user: ws.user, sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
@@ -573,6 +578,7 @@ wss.on("connection", (ws, req) => {
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
                     ws.user = null;
+                    moderation.setSocketBlocks(ws, []);
                     // Same reason as on login: the state this socket holds still
                     // shows the previous identity's votes.
                     if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
@@ -937,6 +943,62 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate } }));
+                    return;
+                }
+                case "BLOCK_USER": {
+                    // Names the person by an entry they suggested in this channel.
+                    const blockResult = schemas.TrackIdPayload.safeParse(parsedMessage.payload);
+                    if (!blockResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const blocked = moderation.block(ws, blockResult.data.trackId);
+                    if (!blocked.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: blocked.code, message: blocked.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "BLOCKED", payload: blocked.item }));
+                    return;
+                }
+                case "UNBLOCK_USER": {
+                    const unblockResult = schemas.UnblockPayload.safeParse(parsedMessage.payload);
+                    if (!unblockResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const unblocked = moderation.unblock(ws, unblockResult.data.token);
+                    if (!unblocked.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: unblocked.code, message: unblocked.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "UNBLOCKED", payload: { token: unblocked.token } }));
+                    return;
+                }
+                case "LIST_BLOCKS": {
+                    // An account's list; a guest's lives on its device (local).
+                    const items = moderation.listBlocks(ws);
+                    ws.send(JSON.stringify({ type: "BLOCK_LIST", payload: { items: items || [], local: items === null } }));
+                    return;
+                }
+                case "BLOCKS_SYNC": {
+                    const syncResult = schemas.BlocksSyncPayload.safeParse(parsedMessage.payload);
+                    if (!syncResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const synced = moderation.syncBlocks(ws, syncResult.data.items);
+                    if (!synced.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: synced.code, message: synced.message }));
+                        return;
+                    }
+                    // Signed in since: the list now belongs to the account, and
+                    // the device can forget its copy.
+                    if (synced.imported) {
+                        ws.send(JSON.stringify({ type: "BLOCK_LIST", payload: { items: synced.items, local: false, imported: true } }));
+                    }
                     return;
                 }
                 case "DEBUG": {

@@ -243,6 +243,113 @@ describe('moderation', () => {
     });
   });
 
+  describe('blocks', () => {
+    const lastState = (ws) => ws._messages.filter((m) => m.type === 'state').at(-1).payload;
+
+    function blockRoom(id) {
+      const room = openRoom(id, 'owner', [track(`${id}-c`, 'bob'), track(`${id}-u1`, 'bob'), track(`${id}-u2`, 'alice')]);
+      room.state.pendingSuggestions = [track(`${id}-p`, 'bob')];
+      room.state.history = [track(`${id}-h`, 'bob')];
+      return room;
+    }
+
+    it('hides the blocked person\'s entries and name from the blocker only', () => {
+      const room = blockRoom('blk');
+      const carol = socket(account('carol'), { roomId: 'blk' });
+      const alice = socket(account('alice'), { roomId: 'blk' });
+      room.addClient(carol);
+      room.addClient(alice);
+
+      const result = moderation.block(carol, 'blk-u1');
+      assert.equal(result.ok, true);
+      assert.equal(result.item.name, 'Person bob');
+
+      const seen = lastState(carol);
+      assert.deepEqual(seen.queue.map((t) => t.id), ['blk-c', 'blk-u2'], 'the current entry stays');
+      assert.equal(seen.queue[0].suggestedByUsername, undefined);
+      assert.equal(seen.queue[0].hiddenSuggester, true);
+      assert.equal(seen.currentTrack.suggestedByUsername, undefined);
+      assert.deepEqual(seen.pendingSuggestions, []);
+      assert.equal(seen.history[0].suggestedByUsername, undefined);
+      assert.ok(!JSON.stringify(seen).includes('Person bob'));
+
+      const other = lastState(alice);
+      assert.deepEqual(other.queue.map((t) => t.id), ['blk-c', 'blk-u1', 'blk-u2']);
+      assert.equal(other.queue[1].byPerson, true);
+      assert.equal(other.queue[2].mine, true);
+      assert.equal(other.queue[2].byPerson, undefined);
+    });
+
+    it('keeps the blocks of an account and loads them at sign-in', () => {
+      assert.deepEqual(db.listBlocks('carol').map((b) => b.blocked_id), ['bob']);
+      const again = socket(account('carol'));
+      moderation.loadBlocks(again);
+      assert.ok(again.blocks.has('bob'));
+      assert.deepEqual(moderation.listBlocks(again).map((b) => b.name), ['Person bob']);
+    });
+
+    it('hands out tokens that carry no id and unblock', () => {
+      const carol = socket(account('carol'), { roomId: 'blk' });
+      moderation.loadBlocks(carol);
+      const [item] = moderation.listBlocks(carol);
+      assert.ok(!item.token.includes('bob'));
+      assert.notEqual(item.token, moderation.listBlocks(carol)[0].token, 'a fresh token each time');
+      assert.equal(moderation.openSealed(item.token), 'bob');
+      moderation.unblock(carol, item.token);
+      assert.deepEqual(db.listBlocks('carol'), []);
+      for (const ws of clients) {
+        if (ws.user && ws.user.id === 'carol') assert.equal(ws.blocks.has('bob'), false, 'every socket of the viewer');
+      }
+    });
+
+    it('keeps a guest\'s blocks off the server and takes them from its device', () => {
+      const room = blockRoom('blk-guest');
+      const visitor = socket(guest.userFromId('blocker'), { roomId: 'blk-guest' });
+      room.addClient(visitor);
+      const { item } = moderation.block(visitor, 'blk-guest-u1');
+      assert.equal(moderation.listBlocks(visitor), null);
+      assert.equal(db.listBlocks(visitor.user.id).length, 0);
+
+      const later = socket(guest.userFromId('blocker'), { roomId: 'blk-guest' });
+      room.addClient(later);
+      assert.equal(moderation.syncBlocks(later, [{ token: item.token, name: item.name }, { token: 'not-a-token' }]).imported, false);
+      assert.deepEqual([...later.blocks], ['bob']);
+      assert.deepEqual(lastState(later).queue.map((t) => t.id), ['blk-guest-c', 'blk-guest-u2']);
+    });
+
+    it('moves a device\'s list into the account once it has signed in', () => {
+      const ws = socket(account('dave'));
+      const result = moderation.syncBlocks(ws, [{ token: moderation.sealId('bob'), name: 'Person bob' }, { token: moderation.sealId('dave') }]);
+      assert.equal(result.imported, true);
+      assert.deepEqual(result.items.map((i) => i.name), ['Person bob']);
+      assert.deepEqual(db.listBlocks('dave').map((b) => b.blocked_id), ['bob'], 'never yourself');
+    });
+
+    it('names a blocked guest by its tag', () => {
+      const room = openRoom('blk-tag', 'owner', [track('tg0', 'owner'), track('tg1', guest.userFromId('noisy').id, { suggestedByIsGuest: true })]);
+      const ws = socket(account('erin'), { roomId: 'blk-tag' });
+      room.addClient(ws);
+      const { item } = moderation.block(ws, 'tg1');
+      assert.equal(item.name, null);
+      assert.equal(item.guestTag, guest.userFromId('noisy').guestTag);
+    });
+
+    it('cannot block yourself, the Auto-DJ or an entry that is gone', () => {
+      openRoom('blk-self', 'owner', [track('s0', 'frank'), track('s1', 'System')]);
+      const ws = socket(account('frank'), { roomId: 'blk-self' });
+      assert.equal(moderation.block(ws, 's0').code, 'CANNOT_TARGET_SELF');
+      assert.equal(moderation.block(ws, 's1').code, 'TARGET_GONE');
+      assert.equal(moderation.block(ws, 'nope').code, 'TARGET_GONE');
+    });
+
+    it('forgets a deleted account in every block list', () => {
+      const ws = socket(account('grace'));
+      moderation.setSocketBlocks(ws, ['gone-user', 'bob']);
+      moderation.forgetUser('gone-user');
+      assert.deepEqual([...ws.blocks], ['bob']);
+    });
+  });
+
   describe('lobby', () => {
     it('hides a channel at three voices, where all guests together are one', () => {
       openRoom('hide-me', 'owner');
