@@ -40,6 +40,7 @@ import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -272,6 +273,18 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     offlineView.visibility = android.view.View.VISIBLE
                 }
             }
+
+            // The page's renderer crashed, or Android ended it to free memory.
+            // Unhandled, Android would end the whole app with it. Start the
+            // screen afresh instead; the page restores its session itself.
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                android.util.Log.w("CueVote", "WebView renderer gone; starting the page again")
+                appleSignIn?.close()
+                container.removeView(webView)
+                webView.destroy()
+                recreate()
+                return true
+            }
         }
 
         // Web Chrome Client for Popups
@@ -329,6 +342,14 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                         super.doUpdateVisitedHistory(view, url, isReload)
                         signIn?.updateBack()
+                    }
+
+                    // The popup shares the page's renderer. The main WebView
+                    // restarts the screen; the popup just goes away.
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        val open = signIn
+                        if (open != null) open.close() else popup.destroy()
+                        return true
                     }
                 }
                 popup.webChromeClient = object : WebChromeClient() {
