@@ -59,6 +59,44 @@ describe('content filter', () => {
     }
   });
 
+  it('lets the Spanish first name Kike through', () => {
+    assert.equal(findObjectionable('Kike'), null);
+    assert.equal(findObjectionable('Kike Pérez Birthday'), null);
+  });
+
+  it('finds the worst slurs inside a longer word', () => {
+    assert.equal(findObjectionable('NiggerParty'), 'nigger');
+    assert.equal(findObjectionable('N1ggaNight'), 'nigga');
+  });
+
+  it('finds slogans written as one word', () => {
+    assert.equal(findObjectionable('HeilHitler'), 'heilhitler');
+    assert.equal(findObjectionable('SiegHeil Club'), 'siegheil');
+  });
+
+  it('sees through a doubled vowel', () => {
+    assert.equal(findObjectionable('fuuck'), 'fuck');
+    assert.equal(findObjectionable('cuunt'), 'cunt');
+  });
+
+  it('lets honest words through that contain a slur', () => {
+    for (const text of ['Sniggering', 'Niggardly tips', 'Snigger Fest']) {
+      assert.equal(findObjectionable(text), null, text);
+    }
+  });
+
+  it('lets honest words with doubled letters through', () => {
+    for (const text of ['Cannon Fodder', 'Puttee', 'Coffee Lovers', 'Bookkeeper', 'Mississippi']) {
+      assert.equal(findObjectionable(text), null, text);
+    }
+  });
+
+  it('finds no slur inside words that only start like one', () => {
+    for (const text of ['Niggle', 'Heil und Segen', 'Hitlist']) {
+      assert.equal(findObjectionable(text), null, text);
+    }
+  });
+
   it('leaves out words that are harmless in another language', () => {
     for (const text of [
       'Kanker Strike',        // Dutch: cancer
