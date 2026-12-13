@@ -201,6 +201,22 @@ describe('user-content safety over the wire', () => {
     });
   });
 
+  describe('lobby', () => {
+    it('tells only the owner that a card is theirs, for idle and loaded channels', async () => {
+      const cards = async (ws) => (await request(ws, { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST')).payload;
+      const mine = (list, id) => list.find((r) => r.id === id).isMine;
+      const owner = await cards(await signIn('owner'));
+      const alice = await cards(await signIn('alice'));
+      const anonymous = await cards(await open());
+      assert.equal(mine(alice, 'old-host'), true);
+      assert.equal(mine(owner, ROOM), true);
+      assert.equal(mine(alice, ROOM), false);
+      assert.equal(mine(owner, 'old-host'), false);
+      assert.equal(mine(anonymous, ROOM), false);
+      assert.ok(anonymous.every((r) => !('owner_id' in r)), 'no owner ids on cards');
+    });
+  });
+
   describe('reports', () => {
     it('answers a report, and a repeat as a repeat', async () => {
       const alice = await signIn('alice');

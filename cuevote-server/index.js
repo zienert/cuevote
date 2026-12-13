@@ -940,11 +940,17 @@ wss.on("connection", (ws, req) => {
                     });
 
                     // Patch active rooms with protection status
+                    const dbOwners = new Map(dbRooms.map(r => [r.id, r.owner_id]));
                     for (const roomItem of roomList) {
                         const activeRoom = rooms.get(roomItem.id);
                         if (activeRoom && activeRoom.metadata.password) {
                             roomItem.is_protected = true;
                         }
+                        // Only a yes or no for the person asking, so the lobby
+                        // can leave "Report" off their own channels. The card
+                        // never names the owner.
+                        const ownerId = activeRoom ? activeRoom.metadata.owner_id : dbOwners.get(roomItem.id);
+                        roomItem.isMine = !!ws.user?.id && ownerId === ws.user.id;
                         // "Hosted by <account name>" from before the filter.
                         if (isObjectionable(roomItem.description)) roomItem.description = null;
                     }
