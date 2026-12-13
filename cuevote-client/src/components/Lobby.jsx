@@ -356,6 +356,10 @@ export function Lobby() {
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (isCreatingRoom || showPasswordModal || showProfileModal || showDeleteConfirm) return;
+            // A sheet or dialog on top (report, rules, channel menu) owns the
+            // keyboard: Enter must not open the channel behind it, nor "/"
+            // jump to the search.
+            if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
 
             // Language Menu Navigation
             if (languageMenuOpen) {
