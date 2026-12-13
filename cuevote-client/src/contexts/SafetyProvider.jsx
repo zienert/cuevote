@@ -43,6 +43,14 @@ const syncPayload = (list) => ({
 	items: list.slice(-MAX_BLOCKS).map(({ token, name }) => ({ token, name: typeof name === "string" ? name : null })),
 });
 
+// The value while it is set, and the last one after it went back to null, so
+// a closing sheet keeps its content until it has slid away.
+function useLastValue(value) {
+	const [last, setLast] = useState(value);
+	if (value != null && value !== last) setLast(value);
+	return value ?? last;
+}
+
 export function SafetyProvider({ children }) {
 	const { t } = Language.useLanguage();
 	const { sendMessage, addMessageListener, user } = useWebSocketContext();
@@ -256,7 +264,8 @@ export function SafetyProvider({ children }) {
 		removeParticipant,
 	}), [termsAccepted, requireTerms, openReport, openRoomMenu, openBlocked, openRemoved, block, removeParticipant]);
 
-	const room = sheet?.type === "room" ? sheet.room : null;
+	const room = useLastValue(sheet?.type === "room" ? sheet.room : null);
+	const reportTarget = useLastValue(sheet?.type === "report" ? sheet.target : null);
 	// Stable, so that the toast's timer is not restarted by every render.
 	const dismissToast = useCallback(() => setToast(null), []);
 
@@ -265,7 +274,7 @@ export function SafetyProvider({ children }) {
 			{children}
 			<ReportSheet
 				open={sheet?.type === "report"}
-				target={sheet?.type === "report" ? sheet.target : null}
+				target={reportTarget}
 				busy={busy}
 				onSend={sendReport}
 				onClose={closeSheet}
