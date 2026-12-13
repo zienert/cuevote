@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Storage for reports, bans, blocks and removals (migration 013).
+// Storage for reports, bans, blocks and removals (migration 013): duplicates,
+// and retention in both daily-cleanup paths.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,6 +10,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
+const { purgeModerationData } = require('../cleanup-helpers');
+
+const DAY = 24 * 60 * 60;
+const now = () => Math.floor(Date.now() / 1000);
 
 describe('moderation storage', () => {
   let dir;
@@ -121,5 +126,44 @@ describe('moderation storage', () => {
     const [removal] = db.listRoomRemovals('r1');
     assert.equal(db.deleteRoomRemoval('r2', removal.id), 0, 'another channel cannot lift it');
     assert.equal(db.deleteRoomRemoval('r1', removal.id), 1);
+  });
+
+  describe('retention', () => {
+    const age = (table, column, where, seconds) => raw.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${where}`).run(seconds);
+
+    const seed = () => {
+      raw.exec("DELETE FROM reports; DELETE FROM user_bans;");
+      const decidedOld = db.insertReport(report({ target_key: 'person:x1', kind: 'person', reporter: db.reporterKey('a') }));
+      db.resolveReports({ id: decidedOld.id, status: 'resolved', scope: 'report' });
+      age('reports', 'resolved_at', `id = ${decidedOld.id}`, now() - 31 * DAY);
+      const decidedNew = db.insertReport(report({ target_key: 'person:x2', kind: 'person', reporter: db.reporterKey('a') }));
+      db.resolveReports({ id: decidedNew.id, status: 'dismissed', scope: 'report' });
+      const openOld = db.insertReport(report({ target_key: 'person:x3', kind: 'person', reporter: db.reporterKey('a') }));
+      age('reports', 'created_at', `id = ${openOld.id}`, now() - 91 * DAY);
+      const openNew = db.insertReport(report({ target_key: 'person:x4', kind: 'person', reporter: db.reporterKey('a') }));
+      age('reports', 'created_at', `id = ${openNew.id}`, now() - 89 * DAY);
+      db.addBan('guest:old', {});
+      db.addBan('guest:new', {});
+      db.addBan('user-c', {});
+      age('user_bans', 'created_at', "user_id IN ('guest:old', 'user-c')", now() - 91 * DAY);
+      return { kept: [decidedNew.id, openNew.id].sort((a, b) => a - b) };
+    };
+
+    const check = (kept) => {
+      assert.deepEqual(raw.prepare('SELECT id FROM reports ORDER BY id').all().map((r) => r.id), kept);
+      assert.deepEqual(raw.prepare('SELECT user_id FROM user_bans ORDER BY user_id').all().map((r) => r.user_id), ['guest:new', 'user-c']);
+    };
+
+    it('runs in db.js daily cleanup', () => {
+      const { kept } = seed();
+      db.runDailyCleanup();
+      check(kept);
+    });
+
+    it('runs on the write worker\'s connection too', () => {
+      const { kept } = seed();
+      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1 });
+      check(kept);
+    });
   });
 });

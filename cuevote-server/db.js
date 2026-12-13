@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, purgeModerationData } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -733,6 +733,12 @@ module.exports = {
     return module.exports.getUser(userId);
   },
 
+  cleanupModerationData: () => {
+    const removed = purgeModerationData(db);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}.`);
+    return removed;
+  },
+
   // Atomic daily cleanup: batch all cleanup operations in one transaction
   runDailyCleanup: () => {
     const transaction = db.transaction(() => {
@@ -743,6 +749,7 @@ module.exports = {
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
       module.exports.cleanupEmptyRooms();
+      module.exports.cleanupModerationData();
     });
     transaction();
   }
