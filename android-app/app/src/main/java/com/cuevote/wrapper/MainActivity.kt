@@ -8,7 +8,14 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.content.Context
 import android.webkit.JavascriptInterface
 import android.widget.FrameLayout
@@ -29,6 +36,7 @@ import androidx.annotation.Keep
 import android.os.Message
 import android.app.Dialog
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.widget.ImageButton
@@ -66,6 +74,27 @@ private fun isApplePage(uri: android.net.Uri?): Boolean {
     return host == "apple.com" || host.endsWith(".apple.com")
 }
 
+// The app's windows draw edge to edge, which Android 15 enforces for apps
+// targeting API 35 and up; older versions get the same layout. The root view
+// keeps its content clear of the status bar, the navigation bar, a display
+// cutout and the keyboard by padding itself, and its padding shows CueVote's
+// page color. The children get these insets removed, so a WebView reports
+// env(safe-area-inset-*) as 0 and the page does not pad a second time, whatever
+// the WebView version.
+private val BAR_INSETS = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+
+internal fun keepClearOfSystemBars(root: View) {
+    ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        val bars = insets.getInsets(BAR_INSETS)
+        val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+        view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
+        WindowInsetsCompat.Builder(insets)
+            .setInsets(BAR_INSETS or WindowInsetsCompat.Type.ime(), Insets.NONE)
+            .setDisplayCutout(null)
+            .build()
+    }
+}
+
 class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     private lateinit var webView: WebView
@@ -91,6 +120,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Transparent system bars with light icons over CueVote's dark page.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         // Keep Screen On
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -101,6 +135,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         )
+        container.setBackgroundColor(ContextCompat.getColor(this, R.color.cuevote_background))
+        keepClearOfSystemBars(container)
 
         // 2. Create WebView programmatically
         webView = WebView(this)
@@ -285,9 +321,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         )
-        // Revert to Bottom Right (Standard)
-        fabParams.gravity = Gravity.BOTTOM or Gravity.END 
-        fabParams.setMargins(0, 0, 40, 40) // Bottom-Right Margin
+        // Bottom right, clear of the system bars through the container's padding.
+        fabParams.gravity = Gravity.BOTTOM or Gravity.END
+        val fabMargin = (16 * resources.displayMetrics.density).toInt()
+        fabParams.setMargins(0, 0, fabMargin, fabMargin)
         fab.layoutParams = fabParams
         
         // Style the FAB
@@ -500,12 +537,21 @@ internal class AppleSignInWindow(
         }
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            // The bar's color, so the status bar area above it matches.
+            setBackgroundColor(Color.parseColor("#0A0A0A"))
             addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
             addView(popup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         dialog.setContentView(root)
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.window?.let { window ->
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            WindowCompat.enableEdgeToEdge(window)
+            WindowCompat.getInsetsController(window, root).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
+        keepClearOfSystemBars(root)
 
         // Back walks Apple's pages first, then cancels.
         dialog.setOnKeyListener { _, keyCode, event ->

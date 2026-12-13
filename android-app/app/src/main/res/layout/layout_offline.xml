@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:gravity="center"
-    android:background="#000000"
+    android:background="@color/cuevote_background"
     android:padding="24dp"
     android:clickable="true"
     android:focusable="true">
