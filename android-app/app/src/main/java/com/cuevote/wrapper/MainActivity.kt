@@ -7,6 +7,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -34,8 +35,6 @@ import android.net.NetworkRequest
 import androidx.annotation.Keep
 
 import android.os.Message
-import android.app.Dialog
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
@@ -109,6 +108,15 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     // The Apple Music sign-in currently on screen, if any.
     internal var appleSignIn: AppleSignInWindow? = null
+
+    // Back walks the page's history first. The callback is enabled only while
+    // there is history to walk, so on the first page the system's predictive
+    // back gesture shows its back-to-home preview and leaves the app.
+    private val historyBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (webView.canGoBack()) webView.goBack() else isEnabled = false
+        }
+    }
 
     // Whether this device has any camera (front, back, or external/USB). Since the TV
     // change relaxed the camera uses-features to required="false", the app also installs
@@ -217,6 +225,13 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 super.onPageFinished(view, url)
                 // Hide Loader when done
                 loadingView.visibility = android.view.View.GONE
+                historyBack.isEnabled = webView.canGoBack()
+            }
+
+            // Also called for the page's own pushState navigations.
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                historyBack.isEnabled = webView.canGoBack()
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
@@ -278,6 +293,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                         super.onPageStarted(view, url, favicon)
                         signIn?.showAddress(url)
+                    }
+
+                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                        super.doUpdateVisitedHistory(view, url, isReload)
+                        signIn?.updateBack()
                     }
                 }
                 popup.webChromeClient = object : WebChromeClient() {
@@ -346,17 +366,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         
         // Pass WebView and FAB reference to Interface
         webView.addJavascriptInterface(WebAppInterface(this, webView, fab, hasCamera), "CueVoteAndroid")
-        // Handle Back Press properly
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
+        onBackPressedDispatcher.addCallback(this, historyBack)
 
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         reconnectHandler = android.os.Handler(mainLooper)
@@ -505,9 +515,17 @@ internal class AppleSignInWindow(
     private val activity: MainActivity,
     private val popup: WebView,
 ) {
-    private val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
+    private val dialog = ComponentDialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val address = TextView(activity)
     private var destroyed = false
+
+    // Back walks Apple's pages first; with no page to go back to, the dialog's
+    // own back handling closes it, with the system's predictive back preview.
+    private val pageBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (popup.canGoBack()) popup.goBack() else isEnabled = false
+        }
+    }
 
     init {
         val density = activity.resources.displayMetrics.density
@@ -553,14 +571,7 @@ internal class AppleSignInWindow(
         }
         keepClearOfSystemBars(root)
 
-        // Back walks Apple's pages first, then cancels.
-        dialog.setOnKeyListener { _, keyCode, event ->
-            if (keyCode != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
-            if (event.action == KeyEvent.ACTION_UP) {
-                if (popup.canGoBack()) popup.goBack() else dialog.dismiss()
-            }
-            true
-        }
+        dialog.onBackPressedDispatcher.addCallback(dialog, pageBack)
         dialog.setOnDismissListener {
             if (activity.appleSignIn === this) activity.appleSignIn = null
             destroyPopup()
@@ -579,6 +590,10 @@ internal class AppleSignInWindow(
 
     fun showAddress(url: String?) {
         address.text = try { android.net.Uri.parse(url).host } catch (_: Exception) { null } ?: ""
+    }
+
+    fun updateBack() {
+        pageBack.isEnabled = popup.canGoBack()
     }
 
     fun close() {

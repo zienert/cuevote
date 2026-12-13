@@ -27,7 +27,8 @@
         android:banner="@drawable/banner"
         android:supportsRtl="true"
         android:theme="@style/Theme.CueVoteWrapper"
-        tools:targetApi="31">
+        android:enableOnBackInvokedCallback="true"
+        tools:targetApi="33">
         <activity
             android:name=".MainActivity"
             android:exported="true"
