@@ -66,7 +66,7 @@ struct QRScannerSheet: View {
                         .padding(.vertical, 10)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.55)))
                         .padding(.bottom, 32)
-                        .animation(.easeOut(duration: 0.15), value: rejected)
+                        .animation(Motion.easeOut(0.15), value: rejected)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }

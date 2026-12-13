@@ -20,9 +20,18 @@ final class NetworkMonitor: ObservableObject {
     }
 }
 
+/// The web client's motion tokens (index.css), so the shell moves like the page.
+enum Motion {
+    /// `--ease-out`: what enters or answers a press.
+    static func easeOut(_ duration: Double) -> Animation {
+        .timingCurve(0.23, 1, 0.32, 1, duration: duration)
+    }
+}
+
 struct ContentView: View {
     @StateObject private var store = WebViewStore()
     @StateObject private var network = NetworkMonitor()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -43,12 +52,12 @@ struct ContentView: View {
                 ScanButton { store.isScanning = true }
                     .padding(.trailing, 20)
                     .padding(.bottom, 24)
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.2), value: store.isLoading)
-        .animation(.easeOut(duration: 0.2), value: store.isOffline)
-        .animation(.easeOut(duration: 0.18), value: store.showsScanButton)
+        .animation(Motion.easeOut(0.2), value: store.isLoading)
+        .animation(Motion.easeOut(0.2), value: store.isOffline)
+        .animation(Motion.easeOut(0.2), value: store.showsScanButton)
         .sheet(isPresented: $store.isScanning) {
             QRScannerSheet(onLink: store.handleScanned)
         }
@@ -130,11 +139,15 @@ private struct ScanButton: View {
     }
 }
 
-/// A press that answers at once and lets go as quickly.
+/// A press that answers at once and lets go as quickly; with Reduce Motion
+/// the button dims instead of shrinking.
 private struct PressScale: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
+            .animation(Motion.easeOut(0.12), value: configuration.isPressed)
     }
 }
