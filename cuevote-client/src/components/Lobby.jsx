@@ -23,7 +23,7 @@ import { displayName, isSignedIn, participationErrorKey } from '../utils/partici
 import { useSafety } from '../hooks/useSafety';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
-import { setAndroidQrButton } from '../utils/nativeBridge';
+import { setNativeQrButton } from '../utils/nativeBridge';
 
 function useLocalizedCountries(uiLanguage) {
     return useMemo(() => {
@@ -93,14 +93,8 @@ export function Lobby() {
         // Show QR only if user has consented AND no banner is shown (implicit Lobby because this component IS valid)
         const showQR = !!(hasConsent && !showBanner);
 
-        const sendBridgeMessage = () => {
-            // iOS Bridge
-            if (window.webkit?.messageHandlers?.toggleQRButton) {
-                window.webkit.messageHandlers.toggleQRButton.postMessage(showQR);
-            }
-            // Android Bridge (both app generations, see nativeBridge.js)
-            setAndroidQrButton(showQR);
-        };
+        // Android and iOS app, every generation (see nativeBridge.js).
+        const sendBridgeMessage = () => setNativeQrButton(showQR);
 
         // Send immediately
         sendBridgeMessage();
@@ -112,8 +106,7 @@ export function Lobby() {
 
         return () => {
             // Cleanup: Hide button when leaving Lobby
-            if (window.webkit?.messageHandlers?.toggleQRButton) window.webkit.messageHandlers.toggleQRButton.postMessage(false);
-            setAndroidQrButton(false);
+            setNativeQrButton(false);
 
             clearTimeout(t1);
             clearTimeout(t2);

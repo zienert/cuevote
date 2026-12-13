@@ -164,6 +164,7 @@ export default {
 		"leaveChannelConfirm": "Are you sure you want to return to the lobby?",
 		"leave": "Leave",
 		"copyUrl": "Copy URL",
+		"shareLink": "Share link",
 		"close": "Close",
 		"changeLanguage": "Change Language",
 		"requireLogin": "Login required",

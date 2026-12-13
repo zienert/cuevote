@@ -4,8 +4,9 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { SignInButton } from "./SignInButton";
+import { iosAppCan, shareInIOSApp } from "../utils/nativeBridge";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis, UserRound } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis, Share, UserRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
@@ -528,12 +529,34 @@ export function Header({
 
 
 
-              <button
-                onClick={() => onShowQRCode(false)}
-                className="cv-btn border border-accent/25 bg-raised px-6 text-accent hover:border-accent/50 hover:bg-[#2b2927]"
-              >
-                {t('header.close')}
-              </button>
+              {/* The iOS app shares the link with the QR code through the
+                  system's share sheet; it is then this card's main action. */}
+              {iosAppCan('share') ? (
+                <div className="flex w-full max-w-[280px] gap-3">
+                  <button
+                    onClick={() => onShowQRCode(false)}
+                    className="cv-btn cv-btn-quiet flex-1"
+                  >
+                    {t('header.close')}
+                  </button>
+                  <button
+                    onClick={(event) => {
+                      shareInIOSApp({ url: window.location.href, title: channelName, from: event.currentTarget });
+                    }}
+                    className="cv-btn cv-btn-accent flex-1"
+                  >
+                    <Share size={16} />
+                    {t('header.shareLink')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => onShowQRCode(false)}
+                  className="cv-btn border border-accent/25 bg-raised px-6 text-accent hover:border-accent/50 hover:bg-[#2b2927]"
+                >
+                  {t('header.close')}
+                </button>
+              )}
             </div>
           </div>,
           document.body

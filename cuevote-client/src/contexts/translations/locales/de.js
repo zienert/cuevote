@@ -163,6 +163,7 @@ export default {
 		"leaveChannelConfirm": "Möchtest du wirklich zur Lobby zurückkehren?",
 		"leave": "Verlassen",
 		"copyUrl": "URL Kopieren",
+		"shareLink": "Link teilen",
 		"close": "Schließen",
 		"captionsTooltip": "Untertitel standardmäßig für alle Nutzer anzeigen, wenn sie den Player laden.",
 		"changeLanguage": "Sprache ändern",
