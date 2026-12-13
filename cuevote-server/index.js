@@ -1025,6 +1025,24 @@ wss.on("connection", (ws, req) => {
                     }
                     return;
                 }
+                case "ACCEPT_TERMS": {
+                    // Asked once, before someone first suggests or opens a
+                    // channel. An account keeps the answer here; a guest's
+                    // device keeps its own.
+                    const termsResult = schemas.AcceptTermsPayload.safeParse(parsedMessage.payload);
+                    if (!termsResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const accepted = moderation.acceptTerms(ws, termsResult.data.version);
+                    if (!accepted.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: accepted.code, message: accepted.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "TERMS_ACCEPTED", payload: { version: accepted.version, user: ws.user } }));
+                    return;
+                }
                 case "DEBUG": {
                     if (process.env.NODE_ENV !== 'production') {
                         logger.info("[CLIENT DEBUG]", typeof parsedMessage.payload === 'string'

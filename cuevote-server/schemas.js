@@ -197,6 +197,11 @@ const RemovalIdPayload = z.object({
   removalId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 
+// The version of the terms the person was shown (moderation.TERMS_VERSION).
+const AcceptTermsPayload = z.object({
+  version: z.number().int().positive().max(1000),
+});
+
 const WebSocketMessage = z.object({
   type: z.string().min(1).max(50),
   payload: z.any().optional(),
@@ -229,5 +234,6 @@ module.exports = {
   UnblockPayload,
   BlocksSyncPayload,
   RemovalIdPayload,
+  AcceptTermsPayload,
   WebSocketMessage,
 };

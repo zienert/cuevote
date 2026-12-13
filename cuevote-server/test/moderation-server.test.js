@@ -163,6 +163,18 @@ describe('user-content safety over the wire', () => {
     });
   });
 
+  describe('terms', () => {
+    it('records an account\'s acceptance and hands it back at the next sign-in', async () => {
+      const bob = await signIn('bob');
+      const reply = await request(bob, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED' || m.type === 'error');
+      assert.equal(reply.type, 'TERMS_ACCEPTED');
+      assert.equal(reply.payload.user.terms_version, 1);
+      const later = await open();
+      const login = await request(later, { type: 'RESUME_SESSION', payload: { token: token('bob') } }, (m) => m.type === 'LOGIN_SUCCESS');
+      assert.equal(login.payload.user.terms_version, 1);
+    });
+  });
+
   describe('reports', () => {
     it('answers a report, and a repeat as a repeat', async () => {
       const alice = await signIn('alice');

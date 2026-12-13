@@ -421,6 +421,28 @@ describe('moderation', () => {
     });
   });
 
+  describe('terms', () => {
+    it('keeps an account\'s acceptance on the server', () => {
+      const ws = socket(account('frank'));
+      const result = moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.deepEqual(result, { ok: true, version: moderation.TERMS_VERSION });
+      assert.equal(db.getUser('frank').terms_version, moderation.TERMS_VERSION);
+      assert.equal(ws.user.terms_version, moderation.TERMS_VERSION);
+    });
+
+    it('stores nothing for a guest, whose device keeps it', () => {
+      const ws = socket(guest.userFromId('terms-guest'));
+      assert.equal(moderation.acceptTerms(ws, moderation.TERMS_VERSION).ok, true);
+      assert.equal(ws.user.terms_version, undefined);
+    });
+
+    it('refuses a version that is not the current one', () => {
+      const ws = socket(account('grace'));
+      assert.equal(moderation.acceptTerms(ws, moderation.TERMS_VERSION + 1).code, 'TERMS_OUTDATED');
+      assert.equal(db.getUser('grace').terms_version, null);
+    });
+  });
+
   describe('lobby', () => {
     it('hides a channel at three voices, where all guests together are one', () => {
       openRoom('hide-me', 'owner');

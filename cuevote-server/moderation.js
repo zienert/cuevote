@@ -21,6 +21,9 @@ const guest = require('./guest');
 const { BUDGETS, createTokenBuckets } = require('./limits');
 const { AUTO_DJ } = require('./queue-order');
 
+// Raise when the terms change in a way people must accept again.
+const TERMS_VERSION = 1;
+
 const REPORT_REASONS = Object.freeze(['hateful', 'sexual', 'violent', 'harassment', 'spam', 'other']);
 const REPORT_KINDS = Object.freeze(['room', 'track', 'person']);
 const REPORT_NOTE_MAX = 300;
@@ -404,7 +407,25 @@ function resolveReport(id, { status, resolution = null, scope = 'target' }) {
     return changed;
 }
 
+// ---- Terms
+
+/** Records that a signed-in person accepted the terms. A guest's device keeps it. */
+function acceptTerms(ws, version) {
+    if (version !== TERMS_VERSION) return fail('TERMS_OUTDATED', 'Please reload the page to see the current terms.');
+    if (ws.user && !ws.user.isGuest) {
+        const user = db.acceptTerms(ws.user.id, version);
+        if (user) {
+            for (const client of ctx.clients) {
+                if (viewerId(client) === user.id) client.user = user;
+            }
+            ws.user = user;
+        }
+    }
+    return { ok: true, version };
+}
+
 module.exports = {
+    TERMS_VERSION,
     REPORT_REASONS,
     REPORT_KINDS,
     REPORT_NOTE_MAX,
@@ -429,4 +450,5 @@ module.exports = {
     forgetUser,
     fileReport,
     resolveReport,
+    acceptTerms,
 };
