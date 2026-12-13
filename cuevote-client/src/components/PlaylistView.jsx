@@ -18,6 +18,7 @@ export function PlaylistView({
     votesEnabled = true,
     onPreview,
     onDelete,
+    isOwner = false,
     onRecommend,
     onAdd,
     activeSuggestionId,
@@ -169,6 +170,8 @@ export function PlaylistView({
                                         suggestions={suggestions}
                                         isFetchingSuggestions={isFetchingSuggestions}
                                         queueVideoIds={queueVideoIds}
+                                        safetyActions
+                                        isOwner={isOwner}
                                     />
                                 ))}
                             </div>
@@ -196,6 +199,8 @@ export function PlaylistView({
                                     suggestions={suggestions}
                                     isFetchingSuggestions={isFetchingSuggestions}
                                     queueVideoIds={queueVideoIds}
+                                    safetyActions
+                                    isOwner={isOwner}
                                 />
                             </div>
                         )}
@@ -226,6 +231,8 @@ export function PlaylistView({
                                         suggestions={suggestions}
                                         isFetchingSuggestions={isFetchingSuggestions}
                                         queueVideoIds={queueVideoIds}
+                                        safetyActions
+                                        isOwner={isOwner}
                                     />
                                     </div>
                                 ))}

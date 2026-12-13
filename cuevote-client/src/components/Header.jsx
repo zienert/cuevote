@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { GoogleAuthButton } from "./GoogleAuthButton";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
@@ -46,6 +46,8 @@ export function Header({
   // besides the playlist and the library.
   channelName,
   hasPlayerView = false,
+  // The channel's "More": report it, blocked people, rules and contact.
+  onMore,
 }) {
   const headerRef = React.useRef(null);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
@@ -356,6 +358,16 @@ export function Header({
             {suggestButton}
           </div>
         )}
+        {onMore && (
+          <button
+            onClick={onMore}
+            title={t('safety.more')}
+            aria-label={t('safety.more')}
+            className="keep-open cv-hit flex h-9 w-9 flex-none items-center justify-center rounded-lg text-ink-2 transition-[background-color,color,transform] duration-150 ease-cv hover:bg-raised hover:text-ink active:scale-90"
+          >
+            <Ellipsis size={18} />
+          </button>
+        )}
         {showYouTubeAttribution && <YouTubeBrandSubtitle className="flex-shrink-0 whitespace-nowrap" />}
       </div>
 
@@ -381,6 +393,16 @@ export function Header({
           >
             <QrCode size={18} />
           </button>
+          {onMore && (
+            <button
+              onClick={onMore}
+              title={t('safety.more')}
+              aria-label={t('safety.more')}
+              className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
+            >
+              <Ellipsis size={18} />
+            </button>
+          )}
           {isOwner && (
             <button
               onClick={onToggleSettings}
@@ -643,4 +665,5 @@ Header.propTypes = {
   onFullscreenOverlay: PropTypes.func,
   channelName: PropTypes.string,
   hasPlayerView: PropTypes.bool,
+  onMore: PropTypes.func,
 };

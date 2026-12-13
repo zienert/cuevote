@@ -30,6 +30,14 @@ export function participationErrorKey(code) {
 		case 'APPLE_MUSIC_LINK_UNSUPPORTED': return 'errors.appleMusicLinkUnsupported';
 		case 'APPLE_MUSIC_NOT_IN_STOREFRONT': return 'errors.appleMusicNotInStorefront';
 		case 'APPLE_MUSIC_CATALOG_ERROR': return 'errors.appleMusicCatalogError';
+		case 'BANNED': return 'errors.banned';
+		case 'REMOVED_FROM_ROOM': return 'errors.removedFromRoom';
+		case 'REPORT_LIMIT': return 'errors.reportLimit';
+		case 'TEXT_NOT_ALLOWED': return 'errors.textNotAllowed';
+		case 'TARGET_GONE': return 'errors.targetGone';
+		case 'CANNOT_TARGET_SELF': return 'errors.cannotTargetSelf';
+		case 'BLOCK_LIMIT': return 'errors.blockLimit';
+		case 'TERMS_OUTDATED': return 'errors.termsOutdated';
 		default: return null;
 	}
 }
@@ -90,4 +98,14 @@ export function suggesterLabel(track, t) {
 			: t('track.guest');
 	}
 	return track.suggestedByUsername || null;
+}
+
+/**
+ * A person in a block or removal list, as the server names them: an
+ * account's name, or a guest's tag after the translated word.
+ */
+export function personLabel(item, t) {
+	if (!item) return '';
+	if (item.name) return item.name;
+	return item.guestTag ? `${t('track.guest')} ${item.guestTag}` : t('track.guest');
 }

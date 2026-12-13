@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useEffect, useState } from "react";
 import PropTypes from "prop-types";
-import { ThumbsUp, ThumbsDown, Headphones, Trash2, Loader2, UserRound } from "lucide-react";
+import { ThumbsUp, ThumbsDown, Headphones, Trash2, Loader2, UserRound, Flag, UserX, UserMinus } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
 import { Consent } from '../contexts/ConsentContext';
 import { Suggestions } from "./Suggestions";
@@ -11,6 +11,7 @@ import { CoverImage } from "./CoverImage";
 import { suggesterLabel } from "../utils/participation";
 import { formatCount } from "../utils/numbers";
 import { isAppleKey } from "../utils/trackKeys";
+import { useSafety } from "../hooks/useSafety";
 
 const buildWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
@@ -34,11 +35,19 @@ export function Track({
   activeSuggestionId, // <--- New Prop
   suggestions,        // <--- New Prop
   isFetchingSuggestions, // <--- New Prop
-  queueVideoIds       // <--- New Prop
+  queueVideoIds,      // <--- New Prop
+  // An entry of this channel's live lists (not the library): it can be
+  // reported, and the person behind it blocked or, by the owner, removed.
+  safetyActions = false,
+  isOwner = false,
 }) {
   // Check prioritized status
   const isPriority = track.isOwnerPriority;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // 'block' or 'remove' while the row asks to confirm it.
+  const [confirming, setConfirming] = useState(null);
+  if (!isExpanded && confirming) setConfirming(null);
+  const safety = useSafety();
 
   const isActiveSuggestion = activeSuggestionId === track.id; // Check if active
 
@@ -283,6 +292,76 @@ export function Track({
                 {t('track.preview')}
               </button>
             )}
+            {safety && safetyActions && !track.mine && (
+              confirming ? (
+                <div className="animate-fadeIn rounded-xl border border-line bg-page p-3">
+                  <p dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
+                    {t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm", { name: suggester || t("safety.thisPerson") })}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirming(null);
+                      }}
+                      className="cv-btn cv-btn-quiet h-11 flex-1"
+                    >
+                      {t("track.cancel")}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirming === "block") safety.block(track);
+                        else safety.removeParticipant(track);
+                        setConfirming(null);
+                      }}
+                      className="cv-btn cv-btn-quiet h-11 flex-1 font-semibold"
+                    >
+                      {t(confirming === "block" ? "safety.blockAction" : "safety.removeAction")}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className={`grid gap-2 ${track.byPerson ? (isOwner ? "grid-cols-3" : "grid-cols-2") : "grid-cols-1"}`}>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      safety.openReport({ kind: "entry", track });
+                    }}
+                    className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                  >
+                    <Flag size={16} className="flex-none text-ink-2" aria-hidden="true" />
+                    <span className="truncate">{t("safety.report")}</span>
+                  </button>
+                  {track.byPerson && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirming("block");
+                      }}
+                      aria-label={t("safety.blockLabel")}
+                      className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                    >
+                      <UserX size={16} className="flex-none text-ink-2" aria-hidden="true" />
+                      <span className="truncate">{t("safety.block")}</span>
+                    </button>
+                  )}
+                  {track.byPerson && isOwner && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirming("remove");
+                      }}
+                      aria-label={t("safety.removeLabel")}
+                      className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                    >
+                      <UserMinus size={16} className="flex-none text-ink-2" aria-hidden="true" />
+                      <span className="truncate">{t("safety.remove")}</span>
+                    </button>
+                  )}
+                </div>
+              )
+            )}
             {onDelete && (
               showDeleteConfirm ? (
                 <div className="flex animate-fadeIn gap-2">
@@ -356,4 +435,6 @@ Track.propTypes = {
   suggestions: PropTypes.array,
   isFetchingSuggestions: PropTypes.bool,
   queueVideoIds: PropTypes.object, // Set
+  safetyActions: PropTypes.bool,
+  isOwner: PropTypes.bool,
 };

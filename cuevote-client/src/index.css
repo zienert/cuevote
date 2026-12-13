@@ -252,7 +252,59 @@ body,
   animation: cover-in 0.25s ease-out;
 }
 
+/* Sheets (Sheet.jsx): up from the bottom edge on a phone on the drawer curve,
+   a card that settles in the middle on a wider screen. Transitions, not
+   keyframes, so a sheet closed while it is still opening turns back from
+   where it is. It leaves faster than it came. */
+.cv-scrim {
+  opacity: 0;
+  transition: opacity 250ms var(--ease-out);
+}
+
+.cv-scrim[data-open] {
+  opacity: 1;
+  transition-duration: 300ms;
+}
+
+.cv-sheet {
+  transform: translate3d(0, 100%, 0);
+  transition: transform 250ms var(--ease-drawer);
+}
+
+.cv-sheet[data-open] {
+  transform: none;
+  transition-duration: 500ms;
+}
+
+@media (min-width: 640px) {
+  .cv-sheet {
+    opacity: 0;
+    transform: scale(0.96);
+    transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+  }
+
+  .cv-sheet[data-open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: 200ms;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .cv-sheet,
+  .cv-sheet[data-open] {
+    transform: none;
+    transition: opacity 200ms var(--ease-out);
+  }
+
+  .cv-sheet {
+    opacity: 0;
+  }
+
+  .cv-sheet[data-open] {
+    opacity: 1;
+  }
+
   .animate-fadeIn {
     animation-name: cover-in;
   }
