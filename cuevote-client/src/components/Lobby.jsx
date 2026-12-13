@@ -425,8 +425,8 @@ export function Lobby() {
                 // Filter Navigation
                 else if (focusedIndex === -2) setFocusedIndex(-1); // Public -> Private
                 else if (focusedIndex === -1 && isSignedIn(user)) setFocusedIndex(-4); // Private -> My Channels
-                else if (focusedIndex === -1 && !user) {
-                    // Private -> Search (if no My Channels)
+                else if (focusedIndex === -1 && !isSignedIn(user)) {
+                    // Private -> Search (if no My Channels; a guest has none)
                     document.getElementById('channel-search')?.focus();
                     setFocusedIndex(-3);
                 }
@@ -492,7 +492,8 @@ export function Lobby() {
                     setLanguageMenuIndex(idx >= 0 ? idx : 0);
                 }
                 else if (focusedIndex === INDEX_PROFILE) {
-                    if (user) setShowProfileModal(true);
+                    // A guest has a user object too, but no profile: sign in.
+                    if (isSignedIn(user)) setShowProfileModal(true);
                     else {
                         // Trigger Google Login
                         // Since Google button is handled via SDK/Button click, we might need a simulated click or ref
