@@ -12,6 +12,14 @@ const BUDGETS = Object.freeze({
     // loop (~70 ms) and is a guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
+
+    // Reports. Each one may page the operator (REPORT_WEBHOOK_URL) and three
+    // can take a channel out of the lobby, so a burst is cheap to allow and a
+    // stream is not. Per reporter: someone reporting a few entries of one bad
+    // queue in a row. Per network: a party behind one address, where several
+    // people may report the same thing.
+    reportPerReporter: Object.freeze({ capacity: 5, windowMs: 10 * 60 * 1000 }),
+    reportPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 60 * 1000 }),
 });
 
 /**

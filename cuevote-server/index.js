@@ -22,6 +22,7 @@ const { slugify } = require('transliteration');
 const db = require('./db');
 const dbAsync = require('./db-async');
 const gdpr = require('./gdpr');
+const moderation = require('./moderation');
 const guest = require('./guest');
 const clientIp = require('./client-ip');
 const roomPassword = require('./room-password');
@@ -206,6 +207,7 @@ function wakeRoom(roomId) {
 adminApi.start({ rooms });
 
 const clients = new Set();
+moderation.init({ rooms, clients });
 
 // A socket that was a guest and has just signed in: hand its votes to the
 // account. Guest ids never appear in `users`, so nothing else would ever
@@ -827,6 +829,10 @@ wss.on("connection", (ws, req) => {
                     // 1. Get from Memory (Active)
                     for (const room of rooms.values()) {
                         if (room.deleted) continue;
+                        // Reported by several people, or its owner banned:
+                        // out of the lobby until the operator decides. The
+                        // owner still sees it among their own channels.
+                        if (!showMyChannels && moderation.isHiddenFromLobby(room.id)) continue;
                         if (showMyChannels) {
                             if (room.metadata.owner_id === ws.user.id) {
                                 roomList.push(room.getSummary());
@@ -857,6 +863,7 @@ wss.on("connection", (ws, req) => {
                         if (!showMyChannels && showPrivate && !dbr.password) {
                             return;
                         }
+                        if (!showMyChannels && moderation.isHiddenFromLobby(dbr.id)) return;
 
                         if (!activeIds.has(dbr.id)) {
                             let lobbyPreview = null;
@@ -910,6 +917,21 @@ wss.on("connection", (ws, req) => {
                         totalPages,
                         total
                     }));
+                    return;
+                }
+                case "REPORT": {
+                    const reportResult = schemas.ReportPayload.safeParse(parsedMessage.payload);
+                    if (!reportResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid report." }));
+                        return;
+                    }
+                    sendAck();
+                    const filed = moderation.fileReport(ws, reportResult.data);
+                    if (!filed.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate } }));
                     return;
                 }
                 case "DEBUG": {

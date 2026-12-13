@@ -1274,6 +1274,20 @@ class Room {
         }
     }
 
+    // A queue entry by its id, wherever it is: playing, queued, waiting for
+    // review, or played. Reports, blocks and removals name a person through
+    // an entry they suggested, never by their id.
+    findTrack(trackId) {
+        if (!trackId) return null;
+        const current = this.state.currentTrack;
+        if (current && current.id === trackId) return current;
+        for (const key of ['queue', 'pendingSuggestions', 'history']) {
+            const found = (this.state[key] || []).find((t) => t && t.id === trackId);
+            if (found) return found;
+        }
+        return null;
+    }
+
     // Look a video up among the tracks this room actually holds. Used to keep
     // FETCH_SUGGESTIONS from being a free-form YouTube search.
     findRoomTrack(videoId) {

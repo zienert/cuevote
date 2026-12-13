@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// User-content safety end to end: the real server in a child process with a
+// throwaway database (helpers/server.js), spoken to over WebSockets.
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
+
+const PEOPLE = ['owner', 'alice', 'bob', 'carol'];
+const token = (id) => id.padEnd(64, '0').slice(0, 64);
+const ROOM = 'e2e-room';
+
+describe('user-content safety over the wire', () => {
+  let dir;
+  let server;
+  const sockets = [];
+
+  const open = async (ip = '192.0.2.10') => {
+    const ws = await connect(server.port, { ip });
+    sockets.push(ws);
+    return ws;
+  };
+
+  const signIn = async (id, ip) => {
+    const ws = await open(ip);
+    const reply = await request(ws, { type: 'RESUME_SESSION', payload: { token: token(id) } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'SESSION_INVALID');
+    assert.equal(reply.type, 'LOGIN_SUCCESS', `sign-in of ${id}`);
+    return ws;
+  };
+
+  const lobby = async (type = 'public', ws = null) => {
+    const socket = ws || await open('192.0.2.250');
+    const list = await request(socket, { type: 'LIST_ROOMS', payload: { type } }, (m) => m.type === 'ROOM_LIST');
+    return list.payload.map((r) => r.id);
+  };
+
+  const reportRoom = (ws, roomId) => request(
+    ws,
+    { type: 'REPORT', payload: { kind: 'room', roomId, reason: 'hateful' } },
+    (m) => m.type === 'REPORT_RECEIVED' || m.type === 'error',
+  );
+
+  before(async () => {
+    dir = makeWorkDir();
+    const cwd = process.cwd();
+    process.chdir(dir); // db.js opens ./cuevote.db
+    const db = require('../db');
+    process.chdir(cwd);
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    for (const id of PEOPLE) {
+      db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
+      db.createSession(token(id), id, expires);
+    }
+    db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+    server = await startServer({ cwd: dir });
+  });
+
+  after(async () => {
+    for (const ws of sockets) ws.terminate();
+    if (server) await server.stop();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('reports', () => {
+    it('answers a report, and a repeat as a repeat', async () => {
+      const alice = await signIn('alice');
+      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: false });
+      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: true });
+    });
+
+    it('turns away a malformed report', async () => {
+      const ws = await signIn('carol');
+      const reply = await request(ws, { type: 'REPORT', payload: { kind: 'room', roomId: ROOM, reason: 'boring' } }, (m) => m.type === 'error');
+      assert.equal(reply.message, 'Invalid report.');
+    });
+
+    it('takes a channel out of the public lobby at three voices, but not out of its owner\'s list', async () => {
+      assert.ok((await lobby()).includes(ROOM));
+      await reportRoom(await signIn('bob'), ROOM);
+      assert.ok((await lobby()).includes(ROOM), 'two accounts are not enough');
+      await reportRoom(await signIn('carol'), ROOM);
+      assert.ok(!(await lobby()).includes(ROOM), 'three accounts are');
+      const owner = await signIn('owner');
+      assert.ok((await lobby('my_channels', owner)).includes(ROOM));
+    });
+  });
+});
