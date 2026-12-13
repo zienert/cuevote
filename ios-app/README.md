@@ -1,43 +1,43 @@
-# CueVote iOS & iPadOS Native Wrapper
+# CueVote for iPhone and iPad
 
-This directory contains the Swift source files to create a native iOS and iPadOS wrapper app for CueVote. It matches the core functionality of the Android wrapper (specifically Wakelock and Autoplay permissions) and ensures the web app functionality works seamlessly.
+A native shell around https://cuevote.com: the web app in a `WKWebView`, plus
+what only the app can do (QR scanner, native sign-in with Apple and Google,
+share sheet with the channel's QR code, haptics, screen kept on in a channel,
+universal links).
 
-## Supported Platforms
+## Build
 
-*   **iPhone (iOS)**: Fully Supported
-*   **iPad (iPadOS)**: Fully Supported
-*   **Apple TV (tvOS)**: **NOT Supported**
-    *   *Reason*: Apple TV (tvOS) does not include the `WebKit` framework, meaning "WebViews" (browsers inside apps) are strictly prohibited and technically unavailable. The only way to support Apple TV is to rewrite the application natively using SwiftUI or TVML, which is outside the scope of this wrapper.
-    *   *Workaround*: Users can AirPlay content from their iPhone/iPad wrapper to the Apple TV.
+1. `brew install xcodegen`
+2. `cd ios-app && xcodegen generate` writes `CueVote.xcodeproj` from
+   `project.yml`. The project is not versioned; change `project.yml`, not
+   Xcode's settings.
+3. Open `CueVote.xcodeproj`, pick a simulator, Run. Tests: Product > Test
+   (`CueVoteTests`, Swift Testing).
 
-## Setup Instructions
+Settings that matter for the store live in `project.yml` (bundle ID in
+`CUEVOTE_BUNDLE_ID`, version, team, signing), `CueVote/Info.plist` (no
+background modes, camera text in `*.lproj/InfoPlist.strings`, encryption
+answer, launch screen), `CueVote/CueVote.entitlements` (Sign in with Apple,
+associated domains) and `CueVote/PrivacyInfo.xcprivacy`. The app icon is
+`AppIcon.svg`, rendered with the command in that file.
 
-Prerequisites: **Mac with Xcode installed**.
+## Against a local server
 
-1.  **Open Xcode** and create a **New Project**.
-    *   Select **iOS** -> **App**.
-    *   Click **Next**.
-2.  **Configure the Project**:
-    *   Product Name: `CueVote`
-    *   Interface: **SwiftUI**
-    *   Language: **Swift**
-    *   Organization Identifier: `com.cuevote` (or your preferred ID)
-    *   Click **Next** and save it.
-3.  **Setup Universal Support (iPhone & iPad)**:
-    *   Click on the **Project File** (blue icon at the top of the file navigator).
-    *   Select the **Target** (CueVote).
-    *   In the **General** tab, look for **Supported Destinations**.
-    *   Ensure both **iPhone** and **iPad** are present.
-4.  **Import Files**:
-    *   Replace the generated `CueVoteApp.swift` with the one provided in `CueVote/CueVoteApp.swift`.
-    *   Replace `ContentView.swift` with `CueVote/ContentView.swift`.
-    *   Add `CueVote/WebView.swift` to your project (Drag & Drop into Xcode file navigator, ensuring "Copy items if needed" is checked).
-5.  **Build and Run**:
-    *   Select an iPhone or iPad simulator/device and press **Cmd + R**.
+Debug builds load `CUEVOTE_BASE_URL` instead of https://cuevote.com when the
+environment variable is set (Xcode: Scheme > Run > Arguments; simulator:
+`SIMCTL_CHILD_CUEVOTE_BASE_URL=http://localhost:5173 xcrun simctl launch …`).
+That origin then counts as trusted. Release builds ignore it.
 
-## Key Features Implemented
+## Rules the shell keeps
 
-*   **Universal Layout**: Works on both iPhone and iPad.
-*   **Wakefulness**: Screen stays on (`isIdleTimerDisabled = true`).
-*   **Autoplay**: Media plays automatically (Restrictions disabled in `WKWebViewConfiguration`).
-*   **Detection**: Seamlessly detected by the web client as "Wrapper" avoiding the "Install App" block page.
+- The main web view loads only https://cuevote.com and https://www.cuevote.com.
+  Other web links open in Safari over the app; other schemes (mail, an app's
+  redirect address) only when CueVote's own page asks.
+- The bridge (`window.webkit.messageHandlers.cuevote`, see
+  `cuevote-client/src/utils/nativeBridge.js`) answers only CueVote's main
+  frame. Requests that open a sheet (sign-in, share) need a tap first;
+  popups need one too (WebKit's popup blocker is on).
+- After a network drop the page reconnects its socket and stays in the
+  channel; nothing reloads unless a page failed to load.
+- No background modes and no Picture in Picture: YouTube does not play on
+  when the app leaves the screen.

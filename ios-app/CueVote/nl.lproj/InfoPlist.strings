@@ -1,0 +1,2 @@
+/* Shown when CueVote asks for the camera, to scan a channel's QR code. */
+"NSCameraUsageDescription" = "CueVote gebruikt de camera om de QR-code van een kanaal te scannen, zodat je kunt meedoen.";
