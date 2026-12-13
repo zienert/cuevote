@@ -5,6 +5,7 @@ import { useGoogleLogin } from '@react-oauth/google';
 import { Consent } from '../contexts/ConsentContext';
 import { GoogleGIcon } from './GoogleGIcon';
 import { canSignInWithAndroidApp, signInWithAndroidApp } from '../utils/nativeBridge';
+import { useWebSocketContext } from '../hooks/useWebSocketContext';
 
 // Logic-only component that uses the hook (must be inside GoogleOAuthProvider)
 function RealAuthButton({ onLoginSuccess, className, render }) {
@@ -13,14 +14,20 @@ function RealAuthButton({ onLoginSuccess, className, render }) {
 		onError: (err) => console.error("Google Login Error:", err),
 	});
 
+	const { requestLoginNonce } = useWebSocketContext() ?? {};
+
 	// Android app 1.1.0 and later: Google's sign-in refuses to run in a
 	// WebView, so the app signs in with Credential Manager and hands back an
 	// ID token. Older app versions fall through to the web sign-in below.
+	// The token carries a one-time nonce from the server, so it cannot be
+	// used a second time.
 	const startLogin = canSignInWithAndroidApp()
 		? () => {
-			signInWithAndroidApp().then((idToken) => {
-				if (idToken) onLoginSuccess({ id_token: idToken });
-			});
+			Promise.resolve(requestLoginNonce ? requestLoginNonce() : null)
+				.then((nonce) => signInWithAndroidApp(nonce))
+				.then((idToken) => {
+					if (idToken) onLoginSuccess({ id_token: idToken });
+				});
 		}
 		: login;
 

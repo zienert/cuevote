@@ -71,6 +71,8 @@ export function WebSocketProvider({ children }) {
   const ws = useRef(null);
   const messageQueue = useRef([]);
   const pendingAcks = useRef(new Map());
+  // Callers of requestLoginNonce, answered in the order they asked.
+  const nonceWaiters = useRef([]);
   const ackCounter = useRef(0);
   const progressRef = useRef(0);
   // When progressRef last came from the server: it arrives every few seconds,
@@ -121,6 +123,27 @@ export function WebSocketProvider({ children }) {
       : { token: tokenResponse.access_token };
     sendMessage({ type: "LOGIN", payload });
   }, [sendMessage]);
+
+  // A one-time nonce from the server for the app's Google sign-in (the
+  // server's login-nonce.js). Resolves with null when the socket is not open
+  // or no answer comes within 5 seconds; the sign-in then goes ahead without.
+  const requestLoginNonce = useCallback(() => new Promise((resolve) => {
+    const socket = ws.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      resolve(null);
+      return;
+    }
+    const waiter = (nonce) => {
+      clearTimeout(timer);
+      resolve(nonce);
+    };
+    const timer = setTimeout(() => {
+      nonceWaiters.current = nonceWaiters.current.filter((w) => w !== waiter);
+      resolve(null);
+    }, 5000);
+    nonceWaiters.current.push(waiter);
+    socket.send(JSON.stringify({ type: "GET_LOGIN_NONCE" }));
+  }), []);
 
   const handleLogout = useCallback(() => {
     const token = sessionTokenRef.current;
@@ -288,6 +311,9 @@ export function WebSocketProvider({ children }) {
             }
             setUser(message.payload.user);
             userRef.current = message.payload.user;
+          } else if (message.type === "LOGIN_NONCE") {
+            const waiter = nonceWaiters.current.shift();
+            if (waiter) waiter(typeof message.payload?.nonce === 'string' ? message.payload.nonce : null);
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
             sessionTokenRef.current = null;
@@ -415,7 +441,7 @@ export function WebSocketProvider({ children }) {
   }, [clientId]);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

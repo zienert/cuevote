@@ -28,7 +28,9 @@ import org.json.JSONObject
 // "Sign in with Google" for the page. Google refuses its web sign-in inside a
 // WebView, so the page asks the app over the bridge, the app signs in with
 // Credential Manager, and the page gets back an ID token issued to CueVote's
-// web client ID. The server checks that token (google-id-token.js).
+// web client ID. The server checks that token (google-id-token.js). The page
+// passes a one-time nonce from the server, which Google puts into the token,
+// so the server accepts the token once only.
 //
 // When the sign-in fails, the app says why in a dialog and the page gets an
 // error code; a guest can still join channels and vote.
@@ -40,7 +42,7 @@ internal class GoogleSignIn(private val activity: AppCompatActivity) {
     // The page that asked last gets the answer, also if it reloaded meanwhile.
     private var waiting: JavaScriptReplyProxy? = null
 
-    fun signIn(reply: JavaScriptReplyProxy) {
+    fun signIn(reply: JavaScriptReplyProxy, nonce: String?) {
         waiting = reply
         if (running?.isActive == true) return
 
@@ -56,7 +58,11 @@ internal class GoogleSignIn(private val activity: AppCompatActivity) {
         }
 
         val request = GetCredentialRequest.Builder()
-            .addCredentialOption(GetSignInWithGoogleOption.Builder(clientId).build())
+            .addCredentialOption(
+                GetSignInWithGoogleOption.Builder(clientId)
+                    .apply { if (nonce != null) setNonce(nonce) }
+                    .build()
+            )
             .build()
         running = activity.lifecycleScope.launch {
             try {

@@ -501,7 +501,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 val json = try { JSONObject(data) } catch (_: JSONException) { return@addWebMessageListener }
                 when (json.optString("type")) {
                     "qrButton" -> showQrButton(json.optBoolean("show"))
-                    "googleSignIn" -> googleSignIn.signIn(replyProxy)
+                    "googleSignIn" -> googleSignIn.signIn(replyProxy, loginNonce(json))
                     "googleSignOut" -> googleSignIn.signOut()
                 }
             }
@@ -511,6 +511,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             android.util.Log.w("CueVote", "WebView has no WEB_MESSAGE_LISTENER; the page gets no bridge")
         }
     }
+
+    // The server's one-time nonce for the Google sign-in: URL-safe base64 of
+    // fixed length (cuevote-server/login-nonce.js). Anything else is dropped.
+    private fun loginNonce(json: JSONObject): String? =
+        json.optString("nonce").takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,128}$")) }
 
     private fun showQrButton(show: Boolean) {
         // Only where a camera exists. The page asks without knowing the
