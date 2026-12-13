@@ -107,6 +107,17 @@ describe('Sign in with Apple over the wire', () => {
     await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-1`), { what: 'the revocation' });
   });
 
+  it('shows no placeholder address to the owner of an account without one', async () => {
+    const ws = await open(server.port);
+    sockets.push(ws);
+    const nonce = 'p'.repeat(43);
+    const token = await identityToken('003.apple', undefined, nonce);
+    const reply = await request(ws, { type: 'LOGIN', payload: { apple: { identityToken: token, nonce } } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'LOGIN_SUCCESS');
+    assert.equal(reply.payload.user.id, 'apple:003.apple');
+    assert.equal(reply.payload.user.email, null);
+  });
+
   it('opens the existing account with the same verified address', async () => {
     const ws = await open(server.port);
     sockets.push(ws);

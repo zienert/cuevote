@@ -123,6 +123,9 @@ const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(
 const verifyGoogleIdToken = createIdTokenVerifier({ audience: VALID_GOOGLE_CLIENT_IDS });
 // Sign in with Apple from the iOS app; off unless APPLE_* is configured.
 const appleSignIn = appleSignInModule.setup({ logger, db });
+// The account as its owner sees it after sign-in: an account without a usable
+// address (db.signInWithIdentity) shows none rather than the placeholder.
+const ownAccountView = (user) => (user && db.isPlaceholderEmail(user.email) ? { ...user, email: null } : user);
 
 async function verifyGoogleToken(token) {
     try {
@@ -502,7 +505,7 @@ wss.on("connection", (ws, req) => {
                         logger.info("[LOGIN TRACE] Sending LOGIN_SUCCESS");
                         ws.send(JSON.stringify({
                             type: "LOGIN_SUCCESS",
-                            payload: { user: ws.user, sessionToken }
+                            payload: { user: ownAccountView(ws.user), sessionToken }
                         }));
                         // Carry the guest's votes over to the account, so signing
                         // in mid-party neither loses them nor lets the same person
@@ -612,7 +615,7 @@ wss.on("connection", (ws, req) => {
                             adoptGuestIdentity(ws, previousIdentity);
                             moderation.loadBlocks(ws);
                             keepOutIfRemoved(ws);
-                            const resumePayload = { user: ws.user, sessionToken: token };
+                            const resumePayload = { user: ownAccountView(ws.user), sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
                             ws.send(JSON.stringify({
