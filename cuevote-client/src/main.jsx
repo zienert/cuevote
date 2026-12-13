@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { WebSocketProvider } from './contexts/WebSocketProvider.jsx';
 import { SafetyProvider } from './contexts/SafetyProvider.jsx';
+import { SignInProvider } from './contexts/SignInProvider.jsx';
 import './index.css'
 import { Lobby } from './components/Lobby.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
@@ -38,24 +39,26 @@ createRoot(document.getElementById('root')).render(
             <ConditionalGoogleOAuthProvider>
               <WebSocketProvider>
                 <SafetyProvider>
-                  <Routes>
-                    {import.meta.env.DEV && AndroidVenuePreview ? (
-                      <Route path="/__android-preview" element={<Suspense fallback={null}><AndroidVenuePreview /></Suspense>} />
-                    ) : null}
-                    {import.meta.env.DEV && AppleMusicLab ? (
-                      <Route path="/__apple-music-lab" element={<Suspense fallback={null}><AppleMusicLab /></Suspense>} />
-                    ) : null}
-                    {import.meta.env.DEV && LobbyPreview ? (
-                      <Route path="/__lobby-preview" element={<Suspense fallback={null}><LobbyPreview /></Suspense>} />
-                    ) : null}
-                    {import.meta.env.DEV && RoomPreview ? (
-                      <Route path="/__room-preview" element={<Suspense fallback={null}><RoomPreview /></Suspense>} />
-                    ) : null}
-                    <Route path="/room/:roomId" element={<Suspense fallback={<SpinnerScreen />}><App /></Suspense>} />
-                    <Route path="/legal" element={<Suspense fallback={<SpinnerScreen />}><LegalPage /></Suspense>} />
-                    <Route path="/connect-ai" element={<Suspense fallback={<SpinnerScreen />}><ConnectAI /></Suspense>} />
-                    <Route path="/" element={<Lobby />} />
-                  </Routes>
+                  <SignInProvider>
+                    <Routes>
+                      {import.meta.env.DEV && AndroidVenuePreview ? (
+                        <Route path="/__android-preview" element={<Suspense fallback={null}><AndroidVenuePreview /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && AppleMusicLab ? (
+                        <Route path="/__apple-music-lab" element={<Suspense fallback={null}><AppleMusicLab /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && LobbyPreview ? (
+                        <Route path="/__lobby-preview" element={<Suspense fallback={null}><LobbyPreview /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && RoomPreview ? (
+                        <Route path="/__room-preview" element={<Suspense fallback={null}><RoomPreview /></Suspense>} />
+                      ) : null}
+                      <Route path="/room/:roomId" element={<Suspense fallback={<SpinnerScreen />}><App /></Suspense>} />
+                      <Route path="/legal" element={<Suspense fallback={<SpinnerScreen />}><LegalPage /></Suspense>} />
+                      <Route path="/connect-ai" element={<Suspense fallback={<SpinnerScreen />}><ConnectAI /></Suspense>} />
+                      <Route path="/" element={<Lobby />} />
+                    </Routes>
+                  </SignInProvider>
                 </SafetyProvider>
               </WebSocketProvider>
             </ConditionalGoogleOAuthProvider>

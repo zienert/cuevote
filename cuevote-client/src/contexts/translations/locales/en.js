@@ -395,5 +395,13 @@ export default {
 		"termsTools": "You can report anything and block people at any time: open a song and choose Report or Block.",
 		"termsLink": "Read the Terms of Use",
 		"termsAgree": "Agree and continue"
+	},
+	"auth": {
+		"signIn": "Sign in",
+		"title": "Sign in to CueVote",
+		"why": "An account lets you create channels of your own. You can join channels without one.",
+		"apple": "Sign in with Apple",
+		"googleNeedsConsent": "Signing in with Google loads Google's sign-in and needs your consent to cookies.",
+		"yourAccount": "Your account"
 	}
 };

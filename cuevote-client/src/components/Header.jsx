@@ -3,9 +3,9 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
-import { GoogleAuthButton } from "./GoogleAuthButton";
+import { SignInButton } from "./SignInButton";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis, UserRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
@@ -319,16 +319,18 @@ export function Header({
       <Avatar picture={user.picture} name={displayName(user, t)} className="h-7 w-7" />
     </button>
   ) : (
-    <GoogleAuthButton
+    <SignInButton
       onLoginSuccess={onLoginSuccess}
-      render={(performLogin, disabled) => (
-        // Without the cookie consent performLogin asks for it.
+      render={(performLogin, disabled, kind) => (
+        // Without the cookie consent performLogin asks for it. In the iOS app
+        // with Sign in with Apple it opens the choice of Apple and Google.
         <button
           onClick={() => performLogin()}
           className={`cv-hit flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-full border border-line bg-raised transition-[opacity,transform] duration-150 ease-cv ${disabled ? 'opacity-50' : 'active:scale-90'}`}
-          title={disabled ? t('header.acceptCookies') : t('header.signIn')}
+          title={kind === 'choice' ? t('auth.signIn') : disabled ? t('header.acceptCookies') : t('header.signIn')}
+          aria-label={kind === 'choice' ? t('auth.signIn') : t('header.signIn')}
         >
-          <GoogleGIcon className="w-4 h-4" />
+          {kind === 'choice' ? <UserRound size={16} className="text-ink-2" /> : <GoogleGIcon className="w-4 h-4" />}
         </button>
       )}
     />
@@ -550,8 +552,10 @@ export function Header({
 
               <div className="flex flex-col items-center mb-6">
                 <Avatar picture={user?.picture} name={displayName(user, t)} className="mb-4 h-20 w-20" textClassName="text-3xl" />
-                <h3 className="text-xl font-semibold text-ink">{displayName(user, t)}</h3>
-                <p className="text-sm text-ink-2">{user?.email}</p>
+                {/* An account made with Sign in with Apple may have no name and,
+                    with a hidden address, no address the server shows. */}
+                <h3 dir="auto" className="cv-bidi text-xl font-semibold text-ink">{displayName(user, t) || t('auth.yourAccount')}</h3>
+                {user?.email && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">{user.email}</p>}
               </div>
 
               {!showDeleteConfirm ? (

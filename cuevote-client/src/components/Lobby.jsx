@@ -9,7 +9,8 @@ import { Language } from '../contexts/LanguageContext';
 import { dangerousHtml } from '../utils/sanitizeHtml';
 import { LanguageSwitcherExports } from './LanguageSwitcher';
 const { LanguageSwitcher, languages } = LanguageSwitcherExports;
-import { GoogleAuthButton } from './GoogleAuthButton';
+import { SignInButton } from './SignInButton';
+import { useSignIn } from '../hooks/useSignIn';
 import { GoogleGIcon } from './GoogleGIcon';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { channelLanguages, getFlagEmoji, hasFlag } from '../constants/channelLanguages';
@@ -46,6 +47,7 @@ function useLocalizedCountries(uiLanguage) {
 export function Lobby() {
     const navigate = useNavigate();
     const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { offersApple, openSignIn } = useSignIn();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language);
@@ -328,7 +330,10 @@ export function Lobby() {
 
     const handleCreateRoomClick = () => {
         if (!isSignedIn(user)) {
-            if (!hasConsent) {
+            // In the iOS app Sign in with Apple needs no cookie consent.
+            if (offersApple) {
+                openSignIn();
+            } else if (!hasConsent) {
                 alert(t('lobby.acceptCookies'));
             } else {
                 alert(t('lobby.loginToCreate'));
@@ -666,7 +671,7 @@ export function Lobby() {
         if (keyboardFocus) setKeyboardFocus(false);
         if (focusedIndex !== index) setFocusedIndex(index);
     };
-    const createLabel = isSignedIn(user) ? t('lobby.createChannel') : (!hasConsent ? t('lobby.acceptCookies') : t('lobby.loginToCreate'));
+    const createLabel = isSignedIn(user) ? t('lobby.createChannel') : (!hasConsent && !offersApple ? t('lobby.acceptCookies') : t('lobby.loginToCreate'));
     // "Everywhere": on a phone a quiet line icon, so that the cards keep the
     // eye; from a tablet up the blue globe, a little light on the black page.
     const worldMark = (size, className = '') => (
@@ -725,9 +730,9 @@ export function Lobby() {
                             {avatar('h-9 w-9')}
                         </button>
                     ) : (
-                        <GoogleAuthButton
+                        <SignInButton
                             onLoginSuccess={handleLoginSuccess}
-                            render={(performLogin, disabled) => (
+                            render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button-mobile"
                                     type="button"
@@ -739,8 +744,8 @@ export function Lobby() {
                                     onClick={performLogin}
                                     className={`cv-hit flex h-9 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-raised px-2.5 text-xs font-medium text-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95 ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : 'hover:bg-[#2b2927]'} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                 >
-                                    <GoogleGIcon className="h-3.5 w-3.5 flex-none" />
-                                    <span className="truncate">{t('lobby.signInGoogle')}</span>
+                                    {kind === 'google' && <GoogleGIcon className="h-3.5 w-3.5 flex-none" />}
+                                    <span className="truncate">{kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}</span>
                                 </button>
                             )}
                         />
@@ -757,20 +762,20 @@ export function Lobby() {
                             title={t('header.profileSettings')}
                         >
                             {avatar('h-8 w-8')}
-                            <span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink-2 transition-colors duration-150 group-hover:text-ink">{t('lobby.welcome')}, {displayName(user, t)}</span>
+                            <span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink-2 transition-colors duration-150 group-hover:text-ink">{displayName(user, t) ? `${t('lobby.welcome')}, ${displayName(user, t)}` : t('lobby.welcome')}</span>
                         </button>
                     ) : (
-                        <GoogleAuthButton
+                        <SignInButton
                             onLoginSuccess={handleLoginSuccess}
-                            render={(performLogin, disabled) => (
+                            render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button"
                                     onClick={performLogin}
                                     className={`cv-btn cv-btn-quiet rounded-full ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : ''} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                     title={disabled ? t('lobby.acceptCookies') : ""}
                                 >
-                                    <GoogleGIcon className="h-4 w-4" />
-                                    {t('lobby.signInGoogle')}
+                                    {kind === 'google' && <GoogleGIcon className="h-4 w-4" />}
+                                    {kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}
                                 </button>
                             )}
                         />
@@ -1243,8 +1248,10 @@ export function Lobby() {
                         >
                             <div className="flex flex-col items-center mb-6">
                                 <Avatar picture={user?.picture} name={displayName(user, t)} className="mb-4 h-20 w-20" textClassName="text-3xl" />
-                                <h3 className="text-xl font-semibold text-ink">{displayName(user, t)}</h3>
-                                <p className="text-sm text-ink-2">{user?.email}</p>
+                                {/* An account made with Sign in with Apple may have no name and,
+                                    with a hidden address, no address the server shows. */}
+                                <h3 dir="auto" className="cv-bidi text-xl font-semibold text-ink">{displayName(user, t) || t('auth.yourAccount')}</h3>
+                                {user?.email && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">{user.email}</p>}
                             </div>
 
                             {!showDeleteConfirm ? (

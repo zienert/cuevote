@@ -395,5 +395,13 @@ export default {
 		"termsTools": "Du kannst jederzeit etwas melden und Personen blockieren: Öffne einen Song und wähle Melden oder Blockieren.",
 		"termsLink": "Nutzungsbedingungen lesen",
 		"termsAgree": "Zustimmen und weiter"
+	},
+	"auth": {
+		"signIn": "Anmelden",
+		"title": "Bei CueVote anmelden",
+		"why": "Mit einem Konto kannst du eigene Kanäle erstellen. Kanälen beitreten kannst du auch ohne.",
+		"apple": "Mit Apple anmelden",
+		"googleNeedsConsent": "Die Anmeldung mit Google lädt Googles Anmeldung und braucht deine Zustimmung zu Cookies.",
+		"yourAccount": "Dein Konto"
 	}
 };
