@@ -1172,6 +1172,7 @@ describe('Room with a programme', () => {
     const held = new Promise(resolve => { release = resolve; });
     // Long enough that a running block would keep guests out for a while.
     youtube.aaaaaaaaaaa = { ...youtube.aaaaaaaaaaa, seconds: 1200 };
+    youtube.guestWish01 = { seconds: 200, title: 'Gastwunsch' };
     try {
       // YouTube knows two of the videos from an earlier plan.
       await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: T0 + 60 * MIN }));
@@ -1186,7 +1187,7 @@ describe('Room with a programme', () => {
       await save(room, phone, plan([item('ccccccccccc'), item('aaaaaaaaaaa')], { title: 'Neu' }));
       assert.deepEqual(phone._messages.filter(m => m.type === 'error').map(m => m.code), [], 'not refused as running');
       assert.equal(room.state.programme.title, 'Neu');
-      room.handleMessage(visitor, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/qqqqqqqqqqq' } }).catch(() => {});
+      room.handleMessage(visitor, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/guestWish01' } }).catch(() => {});
       for (let i = 0; i < 5; i++) await settle();
       assert.deepEqual(visitor._messages.filter(m => m.type === 'error').map(m => m.code), [], 'the guest\'s title is not held back');
       release();
@@ -1195,6 +1196,7 @@ describe('Room with a programme', () => {
       room.tick();
       assert.equal(room.isProgrammePlaying(), true);
       assert.equal(room.state.currentTrack.videoId, 'ccccccccccc', 'the changed block runs');
+      assert.ok(room.state.queue.some(track => track.videoId === 'guestWish01'), 'the guest\'s title came in and waits for the block');
       assert.deepEqual(shownPhases(tablet), ['upcoming', 'running']);
     } finally {
       release();
