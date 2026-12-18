@@ -47,11 +47,14 @@ describe('sign-in identities', () => {
     assert.equal(signIn(apple('a-1', 'a1@example.test')).user.name, 'Ada Lovelace');
   });
 
-  it('links Apple to an existing account with the same verified, non-relay address', () => {
+  it('never joins Apple to an account with the same verified address', () => {
+    // An address can change hands; it must not open someone else's account.
     const { user, how } = signIn(apple('a-2', 'new@example.test'));
-    assert.equal(how, 'email');
-    assert.equal(user.id, 'g-new');
-    assert.equal(signIn(apple('a-2', 'new@example.test')).user.id, 'g-new');
+    assert.equal(how, 'created');
+    assert.equal(user.id, 'apple:a-2');
+    assert.ok(db.isPlaceholderEmail(user.email));
+    assert.equal(db.getUserByEmail('new@example.test').id, 'g-new');
+    assert.equal(signIn(apple('a-2', 'new@example.test')).user.id, 'apple:a-2');
   });
 
   it('does not link without a verified address, and keeps the address unique', () => {
@@ -68,13 +71,19 @@ describe('sign-in identities', () => {
     assert.ok(user.email.endsWith('.invalid'));
   });
 
-  it('lets a Google sign-in join an Apple account with the same verified address', () => {
+  it('never joins Google to an Apple account with the same verified address', () => {
     signIn(apple('a-5', 'shared@example.test'));
-    assert.equal(signIn(google('g-5', 'shared@example.test')).user.id, 'apple:a-5');
+    const verified = signIn(google('g-5', 'shared@example.test'));
+    assert.equal(verified.how, 'created');
+    assert.equal(verified.user.id, 'g-5');
+    assert.ok(db.isPlaceholderEmail(verified.user.email));
     const unverified = signIn(google('g-6', 'shared@example.test', { emailVerified: false }));
     assert.equal(unverified.how, 'created');
     assert.equal(unverified.user.id, 'g-6');
     assert.ok(db.isPlaceholderEmail(unverified.user.email));
+    // Each identity keeps opening its own account.
+    assert.equal(signIn(google('g-5', 'shared@example.test')).user.id, 'g-5');
+    assert.equal(signIn(apple('a-5', 'shared@example.test')).user.id, 'apple:a-5');
   });
 
   it('never links a second identity of the same provider by address', () => {
@@ -83,7 +92,6 @@ describe('sign-in identities', () => {
     assert.equal(second.how, 'created');
     assert.equal(second.user.id, 'g-other');
     assert.ok(db.isPlaceholderEmail(second.user.email));
-    // a-2 is linked to g-new; another Apple ID with the address gets its own.
     assert.equal(signIn(apple('a-8', 'new@example.test')).user.id, 'apple:a-8');
   });
 

@@ -1,7 +1,8 @@
 -- Which sign-in identity (Google or Apple) opens which account. users.id stays
 -- the key everywhere (rooms, votes, blocks): Google accounts keep their Google
 -- subject as id, accounts made with Sign in with Apple get 'apple:' plus
--- Apple's subject. db.signInWithIdentity holds the rules for linking.
+-- Apple's subject. Every identity opens an account of its own; no address
+-- ever joins one to another account (db.signInWithIdentity).
 CREATE TABLE user_identities (
   provider TEXT NOT NULL CHECK (provider IN ('google', 'apple')),
   subject TEXT NOT NULL,

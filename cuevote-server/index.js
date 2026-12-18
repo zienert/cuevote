@@ -466,9 +466,7 @@ wss.on("connection", (ws, req) => {
                                     provider: 'apple',
                                     subject: apple.sub,
                                     email: apple.email,
-                                    // A relay address belongs to this app only;
-                                    // it can never be another account's.
-                                    emailVerified: apple.emailVerified && !apple.isPrivateEmail,
+                                    emailVerified: apple.emailVerified,
                                     name: fullName || null,
                                     picture: '',
                                     newUserId: `apple:${apple.sub}`,

@@ -118,13 +118,15 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal(reply.payload.user.email, null);
   });
 
-  it('opens the existing account with the same verified address', async () => {
+  it('opens an account of its own, not the one with the same verified address', async () => {
     const ws = await open(server.port);
     sockets.push(ws);
     const nonce = 'm'.repeat(43);
     const reply = await request(ws, { type: 'LOGIN', payload: { apple: { identityToken: await identityToken('002.apple', 'shared@example.test', nonce), nonce } } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
     assert.equal(reply.type, 'LOGIN_SUCCESS');
-    assert.equal(reply.payload.user.id, 'google-1');
+    assert.equal(reply.payload.user.id, 'apple:002.apple');
+    // The address stays with the account that had it.
+    assert.equal(reply.payload.user.email, null);
   });
 });
 

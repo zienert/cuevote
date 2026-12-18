@@ -207,17 +207,19 @@ module.exports = {
   },
 
   // Sign-in through a provider identity (migration 014): the account the
-  // identity opens, linked or created on first use, plus a new session, in
-  // one transaction. `identity`:
+  // identity opens, created on first use, plus a new session, in one
+  // transaction. Every identity has an account of its own: an address never
+  // joins an identity to an existing account, because an address can change
+  // hands (a recycled mailbox, an expired domain) and would then open someone
+  // else's account. `identity`:
   //   provider, subject: 'google' or 'apple' and the provider's account id
   //   email: the address the provider reports, if any
-  //   emailVerified: the provider vouches for the address; only then may a
-  //     first sign-in join an existing account that has this address (Apple:
-  //     also not a private relay address, which never matches anyway)
+  //   emailVerified: the provider vouches for the address
   //   name, picture: shown in channels; Apple sends a name only once
   //   newUserId: the id of an account created for this identity
   // Returns the user row and how it was found: 'identity', 'legacy' (a Google
-  // account from before migration 014), 'email' (linked now) or 'created'.
+  // account from before migration 014, whose id is the Google subject) or
+  // 'created'.
   signInWithIdentity: (identity, sessionToken, expiresAt) => {
     const transaction = db.transaction(() => {
       const { provider, subject } = identity;
@@ -233,24 +235,12 @@ module.exports = {
         userId = subject;
         link(userId);
       }
-      // An account holds at most one identity per provider: a second Google
-      // account that now has the address of an older one (addresses can move
-      // between accounts) gets its own account, not the older one.
-      if (!userId && email && identity.emailVerified) {
-        const existing = module.exports.getUserByEmail(email);
-        const taken = existing && db.prepare('SELECT 1 FROM user_identities WHERE user_id = ? AND provider = ?').get(existing.id, provider);
-        if (existing && existing.id !== 'system' && !taken) {
-          how = 'email';
-          userId = existing.id;
-          link(userId);
-        }
-      }
       if (!userId) {
         how = 'created';
         userId = identity.newUserId;
         // users.email is unique and required. An address another account
-        // already has (and that did not qualify for linking above), or none
-        // at all, becomes a placeholder that is never shown or mailed.
+        // already has, or none at all, becomes a placeholder that is never
+        // shown or mailed.
         const free = email && !module.exports.getUserByEmail(email);
         db.prepare('INSERT INTO users (id, email, name, picture) VALUES (?, ?, ?, ?)')
           .run(userId, free ? email : placeholderEmail(provider, subject), name, picture || '');
