@@ -414,8 +414,57 @@ extension WebViewStore: WKUIDelegate {
         return nil
     }
 
+    // The page's alert(), confirm() and prompt(), as system alerts. WebKit
+    // shows nothing by itself: an alert vanished and a confirm said no.
+
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) {
-        completionHandler()
+        showPanel(.alert, message: message, from: frame) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
+        showPanel(.confirm, message: message, from: frame) { completionHandler($0 != nil) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (String?) -> Void) {
+        showPanel(.prompt(defaultText: defaultText), message: prompt, from: frame, finish: completionHandler)
+    }
+
+    /// Only CueVote's own page gets a panel. Another frame (the YouTube
+    /// player), or a call while something else is on screen, gets the answer
+    /// of a closed panel at once: WebKit needs one, exactly once.
+    private func showPanel(_ kind: PagePanel.Kind, message: String, from frame: WKFrameInfo, finish: @escaping @MainActor (String?) -> Void) {
+        guard TrustedOrigin.isTrustedSender(frame), webView.window != nil,
+              let presenter = Presenter.top(), !(presenter is UIAlertController), !presenter.isBeingDismissed else {
+            finish(nil)
+            return
+        }
+        presenter.present(PagePanel.controller(kind, message: message, finish: finish), animated: true)
+    }
+}
+
+/// A system alert for the page's alert(), confirm() or prompt().
+@MainActor
+enum PagePanel {
+    enum Kind: Equatable {
+        case alert
+        case confirm
+        case prompt(defaultText: String?)
+    }
+
+    /// `finish` gets what the page's call returns: nil for Cancel, the text
+    /// for OK on a prompt, "" for OK otherwise.
+    static func controller(_ kind: Kind, message: String, finish: @escaping @MainActor (String?) -> Void) -> UIAlertController {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        if case .prompt(let defaultText) = kind {
+            alert.addTextField { field in field.text = defaultText }
+        }
+        if kind != .alert {
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in finish(nil) })
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { [weak alert] _ in
+            finish(alert?.textFields?.first?.text ?? "")
+        })
+        return alert
     }
 }
 
