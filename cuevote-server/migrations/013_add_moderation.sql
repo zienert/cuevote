@@ -20,6 +20,9 @@ CREATE TABLE reports (
   target_name TEXT,
   reporter TEXT NOT NULL,
   reporter_is_guest INTEGER NOT NULL DEFAULT 0,
+  -- 1 when a signed-in account at least 7 days old filed it. Only these count
+  -- toward taking a channel out of the lobby.
+  reporter_established INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
   resolution TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
@@ -40,6 +43,17 @@ CREATE TABLE user_bans (
   reason TEXT,
   report_id INTEGER,
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+-- A ban that outlives the deletion of the banned account. Only a keyed hash of
+-- the sign-in identity (db.banMarkerKey) is kept, so a new account of the same
+-- identity is banned again at sign-in. The operator can lift it; it expires two
+-- years after the account was deleted.
+CREATE TABLE ban_markers (
+  identity_hash TEXT PRIMARY KEY,
+  reason TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at INTEGER NOT NULL
 );
 
 -- Whom a signed-in person has blocked. Guests keep their blocks on their own

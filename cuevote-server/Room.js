@@ -1454,6 +1454,12 @@ class Room {
             ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
             return;
         }
+        // The rules come first: the page shows them on TERMS_REQUIRED.
+        if (!moderation.hasAcceptedTerms(ws)) {
+            const refusal = moderation.termsRefusal();
+            ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+            return;
+        }
 
         const isUserOwner = isOwner(this, ws);
         const canBypass = isUserOwner && this.state.ownerBypass;

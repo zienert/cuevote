@@ -28,12 +28,14 @@ const REPORT_REASONS = Object.freeze(['hateful', 'sexual', 'violent', 'harassmen
 const REPORT_KINDS = Object.freeze(['room', 'track', 'person']);
 const REPORT_NOTE_MAX = 300;
 
-// Open channel reports that take a channel out of the public lobby until the
-// operator decides. Three, so that no single person can hide a channel: every
-// signed-in reporter counts once, and all guests together count once, because
-// a guest id costs nothing (60 per address every 10 minutes). The channel
-// keeps working for anyone with its link.
+// Open channel reports that take a channel out of the public lobby. Three
+// distinct accounts, each at least a week old when it reported: a new account
+// or a guest id costs nothing, so neither counts. The channel comes back after
+// 72 hours if the operator has not decided by then, so reports alone cannot
+// keep it out. It keeps working for anyone with its link throughout.
 const LOBBY_HIDE_WEIGHT = 3;
+const LOBBY_REPORTER_MIN_AGE_S = 7 * 24 * 60 * 60;
+const LOBBY_HIDE_MAX_S = 72 * 60 * 60;
 
 // A block list is a short list of people. The cap keeps a script from filling
 // the table through one account.
@@ -65,20 +67,35 @@ function init({ rooms, clients }) {
 // ---- Bans and channels out of the lobby (kept in memory, read on every vote)
 
 let banned = null;
+// roomId -> until when (seconds) it stays out of the lobby.
 let hidden = null;
+
+/** Channels the reports take out of the lobby, with the time they come back. */
+function hiddenByReports(rows, nowSeconds) {
+    const reporters = new Map();
+    const until = new Map();
+    for (const row of rows) {
+        let seen = reporters.get(row.room_id);
+        if (!seen) reporters.set(row.room_id, (seen = new Set()));
+        if (seen.size >= LOBBY_HIDE_WEIGHT) continue;
+        seen.add(row.reporter);
+        if (seen.size === LOBBY_HIDE_WEIGHT && row.created_at + LOBBY_HIDE_MAX_S > nowSeconds) {
+            until.set(row.room_id, row.created_at + LOBBY_HIDE_MAX_S);
+        }
+    }
+    return until;
+}
 
 function refresh() {
     try {
         banned = new Set(db.listBans().map((b) => b.user_id));
-        const next = new Set(db.roomsOfBannedOwners());
-        for (const row of db.openRoomReportTally()) {
-            if (row.accounts + (row.any_guest ? 1 : 0) >= LOBBY_HIDE_WEIGHT) next.add(row.room_id);
-        }
+        const next = hiddenByReports(db.openLobbyReports(), Math.floor(Date.now() / 1000));
+        for (const roomId of db.roomsOfBannedOwners()) next.set(roomId, Infinity);
         hidden = next;
     } catch (err) {
         logger.error({ err }, '[Moderation] Could not load bans and reports');
         banned = banned || new Set();
-        hidden = hidden || new Set();
+        hidden = hidden || new Map();
     }
 }
 
@@ -90,7 +107,8 @@ function isBanned(userId) {
 /** Whether a channel is out of the public lobby: reported, or its owner banned. */
 function isHiddenFromLobby(roomId) {
     if (!hidden) refresh();
-    return hidden.has(roomId);
+    const until = hidden.get(roomId);
+    return until !== undefined && until > Date.now() / 1000;
 }
 
 const BANNED_MESSAGE = 'Your account can no longer take part in CueVote. If you think this is a mistake, write to abuse@cuevote.com.';
@@ -367,6 +385,13 @@ function reportTarget(ws, data) {
  * Files a report. A repeat of an open report by the same person counts once
  * and costs nothing from their budget. Returns { ok, duplicate } or a refusal.
  */
+/** A signed-in account at least a week old: its channel reports count toward the lobby. */
+function isEstablishedAccount(user) {
+    if (!user || user.isGuest) return false;
+    const created = db.getUser(user.id)?.created_at;
+    return Number.isFinite(created) && created <= Date.now() / 1000 - LOBBY_REPORTER_MIN_AGE_S;
+}
+
 function fileReport(ws, data) {
     if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
     const target = reportTarget(ws, data);
@@ -388,6 +413,7 @@ function fileReport(ws, data) {
         note: cleanNote(data.note),
         reporter: db.reporterKey(reporterId),
         reporter_is_guest: ws.user.isGuest ? 1 : 0,
+        reporter_established: isEstablishedAccount(ws.user) ? 1 : 0,
     });
     if (result.duplicate) {
         reportBudgets.reporter.refund(reporterId);
@@ -447,9 +473,27 @@ function notifyOperator(event) {
 
 // ---- Terms
 
+/**
+ * Whether this socket's person accepted the current terms: an account by its
+ * stored version, a guest by the ACCEPT_TERMS its device sent on this socket.
+ */
+function hasAcceptedTerms(ws) {
+    if (!ws || !ws.user) return false;
+    if (ws.termsVersion === TERMS_VERSION) return true;
+    if (ws.user.isGuest) return false;
+    return ws.user.terms_version === TERMS_VERSION;
+}
+
+/** The refusal before someone suggests or opens a channel without the current rules. */
+function termsRefusal() {
+    return fail('TERMS_REQUIRED', 'Please accept the community rules first.');
+}
+
 /** Records that a signed-in person accepted the terms. A guest's device keeps it. */
 function acceptTerms(ws, version) {
     if (version !== TERMS_VERSION) return fail('TERMS_OUTDATED', 'Please reload the page to see the current terms.');
+    // A guest's device keeps its answer and sends it on every new socket.
+    ws.termsVersion = version;
     if (ws.user && !ws.user.isGuest) {
         const user = db.acceptTerms(ws.user.id, version);
         if (user) {
@@ -489,5 +533,7 @@ module.exports = {
     fileReport,
     resolveReport,
     acceptTerms,
+    hasAcceptedTerms,
+    termsRefusal,
     notifyOperator,
 };

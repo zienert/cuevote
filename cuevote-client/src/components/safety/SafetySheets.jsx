@@ -17,7 +17,7 @@ const footerButton = "cv-btn h-11 flex-1";
 
 // ---- Report
 
-export function ReportSheet({ open, target, busy, onSend, onClose }) {
+export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
 	const { t } = Language.useLanguage();
 	const choiceId = useId();
 	const reasonId = useId();
@@ -51,12 +51,17 @@ export function ReportSheet({ open, target, busy, onSend, onClose }) {
 			onClose={onClose}
 			title={isEntry ? t("safety.reportTitle") : t("safety.reportChannel")}
 			footer={
-				<>
-					<button type="button" onClick={onClose} className={`${footerButton} cv-btn-quiet`}>{t("lobby.cancel")}</button>
-					<button type="button" onClick={send} disabled={!reason || busy} className={`${footerButton} cv-btn-accent font-semibold`}>
-						{busy ? t("safety.sending") : t("safety.sendReport")}
-					</button>
-				</>
+				<div className="flex min-w-0 flex-1 flex-col gap-3">
+					{/* Next to the button it is about, where it is seen even when
+					    the form above has scrolled. */}
+					{failed && <p role="alert" className="text-sm text-red-400">{t("safety.reportFailed")}</p>}
+					<div className="flex gap-3">
+						<button type="button" onClick={onClose} className={`${footerButton} cv-btn-quiet`}>{t("lobby.cancel")}</button>
+						<button type="button" onClick={send} disabled={!reason || busy} className={`${footerButton} cv-btn-accent font-semibold`}>
+							{busy ? t("safety.sending") : t("safety.sendReport")}
+						</button>
+					</div>
+				</div>
 			}
 		>
 			{isEntry && target.track?.title && (
@@ -127,6 +132,7 @@ ReportSheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	target: PropTypes.object,
 	busy: PropTypes.bool,
+	failed: PropTypes.bool,
 	onSend: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
 };

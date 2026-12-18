@@ -76,13 +76,12 @@ describe('moderation storage', () => {
     assert.notEqual(later.id, first.id);
   });
 
-  it('tallies distinct signed-in reporters and any guest per channel', () => {
-    db.insertReport(report({ reporter: db.reporterKey('reporter-2') }));
+  it('lists only the channel reports of established accounts for the lobby', () => {
+    db.insertReport(report({ reporter: db.reporterKey('reporter-2'), reporter_established: 1 }));
+    db.insertReport(report({ reporter: db.reporterKey('reporter-new') }));
     db.insertReport(report({ reporter: db.reporterKey('guest:g1'), reporter_is_guest: 1 }));
-    db.insertReport(report({ reporter: db.reporterKey('guest:g2'), reporter_is_guest: 1 }));
-    const r1 = db.openRoomReportTally().find((row) => row.room_id === 'r1');
-    assert.equal(r1.accounts, 2);
-    assert.equal(r1.any_guest, 1);
+    const r1 = db.openLobbyReports().filter((row) => row.room_id === 'r1');
+    assert.deepEqual(r1.map((row) => row.reporter), [db.reporterKey('reporter-2')]);
   });
 
   it('decides every open report about a target at once', () => {
@@ -162,7 +161,7 @@ describe('moderation storage', () => {
 
     it('runs on the write worker\'s connection too', () => {
       const { kept } = seed();
-      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1 });
+      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1, banMarkers: 0 });
       check(kept);
     });
   });
@@ -195,6 +194,52 @@ describe('moderation storage', () => {
       assert.deepEqual(raw.prepare("SELECT blocker_id, blocked_id FROM user_blocks").all(), [{ blocker_id: 'owner-a', blocked_id: 'user-c' }]);
       assert.equal(db.getBan('leaver'), undefined);
       assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM room_removals').get().n, 0);
+    });
+
+    it('keeps a ban as a hashed marker that bans the next account of the identity', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.upsertUser({ id: 'banned-sub', email: 'b@example.test', name: 'B', picture: '' });
+      db.addBan('banned-sub', { reason: 'hate' });
+      db.deleteUser('banned-sub');
+
+      const markers = db.listBanMarkers();
+      assert.equal(markers.length, 1);
+      assert.equal(markers[0].identity_hash, db.banMarkerKey('google', 'banned-sub'));
+      assert.ok(!JSON.stringify(markers).includes('banned-sub'), 'no plain account id is kept');
+      assert.ok(markers[0].expires_at - markers[0].created_at <= 730 * DAY);
+
+      db.upsertUser({ id: 'banned-sub', email: 'b@example.test', name: 'B', picture: '' });
+      assert.equal(db.applyBanMarker('google', 'banned-sub', 'banned-sub'), true);
+      assert.equal(db.getBan('banned-sub').reason, 'hate');
+      assert.equal(db.applyBanMarker('google', 'someone-else', 'someone-else'), false);
+    });
+
+    it('lets the operator lift the ban together with its marker', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.addBanMarker('google', 'lifted-sub', 'spam');
+      db.addBan('lifted-sub', { reason: 'spam' });
+      db.removeBan('lifted-sub');
+      assert.equal(db.listBanMarkers().length, 0);
+      assert.equal(db.applyBanMarker('google', 'lifted-sub', 'lifted-sub'), false);
+
+      db.addBanMarker('google', 'other-sub', 'spam');
+      assert.equal(db.removeBanMarker(db.banMarkerKey('google', 'other-sub')), 1);
+      assert.equal(db.listBanMarkers().length, 0);
+    });
+
+    it('leaves no marker when the deleted account was not banned', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.upsertUser({ id: 'clean-sub', email: 'c@example.test', name: 'C', picture: '' });
+      db.deleteUser('clean-sub');
+      assert.equal(db.listBanMarkers().length, 0);
+    });
+
+    it('drops expired markers in the daily cleanup', () => {
+      raw.exec('DELETE FROM ban_markers;');
+      db.addBanMarker('google', 'old-sub', null);
+      raw.prepare('UPDATE ban_markers SET expires_at = ?').run(now() - 1);
+      assert.equal(db.applyBanMarker('google', 'old-sub', 'old-sub'), false);
+      assert.equal(purgeModerationData(raw).banMarkers, 1);
     });
   });
 });

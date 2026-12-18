@@ -16,7 +16,8 @@
 // (Polish and Russian for bassoon); rape (rapeseed; French "râpe", a grater);
 // pedo (Spanish for fart); fick (Swedish for "got"); huren (Dutch for "to
 // rent"); kanker (Dutch for cancer); negro (Spanish and Portuguese for black);
-// pedal, troia, suka, mongool, chink, spic, coon, tranny, retard, nazi.
+// pedal, troia, suka, mongool, chink, spic, coon, tranny, retard, nazi, kike
+// (a Spanish first name, short for Enrique).
 //
 // Song titles are never checked: they come from YouTube's and Apple's catalogs,
 // and a list like this one would block much of rap's canon.
@@ -26,7 +27,6 @@ const WORDS = Object.freeze({
         // Slurs
         'nigger', 'niggers', 'nigga', 'niggas', 'niggaz',
         'faggot', 'faggots',
-        'kike', 'kikes',
         'wetback', 'wetbacks',
         'gook', 'gooks',
         'raghead', 'ragheads', 'towelhead', 'towelheads',
@@ -127,4 +127,19 @@ const PHRASES = Object.freeze([
     '14 88',
 ]);
 
-module.exports = { WORDS, PHRASES };
+// The worst slurs and slogans, also found inside a longer word ("NiggerParty",
+// "HeilHitler"). Kept short on purpose: inside other words, most entries above
+// would hit honest text.
+const SUBSTRINGS = Object.freeze([
+    'nigger', 'nigga', 'faggot',
+    'heilhitler', 'siegheil',
+    'judensau', 'kinderficker', 'childporn',
+]);
+
+// Honest words that contain one of the SUBSTRINGS. They are taken out of a
+// word before it is searched.
+const SUBSTRINGS_ALLOWED = Object.freeze([
+    'snigger', 'niggard',
+]);
+
+module.exports = { WORDS, PHRASES, SUBSTRINGS, SUBSTRINGS_ALLOWED };

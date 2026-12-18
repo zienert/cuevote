@@ -29,8 +29,12 @@ function loadJose() {
  *   (serverClientId); the iOS app signs in with its own client ID.
  * - `jwksUrl`: where the signing keys come from; Google's by default. jose
  *   caches them and fetches again when a token names an unknown key.
+ * - `nonces`: the store of nonces this server issued (login-nonce.js). A token
+ *   with a `nonce` claim is accepted only if the store issued that nonce and
+ *   it is still fresh; the nonce is used up then. A token without one is
+ *   accepted as before (the web sign-in, older app versions).
  */
-function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL } = {}) {
+function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL, nonces = null } = {}) {
   let keys = null;
   return async function verifyIdToken(idToken) {
     if (!audience || (Array.isArray(audience) && audience.length === 0)) throw new Error('No Google client ID configured');
@@ -50,6 +54,9 @@ function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL } = {}) {
     }
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
       throw new Error('ID token has no subject');
+    }
+    if (payload.nonce !== undefined && !(nonces && nonces.consume(payload.nonce))) {
+      throw new Error('ID token nonce is unknown, used or expired');
     }
     return {
       sub: payload.sub,

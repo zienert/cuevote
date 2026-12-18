@@ -46,7 +46,7 @@ function useLocalizedCountries(uiLanguage) {
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, lastErrorTimestamp, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
     const { offersApple, openSignIn } = useSignIn();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
@@ -136,6 +136,9 @@ export function Lobby() {
     // into the dialog, with the reason under it.
     const refusedNameRef = useRef("");
     const [nameRefused, setNameRefused] = useState(false);
+    // When this dialog last sent a password: an answer that came before it
+    // belongs to an earlier try and must not mark the new one wrong.
+    const passwordSentAtRef = useRef(Number.POSITIVE_INFINITY);
     const safety = useSafety();
     const [isPrivate, setIsPrivate] = useState(true);
     const [createPassword, setCreatePassword] = useState("");
@@ -344,6 +347,7 @@ export function Lobby() {
             setShowPasswordModal(true);
             setPasswordInput("");
             setPasswordError("");
+            passwordSentAtRef.current = Number.POSITIVE_INFINITY;
         } else {
             navigate(`/room/${room.id}`);
         }
@@ -353,6 +357,10 @@ export function Lobby() {
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (isCreatingRoom || showPasswordModal || showProfileModal || showDeleteConfirm) return;
+            // A sheet or dialog on top (report, rules, channel menu) owns the
+            // keyboard: Enter must not open the channel behind it, nor "/"
+            // jump to the search.
+            if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
 
             // Language Menu Navigation
             if (languageMenuOpen) {
@@ -422,8 +430,8 @@ export function Lobby() {
                 // Filter Navigation
                 else if (focusedIndex === -2) setFocusedIndex(-1); // Public -> Private
                 else if (focusedIndex === -1 && isSignedIn(user)) setFocusedIndex(-4); // Private -> My Channels
-                else if (focusedIndex === -1 && !user) {
-                    // Private -> Search (if no My Channels)
+                else if (focusedIndex === -1 && !isSignedIn(user)) {
+                    // Private -> Search (if no My Channels; a guest has none)
                     document.getElementById('channel-search')?.focus();
                     setFocusedIndex(-3);
                 }
@@ -489,7 +497,8 @@ export function Lobby() {
                     setLanguageMenuIndex(idx >= 0 ? idx : 0);
                 }
                 else if (focusedIndex === INDEX_PROFILE) {
-                    if (user) setShowProfileModal(true);
+                    // A guest has a user object too, but no profile: sign in.
+                    if (isSignedIn(user)) setShowProfileModal(true);
                     else {
                         // Trigger Google Login
                         // Since Google button is handled via SDK/Button click, we might need a simulated click or ref
@@ -596,14 +605,13 @@ export function Lobby() {
         return () => window.removeEventListener('keydown', handleEscape);
     }, [isCreatingRoom, showPasswordModal, showProfileModal, showDeleteConfirm]);
 
-    // Handle Password Required Error
+    // Handle Password Required Error. The timestamp makes a second refusal
+    // within the 5 s the code stays set count as a new one.
     useEffect(() => {
-        if (lastErrorCode === "PASSWORD_REQUIRED") {
-            if (showPasswordModal) {
-                setPasswordError("wrong");
-            }
+        if (lastErrorCode === "PASSWORD_REQUIRED" && showPasswordModal && lastErrorTimestamp >= passwordSentAtRef.current) {
+            setPasswordError("wrong");
         }
-    }, [lastErrorCode, showPasswordModal]);
+    }, [lastErrorCode, lastErrorTimestamp, showPasswordModal]);
 
     useEffect(() => {
         if (lastErrorCode === "TEXT_NOT_ALLOWED" && refusedNameRef.current) {
@@ -612,7 +620,7 @@ export function Lobby() {
             setNameRefused(true);
             setIsCreatingRoom(true);
         }
-    }, [lastErrorCode]);
+    }, [lastErrorCode, lastErrorTimestamp]);
 
     // The first channel waits for the terms; after "Agree" it is created.
     const submitCreateRoom = (e) => {
@@ -649,6 +657,7 @@ export function Lobby() {
     const submitPasswordJoin = (e) => {
         e.preventDefault();
         setPasswordError("");
+        passwordSentAtRef.current = Date.now();
         // Attempt to join directly from Lobby
         sendMessage({ type: "JOIN_ROOM", payload: { roomId: passwordRoomId, password: passwordInput } });
     };

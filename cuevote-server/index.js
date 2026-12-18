@@ -31,6 +31,7 @@ const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
 const { createIdTokenVerifier } = require('./google-id-token');
 const appleSignInModule = require('./apple-sign-in');
+const { createNonceStore } = require('./login-nonce');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
 
@@ -120,7 +121,10 @@ const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(
 // The Android app signs in with Credential Manager, which returns an ID token
 // issued for the web client ID; the iOS app's token is issued for its own
 // client ID (see google-id-token.js).
-const verifyGoogleIdToken = createIdTokenVerifier({ audience: VALID_GOOGLE_CLIENT_IDS });
+// Each token an app brings with a nonce must name one issued here
+// (GET_LOGIN_NONCE), once.
+const googleLoginNonces = createNonceStore();
+const verifyGoogleIdToken = createIdTokenVerifier({ audience: VALID_GOOGLE_CLIENT_IDS, nonces: googleLoginNonces });
 // Sign in with Apple from the iOS app; off unless APPLE_* is configured.
 const appleSignIn = appleSignInModule.setup({ logger, db });
 // The account as its owner sees it after sign-in: an account without a usable
@@ -496,6 +500,9 @@ wss.on("connection", (ws, req) => {
                         try {
                             const signedIn = db.signInWithIdentity(identity, sessionToken, expiresAt);
                             ws.user = signedIn.user;
+                            // A ban the identity carried before deleting an
+                            // earlier account applies to this one too.
+                            if (db.applyBanMarker(identity.provider, identity.subject, ws.user.id)) moderation.refresh();
                             logger.info(`[LOGIN TRACE] Login transaction successful (${identity.provider}, account ${signedIn.how}).`);
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
@@ -528,6 +535,13 @@ wss.on("connection", (ws, req) => {
                         logger.error("[LOGIN FAILURE] Error Details:", e);
                         ws.send(JSON.stringify({ type: "error", message: "Login failed. Please try again." }));
                     }
+                    return;
+                }
+                case "GET_LOGIN_NONCE": {
+                    // A one-time nonce for the app's Google sign-in (see
+                    // login-nonce.js). null while none can be issued; the
+                    // sign-in then goes ahead without one.
+                    ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: { nonce: googleLoginNonces.issue() } }));
                     return;
                 }
                 case "GUEST_SESSION": {
@@ -803,6 +817,11 @@ wss.on("connection", (ws, req) => {
                     }
                     if (moderation.isBanned(ws.user.id)) {
                         const refusal = moderation.bannedRefusal();
+                        ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+                        return;
+                    }
+                    if (!moderation.hasAcceptedTerms(ws)) {
+                        const refusal = moderation.termsRefusal();
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }

@@ -359,6 +359,19 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 200, { bans: db.listBans() });
     }
 
+    // GET /admin/ban-markers: bans kept after the account was deleted, as a
+    // keyed hash of the sign-in identity only.
+    if (parts[1] === 'ban-markers' && parts.length === 2 && M === 'GET') {
+        return sendJson(res, 200, { markers: db.listBanMarkers() });
+    }
+
+    // DELETE /admin/ban-markers/:hash lifts one.
+    if (parts[1] === 'ban-markers' && parts.length === 3 && M === 'DELETE') {
+        const hash = segment(parts[2]);
+        if (!hash || hash.length > 100) return sendJson(res, 400, { error: 'missing_marker' });
+        return sendJson(res, 200, { ok: true, lifted: db.removeBanMarker(hash) > 0 });
+    }
+
     // POST /admin/users/:id/ban {reason?, reportId?} and /unban
     if (parts[1] === 'users' && parts.length === 4 && (parts[3] === 'ban' || parts[3] === 'unban') && M === 'POST') {
         const userId = segment(parts[2]);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { ThumbsUp, ThumbsDown, Headphones, Trash2, Loader2, UserRound, Flag, UserX, UserMinus } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
@@ -48,6 +48,26 @@ export function Track({
   const [confirming, setConfirming] = useState(null);
   if (!isExpanded && confirming) setConfirming(null);
   const safety = useSafety();
+  // The question takes the place of the button that asked it, so focus moves
+  // into it (Cancel, the safe answer) and back to that button when it closes.
+  const confirmTextId = useId();
+  const confirmCancelRef = useRef(null);
+  const blockButtonRef = useRef(null);
+  const removeButtonRef = useRef(null);
+  const askedByRef = useRef(null);
+  useEffect(() => {
+    if (confirming) {
+      askedByRef.current = confirming;
+      confirmCancelRef.current?.focus();
+      return;
+    }
+    const askedBy = askedByRef.current;
+    askedByRef.current = null;
+    const opener = askedBy === "block" ? blockButtonRef.current : askedBy === "remove" ? removeButtonRef.current : null;
+    // Only when focus was inside the question: a row that closed while the
+    // question was open must not pull focus back to itself.
+    if (opener && (!document.activeElement || document.activeElement === document.body)) opener.focus();
+  }, [confirming]);
 
   const isActiveSuggestion = activeSuggestionId === track.id; // Check if active
 
@@ -294,12 +314,22 @@ export function Track({
             )}
             {safety && safetyActions && !track.mine && (
               confirming ? (
-                <div className="animate-fadeIn rounded-xl border border-line bg-page p-3">
-                  <p dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
+                <div
+                  role="alertdialog"
+                  aria-labelledby={confirmTextId}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape") return;
+                    e.stopPropagation();
+                    setConfirming(null);
+                  }}
+                  className="animate-fadeIn rounded-xl border border-line bg-page p-3"
+                >
+                  <p id={confirmTextId} dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
                     {t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm", { name: suggester || t("safety.thisPerson") })}
                   </p>
                   <div className="flex gap-2">
                     <button
+                      ref={confirmCancelRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming(null);
@@ -335,6 +365,7 @@ export function Track({
                   </button>
                   {track.byPerson && (
                     <button
+                      ref={blockButtonRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming("block");
@@ -348,6 +379,7 @@ export function Track({
                   )}
                   {track.byPerson && isOwner && (
                     <button
+                      ref={removeButtonRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming("remove");

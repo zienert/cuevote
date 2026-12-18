@@ -33,6 +33,10 @@ function writeLocal(key, value) {
 	}
 }
 
+// How long a report may wait for the server's answer before the sheet says
+// it was not sent. The answer normally comes within a second.
+const REPORT_TIMEOUT_MS = 15000;
+
 const storedBlocks = () => {
 	const list = readLocal(BLOCKS_KEY, []);
 	return Array.isArray(list) ? list.filter((item) => item && typeof item.token === "string") : [];
@@ -43,6 +47,14 @@ const syncPayload = (list) => ({
 	items: list.slice(-MAX_BLOCKS).map(({ token, name }) => ({ token, name: typeof name === "string" ? name : null })),
 });
 
+// The value while it is set, and the last one after it went back to null, so
+// a closing sheet keeps its content until it has slid away.
+function useLastValue(value) {
+	const [last, setLast] = useState(value);
+	if (value != null && value !== last) setLast(value);
+	return value ?? last;
+}
+
 export function SafetyProvider({ children }) {
 	const { t } = Language.useLanguage();
 	const { sendMessage, addMessageListener, user } = useWebSocketContext();
@@ -51,11 +63,17 @@ export function SafetyProvider({ children }) {
 	// One sheet at a time: { type: 'report' | 'blocked' | 'terms' | 'room' | 'removed', ... }.
 	const [sheet, setSheet] = useState(null);
 	const [busy, setBusy] = useState(false);
+	// The last report did not reach the server: no connection, or no answer.
+	const [reportFailed, setReportFailed] = useState(false);
+	const reportTimerRef = useRef(null);
 	const [toast, setToast] = useState(null);
 	const [localBlocks, setLocalBlocks] = useState(storedBlocks);
 	const [accountBlocks, setAccountBlocks] = useState(null);
 	const [removed, setRemoved] = useState(null);
 	const [localTerms, setLocalTerms] = useState(() => Number(readLocal(TERMS_KEY, 0)) || 0);
+	// The account that agreed on this page, until its next sign-in brings the
+	// stored version along.
+	const [agreedAccount, setAgreedAccount] = useState(null);
 	// What the next answer from the server belongs to.
 	const pendingRef = useRef(null);
 	const termsNextRef = useRef(null);
@@ -65,12 +83,22 @@ export function SafetyProvider({ children }) {
 		writeLocal(BLOCKS_KEY, list.length ? list : null);
 	}, []);
 
+	const stopReportTimer = useCallback(() => {
+		if (reportTimerRef.current) {
+			clearTimeout(reportTimerRef.current);
+			reportTimerRef.current = null;
+		}
+	}, []);
+	useEffect(() => stopReportTimer, [stopReportTimer]);
+
 	const closeSheet = useCallback(() => {
 		setSheet(null);
 		setBusy(false);
+		setReportFailed(false);
+		stopReportTimer();
 		pendingRef.current = null;
 		termsNextRef.current = null;
-	}, []);
+	}, [stopReportTimer]);
 
 	useEffect(() => addMessageListener((message) => {
 		const payload = message.payload || {};
@@ -80,11 +108,11 @@ export function SafetyProvider({ children }) {
 				// account (the server answers with BLOCK_LIST, imported).
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
+				// What this device agreed to never counts for an account: another
+				// person may have agreed here. An account answers for itself.
 				const local = Number(readLocal(TERMS_KEY, 0)) || 0;
 				const account = Number(payload.user?.terms_version) || 0;
-				if (local >= TERMS_VERSION && account < TERMS_VERSION) {
-					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
-				} else if (account >= TERMS_VERSION && local < TERMS_VERSION) {
+				if (account >= TERMS_VERSION && local < TERMS_VERSION) {
 					writeLocal(TERMS_KEY, TERMS_VERSION);
 					setLocalTerms(TERMS_VERSION);
 				}
@@ -95,10 +123,17 @@ export function SafetyProvider({ children }) {
 				// A guest's blocks live here; the server hears them on every new identity.
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
+				// So does a guest's acceptance of the rules, which the server
+				// needs before a suggestion.
+				if ((Number(readLocal(TERMS_KEY, 0)) || 0) >= TERMS_VERSION) {
+					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+				}
 				setAccountBlocks(null);
 				break;
 			}
 			case "REPORT_RECEIVED":
+				stopReportTimer();
+				setReportFailed(false);
 				if (pendingRef.current === "report") {
 					pendingRef.current = null;
 					setBusy(false);
@@ -136,9 +171,19 @@ export function SafetyProvider({ children }) {
 				setRemoved(Array.isArray(payload.items) ? payload.items : []);
 				break;
 			case "error":
+				// The server wants the current rules accepted before a
+				// suggestion or a new channel. Ask; the person tries again.
+				if (message.code === "TERMS_REQUIRED") {
+					pendingRef.current = null;
+					termsNextRef.current = null;
+					setBusy(false);
+					setSheet({ type: "terms" });
+					break;
+				}
 				// The lobby and the room show the refusal themselves, translated.
 				// A report sheet steps aside so that it can be seen.
 				if (pendingRef.current === "report") {
+					stopReportTimer();
 					pendingRef.current = null;
 					setBusy(false);
 					setSheet(null);
@@ -149,10 +194,13 @@ export function SafetyProvider({ children }) {
 			default:
 				break;
 		}
-	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t]);
+	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t, stopReportTimer]);
 
-	const termsAccepted = localTerms >= TERMS_VERSION
-		|| (!!user && !user.isGuest && (Number(user.terms_version) || 0) >= TERMS_VERSION);
+	// A guest by this device's answer, an account by its own.
+	const isAccountUser = !!user && !user.isGuest;
+	const termsAccepted = isAccountUser
+		? (Number(user.terms_version) || 0) >= TERMS_VERSION || agreedAccount === user.id
+		: localTerms >= TERMS_VERSION;
 
 	// Runs `next` at once when the terms were accepted; otherwise asks first and
 	// runs it after "Agree". Returns whether it ran now.
@@ -169,8 +217,10 @@ export function SafetyProvider({ children }) {
 	const acceptTerms = useCallback(() => {
 		writeLocal(TERMS_KEY, TERMS_VERSION);
 		setLocalTerms(TERMS_VERSION);
-		const account = userRef.current;
-		if (account && !account.isGuest) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+		// An account keeps it on the server; a guest's socket needs it too.
+		const current = userRef.current;
+		if (current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
+		if (current && !current.isGuest) setAgreedAccount(current.id);
 		const next = termsNextRef.current;
 		termsNextRef.current = null;
 		setSheet(null);
@@ -179,15 +229,35 @@ export function SafetyProvider({ children }) {
 
 	const openReport = useCallback((target) => {
 		setBusy(false);
+		setReportFailed(false);
+		stopReportTimer();
 		pendingRef.current = null;
 		setSheet({ type: "report", target });
-	}, []);
+	}, [stopReportTimer]);
+
+	// A report is not queued for the next connection: the sheet stays open
+	// with what the person chose and says it was not sent, so they can retry.
+	const failReport = useCallback(() => {
+		stopReportTimer();
+		if (pendingRef.current === "report") pendingRef.current = null;
+		setBusy(false);
+		setReportFailed(true);
+	}, [stopReportTimer]);
 
 	const sendReport = useCallback((payload) => {
+		stopReportTimer();
+		setReportFailed(false);
 		pendingRef.current = "report";
 		setBusy(true);
-		sendMessage({ type: "REPORT", payload });
-	}, [sendMessage]);
+		if (!sendMessage({ type: "REPORT", payload })) {
+			failReport();
+			return;
+		}
+		reportTimerRef.current = setTimeout(() => {
+			reportTimerRef.current = null;
+			if (pendingRef.current === "report") failReport();
+		}, REPORT_TIMEOUT_MS);
+	}, [sendMessage, stopReportTimer, failReport]);
 
 	const block = useCallback((track) => {
 		if (!track?.id) return;
@@ -234,7 +304,8 @@ export function SafetyProvider({ children }) {
 		removeParticipant,
 	}), [termsAccepted, requireTerms, openReport, openRoomMenu, openBlocked, openRemoved, block, removeParticipant]);
 
-	const room = sheet?.type === "room" ? sheet.room : null;
+	const room = useLastValue(sheet?.type === "room" ? sheet.room : null);
+	const reportTarget = useLastValue(sheet?.type === "report" ? sheet.target : null);
 	// Stable, so that the toast's timer is not restarted by every render.
 	const dismissToast = useCallback(() => setToast(null), []);
 
@@ -243,8 +314,9 @@ export function SafetyProvider({ children }) {
 			{children}
 			<ReportSheet
 				open={sheet?.type === "report"}
-				target={sheet?.type === "report" ? sheet.target : null}
+				target={reportTarget}
 				busy={busy}
+				failed={reportFailed}
 				onSend={sendReport}
 				onClose={closeSheet}
 			/>
@@ -259,7 +331,7 @@ export function SafetyProvider({ children }) {
 			<RoomMenuSheet
 				open={sheet?.type === "room"}
 				isOwner={!!room?.isOwner}
-				onReport={() => setSheet({ type: "report", target: { kind: "room", roomId: room?.roomId, name: room?.name } })}
+				onReport={() => openReport({ kind: "room", roomId: room?.roomId, name: room?.name })}
 				onBlocked={openBlocked}
 				onClose={closeSheet}
 			/>

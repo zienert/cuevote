@@ -41,7 +41,7 @@ class QRScannerBottomSheet : BottomSheetDialogFragment() {
         if (isGranted) {
             barcodeView.resume()
         } else {
-            Toast.makeText(context, "Camera permission required to scan QR codes", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, R.string.qr_camera_permission, Toast.LENGTH_LONG).show()
             dismiss()
         }
     }

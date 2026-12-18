@@ -58,6 +58,15 @@ private val CUEVOTE_HOSTS = setOf("cuevote.com", "www.cuevote.com")
 // cuevote-client/src/utils/nativeBridge.js speaks both.
 private val BRIDGE_ORIGINS = setOf("https://cuevote.com", "https://www.cuevote.com")
 private const val START_URL = "https://cuevote.com"
+// The CueVote page on screen, kept across a recreated activity.
+private const val STATE_URL = "cuevote.url"
+
+// When the WebView's renderer was last lost, for the whole app process, so a
+// recreated activity still knows. A loss within this window of the previous
+// one shows the offline view instead of starting the page once more, which
+// could otherwise repeat without end.
+private const val RENDERER_RETRY_WINDOW_MS = 60_000L
+private var lastRendererLoss = 0L
 
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
     if (uri == null) return false
@@ -112,8 +121,16 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     private var wasOffline = false
     // The page itself failed to load, so the WebView holds only its error page.
     private var pageFailed = false
+    // The WebView's renderer is gone and the WebView destroyed. Only Retry,
+    // which recreates the activity, brings the page back.
+    private var rendererGone = false
     private var reconnectHandler: android.os.Handler? = null
     private var reconnectRunnable: Runnable? = null
+
+    // The last CueVote page the main frame showed. A change of font size,
+    // language, display density or keyboard recreates the activity; it then
+    // opens this page again instead of the lobby.
+    private var currentUrl: String? = null
 
     // The Apple Music sign-in currently on screen, if any.
     internal var appleSignIn: AppleSignInWindow? = null
@@ -211,6 +228,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         
         // Retry Button Logic
         fun retryLoad() {
+            if (rendererGone) {
+                recreate()
+                return
+            }
             pageFailed = false
             offlineView.visibility = android.view.View.GONE
             loadingView.visibility = android.view.View.VISIBLE // Show loader
@@ -252,6 +273,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (isCueVoteUrl(url)) currentUrl = url
                 // Hide Loader when done
                 loadingView.visibility = android.view.View.GONE
                 historyBack.isEnabled = webView.canGoBack()
@@ -260,6 +282,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             // Also called for the page's own pushState navigations.
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (isCueVoteUrl(url)) currentUrl = url
                 historyBack.isEnabled = webView.canGoBack()
             }
 
@@ -276,13 +299,27 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
             // The page's renderer crashed, or Android ended it to free memory.
             // Unhandled, Android would end the whole app with it. Start the
-            // screen afresh instead; the page restores its session itself.
+            // screen afresh once instead; the page restores its session itself.
+            // Lost again soon after, the offline view stays until Retry.
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-                android.util.Log.w("CueVote", "WebView renderer gone; starting the page again")
                 appleSignIn?.close()
                 container.removeView(webView)
                 webView.destroy()
-                recreate()
+                rendererGone = true
+                historyBack.isEnabled = false
+                val now = android.os.SystemClock.elapsedRealtime()
+                val again = lastRendererLoss != 0L && now - lastRendererLoss < RENDERER_RETRY_WINDOW_MS
+                lastRendererLoss = now
+                if (again) {
+                    android.util.Log.w("CueVote", "WebView renderer gone again; showing the offline view")
+                    pageFailed = true
+                    fab.hide()
+                    loadingView.visibility = android.view.View.GONE
+                    offlineView.visibility = android.view.View.VISIBLE
+                } else {
+                    android.util.Log.w("CueVote", "WebView renderer gone; starting the page again")
+                    recreate()
+                }
                 return true
             }
         }
@@ -381,11 +418,15 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // The bridge applies to documents loaded after this call.
         installBridge()
 
-        // Load the production URL
-        webView.loadUrl(START_URL)
+        // The page that was open before the activity was recreated, else the
+        // lobby. Only a CueVote page qualifies.
+        val restored = savedInstanceState?.getString(STATE_URL)?.takeIf { isCueVoteUrl(it) }
+        currentUrl = restored
+        webView.loadUrl(restored ?: START_URL)
 
-        // Add WebView to container
-        container.addView(webView)
+        // The WebView goes underneath the offline and loading views, so they
+        // cover the page when they are shown.
+        container.addView(webView, 0)
 
         // 4. Create Floating Action Button (QR Scan)
         fab = FloatingActionButton(this)
@@ -426,6 +467,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 runOnUiThread {
+                    // Without a renderer there is nothing to reconnect.
+                    if (rendererGone) return@runOnUiThread
                     if (::webView.isInitialized && pageFailed) {
                         // The page never loaded, so there is nothing to reconnect:
                         // load it again, as the Retry button does, debounced too.
@@ -466,9 +509,14 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         cm.registerNetworkCallback(request, networkCallback!!)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        currentUrl?.let { outState.putString(STATE_URL, it) }
+    }
+
     override fun onResume() {
         super.onResume()
-        if (::webView.isInitialized) {
+        if (::webView.isInitialized && !rendererGone) {
             webView.onResume()
             webView.evaluateJavascript("window.cuevoteReconnect && window.cuevoteReconnect()", null)
         }
@@ -476,7 +524,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     override fun onPause() {
         super.onPause()
-        if (::webView.isInitialized) {
+        if (::webView.isInitialized && !rendererGone) {
             webView.onPause()
         }
     }
@@ -501,7 +549,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 val json = try { JSONObject(data) } catch (_: JSONException) { return@addWebMessageListener }
                 when (json.optString("type")) {
                     "qrButton" -> showQrButton(json.optBoolean("show"))
-                    "googleSignIn" -> googleSignIn.signIn(replyProxy)
+                    "googleSignIn" -> googleSignIn.signIn(replyProxy, loginNonce(json))
                     "googleSignOut" -> googleSignIn.signOut()
                 }
             }
@@ -511,6 +559,11 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             android.util.Log.w("CueVote", "WebView has no WEB_MESSAGE_LISTENER; the page gets no bridge")
         }
     }
+
+    // The server's one-time nonce for the Google sign-in: URL-safe base64 of
+    // fixed length (cuevote-server/login-nonce.js). Anything else is dropped.
+    private fun loginNonce(json: JSONObject): String? =
+        json.optString("nonce").takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,128}$")) }
 
     private fun showQrButton(show: Boolean) {
         // Only where a camera exists. The page asks without knowing the
@@ -554,12 +607,13 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     // QRScanListener Implementation
     override fun onScanComplete(url: String) {
+        if (rendererGone) return
         // Loads the app starts bypass shouldOverrideUrlLoading, so the scanned
         // text is checked strictly here (see cueVoteLinkFromQr).
         val link = cueVoteLinkFromQr(url)
         if (link == null) {
             if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
-                android.widget.Toast.makeText(this, "Invalid QR Code: Domain not trusted", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this, R.string.qr_not_cuevote, android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -612,7 +666,7 @@ internal class AppleSignInWindow(
         val close = ImageButton(activity).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setBackgroundColor(Color.TRANSPARENT)
-            // The wrapper has no translations of its own; the system's word is localized.
+            // The system's word, localized in every language.
             contentDescription = activity.getString(android.R.string.cancel)
             setOnClickListener { dialog.dismiss() }
         }

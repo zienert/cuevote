@@ -4,17 +4,19 @@
 // Finds objectionable words (objectionable-words.js) in text that people type
 // for others to see.
 //
-// Only whole words count: "Scunthorpe", "assassin" and "Dickens" pass. Before
+// Whole words count, and for a short list of the worst slurs also a word that
+// contains one ("NiggerParty"): "Scunthorpe", "assassin" and "Dickens" pass.
+// Before
 // comparing, the text is folded the way people dodge a filter:
 //   - case, accents and compatibility forms: "FÜCK", "ｆｕｃｋ" (full width)
 //   - letters that do not decompose: ß, ł, ø, æ, …
 //   - invisible characters inside a word: "fu" + U+200B + "ck"
 //   - Cyrillic look-alikes inside a Latin word: "fuсk" with a Cyrillic с
 //   - digits and signs used as letters: "f@ggot", "n1gger"
-//   - letters held long: "fuuuuck"
+//   - letters held long, or a vowel doubled: "fuuuuck", "fuuck"
 //   - a word spelled out letter by letter: "f u c k", "f.u.c.k"
 
-const { WORDS, PHRASES } = require('./objectionable-words');
+const { WORDS, PHRASES, SUBSTRINGS, SUBSTRINGS_ALLOWED } = require('./objectionable-words');
 
 // Letters NFKD leaves whole, written the way a filter dodger would type them.
 const LETTERS = Object.freeze({
@@ -61,13 +63,28 @@ function unmixScripts(word) {
 }
 
 // "fuuuck" → "fuck" and "fuuck": three or more of a letter could stand for
-// one or for two of it.
+// one or for two of it. "fuuck" → "fuck": a doubled vowel could stand for
+// one. Only vowels: "fodder" and "puttee" are honest words.
 function spellings(word) {
-    return [word, word.replace(/(.)\1{2,}/gu, '$1'), word.replace(/(.)\1{2,}/gu, '$1$1')];
+    return [
+        word,
+        word.replace(/(.)\1{2,}/gu, '$1'),
+        word.replace(/(.)\1{2,}/gu, '$1$1'),
+        word.replace(/([aeiouy])\1+/gu, '$1'),
+    ];
 }
 
 const FORBIDDEN = new Set(Object.values(WORDS).flat().map((w) => fold(w)));
 const FORBIDDEN_PHRASES = PHRASES.map((p) => words(fold(p)).join(' '));
+const FORBIDDEN_INSIDE = SUBSTRINGS.map((w) => fold(w));
+const ALLOWED_INSIDE = SUBSTRINGS_ALLOWED.map((w) => fold(w));
+
+/** The worst slur inside a longer word, after taking out honest words that contain one. */
+function slurInside(word) {
+    let rest = word;
+    for (const ok of ALLOWED_INSIDE) rest = rest.split(ok).join(' ');
+    return FORBIDDEN_INSIDE.find((slur) => rest.includes(slur)) ?? null;
+}
 
 // The words of one reading of the text, plus every run of three or more single
 // letters joined into one word ("f u c k" → "fuck").
@@ -102,6 +119,8 @@ function findObjectionable(text) {
         for (const word of [...list, ...joined]) {
             for (const spelling of spellings(word)) {
                 if (FORBIDDEN.has(spelling)) return spelling;
+                const inside = slurInside(spelling);
+                if (inside) return inside;
             }
         }
         const line = ` ${list.join(' ')} `;

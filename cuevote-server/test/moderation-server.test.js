@@ -8,6 +8,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
+const path = require('node:path');
 const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
 
 function freePort() {
@@ -21,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -69,6 +70,15 @@ describe('user-content safety over the wire', () => {
       db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
       db.createSession(token(id), id, expires);
     }
+    // Accounts older than a week, whose channel reports count toward the lobby.
+    {
+      const Database = require('better-sqlite3');
+      const raw = new Database(path.join(dir, 'cuevote.db'));
+      raw.prepare('UPDATE users SET created_at = unixepoch() - 8 * 86400').run();
+      // Everyone but the newcomer accepted the current community rules.
+      raw.prepare("UPDATE users SET terms_version = 1 WHERE id != 'newbie'").run();
+      raw.close();
+    }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
     db.createRoom({ id: 'mallory-room', name: 'Mallory Mix', description: '', owner_id: 'mallory', color: 'x', is_public: 1, password: null });
     db.addBan('mallory', { reason: 'test' });
@@ -84,6 +94,16 @@ describe('user-content safety over the wire', () => {
     for (const ws of sockets) ws.terminate();
     if (server) await server.stop();
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('community rules', () => {
+    it('refuses a new channel before the rules are accepted, and takes it after', async () => {
+      const ws = await signIn('newbie', '192.0.2.77');
+      const create = () => request(ws, { type: 'CREATE_ROOM', payload: { name: 'Newbie Night' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+      assert.equal((await create()).code, 'TERMS_REQUIRED');
+      await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      assert.equal((await create()).type, 'ROOM_CREATED');
+    });
   });
 
   describe('bans', () => {

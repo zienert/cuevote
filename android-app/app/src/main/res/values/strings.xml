@@ -1,11 +1,18 @@
 <resources>
     <string name="app_name" translatable="false">CueVote</string>
 
-    <!-- Google sign-in (GoogleSignIn.kt). Every other language falls back to English. -->
+    <!-- Google sign-in (GoogleSignIn.kt). German and Dutch have their own; every other language falls back to English. -->
     <string name="sign_in_unavailable_title">Google sign-in is not available</string>
     <string name="sign_in_unavailable_message">Signing in with Google needs Google Play services. On this device they are missing, turned off or out of date. You can still join channels and vote as a guest.</string>
     <string name="sign_in_no_account_title">No Google account on this device</string>
     <string name="sign_in_no_account_message">Add a Google account in the device settings, then try again. You can still join channels and vote as a guest.</string>
     <string name="sign_in_failed_title">Google sign-in did not work</string>
     <string name="sign_in_failed_message">Please try again later. You can still join channels and vote as a guest.</string>
+
+    <!-- Offline and loading views, QR scanner -->
+    <string name="offline_title">No internet connection</string>
+    <string name="offline_retry">Try again</string>
+    <string name="loading">Loading…</string>
+    <string name="qr_not_cuevote">This QR code is not a CueVote link.</string>
+    <string name="qr_camera_permission">Allow camera access to scan QR codes.</string>
 </resources>

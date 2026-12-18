@@ -67,8 +67,10 @@ let pendingSignIn = null;
  * sign-in refuses to run inside a WebView, so the app does it natively and
  * answers with an ID token. Resolves with the token, or with null when the
  * user closed the sign-in or it failed; the app shows its own message then.
+ * `nonce`, a one-time value from the server, ends up in the token's `nonce`
+ * claim; without one the token has none.
  */
-export function signInWithAndroidApp() {
+export function signInWithAndroidApp(nonce = null) {
 	if (!hasMessageBridge()) return Promise.resolve(null);
 	if (pendingSignIn) return pendingSignIn;
 	const bridge = androidBridge();
@@ -87,7 +89,7 @@ export function signInWithAndroidApp() {
 			resolve(typeof reply.idToken === 'string' && reply.idToken ? reply.idToken : null);
 		};
 		bridge.addEventListener('message', onMessage);
-		post({ type: 'googleSignIn' });
+		post(typeof nonce === 'string' && nonce ? { type: 'googleSignIn', nonce } : { type: 'googleSignIn' });
 	});
 	return pendingSignIn;
 }
