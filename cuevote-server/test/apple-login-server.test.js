@@ -130,6 +130,11 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal(reply.type, 'LOGIN_SUCCESS');
     assert.equal(reply.payload.user.id, 'apple:003.apple');
     assert.equal(reply.payload.user.email, null);
+    // Accepting the rules sends the account back the same way.
+    const accepted = await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED' || m.type === 'error');
+    assert.equal(accepted.type, 'TERMS_ACCEPTED');
+    assert.equal(accepted.payload.user.id, 'apple:003.apple');
+    assert.equal(accepted.payload.user.email, null);
   });
 
   it('opens an account of its own, not the one with the same verified address', async () => {
