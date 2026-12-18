@@ -1096,6 +1096,32 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('names its instance in the full state: the same on a rejoin, another after an unload', async () => {
+    const instances = (ws) => ws._messages.filter(m => m.type === 'state').map(m => m.payload.instance);
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    const visitor = guest();
+    room.addClient(phone);
+    room.addClient(tablet);
+    room.addClient(visitor);
+    const [first] = instances(phone);
+    assert.equal(typeof first, 'string');
+    assert.ok(first.length > 0);
+    assert.deepEqual([...instances(tablet), ...instances(visitor)], [first, first], 'one instance, the same for everyone');
+    room.destroy();
+    const woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      const back = owner();
+      woken.addClient(back);
+      const [later] = instances(back);
+      assert.equal(typeof later, 'string');
+      assert.notEqual(later, first, 'another instance after an unload');
+    } finally {
+      woken.destroy();
+    }
+  });
+
   it('shows a block saved for a start that just passed as coming, not over, until YouTube answers', async () => {
     const room = makeRoom();
     const phone = owner();

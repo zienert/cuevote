@@ -255,6 +255,11 @@ class Room {
 
         this.state = {
             roomId: id, // Send ID to client for validation
+            // This instance of the room. A tab that comes back after an unload
+            // or a restart of the server meets another one, which took none of
+            // the programme changes the last one did not write: it takes them
+            // when they come again (useProgrammeSaves).
+            instance: crypto.randomUUID(),
             queue: [],
             history: [],
             currentTrack: null,
