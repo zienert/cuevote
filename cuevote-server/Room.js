@@ -1491,7 +1491,7 @@ class Room {
     // queue (ms), or null when they may add now (programme.queueOpensAt).
     queueClosedUntil(now = Date.now()) {
         if (!this.programme) return null;
-        const at = programmes.programmeAt(this.programme, this.programmeChecks, now);
+        const at = programmes.programmeAt(this.programme, this.programmeChecks, this.programmeShownAt(now));
         const opensAt = programmes.queueOpensAt(at, this.programme.startsAt);
         return opensAt != null && now < opensAt ? opensAt : null;
     }
@@ -1572,14 +1572,20 @@ class Room {
             || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered())));
     }
 
+    // The moment the room shows its block at and decides by. A block that
+    // waits at its start counts as just before it, as tickProgramme holds it
+    // there: without its lengths it would count as over
+    // (programmes.programmeAt), and with some of them as running, while
+    // nothing of it plays. A tab that saw it over would drop its saves whose
+    // start has passed (WebSocketProvider); one that sees it coming may still
+    // change it, and guests may still add titles.
+    programmeShownAt(now = Date.now()) {
+        return this.programmeWaits(now) ? Math.min(now, this.programme.startsAt - 1) : now;
+    }
+
     projectedProgramme(now = Date.now()) {
         if (!this.programme) return null;
-        // A block that waits at its start shows as it did just before it, as
-        // tickProgramme holds it there: without its lengths it would count as
-        // over (programmes.programmeAt), and a tab that saw it over would
-        // drop its saves whose start has passed (WebSocketProvider).
-        const at = this.programmeWaits(now) ? Math.min(now, this.programme.startsAt - 1) : now;
-        return programmes.projectProgramme(this.programme, this.programmeChecks, at, {
+        return programmes.projectProgramme(this.programme, this.programmeChecks, this.programmeShownAt(now), {
             checking: !this.programmeChecked || this.programmeChecking,
             unsaved: this.programmeUnsaved,
         });
@@ -1908,7 +1914,7 @@ class Room {
             return true;
         }
         const now = Date.now();
-        if (this.programme && programmes.programmeAt(this.programme, this.programmeChecks, now).phase === 'running') {
+        if (this.programme && programmes.programmeAt(this.programme, this.programmeChecks, this.programmeShownAt(now)).phase === 'running') {
             fail("PROGRAMME_RUNNING", "Stop the programme before you change it.");
             return true;
         }

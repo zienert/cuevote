@@ -1160,6 +1160,49 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('takes changes and guests\' titles while a block that some answers would start waits for the rest', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    const visitor = guest();
+    room.addClient(tablet);
+    room.addClient(visitor);
+    const answer = globalThis.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    // Long enough that a running block would keep guests out for a while.
+    youtube.aaaaaaaaaaa = { ...youtube.aaaaaaaaaaa, seconds: 1200 };
+    try {
+      // YouTube knows two of the videos from an earlier plan.
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: T0 + 60 * MIN }));
+      mock.timers.tick(30 * MIN + 5 * 1000);
+      globalThis.fetch = async (url) => { await held; return answer(url); };
+      // A block for a start that just passed, with a video YouTube has not
+      // answered for: the two lengths it knows would make it run.
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb'), item('ccccccccccc')]));
+      assert.equal(room.state.programme.phase, 'upcoming');
+      assert.equal(room.queueClosedUntil(), null, 'nothing of the block plays: guests may add titles');
+      // The host changes it while it waits: the editor shows it as coming.
+      await save(room, phone, plan([item('ccccccccccc'), item('aaaaaaaaaaa')], { title: 'Neu' }));
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error').map(m => m.code), [], 'not refused as running');
+      assert.equal(room.state.programme.title, 'Neu');
+      room.handleMessage(visitor, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/qqqqqqqqqqq' } }).catch(() => {});
+      for (let i = 0; i < 5; i++) await settle();
+      assert.deepEqual(visitor._messages.filter(m => m.type === 'error').map(m => m.code), [], 'the guest\'s title is not held back');
+      release();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal(room.state.currentTrack.videoId, 'ccccccccccc', 'the changed block runs');
+      assert.deepEqual(shownPhases(tablet), ['upcoming', 'running']);
+    } finally {
+      release();
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
   it('shows a block whose start the room missed while unloaded as coming, not over, while YouTube is asked again', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
