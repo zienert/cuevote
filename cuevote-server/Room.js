@@ -1967,6 +1967,9 @@ class Room {
         // The check asks for the host's country: a video may be blocked there.
         const region = ws.country || (this.programme && this.programme.region) || null;
         if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
+        // A block that started, ended or was stopped: its answers did not
+        // come while this one waited at its start (`due`).
+        const earlier = !!this.programme && (!!this.programme.lengths || this.programme.endedAt != null);
         this.programme = {
             // The id the save carries: a stop or a delete can name it.
             id: id || crypto.randomUUID(),
@@ -1983,6 +1986,7 @@ class Room {
         const wanted = new Set(this.programme.items.map(item => item.videoId));
         for (const id of [...this.programmeChecks.keys()]) {
             if (!wanted.has(id)) this.programmeChecks.delete(id);
+            else if (earlier) this.programmeChecks.set(id, { ...this.programmeChecks.get(id), due: false });
         }
         this.persistProgramme();
         this.programmeChecked = this.programme.items.every(item => this.programmeChecks.has(item.videoId));

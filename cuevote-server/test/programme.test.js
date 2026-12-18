@@ -1362,6 +1362,41 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('asks again for a video without an answer from a block that ended at once when the host plans it again to start now', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const answer = globalThis.fetch;
+    const timeouts = [];
+    const timeOut = () => { while (timeouts.length) timeouts.shift()(new Error('The operation was aborted due to timeout')); };
+    youtube.overAtOnce1 = { seconds: 300, title: 'Nochmal' };
+    const startsAt = T0 + 60 * MIN;
+    try {
+      // YouTube answers nothing from five seconds before the start on.
+      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise((resolve, reject) => timeouts.push(reject)); };
+      mock.timers.tick(startsAt - 5 * 1000 - Date.now());
+      await save(room, phone, plan([item('overAtOnce1')], { startsAt }));
+      mock.timers.tick(10 * 1000);
+      timeOut();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(room.state.programme.phase, 'ended', 'nothing could play: the block is over at once');
+      // YouTube is back; 20 s later the host plans the block again to start now.
+      globalThis.fetch = answer;
+      mock.timers.tick(19 * 1000);
+      const asked = apiCalls.length;
+      await save(room, phone, plan([item('overAtOnce1')], { startsAt: Date.now() - 20 * 1000 }));
+      assert.ok(apiCalls.slice(asked).some(url => url.includes('overAtOnce1')), 'asked again for the new block');
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true, 'the block planned again plays');
+    } finally {
+      timeOut();
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
   // The start field counts in minutes: "now" can lie before the failed check.
   for (const [label, back, video] of [['now', 0, 'startNow001'], ['the current minute, before that check', 40 * 1000, 'startNow002']]) {
     it(`asks YouTube again for a video without an answer when a save sets the start to ${label}`, async () => {
