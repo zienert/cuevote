@@ -1616,10 +1616,11 @@ class Room {
             // An answer that did not come from YouTube is asked for again;
             // from the start on at most once a minute, so that a save while
             // the block waits for YouTube does not hold it for one more check.
-            // One from before the start is asked for again at once: a save
-            // may have set the start to now.
+            // One that came while the block was still ahead is asked for
+            // again at once: a save may have set the start to now, also to a
+            // moment before that answer (the start field counts in minutes).
             if (known.status === 'unknown' || known.unverified) {
-                return now < programme.startsAt || known.checkedAt < programme.startsAt
+                return now < programme.startsAt || !known.due
                     || now - known.checkedAt > PROGRAMME_RETRY_MS;
             }
             // An old answer from YouTube is renewed; from the start on only
@@ -1688,11 +1689,14 @@ class Room {
         const fromYouTube = check => !check.unverified && check.status !== 'unknown';
         const wanted = new Set(programme.items.map(item => item.videoId));
         const checkedAt = Date.now();
+        // Whether the block had reached its start when the answer came
+        // (refreshProgrammeChecks).
+        const due = checkedAt >= programme.startsAt;
         for (const [id, check] of answers) {
             if (!wanted.has(id)) continue;
             const known = this.programmeChecks.get(id);
             if (!fromYouTube(check) && known && fromYouTube(known)) continue;
-            this.programmeChecks.set(id, { ...check, checkedAt });
+            this.programmeChecks.set(id, { ...check, checkedAt, due });
         }
     }
 
