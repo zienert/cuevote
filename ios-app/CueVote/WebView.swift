@@ -14,6 +14,8 @@ import WebKit
 final class WebViewStore: NSObject, ObservableObject {
     @Published private(set) var isLoading = true
     @Published private(set) var isOffline = false
+    /// The offline screen is up because the page stopped, not the network.
+    @Published private(set) var pageStopped = false
     @Published private(set) var showsScanButton = false
     @Published var isScanning = false
 
@@ -29,6 +31,7 @@ final class WebViewStore: NSObject, ObservableObject {
     private var pageLoaded = false
     /// What to load on Retry when a page did not load.
     private var failedURL: URL?
+    private var crashes = CrashRecovery()
 
     override init() {
         webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
@@ -102,6 +105,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func retry() {
         isOffline = false
+        pageStopped = false
         if let failedURL {
             load(failedURL)
         } else if pageLoaded {
@@ -113,7 +117,7 @@ final class WebViewStore: NSObject, ObservableObject {
 
     func networkChanged(connected: Bool) {
         switch NetworkRecovery.action(connected: connected, isOffline: isOffline, pageLoaded: pageLoaded, failedLoad: failedURL != nil) {
-        case .showOffline: isOffline = true
+        case .showOffline: pageStopped = false; isOffline = true
         case .reconnect: isOffline = false; reconnect()
         case .reload: retry()
         case .none: break
@@ -285,6 +289,23 @@ enum NetworkRecovery {
     }
 }
 
+/// What to do when WebKit's page process stops: load the page again once,
+/// and when it stops again within a minute, show Try again.
+struct CrashRecovery {
+    enum Action: Equatable {
+        case reload, showRetry
+    }
+
+    static let window: Duration = .seconds(60)
+    private var lastStop: ContinuousClock.Instant?
+
+    mutating func pageStopped(at now: ContinuousClock.Instant = .now) -> Action {
+        defer { lastStop = now }
+        if let lastStop, now - lastStop < Self.window { return .showRetry }
+        return .reload
+    }
+}
+
 extension WebViewStore: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         // Sub-frames are the page's own business (the YouTube player); the
@@ -329,6 +350,7 @@ extension WebViewStore: WKNavigationDelegate {
         failedURL = nil
         isLoading = false
         isOffline = false
+        pageStopped = false
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -350,15 +372,26 @@ extension WebViewStore: WKNavigationDelegate {
             ?? webView.url.flatMap { TrustedOrigin.isTrusted($0) ? $0 : nil }
             ?? AppConfig.baseURL
         pageLoaded = false
+        pageStopped = false
         isOffline = true
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // WebKit's process died (memory). Load the same page again, once.
+        // WebKit's page process stopped (memory, a crash). Load the same page
+        // again once; stopped again soon after, it waits for Try again
+        // instead of loading in a loop.
         UIApplication.shared.isIdleTimerDisabled = false
         let current = webView.url.flatMap { TrustedOrigin.isTrusted($0) ? $0 : nil } ?? AppConfig.baseURL
         pageLoaded = false
-        load(current)
+        switch crashes.pageStopped() {
+        case .reload:
+            load(current)
+        case .showRetry:
+            failedURL = current
+            isLoading = false
+            pageStopped = true
+            isOffline = true
+        }
     }
 }
 

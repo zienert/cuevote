@@ -44,7 +44,7 @@ struct ContentView: View {
             }
 
             if store.isOffline {
-                OfflineView(retry: store.retry)
+                OfflineView(pageStopped: store.pageStopped, retry: store.retry)
                     .transition(.opacity)
             }
 
@@ -87,21 +87,26 @@ private struct LoadingView: View {
     }
 }
 
+/// No network, or the page stopped twice in a row: what happened, and Try
+/// again.
 private struct OfflineView: View {
+    let pageStopped: Bool
     let retry: () -> Void
 
     var body: some View {
         ZStack {
             Color("LaunchBackground").ignoresSafeArea()
             VStack(spacing: 12) {
-                Image(systemName: "wifi.slash")
+                Image(systemName: pageStopped ? "exclamationmark.triangle" : "wifi.slash")
                     .font(.system(size: 34, weight: .regular))
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 4)
                     .accessibilityHidden(true)
-                Text("You're offline")
+                Text(pageStopped ? "The page stopped" : "You're offline")
                     .font(.title3.weight(.semibold))
-                Text("CueVote picks up where you left off once the connection is back.")
+                Text(pageStopped
+                     ? "CueVote couldn't keep the page open. Try again to load it."
+                     : "CueVote picks up where you left off once the connection is back.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

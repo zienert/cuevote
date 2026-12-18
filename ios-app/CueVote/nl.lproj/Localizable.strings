@@ -3,6 +3,8 @@
 "You're offline" = "Je bent offline";
 "CueVote picks up where you left off once the connection is back." = "CueVote gaat verder waar je was zodra de verbinding terug is.";
 "Try again" = "Opnieuw proberen";
+"The page stopped" = "De pagina is gestopt";
+"CueVote couldn't keep the page open. Try again to load it." = "CueVote kon de pagina niet openhouden. Probeer het opnieuw.";
 "Scan QR code" = "QR-code scannen";
 "Close" = "Sluiten";
 "Camera access is off" = "Cameratoegang staat uit";
