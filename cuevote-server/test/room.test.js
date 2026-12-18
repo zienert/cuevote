@@ -14,6 +14,8 @@ function mockWs(user = null) {
     id: 'mock-' + Math.random().toString(36).slice(2),
     readyState: 1,
     user,
+    // Accepted the community rules (ACCEPT_TERMS), which suggesting needs.
+    termsVersion: 1,
     send(data) { messages.push(JSON.parse(data)); },
     close() { this.readyState = 3; },
     _messages: messages,

@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// Reports, blocks and the terms, as the server knows them (moderation.js).
+
+// Raise together with the server's TERMS_VERSION when people must agree again.
+export const TERMS_VERSION = 1;
+
+export const REPORT_REASONS = ['hateful', 'sexual', 'violent', 'harassment', 'spam', 'other'];
+
+// The server keeps the first 300 characters of a note.
+export const REPORT_NOTE_MAX = 300;
+
+// The server's cap on a block list.
+export const MAX_BLOCKS = 500;
+
+// This device: whether the terms were accepted here, and the people a guest
+// blocked (sealed tokens the server hands out, with the name it showed).
+export const TERMS_KEY = 'cuevote_terms_version';
+export const BLOCKS_KEY = 'cuevote_blocks';

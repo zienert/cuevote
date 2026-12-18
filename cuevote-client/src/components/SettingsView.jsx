@@ -141,6 +141,7 @@ export function SettingsView({
 	captionsEnabled,
 	isConnected = true,
 	onFullscreenOverlay,
+	onShowRemoved,
 	// Apple Music channels: music only, venue mode and captions do nothing
 	// there (the catalog is music, guests always get the playlist, no captions).
 	isAppleRoom = false,
@@ -300,6 +301,24 @@ export function SettingsView({
 							<Row label={t('header.popups')}>
 								{(id) => <Toggle on={ownerPopups} onChange={set('ownerPopups')} labelledBy={id} />}
 							</Row>
+
+							{onShowRemoved && (
+								<Row label={t('safety.removedPeople')} help={t('safety.removedHelp')}>
+									{(id) => (
+										<button
+											type="button"
+											aria-describedby={id}
+											onClick={(event) => {
+												event.stopPropagation();
+												onShowRemoved();
+											}}
+											className="cv-btn cv-btn-quiet h-9 flex-none px-3"
+										>
+											{t('safety.show')}
+										</button>
+									)}
+								</Row>
+							)}
 						</Section>
 
 						<button
@@ -391,4 +410,5 @@ SettingsView.propTypes = {
 	isAppleRoom: PropTypes.bool,
 	isConnected: PropTypes.bool,
 	onFullscreenOverlay: PropTypes.func,
+	onShowRemoved: PropTypes.func,
 };

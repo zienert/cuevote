@@ -84,7 +84,20 @@ export function WebSocketProvider({ children }) {
   const [applePlayerLease, setApplePlayerLease] = useState(null);
   const leaseRoomRef = useRef(null);
 
+  // Code that must see a message even when another one follows at once (the
+  // shared lastMessage keeps only the newest): reports, blocks, identity.
+  const listenersRef = useRef(new Set());
+  const addMessageListener = useCallback((listener) => {
+    listenersRef.current.add(listener);
+    return () => listenersRef.current.delete(listener);
+  }, []);
+
   const sendMessage = useCallback((message) => {
+    // A report needs someone who sent it, also from the lobby, where a
+    // visitor has no identity yet: claim the guest one first, on this socket.
+    if (message.type === "REPORT" && !sessionTokenRef.current && !userRef.current && ws.current && ws.current.readyState === WebSocket.OPEN) {
+      ws.current.send(guestSessionMessage(guestTokenRef.current));
+    }
     if (message.type === "JOIN_ROOM") {
       joinedRoomRef.current = true;
       // Entering a room without an account: claim the guest identity first, on
@@ -103,13 +116,17 @@ export function WebSocketProvider({ children }) {
       setTimeout(() => { pendingAcks.current.delete(msgId); }, 10000);
     }
 
+    // Whether the message went out or waits for the next connection; false
+    // when it was dropped, so the caller can say so instead of waiting.
     if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
-    } else if (QUEUEABLE_TYPES.includes(message.type)) {
-      if (messageQueue.current.length < 50) {
-        messageQueue.current.push(message);
-      }
+      return true;
     }
+    if (QUEUEABLE_TYPES.includes(message.type) && messageQueue.current.length < 50) {
+      messageQueue.current.push(message);
+      return true;
+    }
+    return false;
   }, []);
 
   const handleLoginSuccess = useCallback((tokenResponse) => {
@@ -263,6 +280,14 @@ export function WebSocketProvider({ children }) {
           if (message.type === "ACK") {
             pendingAcks.current.delete(message.msgId);
             return;
+          }
+
+          for (const listener of listenersRef.current) {
+            try {
+              listener(message);
+            } catch (listenerError) {
+              console.error("Message listener failed:", listenerError);
+            }
           }
 
           if (message.type === "state") {
@@ -441,7 +466,7 @@ export function WebSocketProvider({ children }) {
   }, [clientId]);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, addMessageListener, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

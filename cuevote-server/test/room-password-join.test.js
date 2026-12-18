@@ -189,6 +189,7 @@ describe('JOIN_ROOM with a room password', () => {
   it('creates a room whose password then works', async () => {
     const owner = await open('198.51.100.50');
     await request(owner, { type: 'RESUME_SESSION', payload: { token: OWNER_TOKEN } }, (m) => m.type === 'LOGIN_SUCCESS');
+    await request(owner, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
     const hashesBefore = server.bcryptCalls().hash;
     const created = await request(
       owner,

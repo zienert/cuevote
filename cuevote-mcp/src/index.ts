@@ -6,6 +6,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { config } from "./config.js";
 import { registerReadonlyTools } from "./tools/readonly.js";
 import { registerAdminTools } from "./tools/admin.js";
+import { registerModerationTools } from "./tools/moderation.js";
 import { registerDjTools } from "./tools/dj.js";
 import { bridge } from "./wsClient.js";
 
@@ -40,6 +41,7 @@ registerReadonlyTools(server);
 // Phase 1b: live ops / moderation — only when an admin token is configured.
 if (config.admin.enabled) {
   registerAdminTools(server);
+  registerModerationTools(server);
 }
 
 // Phase 2: AI-DJ / guest control — only when a session token is configured.

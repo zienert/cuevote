@@ -161,6 +161,50 @@ const GuestSessionPayload = z.object({
   token: z.string().max(128).optional(),
 }).optional();
 
+// A report about a channel (by its id: from the lobby or from inside it), or
+// about a queue entry or the person who suggested it (by the entry's id; the
+// server looks up who that was, so a client never handles a person's id).
+// The note is cut to 300 characters when stored; this only turns away a flood.
+const REPORT_REASONS = ['hateful', 'sexual', 'violent', 'harassment', 'spam', 'other'];
+const ReportPayload = z.union([
+  z.object({
+    kind: z.literal('room'),
+    roomId: z.string().min(1).max(200),
+    reason: z.enum(REPORT_REASONS),
+    note: z.string().max(1000).optional(),
+  }),
+  z.object({
+    kind: z.enum(['track', 'person']),
+    trackId: z.string().min(1).max(100),
+    reason: z.enum(REPORT_REASONS),
+    note: z.string().max(1000).optional(),
+  }),
+]);
+
+// A block list travels as sealed tokens (moderation.sealId), never as ids.
+// A guest's device keeps its list and sends it after it has an identity; the
+// name is what the device shows in its own list.
+const SEALED_TOKEN_MAX = 200;
+const UnblockPayload = z.object({
+  token: z.string().min(1).max(SEALED_TOKEN_MAX),
+});
+const BlocksSyncPayload = z.object({
+  items: z.array(z.object({
+    token: z.string().min(1).max(SEALED_TOKEN_MAX),
+    name: z.string().max(200).nullish(),
+  })).max(500),
+});
+
+// An owner lifts a removal by the id of its row in their own list.
+const RemovalIdPayload = z.object({
+  removalId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+
+// The version of the terms the person was shown (moderation.TERMS_VERSION).
+const AcceptTermsPayload = z.object({
+  version: z.number().int().positive().max(1000),
+});
+
 const WebSocketMessage = z.object({
   type: z.string().min(1).max(50),
   payload: z.any().optional(),
@@ -189,5 +233,10 @@ module.exports = {
   PlayPausePayload,
   McpAuthorizePayload,
   GuestSessionPayload,
+  ReportPayload,
+  UnblockPayload,
+  BlocksSyncPayload,
+  RemovalIdPayload,
+  AcceptTermsPayload,
   WebSocketMessage,
 };

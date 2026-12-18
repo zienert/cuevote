@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from "react-router-dom";
-import { Users, Sparkles, UserRound, AlertCircle, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { Users, Sparkles, UserRound, AlertCircle, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown, Flag } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
@@ -18,7 +18,8 @@ import { Avatar } from './Avatar';
 
 import { LoadingScreen } from './LoadingScreen';
 import { SegmentedControl } from './SegmentedControl';
-import { displayName, isSignedIn } from '../utils/participation';
+import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
+import { useSafety } from '../hooks/useSafety';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 import { setAndroidQrButton } from '../utils/nativeBridge';
@@ -44,7 +45,7 @@ function useLocalizedCountries(uiLanguage) {
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, lastErrorTimestamp, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language);
@@ -136,6 +137,14 @@ export function Lobby() {
     // Creation State
     const [isCreatingRoom, setIsCreatingRoom] = useState(false);
     const [newRoomName, setNewRoomName] = useState("");
+    // A name the server refused for a word that is not allowed comes back
+    // into the dialog, with the reason under it.
+    const refusedNameRef = useRef("");
+    const [nameRefused, setNameRefused] = useState(false);
+    // When this dialog last sent a password: an answer that came before it
+    // belongs to an earlier try and must not mark the new one wrong.
+    const passwordSentAtRef = useRef(Number.POSITIVE_INFINITY);
+    const safety = useSafety();
     const [isPrivate, setIsPrivate] = useState(true);
     const [createPassword, setCreatePassword] = useState("");
     const [languageFlag, setLanguageFlag] = useState('international');
@@ -340,6 +349,7 @@ export function Lobby() {
             setShowPasswordModal(true);
             setPasswordInput("");
             setPasswordError("");
+            passwordSentAtRef.current = Number.POSITIVE_INFINITY;
         } else {
             navigate(`/room/${room.id}`);
         }
@@ -349,6 +359,10 @@ export function Lobby() {
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (isCreatingRoom || showPasswordModal || showProfileModal || showDeleteConfirm) return;
+            // A sheet or dialog on top (report, rules, channel menu) owns the
+            // keyboard: Enter must not open the channel behind it, nor "/"
+            // jump to the search.
+            if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
 
             // Language Menu Navigation
             if (languageMenuOpen) {
@@ -392,7 +406,7 @@ export function Lobby() {
                     e.preventDefault();
                     document.activeElement.blur();
                     // Go to right-most filter
-                    if (user) setFocusedIndex(-4); // My Channels
+                    if (isSignedIn(user)) setFocusedIndex(-4); // My Channels
                     else setFocusedIndex(-1); // Private
                 }
                 if (e.key === 'ArrowUp') {
@@ -417,9 +431,9 @@ export function Lobby() {
 
                 // Filter Navigation
                 else if (focusedIndex === -2) setFocusedIndex(-1); // Public -> Private
-                else if (focusedIndex === -1 && user) setFocusedIndex(-4); // Private -> My Channels
-                else if (focusedIndex === -1 && !user) {
-                    // Private -> Search (if no My Channels)
+                else if (focusedIndex === -1 && isSignedIn(user)) setFocusedIndex(-4); // Private -> My Channels
+                else if (focusedIndex === -1 && !isSignedIn(user)) {
+                    // Private -> Search (if no My Channels; a guest has none)
                     document.getElementById('channel-search')?.focus();
                     setFocusedIndex(-3);
                 }
@@ -485,7 +499,8 @@ export function Lobby() {
                     setLanguageMenuIndex(idx >= 0 ? idx : 0);
                 }
                 else if (focusedIndex === INDEX_PROFILE) {
-                    if (user) setShowProfileModal(true);
+                    // A guest has a user object too, but no profile: sign in.
+                    if (isSignedIn(user)) setShowProfileModal(true);
                     else {
                         // Trigger Google Login
                         // Since Google button is handled via SDK/Button click, we might need a simulated click or ref
@@ -592,19 +607,33 @@ export function Lobby() {
         return () => window.removeEventListener('keydown', handleEscape);
     }, [isCreatingRoom, showPasswordModal, showProfileModal, showDeleteConfirm]);
 
-    // Handle Password Required Error
+    // Handle Password Required Error. The timestamp makes a second refusal
+    // within the 5 s the code stays set count as a new one.
     useEffect(() => {
-        if (lastErrorCode === "PASSWORD_REQUIRED") {
-            if (showPasswordModal) {
-                setPasswordError("wrong");
-            }
+        if (lastErrorCode === "PASSWORD_REQUIRED" && showPasswordModal && lastErrorTimestamp >= passwordSentAtRef.current) {
+            setPasswordError("wrong");
         }
-    }, [lastErrorCode, showPasswordModal]);
+    }, [lastErrorCode, lastErrorTimestamp, showPasswordModal]);
 
+    useEffect(() => {
+        if (lastErrorCode === "TEXT_NOT_ALLOWED" && refusedNameRef.current) {
+            setNewRoomName(refusedNameRef.current);
+            refusedNameRef.current = "";
+            setNameRefused(true);
+            setIsCreatingRoom(true);
+        }
+    }, [lastErrorCode, lastErrorTimestamp]);
+
+    // The first channel waits for the terms; after "Agree" it is created.
     const submitCreateRoom = (e) => {
         e.preventDefault();
         if (!newRoomName.trim()) return;
+        safety.requireTerms(createRoomNow);
+    };
 
+    const createRoomNow = () => {
+        refusedNameRef.current = newRoomName;
+        setNameRefused(false);
         sendMessage({
             type: "CREATE_ROOM",
             payload: {
@@ -630,6 +659,7 @@ export function Lobby() {
     const submitPasswordJoin = (e) => {
         e.preventDefault();
         setPasswordError("");
+        passwordSentAtRef.current = Date.now();
         // Attempt to join directly from Lobby
         sendMessage({ type: "JOIN_ROOM", payload: { roomId: passwordRoomId, password: passwordInput } });
     };
@@ -761,7 +791,7 @@ export function Lobby() {
                 <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
                     <div className="animate-fadeIn flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#2a1311] px-4 py-3 text-ink shadow-2xl">
                         <AlertCircle size={18} className="flex-none text-red-400" />
-                        <span className="text-sm font-medium">{lastError}</span>
+                        <span className="text-sm font-medium">{participationErrorKey(lastErrorCode) ? t(participationErrorKey(lastErrorCode)) : lastError}</span>
                     </div>
                 </div>
             )}
@@ -821,7 +851,7 @@ export function Lobby() {
                         <button onClick={() => setChannelType('private')} className={tabClass(channelType === 'private', -1)}>
                             <Lock size={16} className="max-sm:hidden" /> {t('lobby.private')}
                         </button>
-                        {user && (
+                        {isSignedIn(user) && (
                             <button onClick={() => setChannelType('my_channels')} className={tabClass(channelType === 'my_channels', -4)}>
                                 <UserRound size={16} className="max-sm:hidden" /> {t('lobby.myChannels')}
                             </button>
@@ -909,6 +939,23 @@ export function Lobby() {
                                             <div className="absolute inset-0 bg-[radial-gradient(130%_100%_at_0%_0%,rgba(249,115,22,0.22),transparent_60%)]" />
                                         )}
                                     </div>
+
+                                    {/* Report this channel: shown on a touch screen, on hover
+                                        or focus with a mouse. Not on one's own channels. */}
+                                    {channelType !== 'my_channels' && !channel.isMine && (
+                                        <button
+                                            type="button"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                safety.openReport({ kind: 'room', roomId: channel.id, name: channel.name });
+                                            }}
+                                            aria-label={t('safety.reportChannel')}
+                                            title={t('safety.reportChannel')}
+                                            className="cv-hit absolute right-2 top-2 z-20 flex h-8 w-8 items-center justify-center rounded-lg bg-black/35 text-white/75 backdrop-blur-sm transition-[opacity,background-color,color] duration-150 ease-cv hover:bg-black/55 hover:text-white focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+                                        >
+                                            <Flag size={15} aria-hidden="true" />
+                                        </button>
+                                    )}
 
                                     <div className="absolute inset-0 z-10 flex flex-col p-3 sm:p-5">
                                         {/* The source in words, set like the rest of the card: Apple
@@ -999,13 +1046,18 @@ export function Lobby() {
                                         <input
                                             type="text"
                                             value={newRoomName}
-                                            onChange={(e) => setNewRoomName(e.target.value.slice(0, 100))}
+                                            onChange={(e) => {
+                                                setNewRoomName(e.target.value.slice(0, 100));
+                                                setNameRefused(false);
+                                            }}
+                                            aria-invalid={nameRefused || undefined}
                                             placeholder={t('lobby.channelNamePlaceholder')}
                                             maxLength={100}
                                             className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none focus:border-accent transition-colors duration-150"
                                             autoFocus
                                         />
-                                        <div className="flex justify-end mt-1">
+                                        <div className="flex justify-end gap-3 mt-1">
+                                            {nameRefused && <span role="alert" className="mr-auto text-xs text-red-400">{t('errors.textNotAllowed')}</span>}
                                             <span className={`text-xs ${newRoomName.length >= 100 ? 'text-red-500 font-bold' : 'text-ink-3'}`}>
                                                 {newRoomName.length}/100
                                             </span>

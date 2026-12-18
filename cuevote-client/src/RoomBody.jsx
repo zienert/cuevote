@@ -31,6 +31,7 @@ import { BannedVideosPage } from "./components/BannedVideos"; // Added this impo
 import { PlaybackControls } from "./components/PlaybackControls";
 import { Skeleton } from "./components/Skeleton";
 import { useWebSocketContext } from "./hooks/useWebSocketContext";
+import { useSafety } from "./hooks/useSafety";
 
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
@@ -72,6 +73,7 @@ function RoomBody() {
   const navigate = useNavigate();
   const location = useLocation();
   const activeRoomId = roomId || "synthwave";
+  const safety = useSafety();
 
   const [localPlaylistView, setLocalPlaylistView] = useState(false);
   const [playlistActiveTab, setPlaylistActiveTab] = useState("playlist");
@@ -668,6 +670,7 @@ function RoomBody() {
   const handledVideoStatusRef = useRef(null);
   const [ipBlockDetected, setIpBlockDetected] = useState(false);
   const [roomNotFound, setRoomNotFound] = useState(false);
+  const [removedFromRoom, setRemovedFromRoom] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true); // Track footer visibility
   const [isWindowTooSmall, setIsWindowTooSmall] = useState(false);
 
@@ -1406,14 +1409,17 @@ function RoomBody() {
 
 
   // Returns false when nothing was sent, so the form does not wait for an answer.
+  // The first time, the terms come first; after "Agree" the entry goes out,
+  // and the server's answer reaches the form as usual.
   const handleSongSuggested = useCallback((query) => {
     if (!canParticipate(user, requireLogin)) {
       setToast({ message: t(user ? 'errors.loginRequired' : 'errors.sessionNotReady'), type: 'error' });
       return false;
     }
-    sendMessage({ type: "SUGGEST_SONG", payload: { query, userId: user?.id } });
-    return true;
-  }, [user, requireLogin, sendMessage, t]);
+    return safety.requireTerms(() => {
+      sendMessage({ type: "SUGGEST_SONG", payload: { query, userId: user?.id } });
+    });
+  }, [user, requireLogin, sendMessage, t, safety]);
 
   const handleLibraryAdd = useCallback((videoId) => {
     // Re-suggest by link, which the server resolves without a search. Apple
@@ -1498,16 +1504,21 @@ function RoomBody() {
     storefront: appleStorefront,
   });
 
-  // Watch for Room Not Found Error
+  // Watch for Room Not Found Error, and for the owner having removed this
+  // person: the server has already taken them out.
   useEffect(() => {
     if (lastMessage && lastMessage.type === "error" && lastMessage.code === "ROOM_NOT_FOUND") {
       setRoomNotFound(true);
+    }
+    if (lastMessage && lastMessage.type === "error" && lastMessage.code === "REMOVED_FROM_ROOM") {
+      setRemovedFromRoom(true);
     }
   }, [lastMessage]);
 
   // Reset error when changing rooms
   useEffect(() => {
     setRoomNotFound(false);
+    setRemovedFromRoom(false);
   }, [activeRoomId]);
 
   const trackShownAtRef = useRef(0);
@@ -1547,6 +1558,18 @@ function RoomBody() {
       playerRef.current.seekTo(seconds, true);
     }
   };
+
+  if (removedFromRoom) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-page px-6 text-center text-ink">
+        <h2 className="mb-2 text-2xl font-semibold">{t('safety.removedTitle')}</h2>
+        <p className="mb-8 max-w-sm text-sm leading-relaxed text-ink-2">{t('safety.removedBody')}</p>
+        <button onClick={() => navigate("/")} className="cv-btn cv-btn-quiet h-11">
+          <ArrowLeft size={18} /> {t('app.goToLobby')}
+        </button>
+      </div>
+    );
+  }
 
   if (roomNotFound) {
     return (
@@ -1841,6 +1864,7 @@ function RoomBody() {
             onFullscreenOverlay={setHeaderOverlay}
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
+            onMore={() => safety.openRoomMenu({ roomId: activeRoomId, name: activeChannel, isOwner })}
           />
           {connectionBar}
           {showThrottleBar && (
@@ -2093,6 +2117,7 @@ function RoomBody() {
             onPreview={prelistenEnabled ? handlePreviewTrack : null}
             votesEnabled={serverState?.votesEnabled ?? true}
             onDelete={isOwner ? handleDeleteSong : null}
+            isOwner={isOwner}
             onRecommend={isAppleRoom ? undefined : handleFetchSuggestions}
             onAdd={handleLibraryAdd}
             activeSuggestionId={activeSuggestionId}
@@ -2213,6 +2238,7 @@ function RoomBody() {
         <div className="fixed inset-0 z-[200] w-full h-screen bg-[#1a1a1a] text-white overflow-hidden">
           <SettingsView
             onClose={() => setShowSettings(false)}
+            onShowRemoved={safety.openRemoved}
             isAppleRoom={isAppleRoom}
             pendingCount={pendingSuggestions.length}
             suggestionMode={suggestionMode}
