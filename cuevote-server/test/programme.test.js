@@ -856,7 +856,7 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('answers a save it took and runs no more at once and as replaced, also while the database refuses writes', async () => {
+  it('answers a save it took and runs no more as replaced once the database holds a later plan, also while it refuses writes again', async () => {
     const room = makeRoom();
     const phone = owner();
     const tablet = owner();
@@ -871,14 +871,19 @@ describe('Room with a programme', () => {
       await room.handleMessage(tablet, { type: 'PROGRAMME_SAVE', msgId: 'y1', payload: theirs });
       for (let i = 0; i < 5; i++) await settle();
       assert.equal(room.programme.id, 'tablet-save-db-007', 'the tablet replaced the phone\'s save');
-      // The phone sends its save again: answered at once, the tablet's not.
+      // The phone sends its save again: no answer while the database holds
+      // neither it nor the tablet's.
       await room.handleMessage(phone, mine);
-      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [{ type: 'ACK', msgId: 'x1', replaced: true }]);
+      assert.deepEqual(acks(phone), []);
       assert.deepEqual(acks(tablet), [], 'the plan the room runs waits for the database');
       allow();
       allow = null;
       mock.timers.tick(30 * 1000);
       room.tick();
+      // The database holds the tablet's plan: the phone's save is answered
+      // as replaced.
+      await room.handleMessage(phone, mine);
+      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [{ type: 'ACK', msgId: 'x1', replaced: true }]);
       // The room is unloaded; the database refuses again in the woken one,
       // where the tablet changes the block once more.
       room.destroy();
@@ -895,6 +900,41 @@ describe('Room with a programme', () => {
       assert.deepEqual(phone2._messages.filter(m => m.type === 'ACK'), [{ type: 'ACK', msgId: 'x1', replaced: true }]);
       assert.equal(woken.programme.id, 'tablet-save-db-008', 'the tablet\'s block stays');
       assert.deepEqual(acks(tablet2), []);
+    } finally {
+      if (allow) allow();
+      if (!room.destroyed) room.destroy();
+      if (woken) woken.destroy();
+    }
+  });
+
+  it('keeps a save another device replaced during a write outage unanswered, so that the room woken after an unload takes it', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    let allow = null;
+    let woken = null;
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')]));
+      const first = room.programme.id;
+      allow = refuseWrites('saveRoomProgramme');
+      const mine = { type: 'PROGRAMME_SAVE', msgId: 'x1', payload: plan([item('bbbbbbbbbbb')], { id: 'phone-save-db-009', title: 'X', startsAt: T0 + 60 * MIN }) };
+      await room.handleMessage(phone, mine);
+      await room.handleMessage(tablet, { type: 'PROGRAMME_SAVE', msgId: 'y1', payload: plan([item('ccccccccccc')], { id: 'tablet-save-db-009', title: 'Y', startsAt: T0 + 90 * MIN }) });
+      for (let i = 0; i < 5; i++) await settle();
+      await room.handleMessage(phone, mine);
+      assert.deepEqual(acks(phone), [], 'the phone keeps its save');
+      // The tablet's tab is gone. The room is unloaded before the database
+      // takes a write: the woken room runs what the database holds.
+      room.destroy();
+      allow();
+      allow = null;
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      assert.equal(woken.programme.id, first);
+      const phone2 = owner();
+      await woken.handleMessage(phone2, mine);
+      for (let i = 0; i < 5; i++) await settle();
+      assert.deepEqual(phone2._messages.filter(m => m.type === 'ACK'), [{ type: 'ACK', msgId: 'x1' }]);
+      assert.equal(woken.programme.id, 'phone-save-db-009', 'the woken room takes the phone\'s save');
     } finally {
       if (allow) allow();
       if (!room.destroyed) room.destroy();

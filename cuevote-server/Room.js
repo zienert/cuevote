@@ -1921,12 +1921,19 @@ class Room {
         // block by the block's id.
         if (id && (this.programmeSaves.has(id) || this.pendingSaves.has(id) || (this.programme && this.programme.id === id))) {
             // One the room no longer runs was replaced since, by a later save
-            // or a delete, maybe of another device. That holds whatever the
-            // database does, so the answer comes at once and says so: the
-            // tab's editor goes on from the room's plan, not from this one
-            // (useProgrammeDraft). A room woken after an unload never showed
-            // the tab this save, so the tab cannot tell by itself.
-            if (!this.programme || this.programme.id !== id) return 'replaced';
+            // or a delete, maybe of another device. Once the database holds
+            // it or a later state (programmeSaves), that stays so, also while
+            // the database refuses writes again: the answer comes at once and
+            // says so, and the tab's editor goes on from the room's plan, not
+            // from this one (useProgrammeDraft). A room woken after an unload
+            // never showed the tab this save, so the tab cannot tell by
+            // itself. Until then the save stays unanswered, as the room's own
+            // changes do: a room unloaded before it writes is woken with what
+            // the database holds, and takes the save when it comes again.
+            if (!this.programme || this.programme.id !== id) {
+                if (this.programmeUnsaved && !this.programmeSaves.has(id)) return false;
+                return 'replaced';
+            }
             return !this.programmeUnsaved;
         }
         if (!this.programmeAvailable()) {
