@@ -1244,9 +1244,9 @@ class Room {
     }
 
     async handleMessage(ws, message) {
-        const sendAck = () => {
+        const sendAck = (extra = null) => {
             if (message.msgId && ws.readyState === 1) {
-                ws.send(JSON.stringify({ type: "ACK", msgId: message.msgId }));
+                ws.send(JSON.stringify({ type: "ACK", msgId: message.msgId, ...extra }));
             }
         };
 
@@ -1434,7 +1434,13 @@ class Room {
                 // (programmeRead) or the database does not hold it as the
                 // room runs it (persistProgramme): the tab sends the save
                 // again.
-                if (isOwner(this, ws) && (!this.programmeRead() || !this.handleProgrammeSave(ws, r.data))) break;
+                if (isOwner(this, ws)) {
+                    if (!this.programmeRead()) break;
+                    const settled = this.handleProgrammeSave(ws, r.data);
+                    if (!settled) break;
+                    sendAck(settled === 'replaced' ? { replaced: true } : null);
+                    break;
+                }
                 sendAck();
                 break;
             }
@@ -1900,7 +1906,8 @@ class Room {
     }
 
     // Takes the owner's save. Whether it is settled: refused, or held by the
-    // database with the rest of the programme (persistProgramme). Else it
+    // database with the rest of the programme (persistProgramme), or
+    // 'replaced' for one the room took before and runs no more. Else it
     // stays unanswered, and the tab sends it again (handleMessage).
     handleProgrammeSave(ws, { id, title, startsAt, items }) {
         const fail = (code, message) => {
@@ -1913,6 +1920,13 @@ class Room {
         // also after it was unloaded, and after a restart the save of its
         // block by the block's id.
         if (id && (this.programmeSaves.has(id) || this.pendingSaves.has(id) || (this.programme && this.programme.id === id))) {
+            // One the room no longer runs was replaced since, by a later save
+            // or a delete, maybe of another device. That holds whatever the
+            // database does, so the answer comes at once and says so: the
+            // tab's editor goes on from the room's plan, not from this one
+            // (useProgrammeDraft). A room woken after an unload never showed
+            // the tab this save, so the tab cannot tell by itself.
+            if (!this.programme || this.programme.id !== id) return 'replaced';
             return !this.programmeUnsaved;
         }
         if (!this.programmeAvailable()) {
