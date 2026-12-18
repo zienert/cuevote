@@ -1205,6 +1205,43 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('starts a block that waited for YouTube at its start once the check ends, even after a save meanwhile', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const answer = globalThis.fetch;
+    const timeouts = [];
+    const timeOut = () => { while (timeouts.length) timeouts.shift()(new Error('The operation was aborted due to timeout')); };
+    try {
+      // YouTube knows two of the videos from an earlier plan.
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: T0 + 60 * MIN }));
+      mock.timers.tick(30 * MIN - 5 * 1000);
+      // From now on YouTube does not answer: each check runs into its time limit.
+      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise((resolve, reject) => timeouts.push(reject)); };
+      // Five seconds before the start the host adds a video: its check is
+      // still out at the start, so the block waits.
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb'), item('ccccccccccc')]));
+      const asked = apiCalls.length;
+      mock.timers.tick(8 * 1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), false, 'waits for the check');
+      // The host renames the block while it waits.
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb'), item('ccccccccccc')], { title: 'Neu' }));
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error').map(m => m.code), []);
+      mock.timers.tick(2 * 1000);
+      timeOut();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(apiCalls.length, asked, 'the video that just got no answer is not asked again at once');
+      assert.equal(room.isProgrammePlaying(), true, 'the block starts when the check ends, as without the save');
+      assert.equal(room.state.programme.title, 'Neu');
+    } finally {
+      timeOut();
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
   it('shows a block whose start the room missed while unloaded as coming, not over, while YouTube is asked again', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
