@@ -64,7 +64,9 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
     }
 
     /// Google's sign-in page for this client: the authorization code flow
-    /// with PKCE, and the server's nonce when there is one.
+    /// with PKCE, and the server's nonce when there is one. The sign-in shares
+    /// Safari's cookies, so Google always asks which account to use: without
+    /// that, it would sign in with the last one and no other could be chosen.
     nonisolated static func authorizationURL(clientID: String, redirect: String, challenge: String, nonce: String?) -> URL? {
         var components = URLComponents()
         components.scheme = "https"
@@ -77,6 +79,7 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
             URLQueryItem(name: "scope", value: "openid email profile"),
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "prompt", value: "select_account"),
         ]
         if let nonce { items.append(URLQueryItem(name: "nonce", value: nonce)) }
         components.queryItems = items

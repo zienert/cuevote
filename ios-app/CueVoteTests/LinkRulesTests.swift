@@ -156,6 +156,7 @@ struct GoogleSignInURLTests {
         #expect(fields["code_challenge_method"] == "S256")
         #expect(fields["response_type"] == "code")
         #expect(fields["client_id"] == "client")
+        #expect(fields["prompt"] == "select_account")
     }
 
     @Test("Without a nonce the request carries none")
