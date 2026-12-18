@@ -135,6 +135,28 @@ describe('Sign in with Apple: identity tokens', () => {
     await assert.rejects(instance.verifyIdentityToken(signed, nonce), /used before/);
   });
 
+  it('takes a nonce once also across a restart, and until the token can no longer pass', async () => {
+    const cwd = process.cwd();
+    process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-apple-nonces-')));
+    try {
+      const db = require('../db');
+      const nonce = 'r'.repeat(43);
+      const signed = await token({ nonce });
+      await apple({}, { db }).verifyIdentityToken(signed, nonce);
+      // A new instance on the same database, as after a restart.
+      await assert.rejects(apple({}, { db }).verifyIdentityToken(signed, nonce), /used before/);
+
+      // Kept past the token's expiry while the clock tolerance still lets it pass.
+      const exp = Math.floor(Date.now() / 1000) + 600;
+      assert.equal(db.takeAppleNonce('h1', exp + 30, exp - 10), true);
+      assert.equal(db.takeAppleNonce('h1', exp + 30, exp + 20), false);
+      // Gone once no token with it can pass any more.
+      assert.equal(db.takeAppleNonce('h1', exp + 90, exp + 31), true);
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
   it('refuses a wrong nonce, a foreign key, issuer, audience or an expired token', async () => {
     const instance = apple();
     const nonce = 'd'.repeat(43);

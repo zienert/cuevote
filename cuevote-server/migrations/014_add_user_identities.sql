@@ -18,3 +18,12 @@ CREATE INDEX idx_user_identities_user ON user_identities(user_id);
 -- Every account so far signed in with Google; its id is the Google subject.
 INSERT INTO user_identities (provider, subject, user_id)
   SELECT 'google', id, id FROM users WHERE id <> 'system';
+
+-- Sign in with Apple: the hash of every nonce an identity token was taken
+-- with, until the token can no longer be valid, so each token works once,
+-- also across a restart (apple-sign-in.js, db.takeAppleNonce).
+CREATE TABLE apple_nonces (
+  hash TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX idx_apple_nonces_expires ON apple_nonces(expires_at);

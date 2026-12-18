@@ -257,6 +257,14 @@ module.exports = {
     return transaction();
   },
 
+  // Sign in with Apple takes each nonce once, until its token can no longer be
+  // valid (apple-sign-in.js). On disk, so a restart does not let the same
+  // token in again. False when the nonce was taken before.
+  takeAppleNonce: (hash, expiresAt, now = Math.floor(Date.now() / 1000)) => db.transaction(() => {
+    db.prepare('DELETE FROM apple_nonces WHERE expires_at <= ?').run(now);
+    return db.prepare('INSERT OR IGNORE INTO apple_nonces (hash, expires_at) VALUES (?, ?)').run(hash, expiresAt).changes === 1;
+  })(),
+
   // Returns how many identities took it: 0 when the identity is gone.
   setIdentityRefreshToken: (provider, subject, encrypted) => db.prepare(
     'UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?',

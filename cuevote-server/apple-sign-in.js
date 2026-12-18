@@ -27,6 +27,8 @@ const APPLE_URLS = {
 };
 const RELAY_SUFFIX = '@privaterelay.appleid.com';
 const TIMEOUT_MS = 10_000;
+// How far a token's times may be off from this server's clock.
+const CLOCK_TOLERANCE_S = 30;
 const REVOKE_DELAYS_MS = [0, 5_000, 60_000];
 
 // jose is an ES module and this server is CommonJS.
@@ -46,7 +48,8 @@ function sha256Hex(text) {
  * @param {object} options
  * @param {object} [options.env] where the APPLE_* settings come from
  * @param {object} options.logger
- * @param {object} [options.db] for tokensForUser (listIdentityRefreshTokens)
+ * @param {object} [options.db] takeAppleNonce, setIdentityRefreshToken and
+ *   listIdentityRefreshTokens; without it, used nonces are kept in memory
  * @param {object} [options.urls] Apple's endpoints, for tests
  * @param {Function} [options.fetchImpl] fetch, for tests
  */
@@ -79,14 +82,18 @@ function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchI
 
   let keys = null;
   let signingKey = null;
-  // Nonces seen, by hash, until their token expires: a token works once.
+  // Nonces seen, by hash, until their token can no longer pass (its expiry
+  // plus the clock tolerance): a token works once. In the database, so a
+  // restart does not forget them; in memory only without one (tests).
   const usedNonces = new Map();
 
   function rememberNonce(hash, expiresAtSeconds) {
-    const nowMs = now();
-    for (const [seen, until] of usedNonces) if (until <= nowMs) usedNonces.delete(seen);
+    const until = expiresAtSeconds + CLOCK_TOLERANCE_S;
+    const nowSeconds = Math.floor(now() / 1000);
+    if (db) return db.takeAppleNonce(hash, until, nowSeconds);
+    for (const [seen, end] of usedNonces) if (end <= nowSeconds) usedNonces.delete(seen);
     if (usedNonces.has(hash)) return false;
-    usedNonces.set(hash, expiresAtSeconds * 1000);
+    usedNonces.set(hash, until);
     return true;
   }
 
@@ -104,7 +111,7 @@ function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchI
       issuer: APPLE_ISSUER,
       audience: audiences,
       requiredClaims: ['sub', 'exp', 'iat', 'nonce'],
-      clockTolerance: 30,
+      clockTolerance: CLOCK_TOLERANCE_S,
       currentDate: new Date(now()),
     });
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) throw new Error('No subject');
