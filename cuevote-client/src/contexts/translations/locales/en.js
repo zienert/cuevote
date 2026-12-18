@@ -361,7 +361,7 @@ export default {
 		},
 		"noteLabel": "Details (optional)",
 		"notePlaceholder": "What happened?",
-		"reportPrivacy": "Nobody learns who sent a report.",
+		"reportPrivacy": "The person you report and the channel's host never learn it was you.",
 		"sendReport": "Send report",
 		"sending": "Sending…",
 		"reportFailed": "Not sent. Check your connection and send it again.",

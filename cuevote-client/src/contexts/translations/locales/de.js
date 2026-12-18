@@ -361,7 +361,7 @@ export default {
 		},
 		"noteLabel": "Details (optional)",
 		"notePlaceholder": "Was ist passiert?",
-		"reportPrivacy": "Niemand erfährt, wer eine Meldung geschickt hat.",
+		"reportPrivacy": "Die gemeldete Person und der Host des Kanals erfahren nie, dass du es warst.",
 		"sendReport": "Meldung senden",
 		"sending": "Wird gesendet …",
 		"reportFailed": "Nicht gesendet. Prüfe deine Verbindung und sende die Meldung noch einmal.",
