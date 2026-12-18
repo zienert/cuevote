@@ -253,6 +253,12 @@ describe('Room with a programme', () => {
     for (let i = 0; i < 5; i++) await settle();
   }
 
+  // The phases of the block a client was shown, each change once.
+  const shownPhases = (ws) => ws._messages
+    .filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme)
+    .map(m => m.payload.programme.phase)
+    .filter((phase, i, all) => i === 0 || all[i - 1] !== phase);
+
   function queueTrack(room, id = 'queued-1', videoId = 'qqqqqqqqqqq') {
     const track = { id, videoId, title: 'Queued', artist: 'Someone', duration: 200, score: 0, voters: {}, startedAt: Date.now() };
     room.state.queue = [track];
@@ -1057,10 +1063,6 @@ describe('Room with a programme', () => {
     const visitor = guest();
     room.addClient(tablet);
     room.addClient(visitor);
-    const phases = (ws) => ws._messages
-      .filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme)
-      .map(m => m.payload.programme.phase)
-      .filter((phase, i, all) => i === 0 || all[i - 1] !== phase);
     const answer = globalThis.fetch;
     let release;
     const held = new Promise(resolve => { release = resolve; });
@@ -1084,13 +1086,86 @@ describe('Room with a programme', () => {
       for (let i = 0; i < 10; i++) await settle();
       mock.timers.tick(1000);
       room.tick();
-      assert.deepEqual(phases(tablet), ['upcoming', 'running'], 'never over in between');
-      assert.deepEqual(phases(visitor), ['upcoming', 'running']);
+      assert.deepEqual(shownPhases(tablet), ['upcoming', 'running'], 'never over in between');
+      assert.deepEqual(shownPhases(visitor), ['upcoming', 'running']);
     } finally {
       if (allow) allow();
       release();
       globalThis.fetch = answer;
       room.destroy();
+    }
+  });
+
+  it('shows a block saved for a start that just passed as coming, not over, until YouTube answers', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    const visitor = guest();
+    room.addClient(tablet);
+    room.addClient(visitor);
+    const answer = globalThis.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    try {
+      mock.timers.tick(30 * MIN + 5 * 1000);
+      globalThis.fetch = async (url) => { await held; return answer(url); };
+      // A save may start the block up to a minute back: it begins now, and
+      // YouTube has not said yet how long its videos run.
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+      assert.equal(room.state.programme.phase, 'upcoming', 'not over before YouTube answers');
+      assert.equal(room.state.programme.checking, true);
+      for (let second = 1; second <= 3; second++) {
+        mock.timers.tick(1000);
+        room.tick();
+      }
+      assert.equal(room.isProgrammePlaying(), false, 'waits for the answer');
+      assert.equal(room.state.programme.phase, 'upcoming');
+      release();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.deepEqual(shownPhases(tablet), ['upcoming', 'running'], 'never over in between');
+      assert.deepEqual(shownPhases(visitor), ['upcoming', 'running']);
+    } finally {
+      release();
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
+  it('shows a block whose start the room missed while unloaded as coming, not over, while YouTube is asked again', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    room.destroy();
+    mock.timers.tick(30 * MIN + 60 * 1000);
+    const answer = globalThis.fetch;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    globalThis.fetch = async (url) => { await held; return answer(url); };
+    let again = null;
+    try {
+      // The room wakes a minute after the start: the database has no lengths.
+      again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      const tablet = owner();
+      const visitor = guest();
+      again.addClient(tablet);
+      again.addClient(visitor);
+      assert.equal(again.state.programme.phase, 'upcoming', 'not over before YouTube answers');
+      mock.timers.tick(1000);
+      again.tick();
+      assert.equal(again.isProgrammePlaying(), false, 'waits for the answer');
+      release();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      again.tick();
+      assert.equal(again.isProgrammePlaying(), true, 'joins the block where it is by then');
+      assert.deepEqual(shownPhases(tablet), ['upcoming', 'running'], 'never over in between');
+      assert.deepEqual(shownPhases(visitor), ['upcoming', 'running']);
+    } finally {
+      release();
+      globalThis.fetch = answer;
+      if (again) again.destroy();
     }
   });
 

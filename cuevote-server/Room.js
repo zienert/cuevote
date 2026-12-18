@@ -802,7 +802,8 @@ class Room {
             this.persistProgramme({ retry: true });
             // The owner's editors say saving until the database holds it.
             // Only that changes: the block stays as the room last showed it,
-            // which tickProgramme holds while YouTube is asked at its start.
+            // as a paused room holds its entry while the clock goes on
+            // (tickProgramme).
             const shown = this.state.programme;
             if (!this.programmeUnsaved && shown && shown.unsaved) this.updateState({ programme: { ...shown, unsaved: false } });
         }
@@ -1555,9 +1556,25 @@ class Room {
         this.programmeWrittenAt = Date.now();
     }
 
+    // Whether the block waits for YouTube to say how long its entries run:
+    // until YouTube has answered, nothing says it. From the start on, a check
+    // on its way holds the block only while it can bring an answer that is
+    // missing; one that renews answers does not delay it. Once the lengths
+    // are fixed (tickProgramme), it waits no more.
+    programmeWaits(now = Date.now()) {
+        const programme = this.programme;
+        return !!programme && !programme.lengths && (!this.programmeChecked
+            || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered())));
+    }
+
     projectedProgramme(now = Date.now()) {
         if (!this.programme) return null;
-        return programmes.projectProgramme(this.programme, this.programmeChecks, now, {
+        // A block that waits at its start shows as it did just before it, as
+        // tickProgramme holds it there: without its lengths it would count as
+        // over (programmes.programmeAt), and a tab that saw it over would
+        // drop its saves whose start has passed (WebSocketProvider).
+        const at = this.programmeWaits(now) ? Math.min(now, this.programme.startsAt - 1) : now;
+        return programmes.projectProgramme(this.programme, this.programmeChecks, at, {
             checking: !this.programmeChecked || this.programmeChecking,
             unsaved: this.programmeUnsaved,
         });
@@ -1744,11 +1761,7 @@ class Room {
         }
         const now = Date.now();
         // Until YouTube has answered, nothing says how long the entries run.
-        // From the start on, a check on its way holds the block only while it
-        // can bring an answer that is missing; one that renews answers does
-        // not delay it.
-        if (!programme.lengths && (!this.programmeChecked
-            || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered())))) return playingEntry;
+        if (this.programmeWaits(now)) return playingEntry;
 
         // From the start on the lengths are fixed (schedule()), also when no
         // entry has one: a block that could not be checked by then stays
