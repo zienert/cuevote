@@ -69,8 +69,9 @@ function draftProblem(draft, now) {
  *   editable is false while the block runs: the server refuses changes then.
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
- *   replaced says whether the room showed that save and shows another plan
- *   since, one another device saved: the editor opens on the room's plan then.
+ *   replaced says whether the room, as the instance the tab talks to now,
+ *   showed that save and shows another plan since, one another device saved:
+ *   the editor opens on the room's plan then.
  */
 export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null } = {}) {
 	const [opening] = useState(() => {

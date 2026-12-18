@@ -218,6 +218,9 @@ function RoomBody() {
     seeks,
     programme = null,
     programmeAvailable = false,
+    // This instance of the room: another one after an unload or a restart of
+    // the server (useProgrammeSaves).
+    instance: roomInstance = null,
   } = serverState || {};
   // Apple Music rooms play only on the owner's device (MusicKit needs the
   // host's own subscription); everyone else gets the playlist view.
@@ -349,7 +352,7 @@ function RoomBody() {
   } : undefined;
   // The editor's saves go out under ids this tab picks, so that a stop or a
   // delete can name them.
-  const programmeSaves = useProgrammeSaves(sendMessage, unsentRoomChange, roomId, programme?.id);
+  const programmeSaves = useProgrammeSaves(sendMessage, unsentRoomChange, roomId, programme?.id, roomInstance);
 
   // The number at the list's button: the rows the list holds. On a phone
   // those are the block's entries still to come and the titles that wait; on
@@ -2211,9 +2214,10 @@ function RoomBody() {
           programme={programme}
           onSave={programmeSaves.save}
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
-          // A save the room showed and replaced since went in: the editor
-          // opens on the newer plan the room shows (useProgrammeDraft).
-          replaced={(waiting) => waiting.id !== programme?.id && !programmeSaves.unseen(waiting.id)}
+          // A save this instance of the room showed and replaced since went
+          // in: the editor opens on the newer plan the room shows
+          // (useProgrammeDraft). A room woken since did not take it.
+          replaced={(waiting) => waiting.id !== programme?.id && programmeSaves.shown(waiting.id)}
           unanswered={() => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type))}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
