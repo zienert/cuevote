@@ -227,6 +227,30 @@ describe('moderation storage', () => {
       assert.equal(db.listBanMarkers().length, 0);
     });
 
+    it('keeps a marker per sign-in identity, also for Sign in with Apple', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      const token = () => require('node:crypto').randomBytes(16).toString('hex');
+      const apple = { provider: 'apple', subject: '001.banned', email: null, emailVerified: false, name: 'A', picture: '', newUserId: 'apple:001.banned' };
+      const { user } = db.signInWithIdentity(apple, token(), now() + 3600);
+      db.addBan(user.id, { reason: 'harassment' });
+      db.deleteUser(user.id);
+
+      const markers = db.listBanMarkers();
+      assert.equal(markers.length, 1);
+      assert.equal(markers[0].identity_hash, db.banMarkerKey('apple', '001.banned'));
+      assert.ok(!JSON.stringify(markers).includes('001.banned'), 'no plain Apple id is kept');
+
+      // The same Apple ID comes back: the new account is banned at sign-in.
+      const again = db.signInWithIdentity(apple, token(), now() + 3600);
+      assert.equal(db.applyBanMarker('apple', '001.banned', again.user.id), true);
+      assert.equal(db.getBan(again.user.id).reason, 'harassment');
+      // Lifting the ban lifts the marker of each of its identities.
+      db.removeBan(again.user.id);
+      assert.equal(db.listBanMarkers().length, 0);
+      assert.equal(db.applyBanMarker('apple', '001.banned', again.user.id), false);
+      db.deleteUser(again.user.id);
+    });
+
     it('leaves no marker when the deleted account was not banned', () => {
       raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
       db.upsertUser({ id: 'clean-sub', email: 'c@example.test', name: 'C', picture: '' });

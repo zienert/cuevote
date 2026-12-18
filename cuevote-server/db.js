@@ -450,13 +450,15 @@ module.exports = {
       const ownRooms = db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id);
       const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ?');
       for (const roomId of ownRooms) unlinkRoom.run(roomId);
+      const ban = module.exports.getBan(userId);
       const mod = {
         reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
-        // A ban leaves only a keyed hash of the sign-in identity behind, so
+        // A ban leaves only a keyed hash of each sign-in identity behind, so
         // the next account of that identity is banned again (ban_markers).
-        banMarkers: module.exports.getBan(userId)
-          ? module.exports.addBanMarker('google', userId, module.exports.getBan(userId).reason)
+        banMarkers: ban
+          ? module.exports.identitiesOf(userId)
+            .reduce((n, { provider, subject }) => n + module.exports.addBanMarker(provider, subject, ban.reason), 0)
           : 0,
         bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
         removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
@@ -800,11 +802,24 @@ module.exports = {
   removeBan: (userId) => {
     const tx = db.transaction(() => {
       const lifted = db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes;
-      const markers = String(userId).startsWith('guest:') ? 0
-        : db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?').run(module.exports.banMarkerKey('google', userId)).changes;
+      const dropMarker = db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?');
+      const markers = module.exports.identitiesOf(userId)
+        .reduce((n, { provider, subject }) => n + dropMarker.run(module.exports.banMarkerKey(provider, subject)).changes, 0);
       return lifted + markers;
     });
     return tx();
+  },
+
+  // The sign-in identities of an account (migration 014). An account that has
+  // not signed in since 014 has no rows yet; its id names the identity: the
+  // Google subject, or 'apple:' plus Apple's. A guest has none.
+  identitiesOf: (userId) => {
+    const rows = db.prepare('SELECT provider, subject FROM user_identities WHERE user_id = ?').all(userId);
+    if (rows.length) return rows;
+    const id = String(userId);
+    if (id.startsWith('guest:') || id === 'system' || !id) return [];
+    if (id.startsWith('apple:')) return [{ provider: 'apple', subject: id.slice('apple:'.length) }];
+    return [{ provider: 'google', subject: id }];
   },
 
   // Ban markers (migration 013): a ban that outlives account deletion, kept as
