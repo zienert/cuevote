@@ -252,7 +252,10 @@ Paste the following configuration (replace `your-domain.com`):
 ```nginx
 server {
     listen 80;
-    server_name your-domain.com; # Replace with your actual domain
+    # Replace with your actual domain. Both hosts: the iOS app's universal
+    # links and ALLOWED_ORIGINS cover the apex and www, and Apple fetches the
+    # association file from each without following a redirect.
+    server_name your-domain.com www.your-domain.com;
 
     # Security: Point root to the built artifacts directory (dist)
     # ensuring source files are not exposed.
@@ -314,6 +317,9 @@ server {
     # both hosts in the app's entitlements (apex and www): HTTPS, no
     # redirect, JSON. Exact match, so /.well-known/acme-challenge/ stays as
     # it is. The file comes with the client build (public/.well-known/).
+    # If www has a server block of its own that redirects to the apex, copy
+    # this location (with the root line above) into that block, before its
+    # redirect.
     location = /.well-known/apple-app-site-association {
         types { }
         default_type application/json;
@@ -423,7 +429,7 @@ Deleting an account revokes its Apple tokens at Apple in the background
 install certbot:
 ```bash
 sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d your-domain.com
+sudo certbot --nginx -d your-domain.com -d www.your-domain.com
 ```
 
 ## 7. Firewall Setup (UFW)
