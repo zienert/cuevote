@@ -113,13 +113,17 @@ export function WebSocketProvider({ children }) {
       setTimeout(() => { pendingAcks.current.delete(msgId); }, 10000);
     }
 
+    // Whether the message went out or waits for the next connection; false
+    // when it was dropped, so the caller can say so instead of waiting.
     if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
-    } else if (QUEUEABLE_TYPES.includes(message.type)) {
-      if (messageQueue.current.length < 50) {
-        messageQueue.current.push(message);
-      }
+      return true;
     }
+    if (QUEUEABLE_TYPES.includes(message.type) && messageQueue.current.length < 50) {
+      messageQueue.current.push(message);
+      return true;
+    }
+    return false;
   }, []);
 
   const handleLoginSuccess = useCallback((tokenResponse) => {

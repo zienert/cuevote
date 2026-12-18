@@ -364,6 +364,7 @@ export default {
 		"reportPrivacy": "Niemand erfährt, wer eine Meldung geschickt hat.",
 		"sendReport": "Meldung senden",
 		"sending": "Wird gesendet …",
+		"reportFailed": "Nicht gesendet. Prüfe deine Verbindung und sende die Meldung noch einmal.",
 		"reportSent": "Meldung gesendet. Wir prüfen jede Meldung innerhalb von 24 Stunden.",
 		"report": "Melden",
 		"block": "Blockieren",

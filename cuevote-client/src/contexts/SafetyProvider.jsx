@@ -33,6 +33,10 @@ function writeLocal(key, value) {
 	}
 }
 
+// How long a report may wait for the server's answer before the sheet says
+// it was not sent. The answer normally comes within a second.
+const REPORT_TIMEOUT_MS = 15000;
+
 const storedBlocks = () => {
 	const list = readLocal(BLOCKS_KEY, []);
 	return Array.isArray(list) ? list.filter((item) => item && typeof item.token === "string") : [];
@@ -59,6 +63,9 @@ export function SafetyProvider({ children }) {
 	// One sheet at a time: { type: 'report' | 'blocked' | 'terms' | 'room' | 'removed', ... }.
 	const [sheet, setSheet] = useState(null);
 	const [busy, setBusy] = useState(false);
+	// The last report did not reach the server: no connection, or no answer.
+	const [reportFailed, setReportFailed] = useState(false);
+	const reportTimerRef = useRef(null);
 	const [toast, setToast] = useState(null);
 	const [localBlocks, setLocalBlocks] = useState(storedBlocks);
 	const [accountBlocks, setAccountBlocks] = useState(null);
@@ -76,12 +83,22 @@ export function SafetyProvider({ children }) {
 		writeLocal(BLOCKS_KEY, list.length ? list : null);
 	}, []);
 
+	const stopReportTimer = useCallback(() => {
+		if (reportTimerRef.current) {
+			clearTimeout(reportTimerRef.current);
+			reportTimerRef.current = null;
+		}
+	}, []);
+	useEffect(() => stopReportTimer, [stopReportTimer]);
+
 	const closeSheet = useCallback(() => {
 		setSheet(null);
 		setBusy(false);
+		setReportFailed(false);
+		stopReportTimer();
 		pendingRef.current = null;
 		termsNextRef.current = null;
-	}, []);
+	}, [stopReportTimer]);
 
 	useEffect(() => addMessageListener((message) => {
 		const payload = message.payload || {};
@@ -115,6 +132,8 @@ export function SafetyProvider({ children }) {
 				break;
 			}
 			case "REPORT_RECEIVED":
+				stopReportTimer();
+				setReportFailed(false);
 				if (pendingRef.current === "report") {
 					pendingRef.current = null;
 					setBusy(false);
@@ -164,6 +183,7 @@ export function SafetyProvider({ children }) {
 				// The lobby and the room show the refusal themselves, translated.
 				// A report sheet steps aside so that it can be seen.
 				if (pendingRef.current === "report") {
+					stopReportTimer();
 					pendingRef.current = null;
 					setBusy(false);
 					setSheet(null);
@@ -174,7 +194,7 @@ export function SafetyProvider({ children }) {
 			default:
 				break;
 		}
-	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t]);
+	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t, stopReportTimer]);
 
 	// A guest by this device's answer, an account by its own.
 	const isAccountUser = !!user && !user.isGuest;
@@ -209,15 +229,35 @@ export function SafetyProvider({ children }) {
 
 	const openReport = useCallback((target) => {
 		setBusy(false);
+		setReportFailed(false);
+		stopReportTimer();
 		pendingRef.current = null;
 		setSheet({ type: "report", target });
-	}, []);
+	}, [stopReportTimer]);
+
+	// A report is not queued for the next connection: the sheet stays open
+	// with what the person chose and says it was not sent, so they can retry.
+	const failReport = useCallback(() => {
+		stopReportTimer();
+		if (pendingRef.current === "report") pendingRef.current = null;
+		setBusy(false);
+		setReportFailed(true);
+	}, [stopReportTimer]);
 
 	const sendReport = useCallback((payload) => {
+		stopReportTimer();
+		setReportFailed(false);
 		pendingRef.current = "report";
 		setBusy(true);
-		sendMessage({ type: "REPORT", payload });
-	}, [sendMessage]);
+		if (!sendMessage({ type: "REPORT", payload })) {
+			failReport();
+			return;
+		}
+		reportTimerRef.current = setTimeout(() => {
+			reportTimerRef.current = null;
+			if (pendingRef.current === "report") failReport();
+		}, REPORT_TIMEOUT_MS);
+	}, [sendMessage, stopReportTimer, failReport]);
 
 	const block = useCallback((track) => {
 		if (!track?.id) return;
@@ -276,6 +316,7 @@ export function SafetyProvider({ children }) {
 				open={sheet?.type === "report"}
 				target={reportTarget}
 				busy={busy}
+				failed={reportFailed}
 				onSend={sendReport}
 				onClose={closeSheet}
 			/>
@@ -290,7 +331,7 @@ export function SafetyProvider({ children }) {
 			<RoomMenuSheet
 				open={sheet?.type === "room"}
 				isOwner={!!room?.isOwner}
-				onReport={() => setSheet({ type: "report", target: { kind: "room", roomId: room?.roomId, name: room?.name } })}
+				onReport={() => openReport({ kind: "room", roomId: room?.roomId, name: room?.name })}
 				onBlocked={openBlocked}
 				onClose={closeSheet}
 			/>

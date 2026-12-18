@@ -364,6 +364,7 @@ export default {
 		"reportPrivacy": "Nobody learns who sent a report.",
 		"sendReport": "Send report",
 		"sending": "Sending…",
+		"reportFailed": "Not sent. Check your connection and send it again.",
 		"reportSent": "Report sent. We review every report within 24 hours.",
 		"report": "Report",
 		"block": "Block",
