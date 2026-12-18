@@ -1616,10 +1616,16 @@ class Room {
             // An answer that did not come from YouTube is asked for again;
             // from the start on at most once a minute, so that a save while
             // the block waits for YouTube does not hold it for one more check.
+            // One from before the start is asked for again at once: a save
+            // may have set the start to now.
             if (known.status === 'unknown' || known.unverified) {
-                return now < programme.startsAt || now - known.checkedAt > PROGRAMME_RETRY_MS;
+                return now < programme.startsAt || known.checkedAt < programme.startsAt
+                    || now - known.checkedAt > PROGRAMME_RETRY_MS;
             }
-            return now - known.checkedAt > maxAge;
+            // An old answer from YouTube is renewed; from the start on only
+            // when the room has not asked for a minute, for the same reason.
+            return now - known.checkedAt > maxAge
+                && (now < programme.startsAt || now - this.programmeAskedAt > PROGRAMME_RETRY_MS);
         });
         if (ids.length > 0) {
             this.programmeChecking = true;

@@ -1328,6 +1328,66 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('does not hold a block that waits at its start for a renewal of old answers when the host saves meanwhile', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const answer = globalThis.fetch;
+    const timeouts = [];
+    const timeOut = () => { while (timeouts.length) timeouts.shift()(new Error('The operation was aborted due to timeout')); };
+    // Planned more than six hours ahead: YouTube's answers are older than
+    // that at the start, and YouTube does not answer then.
+    const startsAt = T0 + 7 * 60 * MIN;
+    const list = [item('aaaaaaaaaaa'), item('bbbbbbbbbbb'), item('ccccccccccc')];
+    try {
+      await save(room, phone, plan(list.slice(0, 2), { startsAt }));
+      mock.timers.tick(startsAt - 5 * 1000 - Date.now());
+      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise((resolve, reject) => timeouts.push(reject)); };
+      await save(room, phone, plan(list, { startsAt }));
+      mock.timers.tick(8 * 1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), false, 'waits for the check');
+      await save(room, phone, plan(list, { startsAt, title: 'Neu' }));
+      const asked = apiCalls.length;
+      mock.timers.tick(2 * 1000);
+      timeOut();
+      for (let i = 0; i < 10; i++) await settle();
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(apiCalls.length, asked, 'the old answers are not renewed once more at once');
+      assert.equal(room.isProgrammePlaying(), true, 'the block starts when the check ends');
+    } finally {
+      timeOut();
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
+  it('asks YouTube again for a video without an answer when a save sets the start to now', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const answer = globalThis.fetch;
+    youtube.startNow001 = { seconds: 300, title: 'Jetzt' };
+    try {
+      // YouTube cannot be asked when the host adds the video.
+      globalThis.fetch = async (url) => { apiCalls.push(String(url)); throw new Error('network down'); };
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('startNow001')], { startsAt: T0 + 60 * MIN }));
+      assert.equal(room.programmeChecks.get('startNow001').status, 'unknown');
+      globalThis.fetch = answer;
+      mock.timers.tick(30 * 1000);
+      // Half a minute later the host sets the start to now.
+      const asked = apiCalls.length;
+      await save(room, phone, plan([item('aaaaaaaaaaa'), item('startNow001')], { startsAt: Date.now() }));
+      assert.ok(apiCalls.slice(asked).some(url => url.includes('startNow001')), 'asked again');
+      mock.timers.tick(1000);
+      room.tick();
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal(room.programme.lengths[1], 300, 'the video plays in the block');
+    } finally {
+      globalThis.fetch = answer;
+      room.destroy();
+    }
+  });
+
   it('shows a block whose start the room missed while unloaded as coming, not over, while YouTube is asked again', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
