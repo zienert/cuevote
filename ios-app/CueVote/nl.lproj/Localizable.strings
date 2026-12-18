@@ -1,0 +1,18 @@
+/* Native screens of the app. English is the key and the text. */
+"Loading" = "Wordt geladen";
+"You're offline" = "Je bent offline";
+"CueVote picks up where you left off once the connection is back." = "CueVote gaat verder waar je was zodra de verbinding terug is.";
+"Try again" = "Opnieuw proberen";
+"Scan QR code" = "QR-code scannen";
+"Close" = "Sluiten";
+"Camera access is off" = "Cameratoegang staat uit";
+"Allow CueVote to use the camera in Settings to scan a channel's QR code." = "Geef CueVote in Instellingen toegang tot de camera om de QR-code van een kanaal te scannen.";
+"Open Settings" = "Open Instellingen";
+"No camera" = "Geen camera";
+"This device has no camera to scan with." = "Dit apparaat heeft geen camera om mee te scannen.";
+"That's not a CueVote code" = "Dat is geen CueVote-code";
+"Point the camera at a channel's QR code" = "Richt de camera op de QR-code van een kanaal";
+"Sign-in failed" = "Inloggen mislukt";
+"Please try again. You can join channels and vote without an account." = "Probeer het opnieuw. Ook zonder account kun je in kanalen meedoen en stemmen.";
+"Join my channel on CueVote" = "Doe mee in mijn kanaal op CueVote";
+"OK" = "OK";
