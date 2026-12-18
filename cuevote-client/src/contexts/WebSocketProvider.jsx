@@ -149,7 +149,9 @@ export function WebSocketProvider({ children }) {
   // A one-time nonce from the server for the app's Google sign-in (the
   // server's login-nonce.js). Resolves with null when the socket is not open
   // or no answer comes within 5 seconds; the sign-in then goes ahead without.
-  const requestLoginNonce = useCallback(() => new Promise((resolve) => {
+  // Resolves with null when none comes within `timeoutMs`; the sign-in then
+  // goes ahead without one.
+  const requestLoginNonce = useCallback(({ timeoutMs = 5000 } = {}) => new Promise((resolve) => {
     const socket = ws.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       resolve(null);
@@ -162,7 +164,7 @@ export function WebSocketProvider({ children }) {
     const timer = setTimeout(() => {
       nonceWaiters.current = nonceWaiters.current.filter((w) => w !== waiter);
       resolve(null);
-    }, 5000);
+    }, timeoutMs);
     nonceWaiters.current.push(waiter);
     socket.send(JSON.stringify({ type: "GET_LOGIN_NONCE" }));
   }), []);

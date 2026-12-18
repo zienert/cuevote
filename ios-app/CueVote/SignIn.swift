@@ -12,9 +12,10 @@ enum SignInFailure: Error, Equatable {
 
 /// Sign in with Google in the system browser (ASWebAuthenticationSession)
 /// with PKCE, for the iOS OAuth client. Google does not allow its sign-in in
-/// a WebView. The page gets an ID token for the server (LOGIN with idToken);
-/// the access token is only for the page of an older web client, which sends
-/// that instead.
+/// a WebView. The page gets an ID token for the server (LOGIN with idToken),
+/// carrying the server's one-time nonce when the page sent one; the access
+/// token is only for the page of an older web client, which sends that
+/// instead.
 @MainActor
 final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
     /// Public by design: an iOS client has no secret.
@@ -27,26 +28,19 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
 
     private var session: ASWebAuthenticationSession?
 
-    func signIn() async throws -> Tokens {
+    func signIn(nonce: String? = nil) async throws -> Tokens {
         guard session == nil else { throw SignInFailure.busy }
         defer { session = nil }
 
         let scheme = "com.googleusercontent.apps." + Self.clientID.replacingOccurrences(of: ".apps.googleusercontent.com", with: "")
         let redirect = scheme + ":/oauth2callback"
         let verifier = try Randomness.token()
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "accounts.google.com"
-        components.path = "/o/oauth2/v2/auth"
-        components.queryItems = [
-            URLQueryItem(name: "client_id", value: Self.clientID),
-            URLQueryItem(name: "redirect_uri", value: redirect),
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: "openid email profile"),
-            URLQueryItem(name: "code_challenge", value: Randomness.pkceChallenge(verifier)),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
-        ]
-        guard let authURL = components.url else { throw SignInFailure.failed }
+        guard let authURL = Self.authorizationURL(
+            clientID: Self.clientID,
+            redirect: redirect,
+            challenge: Randomness.pkceChallenge(verifier),
+            nonce: nonce
+        ) else { throw SignInFailure.failed }
 
         let callback: URL = try await withCheckedThrowingContinuation { continuation in
             let once = ResumeOnce(continuation)
@@ -67,6 +61,26 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
         guard let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "code" })?.value else { throw SignInFailure.failed }
         return try await exchange(code: code, verifier: verifier, redirect: redirect)
+    }
+
+    /// Google's sign-in page for this client: the authorization code flow
+    /// with PKCE, and the server's nonce when there is one.
+    nonisolated static func authorizationURL(clientID: String, redirect: String, challenge: String, nonce: String?) -> URL? {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "accounts.google.com"
+        components.path = "/o/oauth2/v2/auth"
+        var items = [
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+        ]
+        if let nonce { items.append(URLQueryItem(name: "nonce", value: nonce)) }
+        components.queryItems = items
+        return components.url
     }
 
     private func exchange(code: String, verifier: String, redirect: String) async throws -> Tokens {

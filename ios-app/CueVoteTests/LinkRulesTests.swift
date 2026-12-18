@@ -104,11 +104,21 @@ struct LinkParsingTests {
 struct BridgeRequestTests {
     @Test("Requests are read from the page's message")
     func parsing() {
-        #expect(BridgeRequest(body: ["type": "googleSignIn"]) == .googleSignIn)
+        #expect(BridgeRequest(body: ["type": "googleSignIn"]) == .googleSignIn(nonce: nil))
         #expect(BridgeRequest(body: ["type": "qrButton", "show": true]) == .qrButton(show: true))
         #expect(BridgeRequest(body: ["type": "keepAwake", "on": true]) == .keepAwake(true))
         #expect(BridgeRequest(body: ["type": "nope"]) == nil)
         #expect(BridgeRequest(body: "googleSignIn") == nil)
+    }
+
+    @Test("Google sign-in takes the server's nonce and drops anything else")
+    func googleNonce() {
+        let nonce = "AbCdEfGhIjKlMnOpQrStUvWxYz012-_4"
+        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": nonce]) == .googleSignIn(nonce: nonce))
+        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": "short"]) == .googleSignIn(nonce: nil))
+        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": "a&prompt=none&x=" + String(repeating: "y", count: 20)]) == .googleSignIn(nonce: nil))
+        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": String(repeating: "z", count: 129)]) == .googleSignIn(nonce: nil))
+        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": 42]) == .googleSignIn(nonce: nil))
     }
 
     @Test("Only CueVote links can be shared")
@@ -120,10 +130,38 @@ struct BridgeRequestTests {
 
     @Test("Sheets need a tap, the rest does not")
     func activation() {
-        #expect(BridgeRequest.googleSignIn.needsUserActivation)
+        #expect(BridgeRequest.googleSignIn(nonce: nil).needsUserActivation)
         #expect(BridgeRequest.appleSignIn.needsUserActivation)
         #expect(!BridgeRequest.haptic.needsUserActivation)
         #expect(!BridgeRequest.keepAwake(true).needsUserActivation)
+    }
+}
+
+@Suite("Google sign-in page")
+struct GoogleSignInURLTests {
+    private func query(_ url: URL?) throws -> [String: String] {
+        let url = try #require(url)
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let items = try #require(components.queryItems)
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+    }
+
+    @Test("The server's nonce goes to Google with PKCE")
+    func withNonce() throws {
+        let url = GoogleSignInFlow.authorizationURL(clientID: "client", redirect: "scheme:/oauth2callback", challenge: "challenge", nonce: "AbCdEfGhIjKlMnOp")
+        let fields = try query(url)
+        #expect(url?.host == "accounts.google.com")
+        #expect(fields["nonce"] == "AbCdEfGhIjKlMnOp")
+        #expect(fields["code_challenge"] == "challenge")
+        #expect(fields["code_challenge_method"] == "S256")
+        #expect(fields["response_type"] == "code")
+        #expect(fields["client_id"] == "client")
+    }
+
+    @Test("Without a nonce the request carries none")
+    func withoutNonce() throws {
+        let fields = try query(GoogleSignInFlow.authorizationURL(clientID: "client", redirect: "scheme:/oauth2callback", challenge: "challenge", nonce: nil))
+        #expect(fields["nonce"] == nil)
     }
 }
 

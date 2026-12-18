@@ -11,7 +11,8 @@ import WebKit
 /// promise's value. Old app builds lack this handler; the page then falls back
 /// to `nativeGoogleLogin` and `toggleQRButton` (see nativeBridge.js).
 enum BridgeRequest: Equatable, Sendable {
-    case googleSignIn
+    /// `nonce` comes from the server; Google puts it into the ID token.
+    case googleSignIn(nonce: String?)
     case appleSignIn
     case qrButton(show: Bool)
     case share(url: URL, title: String?, anchor: CGRect?)
@@ -34,7 +35,9 @@ enum BridgeRequest: Equatable, Sendable {
         guard let message = body as? [String: Any], let type = message["type"] as? String else { return nil }
         switch type {
         case "googleSignIn":
-            self = .googleSignIn
+            // A nonce that is not one the server issues is dropped, not sent
+            // to Google: the sign-in then goes ahead without one.
+            self = .googleSignIn(nonce: (message["nonce"] as? String).flatMap(BridgeRequest.serverNonce))
         case "appleSignIn":
             self = .appleSignIn
         case "qrButton":
@@ -51,6 +54,14 @@ enum BridgeRequest: Equatable, Sendable {
         default:
             return nil
         }
+    }
+
+    /// The server's nonces are 32 base64url characters (login-nonce.js);
+    /// anything outside 16...128 of those is refused.
+    static func serverNonce(_ value: String) -> String? {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+        guard (16...128).contains(value.count), value.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
+        return value
     }
 
     /// The button the page asked from, in the web view's points; iPad shows

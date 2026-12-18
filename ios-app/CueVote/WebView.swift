@@ -163,9 +163,9 @@ final class WebViewStore: NSObject, ObservableObject {
 
     private func perform(_ request: BridgeRequest) async -> [String: Any] {
         switch request {
-        case .googleSignIn:
+        case .googleSignIn(let nonce):
             do {
-                let tokens = try await googleSignIn.signIn()
+                let tokens = try await googleSignIn.signIn(nonce: nonce)
                 guard let idToken = tokens.idToken else { return failed("failed") }
                 return ["idToken": idToken]
             } catch {

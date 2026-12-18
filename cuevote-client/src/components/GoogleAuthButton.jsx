@@ -32,9 +32,14 @@ function RealAuthButton({ onLoginSuccess, className, render }) {
 		}
 		: iosAppCan('googleIdToken')
 			? () => {
-				signInWithGoogleInIOSApp().then((idToken) => {
-					if (idToken) onLoginSuccess({ id_token: idToken });
-				});
+				// The app opens the sign-in only within a few seconds of the
+				// tap, so the nonce gets a short wait; without one the
+				// sign-in still works.
+				Promise.resolve(requestLoginNonce ? requestLoginNonce({ timeoutMs: 1500 }) : null)
+					.then((nonce) => signInWithGoogleInIOSApp(nonce))
+					.then((idToken) => {
+						if (idToken) onLoginSuccess({ id_token: idToken });
+					});
 			}
 			: login;
 

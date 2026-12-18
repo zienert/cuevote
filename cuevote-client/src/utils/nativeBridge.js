@@ -134,13 +134,14 @@ async function askIOSApp(message) {
 }
 
 /**
- * Signs in with Google in the iOS app (ASWebAuthenticationSession). Resolves
- * with Google's ID token, or null when the person closed the sign-in or it
- * failed; the app shows its own message then.
+ * Signs in with Google in the iOS app (ASWebAuthenticationSession). `nonce`,
+ * from the server (GET_LOGIN_NONCE), ends up in the ID token, so the server
+ * takes the token once. Resolves with Google's ID token, or null when the
+ * person closed the sign-in or it failed; the app shows its own message then.
  */
-export async function signInWithGoogleInIOSApp() {
+export async function signInWithGoogleInIOSApp(nonce = null) {
 	if (!iosAppCan('googleIdToken')) return null;
-	const reply = await askIOSApp({ type: 'googleSignIn' });
+	const reply = await askIOSApp(nonce ? { type: 'googleSignIn', nonce } : { type: 'googleSignIn' });
 	return typeof reply.idToken === 'string' && reply.idToken ? reply.idToken : null;
 }
 
