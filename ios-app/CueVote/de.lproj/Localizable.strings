@@ -14,6 +14,9 @@
 "This device has no camera to scan with." = "Dieses Gerät hat keine Kamera zum Scannen.";
 "That's not a CueVote code" = "Das ist kein CueVote-Code";
 "Point the camera at a channel's QR code" = "Richte die Kamera auf den QR-Code eines Kanals";
+"The camera works only with CueVote in full screen" = "Die Kamera funktioniert nur, wenn CueVote den ganzen Bildschirm füllt";
+"Another app is using the camera" = "Eine andere App nutzt die Kamera";
+"The camera is paused" = "Die Kamera ist pausiert";
 "Sign-in failed" = "Anmeldung fehlgeschlagen";
 "Please try again. You can join channels and vote without an account." = "Bitte versuche es noch einmal. Kanälen beitreten und abstimmen kannst du auch ohne Konto.";
 "Join my channel on CueVote" = "Komm in meinen Kanal auf CueVote";

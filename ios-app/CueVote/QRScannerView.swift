@@ -24,13 +24,14 @@ struct QRScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var access = CameraAccess.current
     @State private var rejected = false
+    @State private var pause: CameraPause?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             switch access {
             case .granted:
-                ScannerView(onCode: handle)
+                ScannerView(onCode: handle, onPause: { pause = $0 })
                     .ignoresSafeArea()
             case .undetermined:
                 Color.clear
@@ -58,7 +59,7 @@ struct QRScannerSheet: View {
                 }
                 Spacer()
                 if access == .granted {
-                    Text(rejected ? "That's not a CueVote code" : "Point the camera at a channel's QR code")
+                    Text(hint)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
@@ -67,6 +68,7 @@ struct QRScannerSheet: View {
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.55)))
                         .padding(.bottom, 32)
                         .animation(Motion.easeOut(0.15), value: rejected)
+                        .animation(Motion.easeOut(0.15), value: pause)
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }
@@ -76,6 +78,13 @@ struct QRScannerSheet: View {
         .task {
             if access == .undetermined { access = await CameraAccess.request() }
         }
+    }
+
+    /// What the line under the camera says: why the camera stopped, if it
+    /// did, else what to do.
+    private var hint: LocalizedStringKey {
+        if let pause { return pause.hint }
+        return rejected ? "That's not a CueVote code" : "Point the camera at a channel's QR code"
     }
 
     private func handle(_ code: String) -> Bool {
@@ -115,6 +124,32 @@ struct QRScannerSheet: View {
     }
 }
 
+/// Why the camera stopped while the scanner is open. It starts again by
+/// itself once the reason is gone.
+enum CameraPause: Equatable, Sendable {
+    /// iPad: CueVote shares the screen with another app.
+    case sharedScreen
+    /// Another app took the camera.
+    case inUse
+    case other
+
+    init(reason: AVCaptureSession.InterruptionReason?) {
+        switch reason {
+        case .videoDeviceNotAvailableWithMultipleForegroundApps: self = .sharedScreen
+        case .videoDeviceInUseByAnotherClient: self = .inUse
+        default: self = .other
+        }
+    }
+
+    var hint: LocalizedStringKey {
+        switch self {
+        case .sharedScreen: return "The camera works only with CueVote in full screen"
+        case .inUse: return "Another app is using the camera"
+        case .other: return "The camera is paused"
+        }
+    }
+}
+
 enum CameraAccess: Equatable {
     case granted, undetermined, denied, unavailable
 
@@ -142,9 +177,10 @@ enum QRScannerDevice {
 /// taken; if not, the reader waits a moment before it reads again.
 private struct ScannerView: UIViewControllerRepresentable {
     let onCode: (String) -> Bool
+    let onPause: (CameraPause?) -> Void
 
     func makeUIViewController(context: Context) -> ScannerViewController {
-        ScannerViewController(onCode: onCode)
+        ScannerViewController(onCode: onCode, onPause: onPause)
     }
 
     func updateUIViewController(_ controller: ScannerViewController, context: Context) {}
@@ -152,13 +188,16 @@ private struct ScannerView: UIViewControllerRepresentable {
 
 final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let onCode: (String) -> Bool
+    private let onPause: (CameraPause?) -> Void
     private let camera = CaptureSession()
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var pausedUntil = Date.distantPast
     private var done = false
+    private var interruptionObservers: [NSObjectProtocol] = []
 
-    init(onCode: @escaping (String) -> Bool) {
+    init(onCode: @escaping (String) -> Bool, onPause: @escaping (CameraPause?) -> Void) {
         self.onCode = onCode
+        self.onPause = onPause
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -199,12 +238,32 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        observeInterruptions()
         camera.start()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         camera.stop()
+        interruptionObservers.forEach(NotificationCenter.default.removeObserver)
+        interruptionObservers = []
+    }
+
+    /// iPad multitasking, a call or another app can take the camera away
+    /// while the scanner is open; the sheet then says why.
+    private func observeInterruptions() {
+        guard interruptionObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        interruptionObservers = [
+            center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: camera.session, queue: .main) { [weak self] note in
+                let raw = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber)?.intValue
+                let pause = CameraPause(reason: raw.flatMap(AVCaptureSession.InterruptionReason.init(rawValue:)))
+                MainActor.assumeIsolated { self?.onPause(pause) }
+            },
+            center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: camera.session, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onPause(nil) }
+            },
+        ]
     }
 
     nonisolated func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
