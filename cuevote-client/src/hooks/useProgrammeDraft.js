@@ -87,6 +87,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const latestRef = useRef(draft);
 	const saveRef = useLatestRef(save);
 	const onItsWayRef = useLatestRef(onItsWay);
+	const replacedRef = useLatestRef(replaced);
 	const [sentKey, setSentKey] = useState(opening.key);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
@@ -142,12 +143,15 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// way to the server goes out once: the connection sends it again until
 	// the server answers (WebSocketProvider), and another click would add a
 	// save the server takes as well, which a stop or a delete has to name.
+	// One the room took and replaced since brings nothing more: the click
+	// sends the plan again.
 	const saveNow = useCallback(() => {
 		if (!editable) return;
 		const waiting = !timerRef.current && onItsWayRef.current ? onItsWayRef.current() : null;
-		if (waiting && planKey(waiting) === planKey(planOf(latestRef.current))) return;
+		if (waiting && planKey(waiting) === planKey(planOf(latestRef.current))
+			&& !(replacedRef.current && replacedRef.current(waiting))) return;
 		send();
-	}, [editable, send, onItsWayRef]);
+	}, [editable, send, onItsWayRef, replacedRef]);
 	useEffect(() => () => {
 		if (timerRef.current) send();
 	}, [send]);
