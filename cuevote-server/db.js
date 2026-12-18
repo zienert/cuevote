@@ -257,9 +257,10 @@ module.exports = {
     return transaction();
   },
 
-  setIdentityRefreshToken: (provider, subject, encrypted) => {
-    db.prepare('UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?').run(encrypted, provider, subject);
-  },
+  // Returns how many identities took it: 0 when the identity is gone.
+  setIdentityRefreshToken: (provider, subject, encrypted) => db.prepare(
+    'UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?',
+  ).run(encrypted, provider, subject).changes,
 
   // The stored refresh tokens of an account's identities of one provider.
   listIdentityRefreshTokens: (userId, provider) => db.prepare(

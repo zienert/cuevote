@@ -171,6 +171,22 @@ function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchI
     return typeof answer.refresh_token === 'string' && answer.refresh_token ? encrypt({ token: answer.refresh_token, clientId }) : null;
   }
 
+  /**
+   * Redeems the authorization code of a sign-in and keeps Apple's refresh
+   * token with the identity, so deleting the account can revoke it. Runs after
+   * the sign-in has answered, so the account may be gone by the time Apple
+   * does (deleted at once): then nothing would ever revoke the token, and it is
+   * revoked right away. Resolves with 'stored', 'revoked' or 'none' (Apple
+   * gave no refresh token).
+   */
+  async function redeemCode(code, clientId, sub) {
+    const encrypted = await exchangeCode(code, clientId, sub);
+    if (!encrypted) return 'none';
+    if (db && db.setIdentityRefreshToken('apple', sub, encrypted) > 0) return 'stored';
+    await revokeAll([decrypt(encrypted)]);
+    return 'revoked';
+  }
+
   function encrypt(value) {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', tokenKey, iv);
@@ -235,7 +251,7 @@ function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchI
     return revoked;
   }
 
-  return { enabled, verifyIdentityToken, exchangeCode, tokensForUser, revokeAll, encrypt, decrypt };
+  return { enabled, verifyIdentityToken, exchangeCode, redeemCode, tokensForUser, revokeAll, encrypt, decrypt };
 }
 
 module.exports = { setup, sha256Hex, APPLE_URLS, APPLE_ISSUER };

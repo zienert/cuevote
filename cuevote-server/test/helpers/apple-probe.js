@@ -5,7 +5,9 @@
 // Apple's endpoints instead of the network. The keys come from
 // CUEVOTE_TEST_APPLE_JWKS; each token exchange and revocation is written as a
 // line to CUEVOTE_TEST_APPLE_LOG ("token:<client>:<code>",
-// "revoke:<client>:<token>"). Anything else still fails like server-probe.js.
+// "revoke:<client>:<token>"). A code starting with "slow-" is answered after
+// half a second, as a slow Apple would. Anything else still fails like
+// server-probe.js.
 
 const fs = require('node:fs');
 
@@ -24,6 +26,7 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (href === 'https://appleid.apple.com/auth/token') {
     const body = form();
+    if (String(body.get('code')).startsWith('slow-')) await new Promise((resolve) => setTimeout(resolve, 500));
     record(`token:${body.get('client_id')}:${body.get('code')}`);
     return Response.json({ access_token: 'access', token_type: 'Bearer', expires_in: 3600, refresh_token: `refresh-${body.get('code')}` });
   }

@@ -520,10 +520,11 @@ wss.on("connection", (ws, req) => {
                         keepOutIfRemoved(ws);
                         // Apple's refresh token, for revoking it when the account
                         // is deleted. In the background: sign-in does not wait.
+                        // An account deleted before Apple answers gets its token
+                        // revoked at once (apple-sign-in.js redeemCode).
                         if (appleCode) {
-                            appleSignIn.exchangeCode(appleCode.code, appleCode.clientId, appleCode.sub)
-                                .then((encrypted) => { if (encrypted) db.setIdentityRefreshToken('apple', appleCode.sub, encrypted); })
-                                .catch((err) => logger.warn(`[Apple] Exchanging the authorization code failed: ${err.message}`));
+                            appleSignIn.redeemCode(appleCode.code, appleCode.clientId, appleCode.sub)
+                                .catch((err) => logger.warn(`[Apple] Redeeming the authorization code failed: ${err.message}`));
                         }
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we

@@ -180,6 +180,24 @@ describe('Sign in with Apple: refresh tokens', () => {
     assert.throws(() => apple({ APPLE_SIWA_PRIVATE_KEY_PATH: otherKeyPath }).decrypt(stored));
   });
 
+  it('keeps the token of a redeemed code, or revokes it when the account is already gone', async () => {
+    const kept = [];
+    let identityExists = true;
+    const db = { setIdentityRefreshToken: (provider, sub, encrypted) => (identityExists ? kept.push({ provider, sub, encrypted }) && 1 : 0) };
+    const instance = apple({}, { db });
+    calls.length = 0;
+    assert.equal(await instance.redeemCode('code-2', BUNDLE_ID, 'sub-2'), 'stored');
+    assert.equal(kept.length, 1);
+    assert.deepEqual(instance.decrypt(kept[0].encrypted), { token: 'refresh-code-2', clientId: BUNDLE_ID });
+    assert.equal(calls.filter((c) => c.url.endsWith('/revoke')).length, 0);
+
+    identityExists = false;
+    calls.length = 0;
+    assert.equal(await instance.redeemCode('code-3', BUNDLE_ID, 'sub-3'), 'revoked');
+    const revokes = calls.filter((c) => c.url.endsWith('/revoke'));
+    assert.deepEqual(revokes.map((c) => c.body.get('token')), ['refresh-code-3']);
+  });
+
   it('revokes the tokens of a deleted account, retrying a failed one', async () => {
     const stored = [];
     const db = { listIdentityRefreshTokens: (userId, provider) => (userId === 'apple:1' && provider === 'apple' ? stored : []) };

@@ -107,6 +107,20 @@ describe('Sign in with Apple over the wire', () => {
     await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-1`), { what: 'the revocation' });
   });
 
+  it('revokes the token of an account deleted before Apple answered the code', async () => {
+    const ws = await open(server.port);
+    sockets.push(ws);
+    const nonce = 's'.repeat(43);
+    const login = { type: 'LOGIN', payload: { apple: { identityToken: await identityToken('004.apple', null, nonce), authorizationCode: 'slow-code-4', nonce } } };
+    const reply = await request(ws, login, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'LOGIN_SUCCESS');
+    // Deleted at once, while the code exchange still waits for Apple.
+    const deleted = await request(ws, { type: 'DELETE_ACCOUNT', payload: {} }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
+    assert.equal(deleted.type, 'DELETE_ACCOUNT_SUCCESS');
+    assert.ok(!calls().includes(`token:${BUNDLE_ID}:slow-code-4`), 'the deletion came first');
+    await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-slow-code-4`), { what: 'the revocation of the late token' });
+  });
+
   it('shows no placeholder address to the owner of an account without one', async () => {
     const ws = await open(server.port);
     sockets.push(ws);
