@@ -131,6 +131,7 @@ function RoomBody() {
     sendMessage,
     waitingRoomChange,
     unsentRoomChange,
+    replacedSave,
     lastError,
     lastErrorCode,
     lastErrorTimestamp,
@@ -2216,8 +2217,9 @@ function RoomBody() {
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
           // A save this instance of the room showed and replaced since went
           // in: the editor opens on the newer plan the room shows
-          // (useProgrammeDraft). A room woken since did not take it.
-          replaced={(waiting) => waiting.id !== programme?.id && programmeSaves.shown(waiting.id)}
+          // (useProgrammeDraft). A room woken since did not take it, unless
+          // it answers the save as replaced.
+          replaced={(waiting) => waiting.id !== programme?.id && (programmeSaves.shown(waiting.id) || replacedSave(waiting.id))}
           unanswered={() => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type))}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.

@@ -70,8 +70,9 @@ function draftProblem(draft, now) {
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
  *   replaced says whether the room, as the instance the tab talks to now,
- *   showed that save and shows another plan since, one another device saved:
- *   the editor opens on the room's plan then.
+ *   showed that save and shows another plan since, one another device saved,
+ *   or answered it as replaced: the editor opens on the room's plan then, and
+ *   one open on that save goes on from it.
  */
 export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null } = {}) {
 	const [opening] = useState(() => {
@@ -89,6 +90,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const onItsWayRef = useLatestRef(onItsWay);
 	const replacedRef = useLatestRef(replaced);
 	const [sentKey, setSentKey] = useState(opening.key);
+	// Whether this editor has sent a plan since it opened.
+	const [sentHere, setSentHere] = useState(false);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
 	// that plan is on its way and replaces whatever the server shows
@@ -117,6 +120,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		sentKeyRef.current = key;
 		answeredRef.current = false;
 		setSentKey(key);
+		setSentHere(true);
 		saveRef.current(plan);
 		setPending(false);
 	}, [saveRef]);
@@ -187,6 +191,26 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		setSentKey(serverKey);
 	}, [programmeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// The save this editor opened on, once the room answered it as replaced:
+	// a room woken after an unload never showed it to this tab, took it
+	// before and runs a later plan now (Room.js). Unless a change was made
+	// here since, the editor goes on from the room's plan, as if it had
+	// opened after the answer. Until then the line says the plan is on its
+	// way (`following`), not that it was lost.
+	const following = !!opening.plan && !sentHere && !pending && sentKey === opening.key
+		&& !!onItsWay && !onItsWay()
+		&& (!programme || (programme.phase === 'upcoming' && editable))
+		&& !!replaced && replaced(opening.plan);
+	useEffect(() => {
+		if (!following) return;
+		answeredRef.current = true;
+		const next = draftFrom(programme);
+		latestRef.current = next;
+		setDraft(next);
+		sentKeyRef.current = serverKey;
+		setSentKey(serverKey);
+	}, [following]); // eslint-disable-line react-hooks/exhaustive-deps
+
 	const info = useMemo(() => infoByVideo(programme), [programme]);
 	const plan = useMemo(() => planEntries(draft.startsAt, draft.entries, info), [draft, info]);
 	const totalSeconds = plan.entries.reduce((sum, entry) => sum + entry.length, 0);
@@ -200,6 +224,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		pending,
 		sentKey,
 		confirmed: sentKey != null && serverKey === sentKey,
+		following,
 		editable,
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),

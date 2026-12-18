@@ -126,6 +126,10 @@ export function WebSocketProvider({ children }) {
   // The block this page showed last (programmeOver).
   const shownProgrammeRef = useRef(null);
   const pendingAcks = useRef(new Map());
+  // The ids of this page's saves the room answered as replaced: it took
+  // them before and runs a later plan now (Room.js). The newest ones are
+  // enough: the programme editor asks only about the save it opened on.
+  const replacedSaves = useRef([]);
   const ackCounter = useRef(0);
   const progressRef = useRef(0);
   // When progressRef last came from the server: it arrives every few seconds,
@@ -343,6 +347,10 @@ export function WebSocketProvider({ children }) {
 
           if (message.type === "ACK") {
             pendingAcks.current.delete(message.msgId);
+            const answered = roomChanges.current.find(change => change.message.msgId === message.msgId);
+            if (message.replaced && answered && answered.message.type === "PROGRAMME_SAVE" && answered.message.payload?.id) {
+              replacedSaves.current = [...replacedSaves.current.slice(-49), answered.message.payload.id];
+            }
             const waiting = roomChanges.current.length;
             roomChanges.current = roomChanges.current.filter(change => change.message.msgId !== message.msgId);
             if (roomChanges.current.length !== waiting) setRoomChangesAnswered(count => count + 1);
@@ -574,8 +582,11 @@ export function WebSocketProvider({ children }) {
     return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
   }, []);
 
+  // Whether the room answered this save of the page as replaced.
+  const replacedSave = useCallback((id) => !!id && replacedSaves.current.includes(id), []);
+
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, unsentRoomChange, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, unsentRoomChange, replacedSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

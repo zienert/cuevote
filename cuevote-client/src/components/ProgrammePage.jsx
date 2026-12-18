@@ -263,8 +263,13 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed;
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
-	// delete (WebSocketProvider).
-	const lost = !!editor.sentKey && !editor.confirmed && !editor.pending && !!onItsWay && !onItsWay();
+	// delete (WebSocketProvider). Once the block is over, also one still on
+	// its way that the room showed and replaced since: the editor does not go
+	// on from the room's plan then (useProgrammeDraft), and the room never
+	// shows that one again.
+	const waiting = onItsWay ? onItsWay() : null;
+	const lost = !!editor.sentKey && !editor.confirmed && !editor.pending && !!onItsWay && !editor.following
+		&& (!waiting || (ended && !!replaced && replaced(waiting)));
 	// The room shows a change at once and answers it once its database holds
 	// it (Room.js): until then the change is not saved, also when the room
 	// shows it, and is lost with the room if this page goes. The room also
