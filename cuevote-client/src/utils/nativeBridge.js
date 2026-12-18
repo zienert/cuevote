@@ -178,7 +178,12 @@ export function tapHaptic() {
 	if (iosAppCan('haptic')) askIOSApp({ type: 'haptic' });
 }
 
-/** Keeps the screen on while a channel is open (iOS app). */
+/**
+ * Keeps the screen on while a channel is open (iOS app, and Android app
+ * versions that handle it; older Android versions keep the screen on all the
+ * time and ignore the message).
+ */
 export function keepScreenAwake(on) {
 	if (iosAppCan('keepAwake')) askIOSApp({ type: 'keepAwake', on: !!on });
+	if (hasMessageBridge()) post({ type: 'keepAwake', on: !!on });
 }

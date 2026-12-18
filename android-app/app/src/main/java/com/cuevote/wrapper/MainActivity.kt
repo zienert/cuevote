@@ -162,8 +162,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // Keep Screen On
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The screen stays on only while the page asks for it: while a
+        // channel is open (keepAwake from the bridge).
 
         // 1. Setup Layout Container (FrameLayout)
         val container = FrameLayout(this)
@@ -263,6 +263,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             // system browser and replaced by the last CueVote page (APP-04).
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                // A new document: the screen may sleep again until it asks.
+                keepScreenOn(false)
                 if (isCueVoteUrl(url)) return
                 webView.stopLoading()
                 this@MainActivity.openExternally(
@@ -312,6 +314,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 lastRendererLoss = now
                 if (again) {
                     android.util.Log.w("CueVote", "WebView renderer gone again; showing the offline view")
+                    keepScreenOn(false)
                     pageFailed = true
                     fab.hide()
                     loadingView.visibility = android.view.View.GONE
@@ -551,6 +554,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     "qrButton" -> showQrButton(json.optBoolean("show"))
                     "googleSignIn" -> googleSignIn.signIn(replyProxy, loginNonce(json))
                     "googleSignOut" -> googleSignIn.signOut()
+                    "keepAwake" -> keepScreenOn(json.optBoolean("on"))
                 }
             }
         } else {
@@ -564,6 +568,16 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // fixed length (cuevote-server/login-nonce.js). Anything else is dropped.
     private fun loginNonce(json: JSONObject): String? =
         json.optString("nonce").takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,128}$")) }
+
+    // While a channel is open the page asks to keep the screen on, as the
+    // iOS app does; everywhere else the screen sleeps as usual.
+    private fun keepScreenOn(on: Boolean) {
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     private fun showQrButton(show: Boolean) {
         // Only where a camera exists. The page asks without knowing the
