@@ -402,7 +402,7 @@ export default {
 	"auth": {
 		"signIn": "Anmelden",
 		"title": "Bei CueVote anmelden",
-		"why": "Mit einem Konto kannst du eigene Kanäle erstellen. Kanälen beitreten kannst du auch ohne.",
+		"why": "Mit einem Konto kannst du eigene Kanäle erstellen. In den meisten Kanälen kannst du auch ohne Konto mitmachen.",
 		"apple": "Mit Apple anmelden",
 		"googleNeedsConsent": "Die Anmeldung mit Google lädt Googles Anmeldung und braucht deine Zustimmung zu Cookies.",
 		"yourAccount": "Dein Konto"

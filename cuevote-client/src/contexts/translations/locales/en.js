@@ -402,7 +402,7 @@ export default {
 	"auth": {
 		"signIn": "Sign in",
 		"title": "Sign in to CueVote",
-		"why": "An account lets you create channels of your own. You can join channels without one.",
+		"why": "An account lets you create channels of your own. You can take part in most channels without one.",
 		"apple": "Sign in with Apple",
 		"googleNeedsConsent": "Signing in with Google loads Google's sign-in and needs your consent to cookies.",
 		"yourAccount": "Your account"
