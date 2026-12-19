@@ -5,8 +5,8 @@ const logger = require('./logger');
 /**
  * GDPR Art. 17 — remove a deleted user's footprint from the IN-MEMORY rooms.
  *
- *  - Destroys rooms the user owns (broadcasts ROOM_DELETED, stops timers,
- *    removes them from the live map).
+ *  - Destroys rooms the user owns (notes that their rows are gone,
+ *    broadcasts ROOM_DELETED, stops timers, removes them from the live map).
  *  - Scrubs the user's votes / suggestedBy entries from every remaining
  *    loaded room so their id and display name stop being broadcast.
  *
@@ -26,6 +26,9 @@ function purgeUserFromMemory(rooms, userId) {
         const owner = String(room.metadata.owner_id || '').trim();
         if (owner === targetId) {
             try {
+                // Its rows went with the account (db.deleteUser): the room
+                // writes nothing on its way out (Room.persistProgramme).
+                room.rowsGone = true;
                 room.broadcast({ type: "error", code: "ROOM_DELETED", message: "Room has been deleted by owner." });
                 room.destroy();
                 rooms.delete(id);

@@ -40,11 +40,20 @@ const enContent = {
 					content: `By using CueVote, you explicitly agree to the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>. Please be aware that YouTube's Terms of Service generally prohibit the use of their service for public performance or commercial use without proper licensing.<br /><br />It is your sole responsibility to ensure that your specific use case complies with YouTube's TOS. CueVote merely provides the interface and assumes no liability for copyright claims, API restrictions, or legal actions resulting from how you choose to use the platform.`
 				},
 				{
-					title: "3. Apple Music Channels",
+					title: "3. Programmes",
+					content: `In private YouTube channels, the host can plan a programme: a list of links to YouTube videos that plays at a set time. Each video plays in YouTube's own player on every device that plays it, like every other video in CueVote. A programme contains links, not media files; CueVote does not copy, store or distribute the videos.<br /><br />The host chooses the videos and the time of a programme and is solely responsible for that choice, including that it complies with YouTube's Terms of Service and applicable law. CueVote does not compile programmes and does not add anything to them.<br /><br />Everything in these terms also applies to programmes. In particular:`,
+					list: [
+						"Programmes are for personal, private use. Do not show a programme in public or commercial places such as bars, shops or events.",
+						"Do not record or download a programme, do not save it as a file, and do not rebroadcast it.",
+						"Do not earn money with a programme, for example through advertising, sponsorship, admission fees or paid placement of videos."
+					]
+				},
+				{
+					title: "4. Apple Music Channels",
 					content: `Apple Music channels play music videos and songs from Apple Music. Music plays only on the host's device, through Apple's MusicKit and the host's own Apple Music subscription; guests suggest, vote and play short previews without an Apple account. Hosts agree to Apple's <a href="https://www.apple.com/legal/internet-services/itunes/" target="_blank" rel="noopener noreferrer">Media Services Terms and Conditions</a>, which allow Apple Music for personal, non-commercial use only and not for public performance. CueVote charges nothing for Apple Music channels and shows no advertising in them. CueVote is not affiliated with or endorsed by Apple; Apple Music is a trademark of Apple Inc.<br /><br />In Apple Music channels, Apple processes data under the <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Apple Privacy Policy</a>; our Privacy Policy describes what reaches Apple.`
 				},
 				{
-					title: "4. User Responsibilities",
+					title: "5. User Responsibilities",
 					list: [
 						"You must be at least 16 years of age.",
 						"You are responsible for the security of your session and account.",
@@ -52,15 +61,15 @@ const enContent = {
 					]
 				},
 				{
-					title: "5. Disclaimer & Liability",
+					title: "6. Disclaimer & Liability",
 					content: `The service is provided "as is". CueVote disclaims all warranties. To the fullest extent permitted by Dutch law, we shall not be liable for any indirect damages arising from your use of the service.`
 				},
 				{
-					title: "6. Google Privacy Policy",
+					title: "7. Google Privacy Policy",
 					content: `Since we utilize YouTube API Services, you acknowledge that by using those services, your data may be processed in accordance with the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.`,
 				},
 				{
-					title: "7. Governing Law",
+					title: "8. Governing Law",
 					content: `These terms are governed by the laws of <strong>The Netherlands</strong>. Any disputes shall be subject to the exclusive jurisdiction of the courts in Amsterdam, unless mandatory consumer protection laws dictate otherwise.`
 				}
 			]
@@ -87,6 +96,7 @@ const enContent = {
 						{ title: "Guest Participation", text: "You can vote and suggest songs without an account. Your browser then gets a random guest ID from our server and keeps it in local storage, so each vote counts once and stays yours after a reconnect. Others in the channel see your suggestions as “Guest” plus a four-character code derived from this ID. The ID is not linked to your name, email or Google account. If you sign in later, your guest votes and suggestions move to your account. To prevent abuse, the server counts in memory how many new guest IDs an IP address requests within 10 minutes. Retention: the ID stays in your browser until you clear the site data; on our server it is stored only with a channel's queue until the track has played or been removed, and in backups for up to 14 days. Legal basis: Contract (Art. 6.1.b GDPR); abuse prevention: Legitimate Interest (Art. 6.1.f GDPR)." },
 						{ title: "Usage Statistics", text: "We log a history of which videos were played in which rooms to improve recommendations. Votes are saved with the channel's queue so that a server restart does not lose them, and are deleted once the track has played or been removed. This data is internal to CueVote. Retention: room history is retained for the lifetime of the associated room; empty rooms are deleted automatically after 7 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." },
 						{ title: "YouTube API Data", text: "When you search or play songs, we send requests to YouTube's API. YouTube may collect data on your viewing behavior via their embedded player. Retention: cached video metadata (titles, thumbnails, durations) is cleared after 28 days; search and related-video caches are deleted after 28 days. Video IDs may be retained as part of room history. Legal basis: Contract/Consent (via your use of YouTube)." },
+						{ title: "Programmes", text: "When the host of a private YouTube channel plans a programme, we store its title, its start time and its list of video links with their start and end points with the channel. To check whether each video may play in the host's country, we also store the country Cloudflare derives from the host's connection (a two-letter code); participants do not receive it. Before the start, and when the channel loads again, our server asks YouTube's API about the videos, as described above. Retention: the country code until 28 days after the programme's start; the programme until the host deletes it or plans a new one, or until the channel is deleted. Legal basis: Contract (Art. 6.1.b GDPR)." },
 						{ title: "Apple Music Channels", text: "In Apple Music channels our server looks suggestions up in Apple's catalog: Apple receives the search term or link and the host's country, not your IP address. As a guest you load nothing from Apple until you turn on cover art and previews in the channel. From then on your browser loads cover art and, when you play a preview, Apple's MusicKit player and the preview directly from Apple's servers, so Apple receives your IP address and browser details. The host's browser loads cover art and Apple's MusicKit player without a separate consent, since playing Apple Music is what the host chose by creating the channel: the host signs in to Apple Music on Apple's own page, Apple keeps a sign-in token in the host's browser, and Apple processes what the host plays. We store the host's Apple Music country (a two-letter code) with the channel: the country of the host's Apple account once their player has connected, until then the country Cloudflare derives from the owner's connection. Participants' browsers receive this code, so that previews come from the same catalog as the host's music. We also store track IDs, titles and cover-art links in the queue and history like any other track. Retention: the country code until the channel is deleted; cached track metadata is cleared after 28 days, as for YouTube. Legal basis: Consent (Art. 6.1.a GDPR) for loading content from Apple as a guest; Contract (Art. 6.1.b GDPR) for the host's playback and for looking up suggestions." },
 						{ title: "Server Logs & Security", text: "To ensure the stability and security of our service (e.g., defense against DDoS attacks), we process technical connection data (IP address and timestamp). This connection data is initially processed by our CDN provider (Cloudflare) at the network edge for security and routing purposes before reaching our servers. Retention: server access logs (nginx) are rotated daily by standard Debian logrotate and retained for approximately 14 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." },
 						{ title: "Database Backups", text: "We perform automated daily snapshots of our database to protect against data loss. Backups are stored on the same EU server as the application, and once a week an encrypted copy of the server is stored with our hosting provider in a separate EU data center (France). Backups contain all data described above (including your Google account information and room history). Retention: daily snapshots are automatically pruned after 7 days; the weekly copy is replaced every week, so data deleted on the server is gone from all backups within 14 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." }
@@ -225,11 +235,20 @@ const nlContent = {
 					content: `Door CueVote te gebruiken, gaat u uitdrukkelijk akkoord met de <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Servicevoorwaarden</a>. Houd er rekening mee dat de Servicevoorwaarden van YouTube over het algemeen het gebruik van hun dienst voor openbare uitvoering of commercieel gebruik zonder de juiste licenties verbieden.<br /><br />Het is uitsluitend uw verantwoordelijkheid om ervoor te zorgen dat uw specifieke gebruik voldoet aan de YouTube TOS. CueVote biedt slechts de interface en aanvaardt geen aansprakelijkheid voor auteursrechtclaims, API-beperkingen of juridische acties die voortvloeien uit de manier waarop u het platform gebruikt.`
 				},
 				{
-					title: "3. Apple Music-kanalen",
+					title: "3. Programma's",
+					content: `In privékanalen met YouTube kan de host een programma plannen: een lijst met links naar YouTube-video's die op een vast tijdstip speelt. Elke video speelt in de eigen speler van YouTube op elk apparaat dat hem afspeelt, net als elke andere video in CueVote. Een programma bevat links, geen mediabestanden; CueVote kopieert, bewaart of verspreidt de video's niet.<br /><br />De host kiest de video's en het tijdstip van een programma en is als enige verantwoordelijk voor die keuze, ook voor de naleving van de Servicevoorwaarden van YouTube en de toepasselijke wetgeving. CueVote stelt geen programma's samen en voegt er niets aan toe.<br /><br />Alles in deze voorwaarden geldt ook voor programma's. In het bijzonder:`,
+					list: [
+						"Programma's zijn voor persoonlijk, privégebruik. Toon een programma niet op openbare of commerciële plekken zoals cafés, winkels of evenementen.",
+						"Neem een programma niet op, download het niet, sla het niet op als bestand en zend het niet door.",
+						"Verdien geen geld met een programma, bijvoorbeeld via advertenties, sponsoring, entreegeld of betaalde plaatsing van video's."
+					]
+				},
+				{
+					title: "4. Apple Music-kanalen",
 					content: `Apple Music-kanalen spelen muziekvideo's en nummers van Apple Music. De muziek speelt alleen op het apparaat van de host, via MusicKit van Apple en het eigen Apple Music-abonnement van de host; gasten stellen voor, stemmen en beluisteren korte voorbeelden zonder Apple-account. Hosts gaan akkoord met de <a href="https://www.apple.com/legal/internet-services/itunes/" target="_blank" rel="noopener noreferrer">Media Services-voorwaarden</a> van Apple, die Apple Music alleen toestaan voor persoonlijk, niet-commercieel gebruik en niet voor openbare uitvoering. CueVote rekent niets voor Apple Music-kanalen en toont er geen advertenties. CueVote is niet gelieerd aan of goedgekeurd door Apple; Apple Music is een handelsmerk van Apple Inc.<br /><br />In Apple Music-kanalen verwerkt Apple gegevens volgens het <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Apple Privacybeleid</a>; ons Privacybeleid beschrijft wat Apple bereikt.`
 				},
 				{
-					title: "4. Verantwoordelijkheden van de Gebruiker",
+					title: "5. Verantwoordelijkheden van de Gebruiker",
 					list: [
 						"U moet ten minste 16 jaar oud zijn.",
 						"U bent verantwoordelijk voor de veiligheid van uw sessie en account.",
@@ -237,15 +256,15 @@ const nlContent = {
 					]
 				},
 				{
-					title: "5. Disclaimer & Aansprakelijkheid",
+					title: "6. Disclaimer & Aansprakelijkheid",
 					content: `De dienst wordt geleverd "zoals deze is". CueVote wijst alle garanties af. Voor zover toegestaan door de Nederlandse wet, zijn wij niet aansprakelijk voor enige indirecte schade die voortvloeit uit uw gebruik van de dienst.`
 				},
 				{
-					title: "6. Google Privacybeleid",
+					title: "7. Google Privacybeleid",
 					content: `Aangezien wij gebruikmaken van YouTube API Services, erkent u dat door het gebruik van die diensten uw gegevens kunnen worden verwerkt in overeenstemming met het <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacybeleid</a>.`
 				},
 				{
-					title: "7. Toepasselijk Recht",
+					title: "8. Toepasselijk Recht",
 					content: `Deze voorwaarden worden beheerst door de wetten van <strong>Nederland</strong>. Eventuele geschillen vallen onder de exclusieve bevoegdheid van de rechtbanken in Amsterdam, tenzij dwingende consumentenbeschermingswetten anders voorschrijven.`
 				}
 			]
@@ -272,6 +291,7 @@ const nlContent = {
 						{ title: "Deelnemen als gast", text: "U kunt zonder account stemmen en nummers voorstellen. Uw browser krijgt dan van onze server een willekeurige gast-ID en bewaart die in de lokale opslag, zodat elke stem één keer telt en na een nieuwe verbinding van u blijft. Anderen in het kanaal zien uw voorstellen als “Gast” met een code van vier tekens die van deze ID is afgeleid. De ID is niet gekoppeld aan uw naam, e-mailadres of Google-account. Als u later inlogt, gaan uw stemmen en voorstellen als gast over naar uw account. Om misbruik te voorkomen telt de server in het werkgeheugen hoeveel nieuwe gast-ID's een IP-adres binnen 10 minuten aanvraagt. Bewaartermijn: de ID blijft in uw browser tot u de sitegegevens wist; op onze server wordt hij alleen samen met de wachtrij van een kanaal opgeslagen tot het nummer is afgespeeld of verwijderd, en in back-ups tot 14 dagen. Rechtsgrond: Overeenkomst (Art. 6.1.b AVG); misbruikpreventie: Gerechtvaardigd Belang (Art. 6.1.f AVG)." },
 						{ title: "Gebruiksstatistieken", text: "Wij loggen een geschiedenis van welke video's in welke kamers zijn afgespeeld om aanbevelingen te verbeteren. Stemmen worden samen met de wachtrij van het kanaal opgeslagen, zodat een herstart van de server ze niet verliest, en worden verwijderd zodra het nummer is afgespeeld of verwijderd. Deze gegevens zijn intern voor CueVote. Bewaartermijn: kamergeschiedenis wordt bewaard zolang de bijbehorende kamer bestaat; lege kamers worden automatisch na 7 dagen verwijderd. Rechtsgrond: Gerechtvaardigd Belang (Art. 6.1.f AVG)." },
 						{ title: "YouTube API Gegevens", text: "Wanneer u zoekt of nummers afspeelt, sturen wij verzoeken naar de API van YouTube. YouTube kan gegevens verzamelen over uw kijkgedrag via hun embedded speler. Bewaartermijn: gecachte videometadata (titels, thumbnails, duur) wordt na 28 dagen gewist; zoek- en gerelateerde-video-caches worden na 28 dagen verwijderd. Video-ID's kunnen worden bewaard als onderdeel van de kamergeschiedenis. Rechtsgrond: Overeenkomst/Toestemming (via uw gebruik van YouTube)." },
+						{ title: "Programma's", text: "Wanneer de host van een privékanaal met YouTube een programma plant, slaan wij de titel, de starttijd en de lijst met videolinks met hun begin- en eindpunten op bij het kanaal. Om te controleren of elke video in het land van de host mag spelen, slaan wij ook het land op dat Cloudflare afleidt uit de verbinding van de host (een code van twee letters); deelnemers ontvangen deze code niet. Vóór de start, en wanneer het kanaal opnieuw laadt, vraagt onze server de API van YouTube naar de video's, zoals hierboven beschreven. Bewaartermijn: de landcode tot 28 dagen na de start van het programma; het programma totdat de host het verwijdert of een nieuw programma plant, of totdat het kanaal wordt verwijderd. Rechtsgrond: Overeenkomst (Art. 6.1.b AVG)." },
 						{ title: "Apple Music-kanalen", text: "In Apple Music-kanalen zoekt onze server voorstellen op in de catalogus van Apple: Apple ontvangt de zoekterm of link en het land van de host, niet uw IP-adres. Als gast laadt u niets van Apple totdat u in het kanaal albumhoezen en voorbeelden aanzet. Vanaf dat moment laadt uw browser albumhoezen en, wanneer u een voorbeeld afspeelt, de MusicKit-speler van Apple en het voorbeeld rechtstreeks van de servers van Apple, waardoor Apple uw IP-adres en browsergegevens ontvangt. De browser van de host laadt albumhoezen en de MusicKit-speler van Apple zonder aparte toestemming, omdat de host met het aanmaken van het kanaal voor Apple Music heeft gekozen: de host logt in bij Apple Music op een eigen pagina van Apple, Apple bewaart een inlogtoken in de browser van de host en Apple verwerkt wat de host afspeelt. Wij slaan het Apple Music-land van de host (een code van twee letters) op bij het kanaal: het land van het Apple-account van de host zodra diens speler verbonden is, tot dan het land dat Cloudflare afleidt uit de verbinding van de eigenaar. De browsers van deelnemers ontvangen deze code, zodat voorbeelden uit dezelfde catalogus komen als de muziek van de host. Ook slaan wij track-ID's, titels en links naar albumhoezen op in de wachtrij en geschiedenis, zoals bij elk ander nummer. Bewaartermijn: de landcode tot het kanaal wordt verwijderd; gecachte trackmetadata wordt na 28 dagen gewist, zoals bij YouTube. Rechtsgrond: Toestemming (Art. 6.1.a AVG) voor het laden van inhoud van Apple als gast; Overeenkomst (Art. 6.1.b AVG) voor het afspelen door de host en het opzoeken van voorstellen." },
 						{ title: "Serverlogs & Beveiliging", text: "Om de stabiliteit en veiligheid van onze dienst te garanderen (bijv. verdediging tegen DDoS-aanvallen), verwerken wij technische verbindingsgegevens (IP-adres en tijdstempel). Deze verbindingsgegevens worden eerst door onze CDN-provider (Cloudflare) verwerkt aan de rand van het netwerk voor beveiligings- en routeringsdoeleinden voordat ze onze servers bereiken. Bewaartermijn: server-toegangslogs (nginx) worden dagelijks geroteerd via standaard Debian logrotate en ongeveer 14 dagen bewaard. Rechtsgrond: Gerechtvaardigd Belang (Art. 6.1.f AVG)." },
 						{ title: "Database Back-ups", text: "Wij maken dagelijks geautomatiseerde snapshots van onze database ter bescherming tegen gegevensverlies. Back-ups worden opgeslagen op dezelfde EU-server als de applicatie, en eenmaal per week wordt een versleutelde kopie van de server bij onze hostingprovider opgeslagen in een apart EU-datacenter (Frankrijk). Back-ups bevatten alle hierboven beschreven gegevens (inclusief uw Google-accountinformatie en kamergeschiedenis). Bewaartermijn: dagelijkse snapshots worden automatisch na 7 dagen verwijderd; de wekelijkse kopie wordt elke week vervangen, zodat gegevens die op de server zijn verwijderd binnen 14 dagen uit alle back-ups verdwenen zijn. Rechtsgrond: Gerechtvaardigd Belang (Art. 6.1.f AVG)." }

@@ -19,6 +19,7 @@ import { Avatar } from './Avatar';
 import { LoadingScreen } from './LoadingScreen';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
+import { programmeErrorKey } from '../utils/programme';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 
@@ -758,11 +759,19 @@ export function Lobby() {
                 </div>
             </header>
 
+            {/* The connection may send a dropped programme change again
+                while the page shows the lobby (WebSocketProvider). A refusal
+                of it reads as the channel's editor words it, not as the
+                server's English. */}
             {lastError && (
                 <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
                     <div className="animate-fadeIn flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#2a1311] px-4 py-3 text-ink shadow-2xl">
                         <AlertCircle size={18} className="flex-none text-red-400" />
-                        <span className="text-sm font-medium">{lastError}</span>
+                        <span className="text-sm font-medium">
+                            {String(lastErrorCode || '').startsWith('PROGRAMME_')
+                                ? `${t('programme.notSaved')}: ${t(programmeErrorKey(lastErrorCode))}`
+                                : lastError}
+                        </span>
                     </div>
                 </div>
             )}

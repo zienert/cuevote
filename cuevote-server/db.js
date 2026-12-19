@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -506,6 +506,40 @@ module.exports = {
     transaction();
   },
 
+  // A room's programme (migrations/012): one list block, or undefined.
+  getRoomProgramme: (roomId) => db.prepare('SELECT * FROM room_programmes WHERE room_id = ?').get(roomId),
+
+  saveRoomProgramme: (row) => {
+    db.prepare(`
+      INSERT INTO room_programmes (room_id, id, title, starts_at, items_json, lengths_json, ended_at, region, updated_at)
+      VALUES (@room_id, @id, @title, @starts_at, @items_json, @lengths_json, @ended_at, @region, unixepoch())
+      ON CONFLICT(room_id) DO UPDATE SET
+        id = excluded.id,
+        title = excluded.title,
+        starts_at = excluded.starts_at,
+        items_json = excluded.items_json,
+        lengths_json = excluded.lengths_json,
+        ended_at = excluded.ended_at,
+        region = excluded.region,
+        updated_at = unixepoch()
+    `).run(row);
+  },
+
+  deleteRoomProgramme: (roomId) => db.prepare('DELETE FROM room_programmes WHERE room_id = ?').run(roomId),
+
+  // A block's lengths are fixed when it starts, and an entry without an end
+  // runs as long as YouTube says the video is (YouTube API TOS); the region
+  // is the country of the host's connection. Both go 28 days after the
+  // start; the block is long over by then.
+  cleanupPastProgrammes: () => {
+    const threshold = Date.now() - (28 * 24 * 60 * 60 * 1000);
+    const result = db.prepare(CLEAR_PAST_PROGRAMME_DATA_SQL).run(threshold);
+    if (result.changes > 0) {
+      logger.info(`[DB Cleanup] Cleared the lengths and countries of ${result.changes} past programme(s).`);
+    }
+    return result.changes;
+  },
+
   cleanupRoomHistory: () => {
     // No-op: room_history stores room-video associations (application data),
     // not cached YouTube metadata. TOS compliance is handled by
@@ -585,13 +619,11 @@ module.exports = {
     // only appear when a track finishes or is skipped, so a room whose owner
     // prepares a queue without playing it through (or who cleared the library
     // via removeFromRoomHistory) has none — deleting on history alone would
-    // destroy an in-use room and its room_state snapshot via CASCADE.
-    const result = db.prepare(`
-      DELETE FROM rooms
-      WHERE created_at < ?
-        AND COALESCE(last_active_at, 0) < ?
-        AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-    `).run(sevenDaysAgo, sevenDaysAgo);
+    // destroy an in-use room and its room_state snapshot via CASCADE. A room
+    // with a programme is not empty either: its block may be weeks ahead.
+    // One that began more than 28 days ago keeps nothing.
+    const programmeCutoff = Date.now() - (28 * 24 * 60 * 60 * 1000);
+    const result = db.prepare(DELETE_EMPTY_ROOMS_SQL).run(sevenDaysAgo, sevenDaysAgo, programmeCutoff);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Deleted ${result.changes} empty channels older than 7 days.`);
     }
@@ -607,6 +639,7 @@ module.exports = {
       module.exports.cleanupSearchCache();
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
+      module.exports.cleanupPastProgrammes();
       module.exports.cleanupEmptyRooms();
     });
     transaction();

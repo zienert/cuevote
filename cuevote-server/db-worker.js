@@ -6,7 +6,7 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata } = require('./cleanup-helpers');
+const { stripStateMetadata, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
@@ -111,14 +111,20 @@ const runDailyCleanupTx = db.transaction(() => {
     logger.info(`[DB Worker Cleanup] Cleared ${s6.changes} stale lobby preview(s).`);
   }
 
+  // A programme's lengths come partly from YouTube (an entry without an end
+  // runs as long as the video), and its region is the country of the host's
+  // connection: both cleared 28 days after the block began.
+  const s7 = db.prepare(CLEAR_PAST_PROGRAMME_DATA_SQL).run(twentyEightDays * 1000);
+  if (s7.changes > 0) {
+    logger.info(`[DB Worker Cleanup] Cleared the lengths and countries of ${s7.changes} past programme(s).`);
+  }
+
   // Dormancy guard mirrors db.js cleanupEmptyRooms: rooms in active use can
   // legitimately have an empty room_history (nothing played through yet, or
-  // library cleared) — only delete when last_active_at is also stale.
-  const s5 = db.prepare(`
-    DELETE FROM rooms WHERE created_at < ?
-      AND COALESCE(last_active_at, 0) < ?
-      AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-  `).run(sevenDays, sevenDays);
+  // library cleared) — only delete when last_active_at is also stale. A room
+  // with a programme stays too, unless it began more than 28 days ago
+  // (DELETE_EMPTY_ROOMS_SQL).
+  const s5 = db.prepare(DELETE_EMPTY_ROOMS_SQL).run(sevenDays, sevenDays, twentyEightDays * 1000);
   if (s5.changes > 0) {
     logger.info(`[DB Worker Cleanup] Deleted ${s5.changes} empty channels older than 7 days.`);
   }
