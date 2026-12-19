@@ -30,7 +30,8 @@ That origin then counts as trusted. Release builds ignore it.
 
 ## UI tests
 
-`CueVoteUITests` drives the app on a simulator set to English. The page
+`CueVoteUITests` starts the app in English on a simulator in any
+language. The page
 alert, text size and Try again tests serve their own page; Try again is
 reached through `CUEVOTE_DEBUG_STOP_PAGE`, a debug-only hook that stops
 WebKit's page process. The lobby, share sheet and channel tests need a local

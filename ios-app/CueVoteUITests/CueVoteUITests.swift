@@ -174,13 +174,22 @@ final class CueVoteUITests: XCTestCase {
         save(app, as: "share-sheet")
         saveImage.tap()
 
+        // The system writes this alert in the simulator's language, which
+        // launch() does not change, with the app's purpose string in that
+        // language. Every translation names the QR code, and Allow is the
+        // second of the two buttons in every language.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
         if permission.waitForExistence(timeout: 5) {
             save(app, as: "photos-permission")
             let text = permission.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
-            XCTAssertTrue(text.contains("CueVote saves the channel's QR code to your photos"), text)
-            permission.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch.tap()
+            if Locale.preferredLanguages.first?.hasPrefix("en") == true {
+                XCTAssertTrue(text.contains("CueVote saves the channel's QR code to your photos"), text)
+            } else {
+                XCTAssertTrue(text.contains("QR"), text)
+            }
+            XCTAssertEqual(permission.buttons.count, 2)
+            permission.buttons.element(boundBy: 1).tap()
         }
         XCTAssertTrue(app.buttons["Share link"].waitForExistence(timeout: Self.timeout))
         XCTAssertEqual(app.state, .runningForeground)
