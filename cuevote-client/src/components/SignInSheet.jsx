@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Sheet } from './Sheet';
 import { GoogleAuthButton } from './GoogleAuthButton';
@@ -20,26 +20,42 @@ const BUTTON = 'flex h-11 w-full items-center justify-center gap-2 rounded-xl px
 export function SignInSheet({ open, onClose, onLoginSuccess }) {
 	const { t } = Language.useLanguage();
 	const { hasConsent } = Consent.useConsent();
+	// One sign-in at a time: both buttons rest while one runs.
 	const [busy, setBusy] = useState(false);
+	const busyRef = useRef(false);
+	// Why the last sign-in did not start, under the buttons until the next try.
+	const [problem, setProblem] = useState(null);
+
+	const close = () => {
+		setProblem(null);
+		onClose();
+	};
 
 	const finish = (response) => {
-		onClose();
+		close();
 		onLoginSuccess(response);
 	};
 
-	const signInWithApple = async () => {
-		if (busy) return;
+	const run = async (signIn) => {
+		if (busyRef.current) return;
+		busyRef.current = true;
 		setBusy(true);
+		setProblem(null);
 		try {
-			const credential = await signInWithAppleInIOSApp();
-			if (credential) finish({ apple: credential });
+			await signIn();
 		} finally {
+			busyRef.current = false;
 			setBusy(false);
 		}
 	};
 
+	const signInWithApple = () => run(async () => {
+		const credential = await signInWithAppleInIOSApp();
+		if (credential) finish({ apple: credential });
+	});
+
 	return (
-		<Sheet open={open} onClose={onClose} title={t('auth.title')}>
+		<Sheet open={open} onClose={close} title={t('auth.title')}>
 			<p className="mb-5 text-sm leading-relaxed text-ink-2">{t('auth.why')}</p>
 			<div className="space-y-3">
 				<button
@@ -53,10 +69,11 @@ export function SignInSheet({ open, onClose, onLoginSuccess }) {
 				</button>
 				<GoogleAuthButton
 					onLoginSuccess={finish}
+					onError={setProblem}
 					render={(performLogin, disabled) => (
 						<button
 							type="button"
-							onClick={() => performLogin()}
+							onClick={() => run(performLogin)}
 							disabled={busy}
 							className={`${BUTTON} border border-line bg-raised text-ink ${disabled ? 'opacity-60' : ''}`}
 						>
@@ -66,6 +83,7 @@ export function SignInSheet({ open, onClose, onLoginSuccess }) {
 					)}
 				/>
 			</div>
+			{problem && <p role="alert" className="mt-3 text-sm leading-relaxed text-red-400">{problem}</p>}
 			{!hasConsent && <p className="mt-3 text-xs leading-relaxed text-ink-3">{t('auth.googleNeedsConsent')}</p>}
 		</Sheet>
 	);

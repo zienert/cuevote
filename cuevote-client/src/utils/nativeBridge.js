@@ -123,27 +123,37 @@ export function isIOSApp() {
 	return !!(iosApp() || (typeof window !== 'undefined' && window.webkit?.messageHandlers?.nativeGoogleLogin));
 }
 
-// The app's answer, or { error } when it refused or failed.
+// The app's answer, or { error } when it refused or failed. "unreachable":
+// the app did not take the message at all, so it has shown nothing.
 async function askIOSApp(message) {
 	try {
 		const reply = await iosHandler().postMessage(message);
 		return reply && typeof reply === 'object' ? reply : {};
 	} catch (err) {
 		if (import.meta.env.DEV) console.warn('iOS app:', message.type, err);
-		return { error: 'failed' };
+		return { error: 'unreachable' };
 	}
 }
 
 /**
  * Signs in with Google in the iOS app (ASWebAuthenticationSession). `nonce`,
  * from the server (GET_LOGIN_NONCE), ends up in the ID token, so the server
- * takes the token once. Resolves with Google's ID token, or null when the
- * person closed the sign-in or it failed; the app shows its own message then.
+ * takes the token once. The server refuses the app's token without one, and
+ * the app does not open Google's sign-in without one, so nothing is sent
+ * without a nonce.
+ *
+ * Resolves with { idToken }, or with { error }: the app's reason
+ * ("canceled": the person closed it; "busy": a sign-in is open already;
+ * "failed": the app has said so itself; "nonce_required";
+ * "no-user-activation": the tap was too long ago), "unreachable" when the app
+ * did not answer, or "nonce_required" without a nonce.
  */
-export async function signInWithGoogleInIOSApp(nonce = null) {
-	if (!iosAppCan('googleIdToken')) return null;
-	const reply = await askIOSApp(nonce ? { type: 'googleSignIn', nonce } : { type: 'googleSignIn' });
-	return typeof reply.idToken === 'string' && reply.idToken ? reply.idToken : null;
+export async function signInWithGoogleInIOSApp(nonce) {
+	if (!iosAppCan('googleIdToken')) return { error: 'unreachable' };
+	if (typeof nonce !== 'string' || !nonce) return { error: 'nonce_required' };
+	const reply = await askIOSApp({ type: 'googleSignIn', nonce });
+	if (typeof reply.idToken === 'string' && reply.idToken) return { idToken: reply.idToken };
+	return { error: typeof reply.error === 'string' && reply.error ? reply.error : 'unreachable' };
 }
 
 /**
