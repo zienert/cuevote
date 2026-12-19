@@ -280,10 +280,64 @@ module.exports = {
       } else if (name) {
         db.prepare("UPDATE users SET name = ? WHERE id = ? AND (name IS NULL OR name = '')").run(name, userId);
       }
+      // The address the provider reports now, as a keyed hash, so the
+      // operator finds this identity by it (findAccountsByEmail).
+      if (email) {
+        db.prepare('UPDATE user_identities SET email_hash = ? WHERE provider = ? AND subject = ?')
+          .run(module.exports.emailHash(email), provider, subject);
+      }
       module.exports.createSession(sessionToken, userId, expiresAt);
       return { user: module.exports.getUser(userId), how };
     });
     return transaction();
+  },
+
+  // A keyed hash of an address, trimmed and in lower case (migration 014,
+  // user_identities.email_hash). Keyed like the reporter keys, so a copy of the
+  // database alone cannot test addresses against it.
+  emailHash: (email) => module.exports.reporterKey(`email:${String(email).trim().toLowerCase()}`),
+
+  // At start: identities without an address hash get the one of their
+  // account's own address, never of a placeholder. Covers identities from
+  // before the hash (the Google accounts migration 014 found). Logs counts only.
+  fillIdentityEmailHashes: () => {
+    const rows = db.prepare(`
+      SELECT i.provider, i.subject, u.email FROM user_identities i JOIN users u ON u.id = i.user_id
+      WHERE i.email_hash IS NULL AND u.email IS NOT NULL AND trim(u.email) <> ''
+    `).all().filter((row) => !module.exports.isPlaceholderEmail(row.email));
+    const update = db.prepare('UPDATE user_identities SET email_hash = ? WHERE provider = ? AND subject = ? AND email_hash IS NULL');
+    const filled = db.transaction(() => rows.reduce(
+      (n, row) => n + update.run(module.exports.emailHash(row.email), row.provider, row.subject).changes, 0,
+    ))();
+    if (filled) logger.info(`[Accounts] Stored the address hash of ${filled} sign-in identit${filled === 1 ? 'y' : 'ies'} from their account.`);
+    return filled;
+  },
+
+  // Every account an address belongs to, for a request about a person's data
+  // (admin POST /admin/accounts/find-by-email): by the hash a sign-in stored
+  // ('identity') or by the account's own address ('account'). Each as
+  // { userId, providers, via }; no address in the result.
+  findAccountsByEmail: (email) => {
+    const wanted = String(email).trim().toLowerCase();
+    const found = new Map();
+    const add = (userId, via) => {
+      if (!found.has(userId)) found.set(userId, new Set());
+      found.get(userId).add(via);
+    };
+    for (const row of db.prepare('SELECT user_id FROM user_identities WHERE email_hash = ?').all(module.exports.emailHash(wanted))) {
+      add(row.user_id, 'identity');
+    }
+    for (const row of db.prepare("SELECT id, email FROM users WHERE id <> 'system' AND email IS NOT NULL").all()) {
+      if (!module.exports.isPlaceholderEmail(row.email) && row.email.trim().toLowerCase() === wanted) add(row.id, 'account');
+    }
+    return [...found]
+      .filter(([userId]) => module.exports.getUser(userId))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([userId, via]) => ({
+        userId,
+        providers: [...new Set(module.exports.identitiesOf(userId).map((identity) => identity.provider))],
+        via: [...via].sort(),
+      }));
   },
 
   // Sign in with Apple takes each nonce once, until its token can no longer be

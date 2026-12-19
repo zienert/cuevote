@@ -221,6 +221,14 @@ try {
     logger.error({ err: e }, '[Accounts] Clearing the identities of deleted accounts failed');
 }
 
+// Identities from before the address hash get the one of their account
+// (db.fillIdentityEmailHashes), so the operator finds them by address.
+try {
+    db.fillIdentityEmailHashes();
+} catch (e) {
+    logger.error({ err: e }, '[Accounts] Storing address hashes failed');
+}
+
 // Sign in with Apple: after a key change, the stored refresh tokens move to
 // the current key (APPLE_SIWA_PREVIOUS_KEY_PATH, DEPLOYMENT.md).
 try {

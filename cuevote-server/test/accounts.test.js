@@ -111,6 +111,69 @@ describe('sign-in identities', () => {
   });
 });
 
+describe('finding the accounts of an address', () => {
+  const hashOf = (provider, subject) => {
+    const raw = new Database(path.join(process.cwd(), 'cuevote.db'), { readonly: true });
+    try {
+      return raw.prepare('SELECT email_hash FROM user_identities WHERE provider = ? AND subject = ?').get(provider, subject)?.email_hash ?? null;
+    } finally {
+      raw.close();
+    }
+  };
+
+  it('keeps a keyed hash of the address at every sign-in, also behind a placeholder', () => {
+    signIn(google('e-1', 'twice@example.test'));
+    const { user } = signIn(apple('e-2', 'twice@example.test'));
+    assert.ok(db.isPlaceholderEmail(user.email));
+    const hash = hashOf('apple', 'e-2');
+    assert.equal(hash, db.emailHash('twice@example.test'));
+    assert.equal(hashOf('google', 'e-1'), hash);
+    assert.ok(!hash.includes('twice') && hash !== crypto.createHash('sha256').update('twice@example.test').digest('base64url'), 'keyed, not a plain hash');
+
+    // Trimmed and in lower case, on both sides.
+    signIn(apple('e-7', ' Twice@Example.TEST'));
+    assert.equal(hashOf('apple', 'e-7'), hash);
+    db.deleteUser('apple:e-7');
+    assert.deepEqual(db.findAccountsByEmail(' TWICE@example.test '), [
+      { userId: 'apple:e-2', providers: ['apple'], via: ['identity'] },
+      { userId: 'e-1', providers: ['google'], via: ['account', 'identity'] },
+    ]);
+    assert.deepEqual(db.findAccountsByEmail('nobody@example.test'), []);
+  });
+
+  it('follows the address the provider reports now, and keeps it without one', () => {
+    signIn(apple('e-3', 'first@example.test'));
+    signIn(apple('e-3', 'second@example.test'));
+    assert.equal(hashOf('apple', 'e-3'), db.emailHash('second@example.test'));
+    signIn(apple('e-3', null));
+    assert.equal(hashOf('apple', 'e-3'), db.emailHash('second@example.test'));
+    // The account's own address stays the first one.
+    assert.deepEqual(db.findAccountsByEmail('first@example.test').map((a) => a.via), [['account']]);
+    assert.deepEqual(db.findAccountsByEmail('second@example.test').map((a) => a.via), [['identity']]);
+  });
+
+  it('fills missing hashes at start from the account\'s own address, never from a placeholder', () => {
+    signIn(apple('e-4', null));
+    signIn(google('e-5', 'filled@example.test'));
+    const raw = new Database(path.join(process.cwd(), 'cuevote.db'));
+    try {
+      raw.prepare("UPDATE user_identities SET email_hash = NULL WHERE subject IN ('e-4', 'e-5')").run();
+    } finally {
+      raw.close();
+    }
+    assert.equal(db.fillIdentityEmailHashes(), 1);
+    assert.equal(hashOf('google', 'e-5'), db.emailHash('filled@example.test'));
+    assert.equal(hashOf('apple', 'e-4'), null);
+    assert.equal(db.fillIdentityEmailHashes(), 0);
+  });
+
+  it('finds nothing of a deleted account', () => {
+    signIn(apple('e-6', 'gone@example.test'));
+    db.deleteUser('apple:e-6');
+    assert.deepEqual(db.findAccountsByEmail('gone@example.test'), []);
+  });
+});
+
 describe('identities of accounts that went without them', () => {
   // A users row deleted with foreign keys off, as by hand in the sqlite3
   // shell: its identities stay behind.

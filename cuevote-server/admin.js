@@ -392,6 +392,18 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 200, { ...moderation.banUser(userId, { reason: shortText(body.reason), reportId }), person: db.personTag(userId) });
     }
 
+    // POST /admin/accounts/find-by-email {email}: every account an address
+    // belongs to, for a request about a person's data (db.findAccountsByEmail).
+    // The address comes in the body, never in the URL, and is not logged.
+    if (parts[1] === 'accounts' && parts.length === 3 && parts[2] === 'find-by-email' && M === 'POST') {
+        const body = await readBody(req);
+        const email = typeof body.email === 'string' ? body.email.trim() : '';
+        if (!email || email.length > 320 || !email.includes('@')) return sendJson(res, 400, { error: 'invalid_email' });
+        const accounts = db.findAccountsByEmail(email);
+        logger.info(`[Admin] Address search: ${accounts.length} account(s) found.`);
+        return sendJson(res, 200, { accounts });
+    }
+
     // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.
     if (parts[1] === 'users' && parts.length === 4 && parts[3] === 'gdpr-delete' && M === 'POST') {
         const userId = segment(parts[2]);

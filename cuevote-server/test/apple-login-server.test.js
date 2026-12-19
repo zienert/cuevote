@@ -7,6 +7,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const net = require('node:net');
 const path = require('node:path');
 const Database = require('better-sqlite3');
 const WebSocket = require('ws');
@@ -14,6 +15,18 @@ const { ORIGIN, makeWorkDir, startServer, request, waitFor } = require('./helper
 const { sha256Hex } = require('../apple-sign-in');
 
 const BUNDLE_ID = 'com.cuevote.app';
+const ADMIN_TOKEN = 'a'.repeat(32);
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
 let jose;
 let appleKey;
 let jwks;
@@ -47,7 +60,13 @@ describe('Sign in with Apple over the wire', () => {
   let dir;
   let server;
   let log;
+  let adminPort;
   const sockets = [];
+  const admin = (method, route, body) => fetch(`http://127.0.0.1:${adminPort}${route}`, {
+    method,
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
   before(async () => {
     dir = makeWorkDir();
@@ -60,6 +79,7 @@ describe('Sign in with Apple over the wire', () => {
     const db = require('../db');
     process.chdir(cwd);
     db.upsertUser({ id: 'google-1', email: 'shared@example.test', name: 'Google Person', picture: '' });
+    adminPort = await freePort();
     server = await startServer({
       cwd: dir,
       preload: [path.join(__dirname, 'helpers', 'apple-probe.js')],
@@ -70,6 +90,8 @@ describe('Sign in with Apple over the wire', () => {
         APPLE_BUNDLE_ID: BUNDLE_ID,
         CUEVOTE_TEST_APPLE_JWKS: jwks,
         CUEVOTE_TEST_APPLE_LOG: log,
+        ADMIN_TOKEN,
+        ADMIN_PORT: String(adminPort),
       },
     });
   });
@@ -147,6 +169,29 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal(reply.payload.user.id, 'apple:002.apple');
     // The address stays with the account that had it.
     assert.equal(reply.payload.user.email, null);
+  });
+
+  it('finds every account of an address for the operator, with the address only in the request body', async () => {
+    // The Apple account above holds a placeholder; its sign-in kept a keyed
+    // hash of the address. The Google account holds the address itself.
+    const res = await admin('POST', '/admin/accounts/find-by-email', { email: '  Shared@Example.TEST ' });
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).accounts, [
+      { userId: 'apple:002.apple', providers: ['apple'], via: ['identity'] },
+      { userId: 'google-1', providers: ['google'], via: ['account'] },
+    ]);
+    const none = await admin('POST', '/admin/accounts/find-by-email', { email: 'nobody@example.test' });
+    assert.deepEqual((await none.json()).accounts, []);
+    for (const body of [{}, { email: '' }, { email: 'no-at-sign' }, { email: `${'x'.repeat(320)}@example.test` }, { email: 42 }]) {
+      const bad = await admin('POST', '/admin/accounts/find-by-email', body);
+      assert.equal(bad.status, 400);
+      assert.deepEqual(await bad.json(), { error: 'invalid_email' });
+    }
+    assert.equal((await admin('GET', '/admin/accounts/find-by-email')).status, 404);
+    const unauthorized = await fetch(`http://127.0.0.1:${adminPort}/admin/accounts/find-by-email`, { method: 'POST', body: JSON.stringify({ email: 'shared@example.test' }) });
+    assert.equal(unauthorized.status, 401);
+    assert.ok(!/shared@example\.test/i.test(server.output()), 'the address is in no log line');
+    assert.ok(server.logLines().some((line) => String(line.msg).includes('Address search: 2 account(s) found.')));
   });
 });
 

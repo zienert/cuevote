@@ -733,15 +733,16 @@ For migration 014 (sign-in identities, Sign in with Apple), a rollback to an
 earlier version leaves:
 
 * its tables in place: `user_identities` (which Google or Apple sign-in opens
-  which account, with Apple's refresh token encrypted), `apple_nonces` (hashes
+  which account, with Apple's refresh token encrypted and a keyed hash of the
+  address the provider reported), `apple_nonces` (hashes
   of used sign-in nonces, useless minutes later) and `apple_revocations`. The
   old code has no Sign in with Apple, so new Apple sign-ins fail until the next
   forward deploy. Google accounts made under the old code get their identity
   row at their first sign-in after it;
 * after an account deletion under the old code, no identity rows: they go with
-  the users row (foreign key), and the trigger of 014 puts an Apple refresh
-  token into `apple_revocations`, still encrypted. The old code never revokes
-  it.
+  the users row (foreign key), address hashes included, and the trigger of 014
+  puts an Apple refresh token into `apple_revocations`, still encrypted. The
+  old code never revokes it.
 
 The next start of a version with 014 removes identity rows whose account is
 gone (a users row deleted with foreign keys off, for example by hand in the

@@ -10,12 +10,20 @@ CREATE TABLE user_identities (
   -- Apple only: the refresh token Apple gave for the sign-in, encrypted
   -- (apple-sign-in.js), so deleting the account can revoke it at Apple.
   refresh_token TEXT,
+  -- A keyed hash (db.emailHash) of the address this identity's provider
+  -- reported at its last sign-in, so the operator can find every account of
+  -- an address (db.findAccountsByEmail), also when the account itself holds a
+  -- placeholder because another account had the address first.
+  email_hash TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   PRIMARY KEY (provider, subject)
 );
 CREATE INDEX idx_user_identities_user ON user_identities(user_id);
+CREATE INDEX idx_user_identities_email_hash ON user_identities(email_hash);
 
 -- Every account so far signed in with Google; its id is the Google subject.
+-- Their email_hash comes from users.email at the next start
+-- (db.fillIdentityEmailHashes): the key is not in SQL.
 INSERT INTO user_identities (provider, subject, user_id)
   SELECT 'google', id, id FROM users WHERE id <> 'system';
 
