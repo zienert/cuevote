@@ -62,6 +62,39 @@ function openRoom(id, ownerId, queue = []) {
   return room;
 }
 
+// A YouTube channel with an API key, whose lookups answer through `during`
+// first: what happens while a suggestion waits for YouTube.
+function openYouTubeRoom(id, ownerId) {
+  db.createRoom({ id, name: `Room ${id}`, description: '', owner_id: ownerId, color: 'x', is_public: 1, password: null });
+  const room = new Room(id, `Room ${id}`, 'test-key', db.getRoom(id));
+  rooms.set(id, room);
+  return room;
+}
+
+async function whileYouTubeAnswers(during, run) {
+  const realFetch = global.fetch;
+  global.fetch = async () => {
+    await during();
+    return {
+      status: 200,
+      json: async () => ({
+        items: [{
+          status: { embeddable: true },
+          contentDetails: { duration: 'PT3M' },
+          snippet: { title: 'A song', channelTitle: 'Artist', thumbnails: { default: { url: 'https://i.ytimg.com/vi/x/default.jpg' } }, categoryId: '10', liveBroadcastContent: 'none' },
+        }],
+      }),
+    };
+  };
+  try {
+    return await run();
+  } finally {
+    global.fetch = realFetch;
+  }
+}
+
+const inQueue = (room, videoId) => [...room.state.queue, ...room.state.pendingSuggestions].some((t) => t.videoId === videoId);
+
 function reportRow(id) {
   return db.getReport(id);
 }
@@ -97,8 +130,8 @@ describe('moderation', () => {
     it('files a report about a channel and counts a repeat once', () => {
       openRoom('lobby-one', 'owner');
       const ws = socket(account('alice'));
-      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'spam' }), { ok: true, duplicate: false });
-      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'hateful' }), { ok: true, duplicate: true });
+      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'spam' }), { ok: true, duplicate: false, reviewed: false });
+      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'hateful' }), { ok: true, duplicate: true, reviewed: false });
       assert.deepEqual(db.openReportCount('room:lobby-one'), { reports: 1, reporters: 1 });
       const row = lastReport();
       assert.equal(row.room_name, 'Room lobby-one');
@@ -218,6 +251,53 @@ describe('moderation', () => {
       assert.equal(ws._messages.at(-1).code, 'BANNED');
       moderation.unbanUser('dave');
       assert.equal(room.canParticipate(ws).ok, true);
+    });
+
+    it('queues a suggestion once YouTube has answered', async () => {
+      const room = openYouTubeRoom('wait-ok', 'owner');
+      const ws = socket(account('quinn'), { roomId: 'wait-ok' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(async () => {}, () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitok00001' }));
+      assert.ok(inQueue(room, 'waitok00001'));
+    });
+
+    it('drops a suggestion that was still waiting for YouTube when the ban came', async () => {
+      const room = openYouTubeRoom('wait-ban', 'owner');
+      const ws = socket(account('rosa'), { roomId: 'wait-ban' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(
+        async () => { moderation.banUser('rosa', { reason: 'spam' }); },
+        () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitban0001' }),
+      );
+      assert.equal(inQueue(room, 'waitban0001'), false);
+      assert.equal(ws._messages.at(-1).code, 'BANNED');
+      moderation.unbanUser('rosa');
+    });
+
+    it('drops a suggestion that was still waiting for YouTube when the host removed the person', async () => {
+      const room = openYouTubeRoom('wait-removed', 'owner');
+      const ws = socket(account('sven'), { roomId: 'wait-removed' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(
+        async () => {
+          db.addRoomRemoval('wait-removed', 'sven', 'Person sven');
+          room.purgeParticipant('sven');
+          room.ejectUser('sven');
+        },
+        () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitrem0001' }),
+      );
+      assert.equal(inQueue(room, 'waitrem0001'), false);
+    });
+
+    it('drops a suggestion when the socket signed in as someone else meanwhile', async () => {
+      const room = openYouTubeRoom('wait-switch', 'owner');
+      const ws = socket(account('tess'), { roomId: 'wait-switch' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(
+        async () => { ws.user = account('ulla'); },
+        () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitswi0001' }),
+      );
+      assert.equal(inQueue(room, 'waitswi0001'), false);
     });
 
     it('takes their upcoming entries, pending suggestions and votes out, and lets the current one play', () => {
@@ -374,6 +454,23 @@ describe('moderation', () => {
       assert.equal(result.imported, true);
       assert.deepEqual(result.items.map((i) => i.name), ['Person bob']);
       assert.deepEqual(db.listBlocks('dave').map((b) => b.blocked_id), ['bob'], 'never yourself');
+    });
+
+    it('turns a device\'s block of an account deleted since into a marker, without its id or name', () => {
+      db.upsertUser({ id: 'xavier', email: 'xavier@example.test', name: 'Xavier Example', picture: '' });
+      const token = moderation.sealId('xavier');
+      db.deleteUser('xavier');
+      oldAccount('yara');
+      const ws = socket(db.getUser('yara'));
+      const result = moderation.syncBlocks(ws, [{ token, name: 'Xavier Example' }]);
+      assert.equal(result.imported, true);
+      assert.deepEqual(result.items, []);
+      assert.equal(rawDb().prepare("SELECT COUNT(*) AS n FROM user_blocks WHERE blocked_id = 'xavier' OR blocked_name = 'Xavier Example'").get().n, 0);
+      assert.equal(rawDb().prepare("SELECT COUNT(*) AS n FROM block_markers WHERE blocker_id = 'yara'").get().n, 1);
+      // The same Google account signs up again: the block is back.
+      db.upsertUser({ id: 'xavier', email: 'xavier@example.test', name: 'Xavier Again', picture: '' });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'xavier', 'xavier', 'Xavier Again').blockers, ['yara']);
+      assert.deepEqual(db.listBlocks('yara').map((b) => b.blocked_id), ['xavier']);
     });
 
     it('names a blocked guest by its tag', () => {
@@ -622,7 +719,7 @@ describe('moderation', () => {
       try {
         openRoom('hook-on', 'owner', [track('hn0', 'owner'), track('hn1', 'ivan')]);
         const filed = moderation.fileReport(socket(account('henry'), { roomId: 'hook-on' }), { kind: 'person', trackId: 'hn1', reason: 'harassment', note: 'Ivan keeps insulting people' });
-        assert.deepEqual(filed, { ok: true, duplicate: false });
+        assert.deepEqual(filed, { ok: true, duplicate: false, reviewed: false });
         await waitFor(() => hook.received.length > 0);
         const [{ body, headers }] = hook.received;
         assert.equal(headers['content-type'], 'application/json');
@@ -690,13 +787,16 @@ describe('moderation', () => {
       assert.equal(reportRow(open.id).status, 'dismissed');
     });
 
-    it('does not let the same people hide it again right after a dismissal', () => {
-      const report = (id) => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason: 'hateful' });
-      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true }, id);
+    it('does not let the same people hide it again for the same reason right after a dismissal', () => {
+      const report = (id, reason = 'hateful') => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason });
+      // They hear that it was looked at, so they can name what else is wrong.
+      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
       assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
-      // Others still can.
-      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false }, id);
+      // Others still can, and so can they for another reason.
+      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false, reviewed: false }, id);
+      assert.deepEqual(report('alice', 'spam'), { ok: true, duplicate: false, reviewed: false });
+      assert.deepEqual(db.openReportCount('room:hide-me'), { reports: 3, reporters: 3 });
     });
 
     it('does not count the reports of a banned person toward hiding a channel', () => {

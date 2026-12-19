@@ -36,6 +36,7 @@ import { useSafety } from "./hooks/useSafety";
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
+import { useSheetHistory } from "./hooks/useSheetHistory";
 
 
 
@@ -648,6 +649,13 @@ function RoomBody() {
   }, [lastMessage, activeSuggestionId]);
   const [showPendingPage, setShowPendingPage] = useState(false);
   const [showBannedPage, setShowBannedPage] = useState(false); // Added this
+  // Back closes the share dialog, the settings and the owner's lists before
+  // it leaves the channel, as it does a sheet: the Android app answers its
+  // back button with the page's history (useSheetHistory).
+  useSheetHistory(showQRModal, () => setShowQRModal(false));
+  useSheetHistory(showSettings, () => setShowSettings(false));
+  useSheetHistory(showPendingPage, () => setShowPendingPage(false));
+  useSheetHistory(showBannedPage, () => setShowBannedPage(false));
   // On mobile, the OS volume slider is the only loudness control that matters
   // (per-tab volume is rarely exposed); start at 100% so the OS can do its job
   // without our app slider artificially capping it.

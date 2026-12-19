@@ -292,8 +292,8 @@ describe('user-content safety over the wire', () => {
   describe('reports', () => {
     it('answers a report, and a repeat as a repeat', async () => {
       const alice = await signIn('alice');
-      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: false });
-      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: true });
+      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: false, reviewed: false });
+      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: true, reviewed: false });
     });
 
     it('turns away a malformed report', async () => {
@@ -361,6 +361,9 @@ describe('user-content safety over the wire', () => {
       assert.ok((await lobby()).includes(ROOM));
       const { json: decided } = await admin('GET', '/admin/reports?status=dismissed');
       assert.equal(decided.reports.filter((r) => r.room_id === ROOM).length, 3);
+      // A reporter who raises it again for the same reason hears that it was
+      // looked at.
+      assert.deepEqual((await reportRoom(await signIn('alice'), ROOM)).payload, { duplicate: true, reviewed: true });
     });
 
     it('bans the person a report is about and closes the reports on them', async () => {

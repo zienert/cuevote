@@ -21,6 +21,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
 import { TextWithName } from './TextWithName';
+import { useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 import { setAndroidQrButton } from '../utils/nativeBridge';
@@ -88,9 +89,12 @@ export function Lobby() {
     }, [isConnected, hasList]);
 
     // Native Bridge: Sync QR Button State (LOBBY ONLY)
+    // The apps draw the QR button above the page, so it would cover the
+    // buttons of a sheet or dialog: it hides while one is open.
+    const sheetOpen = useAnySheetOpen();
     useEffect(() => {
         // Show QR only if user has consented AND no banner is shown (implicit Lobby because this component IS valid)
-        const showQR = !!(hasConsent && !showBanner);
+        const showQR = !!(hasConsent && !showBanner && !sheetOpen);
 
         const sendBridgeMessage = () => {
             // iOS Bridge
@@ -118,7 +122,7 @@ export function Lobby() {
             clearTimeout(t2);
             clearTimeout(t3);
         };
-    }, [hasConsent, showBanner]);
+    }, [hasConsent, showBanner, sheetOpen]);
 
 
 
@@ -200,6 +204,16 @@ export function Lobby() {
     const INDEX_PROFILE = -11;
     const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
     const [languageMenuIndex, setLanguageMenuIndex] = useState(0);
+    // Back closes these before it leaves the page, as it does a sheet:
+    // the Android app answers its back button with the page's history
+    // (useSheetHistory). The account deletion is a step inside the profile dialog.
+    useSheetHistory(isCreatingRoom, () => setIsCreatingRoom(false));
+    useSheetHistory(showPasswordModal, () => setShowPasswordModal(false));
+    useSheetHistory(showProfileModal, () => {
+        setShowProfileModal(false);
+        setShowDeleteConfirm(false);
+    });
+    useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
 
     // Pagination State
     const [currentPage, setCurrentPage] = useState(1);
@@ -417,6 +431,14 @@ export function Lobby() {
                 }
                 return; // Let user type in search
             }
+
+            // Enter on a button or link in focus belongs to that control: the
+            // report button on a card opens the report sheet, not the channel.
+            // The arrow keys move the marked item, so they leave such a control
+            // and Enter acts on the marked item again.
+            const control = e.target instanceof Element ? e.target.closest('button, a[href]') : null;
+            if (control && e.key === 'Enter') return;
+            if (control && e.key.startsWith('Arrow')) control.blur();
 
             if (e.key.startsWith('Arrow') || e.key === 'Enter') setKeyboardFocus(true);
 
@@ -957,8 +979,8 @@ export function Lobby() {
                                                 event.stopPropagation();
                                                 safety.openReport({ kind: 'room', roomId: channel.id, name: channel.name });
                                             }}
-                                            aria-label={t('safety.reportChannel')}
-                                            title={t('safety.reportChannel')}
+                                            aria-label={t('safety.reportChannelNamed', { name: channel.name })}
+                                            title={t('safety.reportChannelNamed', { name: channel.name })}
                                             className="cv-hit absolute right-2 top-2 z-20 flex h-8 w-8 items-center justify-center rounded-lg bg-black/35 text-white/75 backdrop-blur-sm transition-[opacity,background-color,color] duration-150 ease-cv hover:bg-black/55 hover:text-white focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                                         >
                                             <Flag size={15} aria-hidden="true" />

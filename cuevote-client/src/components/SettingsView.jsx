@@ -4,6 +4,7 @@ import React, { useEffect, useId, useState } from "react";
 import PropTypes from "prop-types";
 import { HelpCircle, ChevronLeft } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
+import { useSheetHistory } from '../hooks/useSheetHistory';
 
 // One setting: its name, an optional explanation that opens under the name
 // when the question mark is tapped (a hover bubble cannot be reached on a
@@ -149,6 +150,8 @@ export function SettingsView({
 	const { t } = Language.useLanguage();
 	const [deleteChannelText, setDeleteChannelText] = useState("");
 	const [showDeleteChannelConfirm, setShowDeleteChannelConfirm] = useState(false);
+	// Back closes the confirmation first, like a sheet (useSheetHistory).
+	useSheetHistory(showDeleteChannelConfirm, () => setShowDeleteChannelConfirm(false));
 
 	useEffect(() => {
 		onFullscreenOverlay?.(showDeleteChannelConfirm);
