@@ -91,7 +91,10 @@ export function LegalPage() {
             <main className="relative pt-[calc(8rem+env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] px-6 max-w-7xl mx-auto">
                 {/* Hero Section */}
                 <div className="text-center mb-16 animate-in fade-in slide-in-from-bottom-4 duration-700">
-                    <h1 className="text-5xl md:text-7xl font-bold mb-6 tracking-tight bg-gradient-to-br from-white via-white to-neutral-500 bg-clip-text text-transparent">
+                    {/* Below 360 px the longest title word ("Transparencia", 300 px at
+                        text-5xl) does not fit and would widen the page; break-words
+                        keeps it inside on anything narrower still. */}
+                    <h1 className="text-5xl max-[359px]:text-4xl md:text-7xl break-words font-bold mb-6 tracking-tight bg-gradient-to-br from-white via-white to-neutral-500 bg-clip-text text-transparent">
                         {content.title}
                     </h1>
                     <p className="text-xl text-neutral-400 max-w-2xl mx-auto leading-relaxed">
