@@ -252,6 +252,13 @@ module.exports = {
 
       let how = 'identity';
       let userId = db.prepare('SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
+      if (userId && !module.exports.getUser(userId)) {
+        // The account went without its identity (a users row deleted with
+        // foreign keys off): the row goes, its Apple token into the revocation
+        // queue (trigger), and the sign-in opens an account as if new.
+        db.prepare('DELETE FROM user_identities WHERE provider = ? AND subject = ?').run(provider, subject);
+        userId = undefined;
+      }
       if (!userId && provider === 'google' && module.exports.getUser(subject)) {
         how = 'legacy';
         userId = subject;
@@ -1072,6 +1079,28 @@ module.exports = {
     const counts = tx();
     if (counts.accounts) {
       logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind - reports: ${counts.reports}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
+    }
+    return counts;
+  },
+
+  // At start, after purgeOrphanedModeration (whose markers still read these
+  // rows): sign-in identities whose account is gone, as a users row deleted
+  // with foreign keys off leaves them. Their Apple refresh tokens go into the
+  // revocation queue first (trigger, migration 014). Also the used Apple
+  // nonces that can no longer matter. Logs counts only.
+  purgeOrphanedIdentities: () => {
+    const tx = db.transaction(() => {
+      const orphaned = "user_id NOT IN (SELECT id FROM users)";
+      const appleTokens = db.prepare(
+        `SELECT COUNT(*) AS n FROM user_identities WHERE ${orphaned} AND provider = 'apple' AND refresh_token IS NOT NULL`,
+      ).get().n;
+      const identities = db.prepare(`DELETE FROM user_identities WHERE ${orphaned}`).run().changes;
+      const nonces = db.prepare('DELETE FROM apple_nonces WHERE expires_at <= unixepoch()').run().changes;
+      return { identities, appleTokens, nonces };
+    });
+    const counts = tx();
+    if (counts.identities) {
+      logger.info(`[Accounts] Removed ${counts.identities} sign-in identit${counts.identities === 1 ? 'y' : 'ies'} of deleted accounts; Apple tokens queued for revocation: ${counts.appleTokens}.`);
     }
     return counts;
   },

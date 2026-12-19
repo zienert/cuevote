@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const Database = require('better-sqlite3');
 
 let db;
 const signIn = (identity) => db.signInWithIdentity(identity, crypto.randomBytes(32).toString('hex'), Math.floor(Date.now() / 1000) + 3600);
@@ -107,5 +108,56 @@ describe('sign-in identities', () => {
     assert.equal(db.getUser('apple:a-7'), undefined);
     // The same Apple ID signs in again: a fresh account.
     assert.equal(signIn(apple('a-7', 'a7@example.test')).how, 'created');
+  });
+});
+
+describe('identities of accounts that went without them', () => {
+  // A users row deleted with foreign keys off, as by hand in the sqlite3
+  // shell: its identities stay behind.
+  function dropUserRowOnly(userId) {
+    const raw = new Database(path.join(process.cwd(), 'cuevote.db'));
+    try {
+      raw.pragma('foreign_keys = OFF');
+      raw.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+      raw.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    } finally {
+      raw.close();
+    }
+  }
+
+  it('are cleared at start, and their Apple tokens queued for revocation first', () => {
+    signIn(apple('o-1', 'o1@example.test'));
+    db.setIdentityRefreshToken('apple', 'o-1', 'v1.orphan');
+    signIn(google('o-2', 'o2@example.test'));
+    dropUserRowOnly('apple:o-1');
+    dropUserRowOnly('o-2');
+    const waiting = db.appleRevocationQueue().waiting;
+
+    const counts = db.purgeOrphanedIdentities();
+    assert.equal(counts.identities, 2);
+    assert.equal(counts.appleTokens, 1);
+    assert.equal(db.appleRevocationQueue().waiting, waiting + 1);
+    assert.deepEqual(db.identitiesOf('o-2'), [{ provider: 'google', subject: 'o-2' }], 'only what the id says');
+    assert.equal(db.purgeOrphanedIdentities().identities, 0);
+  });
+
+  it('let the same person sign in to a new account, and queue the old Apple token', () => {
+    signIn(apple('o-3', 'o3@example.test'));
+    db.setIdentityRefreshToken('apple', 'o-3', 'v1.stale');
+    dropUserRowOnly('apple:o-3');
+    const waiting = db.appleRevocationQueue().waiting;
+    const { user, how } = signIn(apple('o-3', 'o3@example.test'));
+    assert.equal(how, 'created');
+    assert.equal(user.id, 'apple:o-3');
+    assert.equal(db.appleRevocationQueue().waiting, waiting + 1);
+    assert.deepEqual(db.appleIdentitiesOf('apple:o-3'), [{ subject: 'o-3', hasToken: false }]);
+  });
+
+  it('clears used Apple nonces that can no longer matter', () => {
+    const now = Math.floor(Date.now() / 1000);
+    db.takeAppleNonce('live-nonce', now + 600, now - 20);
+    db.takeAppleNonce('old-nonce', now - 5, now - 10);
+    assert.equal(db.purgeOrphanedIdentities().nonces, 1);
+    assert.equal(db.takeAppleNonce('live-nonce', now + 600, now), false, 'still taken');
   });
 });

@@ -248,6 +248,37 @@ describe('Revoking at Apple when Apple does not answer', () => {
     assert.ok(lines.some((line) => line.includes('Encrypted 1 stored Sign in with Apple token(s) again under the current key')));
     assert.ok(!server.output().includes(before.token), 'no token in the log');
   });
+
+  it('revokes the tokens of accounts deleted while it was not running, and clears what they left', async () => {
+    await server.stop();
+    server = await start();
+    await signIn('013.apple', 'm'.repeat(43), 'code-13');
+    await signIn('014.apple', 'n'.repeat(43), 'code-14');
+    await waitFor(() => read("SELECT 1 FROM user_identities WHERE subject IN ('013.apple', '014.apple') AND refresh_token IS NOT NULL").length === 2, { what: 'the stored tokens' });
+    await server.stop();
+    // One deleted as code from before migration 014 deletes (foreign keys on:
+    // the identity goes with the account), one by hand with them off (the
+    // identity stays behind).
+    const raw = new Database(path.join(dir, 'cuevote.db'));
+    try {
+      raw.pragma('foreign_keys = ON');
+      raw.prepare("DELETE FROM sessions WHERE user_id = 'apple:013.apple'").run();
+      raw.prepare("DELETE FROM users WHERE id = 'apple:013.apple'").run();
+      raw.pragma('foreign_keys = OFF');
+      raw.prepare("DELETE FROM sessions WHERE user_id = 'apple:014.apple'").run();
+      raw.prepare("DELETE FROM users WHERE id = 'apple:014.apple'").run();
+    } finally {
+      raw.close();
+    }
+
+    server = await start();
+    await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-13`) && calls().includes(`revoke:${BUNDLE_ID}:refresh-code-14`), { what: 'both revocations' });
+    assert.equal(read("SELECT 1 FROM user_identities WHERE subject IN ('013.apple', '014.apple')").length, 0);
+    await waitFor(() => read('SELECT id FROM apple_revocations').length === 0, { what: 'an empty queue' });
+    const lines = server.logLines().map((line) => String(line.msg));
+    assert.ok(lines.some((line) => line.includes('Removed 1 sign-in identity of deleted accounts; Apple tokens queued for revocation: 1.')));
+    assert.ok(!server.output().includes('013.apple') && !server.output().includes('014.apple'), 'no Apple id in the log');
+  });
 });
 
 describe('Sign in with Apple switched off', () => {

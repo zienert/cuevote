@@ -729,8 +729,29 @@ names in reports from their own channels, wait for the normal retention (30
 days once decided, 90 days open). So keep a rollback past 013 short: until the
 next forward deploy, those rows stay.
 
-Once 013 has run on the server, never edit it again: a change goes into a new
-migration.
+For migration 014 (sign-in identities, Sign in with Apple), a rollback to an
+earlier version leaves:
+
+* its tables in place: `user_identities` (which Google or Apple sign-in opens
+  which account, with Apple's refresh token encrypted), `apple_nonces` (hashes
+  of used sign-in nonces, useless minutes later) and `apple_revocations`. The
+  old code has no Sign in with Apple, so new Apple sign-ins fail until the next
+  forward deploy. Google accounts made under the old code get their identity
+  row at their first sign-in after it;
+* after an account deletion under the old code, no identity rows: they go with
+  the users row (foreign key), and the trigger of 014 puts an Apple refresh
+  token into `apple_revocations`, still encrypted. The old code never revokes
+  it.
+
+The next start of a version with 014 removes identity rows whose account is
+gone (a users row deleted with foreign keys off, for example by hand in the
+sqlite3 shell), queueing their Apple tokens first, clears used nonces, and then
+tries every waiting Apple token at Apple. It logs counts only. A token Apple
+has not confirmed 30 days after the deletion is given up with an error in the
+log, so keep a rollback past 014 short too.
+
+Once 013 or 014 has run on the server, never edit it again: a change goes into
+a new migration.
 
 Consequences worth knowing:
 

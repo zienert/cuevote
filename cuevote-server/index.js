@@ -213,6 +213,14 @@ try {
     logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
 }
 
+// Sign-in identities of accounts that went without them (a deletion with
+// foreign keys off); their Apple tokens are queued for revocation below.
+try {
+    db.purgeOrphanedIdentities();
+} catch (e) {
+    logger.error({ err: e }, '[Accounts] Clearing the identities of deleted accounts failed');
+}
+
 // Sign in with Apple: after a key change, the stored refresh tokens move to
 // the current key (APPLE_SIWA_PREVIOUS_KEY_PATH, DEPLOYMENT.md).
 try {
