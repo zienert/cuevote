@@ -129,15 +129,23 @@ final class CueVoteUITests: XCTestCase {
     // MARK: The web client, from a local CueVote
 
     /// The lobby's create card calls alert() while nobody is signed in: the
-    /// page's own trigger for a system alert.
+    /// page's own trigger for a system alert. Its text depends on the server:
+    /// no sign-in in the app (no Sign in with Apple configured), no cookie
+    /// consent yet, or signed out.
     @MainActor
     func testLobbyAlertFromTheWebClient() throws {
         let app = launch(try localCueVote())
-        let card = app.buttons.matching(NSPredicate(format: "label IN %@", ["Accept cookies", "Log in to create"])).firstMatch
+        let labels = ["Sign-in is not available in the app right now.", "Accept cookies", "Log in to create"]
+        let card = app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: Self.timeout))
         let text = card.label
         card.tap()
-        answerAlert(in: app, saying: text, tap: "OK")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: Self.timeout), "No alert")
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.exists, "The alert does not say \(text)")
+        save(app, as: "lobby-alert")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: Self.timeout))
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -168,22 +176,43 @@ final class CueVoteUITests: XCTestCase {
         save(app, as: "after-save-image")
     }
 
-    /// The channel at the largest text size: the page is zoomed, and the
-    /// channel stays in use instead of asking for a larger window.
+    /// The channel at the largest text size, upright and on its side: the
+    /// page zooms only as far as the channel still fits, so the zoom never
+    /// makes it ask for a larger window, and its controls stay on the screen.
     @MainActor
     func testChannelAtLargestTextSize() throws {
         let app = launch(try localCueVote().appending(path: "room/uitest"), textSize: Self.largestTextSize)
+        defer { XCUIDevice.shared.orientation = .portrait }
         joinChannel(app)
-        // Known issue, in the web client: the zoom narrows the page below
-        // 360 CSS pixels from the text size Extra Large on, where RoomBody.jsx
-        // shows Window too small, and html { -webkit-text-size-adjust: 100% }
-        // (index.css) keeps text at 100 percent while boxes zoom. Remove the
-        // expectation once the web client handles the zoom.
-        XCTExpectFailure("The web client does not handle a zoomed page yet")
         let share = app.buttons["Share channel"]
-        XCTAssertTrue(share.waitForExistence(timeout: Self.timeout) && share.isHittable, "The channel's controls are out of reach")
+        XCTAssertTrue(share.waitForExistence(timeout: Self.timeout))
         save(app, as: "channel-largest-text")
         XCTAssertFalse(app.staticTexts["Window too small"].exists, "The channel asks for a larger window")
+        let screen = app.windows.firstMatch.frame
+        let controlsOnScreen = {
+            for control in [share, app.buttons["Submit"]] {
+                XCTAssertTrue(screen.contains(control.frame), "\(control.label) is off the screen")
+            }
+        }
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // Known issue, in the web client: on a phone the zoom leaves the
+            // page 280 CSS pixels wide, the smallest the page accepts, but
+            // the channel's header and its bottom bar take about 370, so
+            // Share, More and Submit end up off the screen. Remove the
+            // expectation once the channel fits 280 pixels.
+            XCTExpectFailure("The channel does not fit 280 CSS pixels yet", failingBlock: controlsOnScreen)
+        } else {
+            controlsOnScreen()
+        }
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let tooSmall = app.staticTexts["Window too small"].waitForExistence(timeout: 3)
+        save(app, as: "channel-largest-text-landscape")
+        // A channel needs 400 CSS pixels of height. A phone shorter than 400
+        // points has too little at any text size, zoom or not.
+        if min(screen.width, screen.height) >= 400 {
+            XCTAssertFalse(tooSmall, "The zoom makes the channel too small in landscape")
+        }
     }
 
     // MARK: Helpers
