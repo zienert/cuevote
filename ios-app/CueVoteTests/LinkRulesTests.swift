@@ -113,7 +113,7 @@ struct BridgeRequestTests {
         #expect(throws: BridgeRequest.Refusal.unknown) { try BridgeRequest(body: "googleSignIn") }
     }
 
-    @Test("Google sign-in takes nonces of the server's form, 16 to 128 base64url characters", arguments: [16, 32, 128])
+    @Test("Google sign-in takes nonces of the server's form, 16 to 128 base64url characters", arguments: [16, 56, 128])
     func googleNonce(length: Int) throws {
         let nonce = String(repeating: "aB3-_", count: 26).prefix(length)
         #expect(try BridgeRequest(body: ["type": "googleSignIn", "nonce": String(nonce)]) == .googleSignIn(nonce: String(nonce)))

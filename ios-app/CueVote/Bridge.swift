@@ -67,7 +67,7 @@ enum BridgeRequest: Equatable, Sendable {
         }
     }
 
-    /// The server's nonces are 32 base64url characters (login-nonce.js);
+    /// The server's nonces are 56 base64url characters (login-nonce.js);
     /// anything outside 16...128 of those is refused.
     static func serverNonce(_ value: String) -> String? {
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
