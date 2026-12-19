@@ -57,6 +57,9 @@ final class WebViewStore: NSObject, ObservableObject {
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         #endif
         activation.attach(to: webView)
+
+        followTextSize()
+        NotificationCenter.default.addObserver(self, selector: #selector(textSizeChanged), name: UIContentSizeCategory.didChangeNotification, object: nil)
     }
 
     private static func makeConfiguration() -> WKWebViewConfiguration {
@@ -131,6 +134,18 @@ final class WebViewStore: NSObject, ObservableObject {
     /// The web app's own reconnect: the socket comes back, the channel stays.
     private func reconnect() {
         webView.evaluateJavaScript("window.cuevoteReconnect && window.cuevoteReconnect()", completionHandler: nil)
+    }
+
+    // MARK: Text size
+
+    /// The page takes the system's text size, also when it changes while the
+    /// app is open.
+    private func followTextSize() {
+        webView.pageZoom = TextZoom.pageZoom(for: UIApplication.shared.preferredContentSizeCategory)
+    }
+
+    @objc private func textSizeChanged() {
+        followTextSize()
     }
 
     // MARK: Scanning
@@ -286,6 +301,26 @@ enum NetworkRecovery {
         guard isOffline else { return .none }
         // The page is alive: its socket reconnects and the channel stays.
         return pageLoaded && !failedLoad ? .reconnect : .reload
+    }
+}
+
+/// How large the page shows for the system's text size. The web client sets
+/// its text in pixels, so the Larger Text setting alone changes nothing in
+/// it; the page zooms instead, by as much as body text grows or shrinks
+/// against the default size (Large), the way the app's own screens do.
+enum TextZoom {
+    /// 200 percent, the enlargement Apple asks apps to offer. Beyond it a
+    /// phone's page is too narrow to use.
+    static let maximum: CGFloat = 2
+
+    static func pageZoom(for category: UIContentSizeCategory) -> CGFloat {
+        let standard = bodySize(.large)
+        guard standard > 0 else { return 1 }
+        return min(bodySize(category) / standard, maximum)
+    }
+
+    private static func bodySize(_ category: UIContentSizeCategory) -> CGFloat {
+        UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).pointSize
     }
 }
 
