@@ -44,9 +44,6 @@ CueVote with a public channel `uitest`:
    Without the variable those tests are skipped. `TEST_RUNNER_CUEVOTE_UI_SHOTS=<folder>`
    also writes the screenshots there.
 
-On a phone `testChannelAtLargestTextSize` expects Share and Submit off the
-screen until the channel fits 280 CSS pixels (see the note in the test).
-
 ## Rules the shell keeps
 
 - The main web view loads only https://cuevote.com and https://www.cuevote.com.

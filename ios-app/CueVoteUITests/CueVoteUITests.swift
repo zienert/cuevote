@@ -52,7 +52,8 @@ final class CueVoteUITests: XCTestCase {
 
     /// The largest text size zooms the page, as far as the page keeps the
     /// 280 by 400 CSS pixels a channel needs: a box of 100 CSS pixels grows
-    /// past 100 points, and the page's buttons still answer. On its side the
+    /// past 100 points, the page lays out no wider than it shows, its
+    /// buttons still answer, and pinch zoom still works. On its side the
     /// page zooms again for the new size. The default and the smallest size
     /// show the page at 100 percent.
     @MainActor
@@ -74,10 +75,20 @@ final class CueVoteUITests: XCTestCase {
         let cssSize = pageSize(in: app)
         XCTAssertGreaterThanOrEqual(cssSize.width, 280)
         XCTAssertGreaterThanOrEqual(cssSize.height, 400)
+        XCTAssertLessThanOrEqual(layoutWidth(in: app), cssSize.width + 1, "The page lays out wider than the screen shows")
         save(app, as: "fixture-largest-text")
         app.buttons["Confirm"].tap()
         answerAlert(in: app, saying: "Leave the channel?", tap: "OK")
         expectResult("confirm: true", in: app)
+
+        // Pinch zoom still works on top of it, and zooming out stops at it.
+        let webView = app.webViews.firstMatch
+        webView.pinch(withScale: 1.6, velocity: 1)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertGreaterThan(probeWidth(in: app), zoomed * 1.1, "Pinch zoom does not work")
+        webView.pinch(withScale: 0.3, velocity: -1)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(probeWidth(in: app), zoomed, accuracy: 2, "Pinch zoom goes below the text size")
 
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -189,20 +200,8 @@ final class CueVoteUITests: XCTestCase {
         save(app, as: "channel-largest-text")
         XCTAssertFalse(app.staticTexts["Window too small"].exists, "The channel asks for a larger window")
         let screen = app.windows.firstMatch.frame
-        let controlsOnScreen = {
-            for control in [share, app.buttons["Submit"]] {
-                XCTAssertTrue(screen.contains(control.frame), "\(control.label) is off the screen")
-            }
-        }
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            // Known issue, in the web client: on a phone the zoom leaves the
-            // page 280 CSS pixels wide, the smallest the page accepts, but
-            // the channel's header and its bottom bar take about 370, so
-            // Share, More and Submit end up off the screen. Remove the
-            // expectation once the channel fits 280 pixels.
-            XCTExpectFailure("The channel does not fit 280 CSS pixels yet", failingBlock: controlsOnScreen)
-        } else {
-            controlsOnScreen()
+        for control in [share, app.buttons["More"], app.buttons["Submit"]] {
+            XCTAssertTrue(screen.contains(control.frame), "\(control.label) is off the screen")
         }
 
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -259,14 +258,27 @@ final class CueVoteUITests: XCTestCase {
     /// The page's own size in CSS pixels, as the page shows it.
     @MainActor
     private func pageSize(in app: XCUIApplication) -> CGSize {
+        let numbers = pageNumbers(in: app)
+        return CGSize(width: numbers[0], height: numbers[1])
+    }
+
+    /// The width the page lays out at, in CSS pixels.
+    @MainActor
+    private func layoutWidth(in app: XCUIApplication) -> CGFloat {
+        pageNumbers(in: app)[2]
+    }
+
+    /// The page's line "page <width> x <height> of <layout width>".
+    @MainActor
+    private func pageNumbers(in app: XCUIApplication) -> [CGFloat] {
         let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'page '")).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: Self.timeout))
-        let numbers = line.label.split { !$0.isNumber }.compactMap { Double($0) }
-        guard numbers.count == 2 else {
+        let numbers = line.label.split { !$0.isNumber }.compactMap { Double($0) }.map { CGFloat($0) }
+        guard numbers.count == 3 else {
             XCTFail("No page size in \(line.label)")
-            return .zero
+            return [0, 0, 0]
         }
-        return CGSize(width: numbers[0], height: numbers[1])
+        return numbers
     }
 
     @MainActor
@@ -310,7 +322,8 @@ final class CueVoteUITests: XCTestCase {
     // MARK: Page
 
     /// Buttons for the three page alerts, a line for the answer, the page's
-    /// size, and a box of 100 CSS pixels to measure the zoom by.
+    /// size and the width it lays out at, and a box of 100 CSS pixels to
+    /// measure the zoom by.
     private static let alertPage = """
     <!doctype html>
     <html lang="en">
@@ -333,7 +346,7 @@ final class CueVoteUITests: XCTestCase {
     <div id="probe" role="img" aria-label="Zoom probe"></div>
     <script>
     function show(text) { document.getElementById('result').textContent = text; }
-    function size() { document.getElementById('size').textContent = 'page ' + innerWidth + ' x ' + innerHeight; }
+    function size() { document.getElementById('size').textContent = 'page ' + innerWidth + ' x ' + innerHeight + ' of ' + document.documentElement.scrollWidth; }
     size();
     addEventListener('resize', size);
     </script>
