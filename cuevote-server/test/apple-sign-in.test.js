@@ -247,17 +247,28 @@ describe('Sign in with Apple: server-to-server notifications', () => {
     const event = await apple().verifyNotification(await notification({
       events: { type: 'email-disabled', sub: 'n-1', email: 'x1y2@privaterelay.appleid.com', is_private_email: 'true', event_time: now * 1000 },
     }));
-    assert.deepEqual(event, { type: 'email-disabled', sub: 'n-1', email: 'x1y2@privaterelay.appleid.com', isPrivateEmail: true, eventTime: now, duplicate: false });
+    const { remember, ...read } = event;
+    assert.equal(typeof remember, 'function');
+    assert.deepEqual(read, { type: 'email-disabled', sub: 'n-1', email: 'x1y2@privaterelay.appleid.com', isPrivateEmail: true, eventTime: now, duplicate: false });
     // The events claim as an object, and an event time in seconds.
     const second = await apple().verifyNotification(await notification({ events: { event_time: now - 5 }, eventsAsObject: true }));
     assert.equal(second.type, 'consent-revoked');
     assert.equal(second.eventTime, now - 5);
   });
 
-  it('takes each notification once, also across a restart', async () => {
+  it('knows a handled notification again, also across a restart, but not one that was not handled', async () => {
     const signed = await notification({ events: { type: 'account-delete', sub: 'n-2' } });
+    const first = await apple({}, { db }).verifyNotification(signed);
+    assert.equal(first.duplicate, false);
+    // Handling failed: Apple's next delivery is taken as new.
     assert.equal((await apple({}, { db }).verifyNotification(signed)).duplicate, false);
+    first.remember();
+    // A new instance on the same database, as after a restart.
     assert.equal((await apple({}, { db }).verifyNotification(signed)).duplicate, true);
+    // Without a database, in memory.
+    const memory = apple();
+    (await memory.verifyNotification(signed)).remember();
+    assert.equal((await memory.verifyNotification(signed)).duplicate, true);
   });
 
   it('refuses what is no notification from Apple for this app, with 400', async () => {

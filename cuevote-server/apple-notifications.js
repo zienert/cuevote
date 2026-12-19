@@ -135,7 +135,9 @@ function setup({ appleSignIn, db, rooms, clients, logger }) {
 
     const label = TYPES.has(event.type) ? event.type : 'of another type';
     try {
-      logger.info(`[Apple] Server notification ${label}: ${processEvent(event)}.`);
+      const outcome = processEvent(event);
+      if (!event.duplicate) event.remember();
+      logger.info(`[Apple] Server notification ${label}: ${outcome}.`);
       return reply(200);
     } catch (err) {
       // Apple delivers it again.

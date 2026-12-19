@@ -375,6 +375,11 @@ module.exports = {
     return db.prepare('INSERT OR IGNORE INTO apple_nonces (hash, expires_at) VALUES (?, ?)').run(hash, expiresAt).changes === 1;
   })(),
 
+  // Whether a nonce hash is taken and still counts (takeAppleNonce).
+  appleNonceTaken: (hash, now = Math.floor(Date.now() / 1000)) => !!db.prepare(
+    'SELECT 1 FROM apple_nonces WHERE hash = ? AND expires_at > ?',
+  ).get(hash, now),
+
   // Returns how many identities took it: 0 when the identity is gone.
   setIdentityRefreshToken: (provider, subject, encrypted) => db.prepare(
     'UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?',

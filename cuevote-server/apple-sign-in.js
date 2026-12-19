@@ -146,6 +146,15 @@ function setup({
   // restart does not forget them; in memory only without one (tests).
   const usedNonces = new Map();
 
+  // Whether a nonce (or a notification, verifyNotification) was taken and
+  // still counts, without taking it.
+  function nonceSeen(hash) {
+    const nowSeconds = Math.floor(now() / 1000);
+    if (db) return db.appleNonceTaken(hash, nowSeconds);
+    const end = usedNonces.get(hash);
+    return end !== undefined && end > nowSeconds;
+  }
+
   function rememberNonce(hash, expiresAtSeconds) {
     const until = expiresAtSeconds + CLOCK_TOLERANCE_S;
     const nowSeconds = Math.floor(now() / 1000);
@@ -194,10 +203,11 @@ function setup({
    * Checks the signed payload of one of Apple's server-to-server
    * notifications (apple-notifications.js): signed with Apple's keys, issued
    * by Apple for this app, at most NOTIFICATION_MAX_AGE_S old. Resolves with
-   * { type, sub, email, isPrivateEmail, eventTime (seconds), duplicate }, where
-   * duplicate says the same notification came before. Rejects with an error
-   * whose status is 400 for anything that is not such a notification, or 503
-   * when Apple's keys cannot be fetched now (Apple sends it again).
+   * { type, sub, email, isPrivateEmail, eventTime (seconds), duplicate,
+   * remember }: duplicate says the same notification was handled before, and
+   * remember() marks it handled, once it has been. Rejects with an error whose
+   * status is 400 for anything that is not such a notification, or 503 when
+   * Apple's keys cannot be fetched now (Apple sends it again).
    */
   async function verifyNotification(signed) {
     if (!enabled) throw notificationError(404, 'Sign in with Apple is off');
@@ -238,15 +248,19 @@ function setup({
     if (!Number.isFinite(eventTime) || eventTime <= 0) eventTime = payload.iat;
     else if (eventTime > 1e11) eventTime = Math.floor(eventTime / 1000);
     const email = typeof events.email === 'string' && events.email ? events.email : null;
+    // Handled notifications are kept like used nonces, until they are too old
+    // to pass anyway. Marked only once handled, so one that failed is taken
+    // again when Apple sends it again.
     const id = typeof payload.jti === 'string' && payload.jti ? `jti:${payload.jti}` : `jws:${signed}`;
-    const fresh = rememberNonce(sha256Hex(`notification:${id}`), payload.iat + NOTIFICATION_MAX_AGE_S);
+    const seenKey = sha256Hex(`notification:${id}`);
     return {
       type: events.type,
       sub: events.sub,
       email,
       isPrivateEmail: truthy(events.is_private_email) || (email !== null && email.toLowerCase().endsWith(RELAY_SUFFIX)),
       eventTime,
-      duplicate: !fresh,
+      duplicate: nonceSeen(seenKey),
+      remember: () => rememberNonce(seenKey, payload.iat + NOTIFICATION_MAX_AGE_S),
     };
   }
 
