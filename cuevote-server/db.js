@@ -408,10 +408,16 @@ module.exports = {
       const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ?');
       for (const roomId of ownRooms) unlinkRoom.run(roomId);
       const ban = module.exports.getBan(userId);
+      // Blocks and removals others set against the person stay as keyed
+      // hashes of each sign-in identity (keepMarkersOf), before the rows go.
+      const kept = module.exports.keepMarkersOf(userId);
       const mod = {
+        ...kept,
         reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
         dismissals: db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(module.exports.reporterKey(userId), `person:${userId}`).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
+        // Markers the person's own blocks left on others who deleted earlier.
+        ownBlockMarkers: db.prepare('DELETE FROM block_markers WHERE blocker_id = ?').run(userId).changes,
         // A ban leaves only a keyed hash of each sign-in identity behind, so
         // the next account of that identity is banned again (ban_markers).
         // A guest id has no sign-in identity and leaves none.
@@ -444,7 +450,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
       deleted = {
         user: u1.changes > 0,
         users: u1.changes + u2.changes,
@@ -853,6 +859,63 @@ module.exports = {
   },
   listBanMarkers: () => db.prepare('SELECT identity_hash, reason, created_at, expires_at FROM ban_markers ORDER BY created_at DESC').all(),
   removeBanMarker: (identityHash) => db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?').run(identityHash).changes,
+
+  // Blocks and removals others set against a person whose account goes, kept
+  // as a keyed hash of each of its sign-in identities and no name, for at most
+  // BAN_MARKER_DAYS. A guest id has no sign-in identity and leaves none.
+  // Returns { blockMarkers, removalMarkers }.
+  keepMarkersOf: (userId) => {
+    const kept = { blockMarkers: 0, removalMarkers: 0 };
+    const identities = module.exports.identitiesOf(userId);
+    if (!identities.length) return kept;
+    const blockers = db.prepare('SELECT blocker_id FROM user_blocks WHERE blocked_id = ?').all(userId);
+    const rooms = db.prepare('SELECT room_id FROM room_removals WHERE user_id = ?').all(userId);
+    const ttl = BAN_MARKER_DAYS * 24 * 60 * 60;
+    const addBlock = db.prepare(`
+      INSERT INTO block_markers (identity_hash, blocker_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, blocker_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    const addRemoval = db.prepare(`
+      INSERT INTO removal_markers (identity_hash, room_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, room_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    for (const { provider, subject } of identities) {
+      const hash = module.exports.banMarkerKey(provider, subject);
+      for (const { blocker_id: blocker } of blockers) kept.blockMarkers += addBlock.run(hash, blocker, ttl).changes;
+      for (const { room_id: room } of rooms) kept.removalMarkers += addRemoval.run(hash, room, ttl).changes;
+    }
+    return kept;
+  },
+
+  // At sign-in: the blocks and removals the identity's earlier account was
+  // under apply to this account too, under the name it shows now. The
+  // markers turn back into rows and go. Returns { blockers, rooms } (ids).
+  applyIdentityMarkers: (provider, subject, userId, name = null) => {
+    const hash = module.exports.banMarkerKey(provider, subject);
+    const tx = db.transaction(() => {
+      const blockers = db.prepare(
+        'SELECT blocker_id FROM block_markers WHERE identity_hash = ? AND expires_at > unixepoch() AND blocker_id != ?',
+      ).all(hash, userId).map((r) => r.blocker_id);
+      const rooms = db.prepare(`
+        SELECT m.room_id FROM removal_markers m JOIN rooms r ON r.id = m.room_id
+        WHERE m.identity_hash = ? AND m.expires_at > unixepoch() AND r.owner_id IS NOT ?
+      `).all(hash, userId).map((r) => r.room_id);
+      const block = db.prepare(`
+        INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name) VALUES (?, ?, ?)
+        ON CONFLICT(blocker_id, blocked_id) DO NOTHING
+      `);
+      for (const blocker of blockers) block.run(blocker, userId, name);
+      const remove = db.prepare(`
+        INSERT INTO room_removals (room_id, user_id, label) VALUES (?, ?, ?)
+        ON CONFLICT(room_id, user_id) DO NOTHING
+      `);
+      for (const room of rooms) remove.run(room, userId, name);
+      db.prepare('DELETE FROM block_markers WHERE identity_hash = ?').run(hash);
+      db.prepare('DELETE FROM removal_markers WHERE identity_hash = ?').run(hash);
+      return { blockers, rooms };
+    });
+    return tx();
+  },
   // Channels whose owner is banned: they leave the lobby with their owner.
   roomsOfBannedOwners: () => db.prepare(
     'SELECT id FROM rooms WHERE owner_id IN (SELECT user_id FROM user_bans)',
@@ -892,7 +955,7 @@ module.exports = {
 
   cleanupModerationData: () => {
     const removed = purgeModerationData(db);
-    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}, ended dismissal quiet times: ${removed.dismissals}.`);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}, expired block markers: ${removed.blockMarkers}, expired removal markers: ${removed.removalMarkers}, ended dismissal quiet times: ${removed.dismissals}.`);
     return removed;
   },
 

@@ -334,6 +334,14 @@ function syncBlocks(ws, items) {
     return { ok: true, imported: true, items: listBlocks(ws) };
 }
 
+/**
+ * At sign-in, blocks set against the identity's earlier account came back
+ * (db.applyIdentityMarkers): the blockers' open sockets hide the new account.
+ */
+function blockAgain(userId, blockers) {
+    for (const blocker of blockers || []) updateViewerBlocks(blocker, (set) => set.add(userId));
+}
+
 /** Account deletion: nobody keeps hiding an id that no longer exists. */
 function forgetUser(userId) {
     refresh();
@@ -601,6 +609,7 @@ module.exports = {
     acceptTerms,
     hasAcceptedTerms,
     forgetTerms,
+    blockAgain,
     parseCaps,
     needsTerms,
     termsRefusal,

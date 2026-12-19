@@ -149,11 +149,17 @@ function purgeModerationData(db, nowSeconds = Math.floor(Date.now() / 1000)) {
   const banMarkers = db.prepare(
     'DELETE FROM ban_markers WHERE expires_at <= ?',
   ).run(nowSeconds).changes;
+  const blockMarkers = db.prepare(
+    'DELETE FROM block_markers WHERE expires_at <= ?',
+  ).run(nowSeconds).changes;
+  const removalMarkers = db.prepare(
+    'DELETE FROM removal_markers WHERE expires_at <= ?',
+  ).run(nowSeconds).changes;
   // The quiet time after a dismissal is over.
   const dismissals = db.prepare(
     'DELETE FROM report_dismissals WHERE until <= ?',
   ).run(nowSeconds).changes;
-  return { decided, open, guestBans, banMarkers, dismissals };
+  return { decided, open, guestBans, banMarkers, blockMarkers, removalMarkers, dismissals };
 }
 
 module.exports = {

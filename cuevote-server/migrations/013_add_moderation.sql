@@ -91,5 +91,30 @@ CREATE TABLE room_removals (
 );
 CREATE INDEX idx_room_removals_user ON room_removals(user_id);
 
+-- Blocks and removals others set against a person who deleted their account.
+-- Kept like ban_markers, as a keyed hash of the sign-in identity
+-- (db.banMarkerKey) and no name, so the next account of that identity is
+-- blocked or kept out again at sign-in. They go with the blocker's account or
+-- the channel, when they apply again, and two years after the deletion.
+CREATE TABLE block_markers (
+  identity_hash TEXT NOT NULL,
+  blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (identity_hash, blocker_id)
+);
+CREATE INDEX idx_block_markers_blocker ON block_markers(blocker_id);
+CREATE INDEX idx_block_markers_expires ON block_markers(expires_at);
+
+CREATE TABLE removal_markers (
+  identity_hash TEXT NOT NULL,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (identity_hash, room_id)
+);
+CREATE INDEX idx_removal_markers_room ON removal_markers(room_id);
+CREATE INDEX idx_removal_markers_expires ON removal_markers(expires_at);
+
 ALTER TABLE users ADD COLUMN terms_version INTEGER;
 ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER;

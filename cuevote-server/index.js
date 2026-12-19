@@ -464,6 +464,7 @@ wss.on("connection", (ws, req) => {
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
                         let bannedAgain = false;
+                        let keptAgainst = { blockers: [], rooms: [] };
                         try {
                             ws.user = db.loginUser(userData, sessionToken, expiresAt);
                             // Rules accepted on this socket were a guest's; the
@@ -473,6 +474,9 @@ wss.on("connection", (ws, req) => {
                             // earlier account applies to this one too.
                             bannedAgain = db.applyBanMarker('google', payload.sub, ws.user.id);
                             if (bannedAgain) moderation.refresh();
+                            // So do blocks and channel removals others set
+                            // against it.
+                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, ws.user.id, publicName(ws.user));
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
@@ -491,6 +495,7 @@ wss.on("connection", (ws, req) => {
                         // Banned again by a marker: what the guest suggested is
                         // the account's now, and leaves like any banned entry.
                         if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
+                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         // The room state this socket already holds was built for

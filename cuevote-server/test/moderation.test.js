@@ -484,6 +484,19 @@ describe('moderation', () => {
     });
   });
 
+  describe('blocks that come back', () => {
+    it('hides an account on its blockers\' open sockets when an old block applies again', () => {
+      const blocker = socket(oldAccount('vera'));
+      moderation.setSocketBlocks(blocker, []);
+      const other = socket(oldAccount('walt'));
+      moderation.setSocketBlocks(other, []);
+      moderation.blockAgain('returning-sub', ['vera']);
+      assert.ok(blocker.blocks.has('returning-sub'));
+      assert.ok(blocker.blockSig);
+      assert.ok(!other.blocks.has('returning-sub'));
+    });
+  });
+
   describe('terms', () => {
     it('keeps an account\'s acceptance on the server', () => {
       const ws = socket(account('frank'));
