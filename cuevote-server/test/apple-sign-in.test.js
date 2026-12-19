@@ -85,6 +85,20 @@ async function fakeApple(url, init) {
   return new Response('', { status: revokeStatus });
 }
 
+/** A server-to-server notification as Apple signs it. */
+async function notification({ events = {}, claims = {}, key = appleKey, eventsAsObject = false } = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const event = { type: 'consent-revoked', sub: '001234.abcdef0123456789.1234', event_time: now * 1000, ...events };
+  return new jose.SignJWT({
+    iss: 'https://appleid.apple.com',
+    aud: BUNDLE_ID,
+    iat: now,
+    jti: crypto.randomBytes(8).toString('hex'),
+    events: eventsAsObject ? event : JSON.stringify(event),
+    ...claims,
+  }).setProtectedHeader({ alg: 'RS256', kid: KID }).sign(key);
+}
+
 function unsignedToken(claims) {
   const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${part({ alg: 'none' })}.${part(claims)}.`;
@@ -224,6 +238,60 @@ describe('Sign in with Apple: identity tokens', () => {
     const nonce = 'f'.repeat(43);
     const account = await apple().verifyIdentityToken(await token({ nonce, claims: { email: 'x1y2z3@privaterelay.appleid.com', is_private_email: undefined } }), nonce);
     assert.equal(account.isPrivateEmail, true);
+  });
+});
+
+describe('Sign in with Apple: server-to-server notifications', () => {
+  it('reads a notification Apple signed: type, subject, event time in seconds, relay address', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const event = await apple().verifyNotification(await notification({
+      events: { type: 'email-disabled', sub: 'n-1', email: 'x1y2@privaterelay.appleid.com', is_private_email: 'true', event_time: now * 1000 },
+    }));
+    assert.deepEqual(event, { type: 'email-disabled', sub: 'n-1', email: 'x1y2@privaterelay.appleid.com', isPrivateEmail: true, eventTime: now, duplicate: false });
+    // The events claim as an object, and an event time in seconds.
+    const second = await apple().verifyNotification(await notification({ events: { event_time: now - 5 }, eventsAsObject: true }));
+    assert.equal(second.type, 'consent-revoked');
+    assert.equal(second.eventTime, now - 5);
+  });
+
+  it('takes each notification once, also across a restart', async () => {
+    const signed = await notification({ events: { type: 'account-delete', sub: 'n-2' } });
+    assert.equal((await apple({}, { db }).verifyNotification(signed)).duplicate, false);
+    assert.equal((await apple({}, { db }).verifyNotification(signed)).duplicate, true);
+  });
+
+  it('refuses what is no notification from Apple for this app, with 400', async () => {
+    const old = Math.floor(Date.now() / 1000) - 8 * DAY;
+    const refused = [
+      undefined,
+      '',
+      'not-a-jwt',
+      await notification({ key: otherKey }),
+      await notification({ claims: { iss: 'https://example.test' } }),
+      await notification({ claims: { aud: 'com.example.other' } }),
+      await notification({ claims: { iat: old } }),
+      await notification({ claims: { events: undefined } }),
+      await notification({ claims: { events: '{not json' } }),
+      await notification({ events: { sub: '' } }),
+      await notification({ events: { type: undefined } }),
+      unsignedToken({ iss: 'https://appleid.apple.com', aud: BUNDLE_ID, iat: Math.floor(Date.now() / 1000), events: '{}' }),
+    ];
+    for (const signed of refused) {
+      await assert.rejects(apple().verifyNotification(signed), (err) => err.status === 400, String(signed).slice(0, 40));
+    }
+  });
+
+  it('answers 503 while Apple\'s keys cannot be fetched, so Apple sends it again', async () => {
+    const closed = http.createServer();
+    await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const { port } = closed.address();
+    await new Promise((resolve) => closed.close(resolve));
+    const unreachable = apple({}, { urls: { jwks: `http://127.0.0.1:${port}/auth/keys`, token: 'https://apple.test/auth/token', revoke: 'https://apple.test/auth/revoke' } });
+    await assert.rejects(unreachable.verifyNotification(await notification()), (err) => err.status === 503);
+  });
+
+  it('is off without the configuration', async () => {
+    await assert.rejects(setup({ env: {}, logger: silent }).verifyNotification(await notification()), (err) => err.status === 404);
   });
 });
 

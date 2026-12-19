@@ -15,6 +15,14 @@ CREATE TABLE user_identities (
   -- an address (db.findAccountsByEmail), also when the account itself holds a
   -- placeholder because another account had the address first.
   email_hash TEXT,
+  -- Apple only: whether Apple forwards mail to the private relay address the
+  -- identity signed in with ('enabled' or 'disabled', from Apple's
+  -- email-enabled and email-disabled notifications); NULL without a relay
+  -- address.
+  relay_email TEXT CHECK (relay_email IN ('enabled', 'disabled')),
+  -- The last sign-in, so a late consent-revoked notification from Apple does
+  -- not end the sessions of a sign-in that came after it.
+  signed_in_at INTEGER,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   PRIMARY KEY (provider, subject)
 );

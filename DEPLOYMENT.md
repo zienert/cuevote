@@ -433,6 +433,41 @@ Guideline 4.8) and opens channel links (`/room/<id>`) directly.
    Apple's CDN caches the file; after a change,
    `https://app-site-association.cdn-apple.com/a/v1/your-domain.com` shows
    what Apple has.
+5. Forward Apple's server-to-server notifications to Node inside the `server`
+   block, next to `/health`:
+
+```nginx
+    # Sign in with Apple: Apple's server-to-server notifications (account
+    # deleted at Apple, consent revoked, relay mail on or off). Exact match,
+    # so nothing else under /api/ reaches Node. 127.0.0.1: Node listens on IPv4.
+    location = /api/apple/server-notifications {
+        client_max_body_size 64k;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+```
+
+   Cloudflare must let Apple's POST through: no challenge, Bot Fight Mode or
+   rate limit on this path. `sudo nginx -t`, reload, and check:
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' https://your-domain.com/api/apple/server-notifications`
+   prints `400` (`404`: the `APPLE_*` values or the location are missing;
+   `403` or a challenge page: Cloudflare blocks it).
+6. In Apple Developer, Certificates, Identifiers & Profiles → Identifiers →
+   the App ID of the iOS app → Sign in with Apple → Edit (Configure): set
+   Server-to-Server Notification Endpoint to
+   `https://your-domain.com/api/apple/server-notifications` (for CueVote:
+   `https://cuevote.com/api/apple/server-notifications`) and save.
+
+Apple's notifications: `account-delete` (the person deleted their Apple
+account) erases the CueVote account of that Apple ID as a deletion in the app
+does; `consent-revoked` (they stopped using Sign in with Apple with CueVote)
+ends every session of the account and drops its stored refresh token, and the
+account stays until they sign in again or delete it; `email-disabled` and
+`email-enabled` store whether Apple forwards mail to their private relay
+address. The log names the type and what was done, never an id. Without the
+endpoint Apple cannot tell the server: an account deleted at Apple stays in
+CueVote.
 
 Deleting an account revokes its Apple refresh token at Apple: the token waits,
 still encrypted, in the table `apple_revocations` and is tried at once. When
@@ -737,8 +772,10 @@ earlier version leaves:
   address the provider reported), `apple_nonces` (hashes
   of used sign-in nonces, useless minutes later) and `apple_revocations`. The
   old code has no Sign in with Apple, so new Apple sign-ins fail until the next
-  forward deploy. Google accounts made under the old code get their identity
-  row at their first sign-in after it;
+  forward deploy, and the old code answers Apple's server-to-server
+  notifications with 404, so those sent meanwhile may be lost. Google
+  accounts made under the old code get their identity row at their first
+  sign-in after it;
 * after an account deletion under the old code, no identity rows: they go with
   the users row (foreign key), address hashes included, and the trigger of 014
   puts an Apple refresh token into `apple_revocations`, still encrypted. The

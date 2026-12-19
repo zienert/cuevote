@@ -15,6 +15,10 @@
 //   revocation: tried at once, then again with growing pauses, also after a
 //   restart (processRevocations).
 //
+// - Apple's server-to-server notifications (account deleted at Apple, consent
+//   revoked, relay mail on or off) are checked like identity tokens
+//   (verifyNotification) and handled in apple-notifications.js.
+//
 // Off unless APPLE_TEAM_ID, APPLE_SIWA_KEY_ID, APPLE_SIWA_PRIVATE_KEY_PATH and
 // APPLE_BUNDLE_ID are set (APPLE_SERVICES_ID is optional). Clients learn it
 // from the FEATURES message and show no Apple button while it is off.
@@ -40,6 +44,18 @@ const REVOKE_RETRY_S = [60, 5 * 60, 30 * 60, 2 * 60 * 60, 12 * 60 * 60];
 // given up, with an error in the log.
 const REVOKE_GIVE_UP_S = 30 * DAY_S;
 const REVOKE_BATCH = 20;
+// How old a server-to-server notification may be (Apple delivers again for a
+// while when the server did not answer); each one is taken once within it.
+const NOTIFICATION_MAX_AGE_S = 7 * DAY_S;
+// jose's codes for Apple's keys being out of reach, or not yet holding the key
+// a token names (Apple rotated them): the notification may come again.
+const KEYS_UNAVAILABLE = new Set(['ERR_JWKS_TIMEOUT', 'ERR_JOSE_GENERIC', 'ERR_JWKS_INVALID', 'ERR_JWKS_NO_MATCHING_KEY']);
+
+function notificationError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
 
 // jose is an ES module and this server is CommonJS.
 let josePromise = null;
@@ -171,6 +187,66 @@ function setup({
       emailVerified: truthy(payload.email_verified),
       isPrivateEmail: truthy(payload.is_private_email) || (email !== null && email.toLowerCase().endsWith(RELAY_SUFFIX)),
       clientId: Array.isArray(payload.aud) ? payload.aud.find((aud) => audiences.includes(aud)) : payload.aud,
+    };
+  }
+
+  /**
+   * Checks the signed payload of one of Apple's server-to-server
+   * notifications (apple-notifications.js): signed with Apple's keys, issued
+   * by Apple for this app, at most NOTIFICATION_MAX_AGE_S old. Resolves with
+   * { type, sub, email, isPrivateEmail, eventTime (seconds), duplicate }, where
+   * duplicate says the same notification came before. Rejects with an error
+   * whose status is 400 for anything that is not such a notification, or 503
+   * when Apple's keys cannot be fetched now (Apple sends it again).
+   */
+  async function verifyNotification(signed) {
+    if (!enabled) throw notificationError(404, 'Sign in with Apple is off');
+    if (typeof signed !== 'string' || !signed || signed.length > 16_384) throw notificationError(400, 'no signed payload');
+    const { createRemoteJWKSet, jwtVerify } = await loadJose();
+    keys ??= createRemoteJWKSet(new URL(urls.jwks));
+    let payload;
+    try {
+      ({ payload } = await jwtVerify(signed, keys, {
+        algorithms: ['RS256'],
+        issuer: APPLE_ISSUER,
+        audience: audiences,
+        requiredClaims: ['iat', 'events'],
+        maxTokenAge: NOTIFICATION_MAX_AGE_S,
+        clockTolerance: CLOCK_TOLERANCE_S,
+        currentDate: new Date(now()),
+      }));
+    } catch (err) {
+      // Apple's keys out of reach, or a key this server has not fetched yet:
+      // worth another delivery. Anything else is no notification from Apple.
+      const later = KEYS_UNAVAILABLE.has(err?.code) || err?.name === 'TypeError' || err?.name === 'AbortError' || err?.name === 'TimeoutError';
+      throw notificationError(later ? 503 : 400, later ? "Apple's keys cannot be fetched" : `the signature or claims do not check out (${err?.code || 'invalid'})`);
+    }
+    let events = payload.events;
+    if (typeof events === 'string') {
+      try {
+        events = JSON.parse(events);
+      } catch {
+        throw notificationError(400, 'the events claim is no JSON');
+      }
+    }
+    if (!events || typeof events !== 'object' || typeof events.type !== 'string' || !events.type
+      || typeof events.sub !== 'string' || !events.sub) {
+      throw notificationError(400, 'the events claim has no type or subject');
+    }
+    // Apple gives the event time in milliseconds; seconds are taken too.
+    let eventTime = Number(events.event_time);
+    if (!Number.isFinite(eventTime) || eventTime <= 0) eventTime = payload.iat;
+    else if (eventTime > 1e11) eventTime = Math.floor(eventTime / 1000);
+    const email = typeof events.email === 'string' && events.email ? events.email : null;
+    const id = typeof payload.jti === 'string' && payload.jti ? `jti:${payload.jti}` : `jws:${signed}`;
+    const fresh = rememberNonce(sha256Hex(`notification:${id}`), payload.iat + NOTIFICATION_MAX_AGE_S);
+    return {
+      type: events.type,
+      sub: events.sub,
+      email,
+      isPrivateEmail: truthy(events.is_private_email) || (email !== null && email.toLowerCase().endsWith(RELAY_SUFFIX)),
+      eventTime,
+      duplicate: !fresh,
     };
   }
 
@@ -464,7 +540,18 @@ function setup({
     return appleIdentities.some((identity) => identity.hasToken) ? processRevocations() : null;
   }
 
-  return { enabled, verifyIdentityToken, exchangeCode, redeemCode, processRevocations, accountDeleted, reencryptStoredTokens, encrypt, decrypt };
+  return {
+    enabled,
+    verifyIdentityToken,
+    verifyNotification,
+    exchangeCode,
+    redeemCode,
+    processRevocations,
+    accountDeleted,
+    reencryptStoredTokens,
+    encrypt,
+    decrypt,
+  };
 }
 
 module.exports = { setup, sha256Hex, APPLE_URLS, APPLE_ISSUER };

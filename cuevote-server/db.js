@@ -286,11 +286,38 @@ module.exports = {
         db.prepare('UPDATE user_identities SET email_hash = ? WHERE provider = ? AND subject = ?')
           .run(module.exports.emailHash(email), provider, subject);
       }
+      // Apple: a private relay address forwards mail until Apple says it does
+      // not (email-disabled); another address has no relay state.
+      if (provider === 'apple' && email) {
+        db.prepare(`UPDATE user_identities SET relay_email = CASE WHEN ? THEN COALESCE(relay_email, 'enabled') ELSE NULL END
+          WHERE provider = 'apple' AND subject = ?`).run(identity.isPrivateEmail ? 1 : 0, subject);
+      }
+      db.prepare('UPDATE user_identities SET signed_in_at = unixepoch() WHERE provider = ? AND subject = ?').run(provider, subject);
       module.exports.createSession(sessionToken, userId, expiresAt);
       return { user: module.exports.getUser(userId), how };
     });
     return transaction();
   },
+
+  // One sign-in identity: { user_id, created_at, signed_in_at, relay_email },
+  // or undefined.
+  getIdentity: (provider, subject) => db.prepare(
+    'SELECT user_id, created_at, signed_in_at, relay_email FROM user_identities WHERE provider = ? AND subject = ?',
+  ).get(provider, subject),
+
+  // Apple's consent-revoked: the person stopped using Sign in with Apple with
+  // CueVote. Every session of the account ends and the refresh token goes
+  // (Apple ended it; nothing to revoke); the account stays. Returns how many
+  // sessions ended.
+  endAppleConsent: (subject, userId) => db.transaction(() => {
+    db.prepare("UPDATE user_identities SET refresh_token = NULL WHERE provider = 'apple' AND subject = ?").run(subject);
+    return db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId).changes;
+  })(),
+
+  // Apple's email-enabled and email-disabled: 'enabled' or 'disabled'.
+  setAppleRelayEmail: (subject, state) => db.prepare(
+    "UPDATE user_identities SET relay_email = ? WHERE provider = 'apple' AND subject = ?",
+  ).run(state, subject).changes,
 
   // A keyed hash of an address, trimmed and in lower case (migration 014,
   // user_identities.email_hash). Keyed like the reporter keys, so a copy of the

@@ -31,6 +31,7 @@ const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
 const { createIdTokenVerifier } = require('./google-id-token');
 const appleSignInModule = require('./apple-sign-in');
+const appleNotifications = require('./apple-notifications');
 const { createNonceStore } = require('./login-nonce');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
@@ -52,6 +53,8 @@ const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
 
 // MusicKit developer tokens; off (404) unless APPLE_MUSIC_* is configured.
 const appleMusicTokens = appleMusic.setup({ allowedOrigins: ALLOWED_ORIGINS, logger });
+// Apple's Sign in with Apple notifications; set once the rooms and sockets exist.
+let appleNotificationHandler = null;
 
 const server = http.createServer((req, res) => {
     if (req.url === '/health' && req.method === 'GET') {
@@ -80,6 +83,16 @@ const server = http.createServer((req, res) => {
     }
     if (req.url.split('?')[0] === appleMusic.DEVELOPER_TOKEN_PATH) {
         appleMusicTokens.handleRequest(req, res);
+        return;
+    }
+    if (req.url.split('?')[0] === appleNotifications.PATH && appleNotificationHandler) {
+        appleNotificationHandler(req, res).catch((err) => {
+            logger.error(`[Apple] A server notification failed: ${err.message}`);
+            if (!res.headersSent) {
+                res.writeHead(500);
+                res.end();
+            }
+        });
         return;
     }
     res.writeHead(404);
@@ -277,6 +290,8 @@ const clients = new Set();
 
 // Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
 adminApi.start({ rooms, clients, appleSignIn });
+
+appleNotificationHandler = appleNotifications.setup({ appleSignIn, db, rooms, clients, logger }).handle;
 
 moderation.init({ rooms, clients });
 
@@ -536,6 +551,7 @@ wss.on("connection", (ws, req) => {
                                     subject: apple.sub,
                                     email: apple.email,
                                     emailVerified: apple.emailVerified,
+                                    isPrivateEmail: apple.isPrivateEmail,
                                     name: fullName || null,
                                     picture: '',
                                     newUserId: `apple:${apple.sub}`,
