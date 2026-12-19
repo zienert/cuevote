@@ -12,6 +12,7 @@ import { suggesterLabel } from "../utils/participation";
 import { formatCount } from "../utils/numbers";
 import { isAppleKey } from "../utils/trackKeys";
 import { useSafety } from "../hooks/useSafety";
+import { TextWithName } from "./TextWithName";
 
 const buildWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
 
@@ -380,8 +381,11 @@ export function Track({
                   }}
                   className="animate-fadeIn rounded-xl border border-line bg-page p-3"
                 >
-                  <p id={confirmTextId} dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
-                    {t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm", { name: suggester || t("safety.thisPerson") })}
+                  <p id={confirmTextId} className="mb-3 text-sm leading-relaxed text-ink-2">
+                    <TextWithName
+                      text={t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm")}
+                      name={suggester || t("safety.thisPerson")}
+                    />
                   </p>
                   <div className="flex flex-wrap-reverse gap-2">
                     <button

@@ -20,6 +20,7 @@ import { LoadingScreen } from './LoadingScreen';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
+import { TextWithName } from './TextWithName';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 
@@ -696,9 +697,9 @@ export function Lobby() {
     const hostLine = (description) => {
         const text = typeof description === 'string' ? description.trim() : '';
         const host = /^Hosted by (.+)$/.exec(text);
-        if (!host) return text;
-        if (host[1] === 'null' || host[1] === 'undefined') return '';
-        return t('lobby.hostedBy', { name: host[1] });
+        if (!host) return text ? { text } : null;
+        if (host[1] === 'null' || host[1] === 'undefined') return null;
+        return { name: host[1] };
     };
 
     return (
@@ -983,7 +984,9 @@ export function Lobby() {
                                             {/* One line, and none on a phone, where the card has no room
                                                 for it: the name and the source label keep theirs. */}
                                             {hosted && (
-                                                <p dir="auto" className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">{hosted}</p>
+                                                <p dir={hosted.text ? 'auto' : undefined} className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
+                                                    {hosted.text ?? <TextWithName text={t('lobby.hostedBy')} name={hosted.name} />}
+                                                </p>
                                             )}
 
                                             <div className="mt-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-2 sm:mt-3">
