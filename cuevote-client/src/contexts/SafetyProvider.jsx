@@ -49,6 +49,10 @@ const syncPayload = (list) => ({
 
 // The value while it is set, and the last one after it went back to null, so
 // a closing sheet keeps its content until it has slid away.
+// After the rules, focus goes to the field for suggestions when the place it
+// came from is gone (the person was about to suggest a song).
+const suggestField = () => document.querySelector("[data-suggest-input]");
+
 function useLastValue(value) {
 	const [last, setLast] = useState(value);
 	if (value != null && value !== last) setLast(value);
@@ -362,7 +366,7 @@ export function SafetyProvider({ children }) {
 				onClose={closeSheet}
 				onReopen={reopenBlocked}
 			/>
-			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} />
+			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} fallbackFocus={suggestField} />
 			<RoomMenuSheet
 				open={sheet?.type === "room"}
 				isOwner={!!room?.isOwner}

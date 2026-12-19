@@ -189,12 +189,13 @@ BlockedSheet.propTypes = {
 
 // ---- Terms
 
-export function TermsSheet({ open, onAccept, onClose }) {
+export function TermsSheet({ open, onAccept, onClose, fallbackFocus }) {
 	const { t } = Language.useLanguage();
 	return (
 		<Sheet
 			open={open}
 			onClose={onClose}
+			fallbackFocus={fallbackFocus}
 			title={t("safety.termsTitle")}
 			footer={
 				<>
@@ -224,6 +225,7 @@ TermsSheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	onAccept: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	fallbackFocus: PropTypes.func,
 };
 
 // ---- The channel's "More" menu

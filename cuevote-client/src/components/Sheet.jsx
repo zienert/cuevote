@@ -14,17 +14,23 @@ const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), in
 // page until then.
 const EXIT_MS = 260;
 
+// Where focus goes back to, per open sheet: a sheet opened from another one
+// (the menu opening "Blocked people") goes back to where the first came from.
+const returnTargets = new WeakMap();
+const canTakeFocus = (el) => el && typeof el.focus === "function" && el !== document.body && document.contains(el) && !el.disabled;
+
 // A sheet: from the bottom edge on a phone, a card in the middle on a wider
 // screen. Escape, a tap on the dimmed page, the close button and Back (the
 // Android back button, the iOS back swipe, a browser's Back) all cancel; see
 // useSheetHistory. Focus moves into the sheet and back to where it came
 // from; Tab stays inside while it is open.
-export function Sheet({ open, onClose, onReopen, title, children, footer }) {
+export function Sheet({ open, onClose, onReopen, fallbackFocus, title, children, footer }) {
 	const { t } = Language.useLanguage();
 	const titleId = useId();
 	const panelRef = useRef(null);
 	const returnFocusRef = useRef(null);
 	const onCloseRef = useLatestRef(onClose);
+	const fallbackFocusRef = useLatestRef(fallbackFocus);
 	const leavesAtOnce = useSheetHistory(open, onClose, onReopen);
 
 	// In the page from the moment it opens until its way out has ended.
@@ -57,16 +63,22 @@ export function Sheet({ open, onClose, onReopen, title, children, footer }) {
 	// submit, a button) must not also press "Agree" or pick a reason.
 	useEffect(() => {
 		if (!open || !mounted) return undefined;
-		returnFocusRef.current = document.activeElement;
+		const from = document.activeElement;
+		const host = from?.closest?.('[role="dialog"]');
+		returnFocusRef.current = (host && returnTargets.get(host)) || from;
+		if (panelRef.current) returnTargets.set(panelRef.current, returnFocusRef.current);
 		panelRef.current?.focus({ preventScroll: true });
 		const { overflow } = document.body.style;
 		document.body.style.overflow = "hidden";
+		// The latest one when it closes, not the one at opening.
+		const fallback = fallbackFocusRef;
 		return () => {
 			document.body.style.overflow = overflow;
-			const back = returnFocusRef.current;
-			if (back && typeof back.focus === "function" && document.contains(back)) back.focus({ preventScroll: true });
+			const from = returnFocusRef.current;
+			const back = canTakeFocus(from) ? from : fallback.current?.();
+			if (canTakeFocus(back)) back.focus({ preventScroll: true });
 		};
-	}, [open, mounted]);
+	}, [open, mounted, fallbackFocusRef]);
 
 	useEffect(() => {
 		if (!open) return undefined;
@@ -141,6 +153,9 @@ Sheet.propTypes = {
 	// Forward to this sheet's entry after it closed: open it again with what
 	// it showed. Returns false when it cannot.
 	onReopen: PropTypes.func,
+	// Where focus goes when the sheet closes and the place it came from is
+	// gone or turned off.
+	fallbackFocus: PropTypes.func,
 	title: PropTypes.string.isRequired,
 	children: PropTypes.node,
 	footer: PropTypes.node,

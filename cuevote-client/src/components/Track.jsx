@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { ThumbsUp, ThumbsDown, Headphones, Trash2, Loader2, UserRound, Flag, UserX, UserMinus } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
@@ -24,6 +24,18 @@ const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefa
 
 // One row of a list: the cover, the title over the artist, who suggested it,
 // and the vote. A tap opens what can be done with the track.
+// A button that leaves the page while it holds the focus (Block after the
+// block) hands the focus to the first button left in its row, else to the
+// row's opener. Called before the button leaves, so it still has the focus.
+function handOnFocus(button, buttonsRef, rowRef) {
+  if (!button || document.activeElement !== button) return;
+  setTimeout(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rest = buttonsRef.current?.querySelector("button");
+    (rest || rowRef.current?.querySelector("[data-track-opener]"))?.focus();
+  }, 0);
+}
+
 export function Track({
   track,
   isActive,
@@ -75,6 +87,42 @@ export function Track({
     if (opener && (!document.activeElement || document.activeElement === document.body)) opener.focus();
   }, [confirming]);
 
+  // After a block or a removal the person's songs leave the list, or stay
+  // without the person (the song playing now, the ones played) and so
+  // without Block and Remove. Focus on them must not fall back to the page:
+  // it goes to what is left of the row, else to the next row, else to the
+  // field for suggestions.
+  const rowRef = useRef(null);
+  const safetyRowRef = useRef(null);
+  const blockRef = useCallback((el) => {
+    blockButtonRef.current = el;
+    return () => {
+      blockButtonRef.current = null;
+      handOnFocus(el, safetyRowRef, rowRef);
+    };
+  }, []);
+  const removeRef = useCallback((el) => {
+    removeButtonRef.current = el;
+    return () => {
+      removeButtonRef.current = null;
+      handOnFocus(el, safetyRowRef, rowRef);
+    };
+  }, []);
+  useLayoutEffect(() => () => {
+    // Runs before the row leaves the page, while focus is still inside it.
+    const row = rowRef.current;
+    if (!row || !row.contains(document.activeElement)) return;
+    const openers = [...document.querySelectorAll("[data-track-opener]")];
+    const at = openers.indexOf(row.querySelector("[data-track-opener]"));
+    const next = [...openers.slice(at + 1), ...openers.slice(0, Math.max(at, 0)).reverse()];
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const usable = (el) => el.isConnected && el.getClientRects().length > 0 && !el.closest("[inert]");
+      const target = next.find(usable) || document.querySelector("[data-suggest-input]:not(:disabled)");
+      target?.focus();
+    }, 0);
+  }, []);
+
   const isActiveSuggestion = activeSuggestionId === track.id; // Check if active
 
 
@@ -124,6 +172,7 @@ export function Track({
 
   return (
     <div
+      ref={rowRef}
       onClick={() => onToggleExpand(track.id)}
       className={`cursor-pointer overflow-hidden rounded-xl px-3 py-2 transition-colors duration-150 ${isExpanded
         ? "bg-raised"
@@ -146,6 +195,7 @@ export function Track({
             anywhere else in the row does the same. */}
         <button
           type="button"
+          data-track-opener=""
           aria-expanded={isExpanded}
           onClick={(event) => {
             event.stopPropagation();
@@ -358,7 +408,7 @@ export function Track({
                   </div>
                 </div>
               ) : (
-                <div className="flex flex-wrap gap-2">
+                <div ref={safetyRowRef} className="flex flex-wrap gap-2">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -371,7 +421,7 @@ export function Track({
                   </button>
                   {track.byPerson && (
                     <button
-                      ref={blockButtonRef}
+                      ref={blockRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming("block");
@@ -385,7 +435,7 @@ export function Track({
                   )}
                   {track.byPerson && isOwner && (
                     <button
-                      ref={removeButtonRef}
+                      ref={removeRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming("remove");
