@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState, purgeModerationData } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, purgeParticipantsFromState, purgeModerationData } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -459,6 +459,27 @@ module.exports = {
       }
     }
     return scrubbed;
+  },
+
+  // A ban reaches the rooms that sleep: the banned people leave what is still
+  // to come in every stored room state, except those of `skipRoomIds` (loaded
+  // rooms, whose state in memory is the one that counts). Returns how many
+  // entries left.
+  purgeParticipantsFromRoomStates: (isGone, skipRoomIds = new Set()) => {
+    const rows = db.prepare('SELECT room_id, state_json FROM room_state').all();
+    const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
+    let removed = 0;
+    const tx = db.transaction(() => {
+      for (const row of rows) {
+        if (skipRoomIds.has(row.room_id)) continue;
+        const result = purgeParticipantsFromState(row.state_json, isGone);
+        if (!result.changed) continue;
+        update.run(result.json, row.room_id);
+        removed += result.removed;
+      }
+    });
+    tx();
+    return removed;
   },
 
   backup: (destination) => {

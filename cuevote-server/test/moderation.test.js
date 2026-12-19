@@ -237,6 +237,44 @@ describe('moderation', () => {
       moderation.unbanUser('erin');
     });
 
+    it('clears a sleeping channel\'s saved queue too, and counts what went', () => {
+      db.createRoom({ id: 'ban-asleep', name: 'Asleep', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+      const head = track('s0', 'yuri');
+      db.saveRoomState('ban-asleep', {
+        queue: [head, track('s1', 'yuri'), track('s2', 'alice', { voters: { yuri: 'up', alice: 'up' }, score: 2 }), track('s3', 'yuri')],
+        currentTrack: head, progress: 12, isPlaying: true,
+      });
+      const live = openRoom('ban-awake', 'owner', [track('w0', 'owner'), track('w1', 'yuri')]);
+
+      assert.equal(moderation.banUser('yuri').removedEntries, 3, 'one loaded, two saved');
+      const saved = db.loadRoomState('ban-asleep');
+      assert.deepEqual(saved.queue.map((t) => t.id), ['s0', 's2'], 'what plays now stays');
+      assert.deepEqual(saved.queue[1].voters, { alice: 'up' });
+      assert.equal(saved.queue[1].score, 1);
+      assert.equal(saved.currentTrack.id, 's0');
+      assert.deepEqual(live.state.queue.map((t) => t.id), ['w0']);
+      moderation.unbanUser('yuri');
+    });
+
+    it('leaves a banned person\'s saved entries out when a channel wakes', () => {
+      moderation.banUser('zed');
+      // Saved after the ban, as a late write of the room's last state could.
+      db.createRoom({ id: 'ban-wake', name: 'Wake', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+      const head = track('z0', 'owner');
+      db.saveRoomState('ban-wake', {
+        queue: [head, track('z1', 'zed'), track('z2', 'owner', { voters: { zed: 'down' }, score: -1 })],
+        currentTrack: head, progress: 0, isPlaying: false,
+      });
+      const room = new Room('ban-wake', 'Wake', null, db.getRoom('ban-wake'));
+      try {
+        assert.deepEqual(room.state.queue.map((t) => t.id), ['z0', 'z2']);
+        assert.equal(room.state.queue[1].score, 0);
+      } finally {
+        room.destroy();
+        moderation.unbanUser('zed');
+      }
+    });
+
     it('takes a banned owner\'s channels out of the lobby until the ban is lifted', () => {
       openRoom('ban-owner-room', 'grace');
       moderation.banUser('grace');

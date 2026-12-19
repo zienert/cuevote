@@ -449,11 +449,13 @@ wss.on("connection", (ws, req) => {
                         // Atomic: upsert user + create session in one transaction
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
+                        let bannedAgain = false;
                         try {
                             ws.user = db.loginUser(userData, sessionToken, expiresAt);
                             // A ban the identity carried before deleting an
                             // earlier account applies to this one too.
-                            if (db.applyBanMarker('google', payload.sub, ws.user.id)) moderation.refresh();
+                            bannedAgain = db.applyBanMarker('google', payload.sub, ws.user.id);
+                            if (bannedAgain) moderation.refresh();
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
@@ -469,6 +471,9 @@ wss.on("connection", (ws, req) => {
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
+                        // Banned again by a marker: what the guest suggested is
+                        // the account's now, and leaves like any banned entry.
+                        if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         // The room state this socket already holds was built for

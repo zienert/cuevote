@@ -118,15 +118,13 @@ function bannedRefusal() {
 }
 
 /**
- * Shuts a person out of taking part, everywhere: no voting, suggesting or
- * creating channels. Their upcoming entries and pending suggestions leave
- * every loaded channel, and their votes on what is still to come are taken
- * back. Their own channels leave the lobby.
+ * A banned person's upcoming entries and pending suggestions leave every
+ * channel, and their votes on what is still to come are taken back: in the
+ * loaded channels and in the saved state of those that sleep. Returns how
+ * many entries left.
  */
-function banUser(userId, { reason = null, reportId = null } = {}) {
+function clearBannedEntries(userId) {
     const id = String(userId);
-    db.addBan(id, { reason, reportId });
-    refresh();
     let removedEntries = 0;
     for (const room of ctx.rooms.values()) {
         try {
@@ -135,6 +133,24 @@ function banUser(userId, { reason = null, reportId = null } = {}) {
             logger.error({ err }, `[Moderation] Could not clear a banned person's entries in ${room.id}`);
         }
     }
+    try {
+        removedEntries += db.purgeParticipantsFromRoomStates((other) => other === id, new Set(ctx.rooms.keys()));
+    } catch (err) {
+        logger.error({ err }, '[Moderation] Could not clear a banned person\'s entries in saved channels');
+    }
+    return removedEntries;
+}
+
+/**
+ * Shuts a person out of taking part, everywhere: no voting, suggesting or
+ * creating channels. What they still had coming leaves every channel
+ * (clearBannedEntries). Their own channels leave the lobby.
+ */
+function banUser(userId, { reason = null, reportId = null } = {}) {
+    const id = String(userId);
+    db.addBan(id, { reason, reportId });
+    refresh();
+    const removedEntries = clearBannedEntries(id);
     logger.info(`[Moderation] Ban added (id redacted). Entries removed: ${removedEntries}.`);
     return { ok: true, removedEntries };
 }
@@ -518,6 +534,7 @@ module.exports = {
     bannedRefusal,
     isHiddenFromLobby,
     banUser,
+    clearBannedEntries,
     unbanUser,
     personBehind,
     nameFields,
