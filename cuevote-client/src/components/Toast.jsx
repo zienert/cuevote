@@ -25,9 +25,11 @@ export function Toast({ message, type = 'info', onClose, duration = 3000 }) {
 
 	return (
 		// Below the room's header, which is taller on phones (tabs under the bar).
+		// Above the consent banner (z-100), so that the banner never hides a
+		// message; below the dialogs (z-110 and up).
 		<div
 			role={type === 'error' ? 'alert' : 'status'}
-			className="fixed right-4 top-24 z-[100] flex max-w-sm items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 text-ink shadow-lg shadow-black/40 animate-in fade-in slide-in-from-right-5 duration-300 max-md:left-4 max-md:top-36"
+			className="fixed right-4 top-24 z-[105] flex max-w-sm items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 text-ink shadow-lg shadow-black/40 animate-in fade-in slide-in-from-right-5 duration-300 max-md:left-4 max-md:top-36"
 		>
 			<Icon size={20} className={`flex-shrink-0 ${tone}`} aria-hidden="true" />
 			<span className="min-w-0 flex-1 break-words text-sm font-medium">{message}</span>
