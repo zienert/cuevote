@@ -42,6 +42,13 @@ interface Report {
   resolved_at: number | null;
 }
 
+interface BanMarker {
+  identity_hash: string;
+  reason: string | null;
+  created_at: number;
+  expires_at: number;
+}
+
 interface Ban {
   user_id: string;
   user_tag: string;
@@ -305,6 +312,55 @@ export function registerModerationTools(server: McpServer): void {
             "unban_user takes it. Reasons are your own notes.\n\n" +
             table(["person", "type", "since", "report", "reason"], rows),
         );
+      })(),
+  );
+
+  server.registerTool(
+    "list_ban_markers",
+    {
+      title: "List bans kept after account deletion",
+      description:
+        "Bans whose account was deleted, kept as a keyed hash of the sign-in identity " +
+        "(no id, name or email). The next account that signs in with that identity is " +
+        "banned again. Each ends two years after the deletion; lift_ban_marker ends it now.",
+      inputSchema: {},
+    },
+    () =>
+      guard(async () => {
+        const r = await adminClient.listBanMarkers();
+        const e = mapErr(r);
+        if (e) return e;
+        const markers = r.json.markers as BanMarker[];
+        if (markers.length === 0) return ok("No bans are kept for deleted accounts.");
+        const rows = markers.map((m) => [m.identity_hash, when(m.created_at), when(m.expires_at), quoted(m.reason)]);
+        return ok(
+          `${markers.length} marker(s). Reasons are your own notes.\n\n` +
+            table(["marker", "since", "ends", "reason"], rows),
+        );
+      })(),
+  );
+
+  server.registerTool(
+    "lift_ban_marker",
+    {
+      title: "Lift a ban kept after account deletion",
+      description:
+        "End a ban marker from list_ban_markers: the next account with that sign-in " +
+        "identity is not banned again. An account that is already back and banned stays " +
+        "banned; lift that with unban_user. Requires confirm:true.",
+      inputSchema: {
+        marker: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/, "a marker from list_ban_markers"),
+        confirm: z.boolean(),
+      },
+    },
+    ({ marker, confirm }) =>
+      guard(async () => {
+        if (!confirm) return fail("Refusing to lift: pass confirm:true to proceed.");
+        const r = await adminClient.liftBanMarker(marker);
+        const e = mapErr(r);
+        if (e) return e;
+        audit("lift_ban_marker", { marker, lifted: r.json.lifted });
+        return ok(r.json.lifted ? "✓ Marker lifted." : "No such marker: it may have ended already.");
       })(),
   );
 }

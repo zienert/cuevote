@@ -34,6 +34,8 @@ const REPORT = {
   resolved_at: null,
 };
 
+const MARKER = "Zm9vYmFyLWJhbi1tYXJrZXItaGFzaC0wMTIzNDU2Nzg5";
+
 const fake = http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => { body += c; });
@@ -46,6 +48,11 @@ const fake = http.createServer((req, res) => {
     if (req.url === "/admin/reports/7/ban") return send(200, { ok: true, removedEntries: 2, resolved: 3, userId: "owner-sub", person: "P-0a1b2c3d" });
     if (req.url.endsWith("/unban")) return send(200, { ok: true, lifted: true });
     if (req.url.endsWith("/ban")) return send(200, { ok: true, removedEntries: 0, person: "P-55556666" });
+    if (req.url === "/admin/ban-markers" && req.method === "GET") return send(200, { markers: [
+      { identity_hash: MARKER, reason: "slurs in channel names", created_at: 1, expires_at: 2 },
+    ] });
+    if (req.url === `/admin/ban-markers/${MARKER}` && req.method === "DELETE") return send(200, { ok: true, lifted: true });
+    if (req.url.startsWith("/admin/ban-markers/") && req.method === "DELETE") return send(200, { ok: true, lifted: false });
     if (req.url === "/admin/bans") return send(200, { bans: [
       { user_id: "guest:abc", user_tag: "P-55556666", reason: "spam, said a@b.example.test", report_id: null, created_at: 1 },
       { user_id: "owner-sub", user_tag: "P-0a1b2c3d", reason: null, report_id: 7, created_at: 2 },
@@ -182,5 +189,27 @@ describe("ban tools", () => {
     assert.match(text, /P-55556666\s+guest/);
     assert.match(text, /P-0a1b2c3d\s+account/);
     assertPrivate(text);
+  });
+});
+
+describe("ban marker tools", () => {
+  it("lists the markers kept after account deletion", async () => {
+    const { text } = await call("list_ban_markers");
+    assert.equal(calls[0].url, "/admin/ban-markers");
+    assert.ok(text.includes(MARKER));
+    assert.ok(text.includes('"slurs in channel names"'));
+  });
+
+  it("lifts one only with confirm, and audits it", async () => {
+    assert.equal((await call("lift_ban_marker", { marker: MARKER, confirm: false })).isError, true);
+    assert.equal((await call("lift_ban_marker", { marker: "../reports", confirm: true })).isError, true);
+    assert.equal(calls.length, 0);
+    const { text } = await call("lift_ban_marker", { marker: MARKER, confirm: true });
+    assert.equal(calls[0].method, "DELETE");
+    assert.equal(calls[0].url, `/admin/ban-markers/${MARKER}`);
+    assert.match(text, /Marker lifted/);
+    const log = readFileSync(process.env.CUEVOTE_AUDIT_LOG, "utf8");
+    assert.match(log, /"action":"lift_ban_marker"/);
+    assert.match((await call("lift_ban_marker", { marker: "bm90LWEtbWFya2VyLWF0LWFsbA", confirm: true })).text, /No such marker/);
   });
 });
