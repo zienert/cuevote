@@ -1,0 +1,19 @@
+<resources>
+    <string name="sign_in_unavailable_title">Inloggen met Google is niet beschikbaar</string>
+    <string name="sign_in_unavailable_message">Voor inloggen met Google zijn Google Play-services nodig. Op dit apparaat ontbreken ze, staan ze uit of zijn ze verouderd. Als gast kun je nog steeds aan kanalen deelnemen en stemmen.</string>
+    <string name="sign_in_no_account_title">Geen Google-account op dit apparaat</string>
+    <string name="sign_in_no_account_message">Voeg in de apparaatinstellingen een Google-account toe en probeer het daarna opnieuw. Als gast kun je nog steeds aan kanalen deelnemen en stemmen.</string>
+    <string name="sign_in_failed_title">Inloggen met Google is niet gelukt</string>
+    <string name="sign_in_failed_message">Probeer het later opnieuw. Als gast kun je nog steeds aan kanalen deelnemen en stemmen.</string>
+
+    <string name="offline_title">Geen internetverbinding</string>
+    <string name="page_stopped">De pagina is onverwacht gestopt</string>
+    <string name="offline_retry">Opnieuw proberen</string>
+    <string name="loading">Laden…</string>
+    <string name="qr_not_cuevote">Deze QR-code is geen CueVote-link.</string>
+    <string name="qr_camera_permission">Sta cameratoegang toe om QR-codes te scannen.</string>
+    <string name="qr_scan">QR-code scannen</string>
+    <string name="qr_camera_blocked_title">Cameratoegang staat uit</string>
+    <string name="qr_camera_blocked_message">Sta CueVote in de app-instellingen toe de camera te gebruiken om QR-codes te scannen.</string>
+    <string name="qr_open_settings">Instellingen openen</string>
+</resources>
