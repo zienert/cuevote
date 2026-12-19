@@ -364,6 +364,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 if (again) {
                     android.util.Log.w("CueVote", "WebView renderer gone again; showing the offline view")
                     pageFailed = true
+                    // The network is fine: the view says what happened, without
+                    // its no-connection icon. Retry starts the screen afresh.
+                    offlineView.findViewById<TextView>(R.id.offline_title).setText(R.string.page_stopped)
+                    offlineView.findViewById<View>(R.id.offline_icon).visibility = View.GONE
                     fab.hide()
                     loadingView.visibility = android.view.View.GONE
                     offlineView.visibility = android.view.View.VISIBLE

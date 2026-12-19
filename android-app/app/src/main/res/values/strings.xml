@@ -11,6 +11,7 @@
 
     <!-- Offline and loading views, QR scanner -->
     <string name="offline_title">No internet connection</string>
+    <string name="page_stopped">The page stopped unexpectedly</string>
     <string name="offline_retry">Try again</string>
     <string name="loading">Loading…</string>
     <string name="qr_not_cuevote">This QR code is not a CueVote link.</string>

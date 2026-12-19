@@ -7,6 +7,7 @@
     <string name="sign_in_failed_message">Bitte versuche es später noch einmal. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
 
     <string name="offline_title">Keine Internetverbindung</string>
+    <string name="page_stopped">Die Seite wurde unerwartet beendet</string>
     <string name="offline_retry">Erneut versuchen</string>
     <string name="loading">Wird geladen…</string>
     <string name="qr_not_cuevote">Dieser QR-Code ist kein CueVote-Link.</string>

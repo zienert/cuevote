@@ -7,6 +7,7 @@
     <string name="sign_in_failed_message">Probeer het later opnieuw. Als gast kun je nog steeds aan kanalen deelnemen en stemmen.</string>
 
     <string name="offline_title">Geen internetverbinding</string>
+    <string name="page_stopped">De pagina is onverwacht gestopt</string>
     <string name="offline_retry">Opnieuw proberen</string>
     <string name="loading">Laden…</string>
     <string name="qr_not_cuevote">Deze QR-code is geen CueVote-link.</string>
