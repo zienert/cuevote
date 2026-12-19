@@ -1,229 +1,168 @@
-import SwiftUI
 import Network
-import Combine
+import SwiftUI
 
-class NetworkMonitor: ObservableObject {
+/// Whether the device has a network path. Drives the offline screen.
+@MainActor
+final class NetworkMonitor: ObservableObject {
+    @Published private(set) var isConnected = true
     private let monitor = NWPathMonitor()
-    private let queue = DispatchQueue(label: "NetworkMonitor")
-    @Published var isConnected = true
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
-            DispatchQueue.main.async {
-                self?.isConnected = path.status == .satisfied
-            }
+            let connected = path.status == .satisfied
+            Task { @MainActor in self?.isConnected = connected }
         }
-        monitor.start(queue: queue)
+        monitor.start(queue: DispatchQueue(label: "com.cuevote.network"))
     }
 
-    deinit { monitor.cancel() }
+    deinit {
+        monitor.cancel()
+    }
+}
+
+/// The web client's motion tokens (index.css), so the shell moves like the page.
+enum Motion {
+    /// `--ease-out`: what enters or answers a press.
+    static func easeOut(_ duration: Double) -> Animation {
+        .timingCurve(0.23, 1, 0.32, 1, duration: duration)
+    }
 }
 
 struct ContentView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var networkMonitor = NetworkMonitor()
-    @State private var currentUrl: URL = URL(string: "https://cuevote.com")!
-    @State private var isButtonVisible = false // Default hidden
-    @State private var isScanning = false
-    @State private var reloadKey = UUID()
-    @State private var dragOffset: CGFloat = 0
-    
-    @State private var isOffline = false
-    @State private var isLoading = true
-    @State private var pageLoaded = false
-    
+    @StateObject private var store = WebViewStore()
+    @StateObject private var network = NetworkMonitor()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        ZStack(alignment: .bottomTrailing) { // Revert to Bottom Right
-            WebView(url: currentUrl, isOffline: $isOffline, isLoading: $isLoading, pageLoaded: $pageLoaded, reloadKey: reloadKey)
+        ZStack(alignment: .bottomTrailing) {
+            WebViewHost(webView: store.webView)
                 .ignoresSafeArea()
-            
-            // Loading Overlay
-            if isLoading {
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    VStack {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .orange))
-                            .scaleEffect(2.0)
-                        Text("Loading...")
-                            .foregroundColor(.gray)
-                            .padding(.top, 20)
-                    }
-                }
-                .transition(.opacity)
-            }
-            
-            // Offline Overlay
-            if isOffline {
-                ZStack {
-                    Color.black
-                    VStack(spacing: 20) {
-                        Image(systemName: "wifi.slash")
-                            .font(.system(size: 50))
-                            .foregroundColor(.white)
-                        Text("No Internet Connection")
-                            .font(.title3)
-                            .foregroundColor(.white)
-                        Button(action: {
-                            // Retry Logic
-                            isLoading = true // Show loader again
-                            isOffline = false
-                            reloadKey = UUID() // Force WebView Re-creation
-                        }) {
-                            Text("Retry")
-                                .font(.title3) // Bigger Font
-                                .fontWeight(.bold)
-                                .foregroundColor(.black)
-                                .padding(.vertical, 16) // More vertical padding
-                                .frame(width: 200) // Bigger Width
-                                .background(Color.orange)
-                                .cornerRadius(12)
-                        }
-                    }
-                }
-                .ignoresSafeArea()
-            }
-            
-            // Floating Scan Button
-            if isButtonVisible && !isOffline { // Hide button if offline
-                Button(action: {
 
-                    isScanning = true
-                }) {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 24))
-                        .foregroundColor(.white)
-                        .padding()
-                        .background(Color.orange)
-                        .clipShape(Circle())
-                        .shadow(radius: 4)
-                }
-                .padding(30) // Offset from bottom-right (Reverted)
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ToggleQRButton"))) { note in
-            if let show = note.object as? Bool {
-                self.isButtonVisible = show
-            }
-        }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                NotificationCenter.default.post(name: NSNotification.Name("AppDidBecomeActive"), object: nil)
-            }
-        }
-        .onChange(of: networkMonitor.isConnected) { connected in
-            if connected && isOffline {
-                isOffline = false
-                if pageLoaded {
-                    NotificationCenter.default.post(name: NSNotification.Name("AppDidBecomeActive"), object: nil)
-                } else {
-                    isLoading = true
-                    reloadKey = UUID()
-                }
-            } else if !connected {
-                isOffline = true
-            }
-        }
-        // Custom Sheet Overlay for Consistent Landscape 90% Height
-        .overlay(
-            GeometryReader { geometry in
-                if isScanning {
-                    ZStack(alignment: .bottom) {
-                        // Dimmed Background
-                        Color.black.opacity(0.4)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                withAnimation { isScanning = false }
-                            }
-                        
-                        // Card
-                        ZStack(alignment: .top) {
-                            
-                            // Scanner View (Full Fill)
-                            QRScannerView { code in
-                                isScanning = false
-                                self.isButtonVisible = false 
-                                self.reloadKey = UUID()
-                                
-                                // A QR code is attacker-supplied input: anyone can
-                                // print one and stick it on a table. Validate against
-                                // the same allowlist the WebView enforces, so a scan
-                                // can never be the thing that gets a foreign origin
-                                // loaded next to the native bridge.
-                                if let url = URL(string: code), CueVoteOrigin.isTrusted(url) {
-                                    currentUrl = url
-                                }
-                            }
-                            
-                            // Drag Handle Area (Overlay)
-                            ZStack {
-                                Capsule()
-                                    .fill(Color.white.opacity(0.8)) // Brighter for visibility on video
-                                    .frame(width: 40, height: 5)
-                                    .shadow(radius: 2) // Add shadow for contrast
-                            }
-                            .frame(height: 30) // Tappable / Drag area
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 8) // Slight top padding
-                        }
-                        .frame(height: geometry.size.height * (geometry.size.width > geometry.size.height ? 0.85 : 0.80))
-                        .background(Color.black)
-                        .cornerRadius(44, corners: [.topLeft, .topRight]) // Update: Rounded corners 44 for borderless look
-                        .offset(y: max(0, dragOffset)) // Only allow dragging down
-                        .gesture(
-                            DragGesture()
-                                .onChanged { value in
-                                    if value.translation.height > 0 {
-                                        dragOffset = value.translation.height
-                                    }
-                                }
-                                .onEnded { value in
-                                    let threshold: CGFloat = 100
-                                    let velocity = value.predictedEndTranslation.height
-                                    
-                                    if value.translation.height > threshold || velocity > threshold {
-                                        // Manually animate off-screen
-                                        withAnimation(.easeInOut(duration: 0.3)) {
-                                            dragOffset = geometry.size.height
-                                        }
-                                        
-                                        // Update state after animation completes
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                            isScanning = false
-                                            dragOffset = 0
-                                        }
-                                    } else {
-                                         withAnimation { dragOffset = 0 }
-                                    }
-                                }
-                        )
-                        .transition(.move(edge: .bottom))
-                        .onAppear {
-                            dragOffset = 0 // Reset offset when view appears
-                        }
-                    }
-                }
+            if store.isLoading && !store.isOffline {
+                LoadingView()
+                    .transition(.opacity)
             }
 
-            .ignoresSafeArea() // Fix: Ensure overlay fills entire screen (including notch area in landscape)
-        )
-        .animation(.spring(), value: isScanning)
+            if store.isOffline {
+                OfflineView(pageStopped: store.pageStopped, retry: store.retry)
+                    .transition(.opacity)
+            }
+
+            if store.showsScanButton && !store.isOffline && !store.isLoading {
+                ScanButton { store.isScanning = true }
+                    .padding(.trailing, 20)
+                    .padding(.bottom, 24)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.easeOut(0.2), value: store.isLoading)
+        .animation(Motion.easeOut(0.2), value: store.isOffline)
+        .animation(Motion.easeOut(0.2), value: store.showsScanButton)
+        .sheet(isPresented: $store.isScanning) {
+            QRScannerSheet(onLink: store.handleScanned)
+        }
+        .onOpenURL { url in
+            if let page = UniversalLink.page(for: url) { store.open(page) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            store.appBecameActive()
+        }
+        .onReceive(network.$isConnected.removeDuplicates().dropFirst()) { connected in
+            store.networkChanged(connected: connected)
+        }
+        .task { store.start() }
     }
 }
 
-// Extension for partial rounded corners
-extension View {
-    func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
-        clipShape(RoundedCorner(radius: radius, corners: corners))
+/// While the first page loads: the launch color, and a spinner.
+private struct LoadingView: View {
+    var body: some View {
+        ZStack {
+            Color("LaunchBackground").ignoresSafeArea()
+            ProgressView()
+                .controlSize(.large)
+                .tint(.secondary)
+                .accessibilityLabel(Text("Loading"))
+        }
     }
 }
 
-struct RoundedCorner: Shape {
-    var radius: CGFloat = .infinity
-    var corners: UIRectCorner = .allCorners
+/// No network, or the page stopped twice in a row: what happened, and Try
+/// again.
+private struct OfflineView: View {
+    let pageStopped: Bool
+    let retry: () -> Void
 
-    func path(in rect: CGRect) -> Path {
-        let path = UIBezierPath(roundedRect: rect, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius))
-        return Path(path.cgPath)
+    var body: some View {
+        ZStack {
+            Color("LaunchBackground").ignoresSafeArea()
+            // At the largest text sizes in landscape the message does not
+            // fit; it scrolls then instead of being cut short.
+            ViewThatFits(in: .vertical) {
+                message
+                ScrollView { message }
+            }
+        }
+    }
+
+    private var message: some View {
+        VStack(spacing: 12) {
+            Image(systemName: pageStopped ? "exclamationmark.triangle" : "wifi.slash")
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 4)
+                .accessibilityHidden(true)
+            Text(pageStopped ? "The page stopped" : "You're offline")
+                .font(.title3.weight(.semibold))
+            Text(pageStopped
+                 ? "CueVote couldn't keep the page open. Try again to load it."
+                 : "CueVote picks up where you left off once the connection is back.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+            Button(action: retry) {
+                Text("Try again")
+                    .font(.body.weight(.semibold))
+                    .frame(minWidth: 160, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255))
+            .foregroundStyle(Color(red: 26 / 255, green: 13 / 255, blue: 3 / 255))
+            .padding(.top, 12)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Opens the QR scanner. Shown in the lobby only, when the page asks.
+private struct ScanButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "qrcode.viewfinder")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Color(red: 26 / 255, green: 13 / 255, blue: 3 / 255))
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255)))
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(Text("Scan QR code"))
+    }
+}
+
+/// A press that answers at once and lets go as quickly; with Reduce Motion
+/// the button dims instead of shrinking.
+private struct PressScale: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .opacity(configuration.isPressed && reduceMotion ? 0.7 : 1)
+            .animation(Motion.easeOut(0.12), value: configuration.isPressed)
     }
 }

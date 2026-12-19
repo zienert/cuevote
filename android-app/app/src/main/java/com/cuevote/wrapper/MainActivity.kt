@@ -206,8 +206,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        // Keep Screen On
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The screen stays on only while the page asks for it: while a
+        // channel is open (keepAwake from the bridge).
 
         // A debug run against the development machine (DevServer.kt).
         devOrigin = if (BuildConfig.DEBUG) devOriginOf(intent?.getStringExtra(EXTRA_DEV_URL)) else null
@@ -310,6 +310,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             // system browser and replaced by the last CueVote page (APP-04).
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                // A new document: the screen may sleep again until it asks.
+                keepScreenOn(false)
                 if (isCueVoteUrl(url)) return
                 webView.stopLoading()
                 this@MainActivity.openExternally(
@@ -363,6 +365,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 lastRendererLoss = now
                 if (again) {
                     android.util.Log.w("CueVote", "WebView renderer gone again; showing the offline view")
+                    keepScreenOn(false)
                     pageFailed = true
                     // The network is fine: the view says what happened, without
                     // its no-connection icon. Retry starts the screen afresh.
@@ -663,6 +666,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     "qrButton" -> showQrButton(json.optBoolean("show"))
                     "googleSignIn" -> googleSignIn.signIn(replyProxy, loginNonce(json))
                     "googleSignOut" -> googleSignIn.signOut()
+                    "keepAwake" -> keepScreenOn(json.optBoolean("on"))
                 }
             }
         } else {
@@ -675,6 +679,16 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // The server's one-time nonce for the Google sign-in, if the page passed
     // one in its format (LoginNonce.kt). Without one the sign-in does not start.
     private fun loginNonce(json: JSONObject): String? = loginNonceOrNull(json.opt("nonce"))
+
+    // While a channel is open the page asks to keep the screen on, as the
+    // iOS app does; everywhere else the screen sleeps as usual.
+    private fun keepScreenOn(on: Boolean) {
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     private fun showQrButton(show: Boolean) {
         // Only where a camera exists. The page asks without knowing the

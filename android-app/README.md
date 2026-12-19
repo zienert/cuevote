@@ -3,7 +3,7 @@
 This is a native Android wrapper for the CueVote web application.
 
 ## Purpose
-- **Always On Screen**: Keeps the screen on while the app is open.
+- **Screen on in a channel**: Keeps the screen on only while a channel is open (the page asks with `keepAwake`); in the lobby the screen turns off as usual.
 - **Autoplay Fix**: Disables the "User Gesture Requirement" so videos play automatically.
 - **Sign in with Google**: Google's sign-in does not run inside a WebView, so the app signs in natively with Credential Manager and hands the page an ID token.
 - **QR scanner**: Opens CueVote links from a QR code.

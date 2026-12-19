@@ -128,6 +128,27 @@ ACTIVE_CHANNEL_DAYS=60
 # APPLE_MUSIC_TEAM_ID=ABCDE12345
 # APPLE_MUSIC_KEY_ID=FGHIJ67890
 # APPLE_MUSIC_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_FGHIJ67890.p8
+#
+# Sign in with Apple (iOS app). Required for every iOS release: without it the
+# iOS app shows no sign-in at all, since App Review refuses an app whose only
+# sign-in is Google (Guideline 4.8); people can still take part as guests. Off
+# unless the first four are set; while off, the app shows no sign-in button and
+# the server refuses Apple sign-ins. The web and Android clients do not use
+# it. The key
+# is a separate key with "Sign in with Apple" enabled (Keys), stored like the
+# MusicKit key. APPLE_BUNDLE_ID is the iOS app's bundle ID; APPLE_SERVICES_ID
+# only for a later sign-in on the website. Refresh tokens are stored encrypted
+# with a key derived from this private key. After a key change, set
+# APPLE_SIWA_PREVIOUS_KEY_PATH to the old key file until a start has moved the
+# stored tokens to the new key ("Changing the Sign in with Apple key" in
+# section 5). See "Sign in with Apple and universal links (required for the
+# iOS app)" in section 5.
+# APPLE_TEAM_ID=ABCDE12345
+# APPLE_SIWA_KEY_ID=KLMNO12345
+# APPLE_SIWA_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_KLMNO12345.p8
+# APPLE_BUNDLE_ID=com.cuevote.app
+# APPLE_SERVICES_ID=com.cuevote.web
+# APPLE_SIWA_PREVIOUS_KEY_PATH=/etc/cuevote/AuthKey_PQRST67890.p8
 ```
 
 > **MCP ops server (optional):** rather than setting `ADMIN_TOKEN` by hand, run
@@ -249,7 +270,10 @@ Paste the following configuration (replace `your-domain.com`):
 ```nginx
 server {
     listen 80;
-    server_name your-domain.com; # Replace with your actual domain
+    # Replace with your actual domain. Both hosts: the iOS app's universal
+    # links and ALLOWED_ORIGINS cover the apex and www, and Apple fetches the
+    # association file from each without following a redirect.
+    server_name your-domain.com www.your-domain.com;
 
     # Security: Point root to the built artifacts directory (dist)
     # ensuring source files are not exposed.
@@ -305,6 +329,19 @@ server {
         proxy_pass http://localhost:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    # Universal links for the iOS app. Apple's CDN fetches this file from
+    # both hosts in the app's entitlements (apex and www): HTTPS, no
+    # redirect, JSON. Exact match, so /.well-known/acme-challenge/ stays as
+    # it is. The file comes with the client build (public/.well-known/).
+    # If www has a server block of its own that redirects to the apex, copy
+    # this location (with the root line above) into that block, before its
+    # redirect.
+    location = /.well-known/apple-app-site-association {
+        types { }
+        default_type application/json;
+        try_files $uri =404;
     }
 
     # Proxy WebSocket connections
@@ -381,12 +418,112 @@ An Apple channel plays only while the owner's player can play: with no player
 for 15 s it holds its position and waits (guests see that), and goes on when
 the player is back. After deploying a new client, reload the host's tab.
 
+### Sign in with Apple and universal links (required for the iOS app)
+
+Set this up before any iOS release. The iOS app offers Sign in with Apple next
+to Google only while the server has the `APPLE_*` values. Without them it
+shows no sign-in at all, because App Review refuses an app whose only sign-in
+is another company's (App Store Review Guideline 4.8); people can still take
+part as guests. Universal links let the
+app open channel links (`/room/<id>`) directly. The web and Android clients
+work without any of this.
+
+1. In Apple Developer: the App ID of the iOS app (`APPLE_BUNDLE_ID`) has the
+   capabilities Sign in with Apple and Associated Domains. Create a key with
+   Sign in with Apple enabled for that App ID (Keys) and download it once.
+2. Copy the key like the MusicKit key (step 1 above) and set `APPLE_TEAM_ID`,
+   `APPLE_SIWA_KEY_ID`, `APPLE_SIWA_PRIVATE_KEY_PATH` and `APPLE_BUNDLE_ID`
+   (section 3). Restart the server: the log shows no `[Apple]` warning.
+3. Add the `apple-app-site-association` location from the server block above.
+   If the bundle ID or team changes, change `appIDs` in
+   `cuevote-client/public/.well-known/apple-app-site-association` too.
+4. Check both hosts:
+   `curl -sI https://your-domain.com/.well-known/apple-app-site-association`
+   and the same for `www.` answer `200` with `application/json`, no redirect.
+   Apple's CDN caches the file; after a change,
+   `https://app-site-association.cdn-apple.com/a/v1/your-domain.com` shows
+   what Apple has.
+5. Forward Apple's server-to-server notifications to Node inside the `server`
+   block, next to `/health`:
+
+```nginx
+    # Sign in with Apple: Apple's server-to-server notifications (account
+    # deleted at Apple, consent revoked, relay mail on or off). Exact match,
+    # so nothing else under /api/ reaches Node. 127.0.0.1: Node listens on IPv4.
+    location = /api/apple/server-notifications {
+        client_max_body_size 64k;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+```
+
+   Cloudflare must let Apple's POST through: no challenge, Bot Fight Mode or
+   rate limit on this path. `sudo nginx -t`, reload, and check:
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' https://your-domain.com/api/apple/server-notifications`
+   prints `400` (`404`: the `APPLE_*` values or the location are missing;
+   `403` or a challenge page: Cloudflare blocks it).
+6. In Apple Developer, Certificates, Identifiers & Profiles → Identifiers →
+   the App ID of the iOS app → Sign in with Apple → Edit (Configure): set
+   Server-to-Server Notification Endpoint to
+   `https://your-domain.com/api/apple/server-notifications` (for CueVote:
+   `https://cuevote.com/api/apple/server-notifications`) and save.
+
+Apple's notifications: `account-delete` (the person deleted their Apple
+account) erases the CueVote account of that Apple ID as a deletion in the app
+does; `consent-revoked` (they stopped using Sign in with Apple with CueVote)
+ends every session of the account and drops its stored refresh token, and the
+account stays until they sign in again or delete it; `email-disabled` and
+`email-enabled` store whether Apple forwards mail to their private relay
+address. The log names the type and what was done, never an id. Without the
+endpoint Apple cannot tell the server: an account deleted at Apple stays in
+CueVote.
+
+Deleting an account revokes its Apple refresh token at Apple: the token waits,
+still encrypted, in the table `apple_revocations` and is tried at once. When
+Apple does not confirm, it is tried again after 1 min, 5 min, 30 min, 2 h and
+12 h, then daily, and at every start of the server; 30 days after the deletion
+it is given up with an error in the log. The log says how many went through,
+and warns when a deleted Apple account had no token to revoke (the app sent no
+sign-in code, or Apple gave no token). While the `APPLE_*` values are missing,
+nothing is revoked and every start warns how many tokens wait.
+
+**Before an iOS release**, on the production server:
+
+1. Steps 1 to 6 above are done, and the checks of steps 4 and 5 pass.
+2. The start of the server logs no `[Apple]` warning or error.
+3. On a device with the release build: Sign in with Apple works, and deleting
+   that test account in the app logs `Revoked 1 Sign in with Apple token(s) of
+   deleted accounts`.
+
+**Changing the Sign in with Apple key.** The stored refresh tokens are
+encrypted with a key derived from the private key, so the server needs the old
+key once to move them to the new one:
+
+1. In Apple Developer, create a new key with Sign in with Apple enabled for the
+   same App ID (Keys) and download it. Copy it next to the old one (step 2
+   above); keep the old file.
+2. Set `APPLE_SIWA_KEY_ID` and `APPLE_SIWA_PRIVATE_KEY_PATH` to the new key and
+   `APPLE_SIWA_PREVIOUS_KEY_PATH` to the old key file (section 3). Restart the
+   server.
+3. The log says `Encrypted <n> stored Sign in with Apple token(s) again under
+   the current key` (nothing when none were stored). A warning that tokens
+   `open with neither` key means the previous key path names the wrong file:
+   correct it and restart.
+4. Remove `APPLE_SIWA_PREVIOUS_KEY_PATH`, restart, and delete the old key file.
+   Revoke the old key in Apple Developer only after this step.
+
+If the key was changed without `APPLE_SIWA_PREVIOUS_KEY_PATH`, every start
+warns that tokens open with neither key, and deletions cannot revoke them.
+They wait in `apple_revocations` (up to 30 days) and go through at the first
+start with the old key set as previous key.
+
 ## 6. SSL Setup (Optional but Recommended)
 
 install certbot:
 ```bash
 sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d your-domain.com
+sudo certbot --nginx -d your-domain.com -d www.your-domain.com
 ```
 
 ## 7. Firewall Setup (UFW)
@@ -645,8 +782,32 @@ names in reports from their own channels, wait for the normal retention (30
 days once decided, 90 days open). So keep a rollback past 013 short: until the
 next forward deploy, those rows stay.
 
-Once 013 has run on the server, never edit it again: a change goes into a new
-migration.
+For migration 014 (sign-in identities, Sign in with Apple), a rollback to an
+earlier version leaves:
+
+* its tables in place: `user_identities` (which Google or Apple sign-in opens
+  which account, with Apple's refresh token encrypted and a keyed hash of the
+  address the provider reported), `apple_nonces` (hashes
+  of used sign-in nonces, useless minutes later) and `apple_revocations`. The
+  old code has no Sign in with Apple, so new Apple sign-ins fail until the next
+  forward deploy, and the old code answers Apple's server-to-server
+  notifications with 404, so those sent meanwhile may be lost. Google
+  accounts made under the old code get their identity row at their first
+  sign-in after it;
+* after an account deletion under the old code, no identity rows: they go with
+  the users row (foreign key), address hashes included, and the trigger of 014
+  puts an Apple refresh token into `apple_revocations`, still encrypted. The
+  old code never revokes it.
+
+The next start of a version with 014 removes identity rows whose account is
+gone (a users row deleted with foreign keys off, for example by hand in the
+sqlite3 shell), queueing their Apple tokens first, clears used nonces, and then
+tries every waiting Apple token at Apple. It logs counts only. A token Apple
+has not confirmed 30 days after the deletion is given up with an error in the
+log, so keep a rollback past 014 short too.
+
+Once 013 or 014 has run on the server, never edit it again: a change goes into
+a new migration.
 
 Consequences worth knowing:
 

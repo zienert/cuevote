@@ -82,6 +82,9 @@ export function WebSocketProvider({ children }) {
   // (false), or not told yet (null). Kept here, not in lastMessage, which a
   // following message can overwrite before anyone reads it.
   const [applePlayerLease, setApplePlayerLease] = useState(null);
+  // What the server offers beyond the basics (its FEATURES message, the
+  // first one on every connection); null until it has come.
+  const [serverFeatures, setServerFeatures] = useState(null);
   const leaseRoomRef = useRef(null);
 
   // Code that must see a message even when another one follows at once (the
@@ -133,11 +136,14 @@ export function WebSocketProvider({ children }) {
     if (import.meta.env.DEV) {
       console.log("Sending Access Token to Backend...", tokenResponse);
     }
-    // The Android app signs in natively and brings an ID token; the web and
-    // iOS sign-in bring an access token.
-    const payload = tokenResponse.id_token
-      ? { idToken: tokenResponse.id_token }
-      : { token: tokenResponse.access_token };
+    // The apps sign in natively: Google brings an ID token (Android, iOS
+    // app 1.0 on), Sign in with Apple its identity token (iOS app). The web
+    // sign-in and early iOS builds bring a Google access token.
+    const payload = tokenResponse.apple
+      ? { apple: tokenResponse.apple }
+      : tokenResponse.id_token
+        ? { idToken: tokenResponse.id_token }
+        : { token: tokenResponse.access_token };
     sendMessage({ type: "LOGIN", payload });
   }, [sendMessage]);
 
@@ -156,10 +162,10 @@ export function WebSocketProvider({ children }) {
 
   // A one-time nonce from the server for the app's Google sign-in (the
   // server's login-nonce.js). Resolves with null when the socket is not open,
-  // the server issues none right now, or no answer comes within 5 seconds.
+  // the server issues none right now, or no answer comes within `timeoutMs`.
   // The server refuses an app's sign-in without one, so the caller does not
   // start it then and tells the person to try again.
-  const requestLoginNonce = useCallback(() => new Promise((resolve) => {
+  const requestLoginNonce = useCallback(({ timeoutMs = 5000 } = {}) => new Promise((resolve) => {
     const socket = ws.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       resolve(null);
@@ -172,7 +178,7 @@ export function WebSocketProvider({ children }) {
     const timer = setTimeout(() => {
       nonceWaiters.current = nonceWaiters.current.filter((w) => w !== waiter);
       resolve(null);
-    }, 5000);
+    }, timeoutMs);
     nonceWaiters.current.push(waiter);
     socket.send(JSON.stringify({ type: "GET_LOGIN_NONCE" }));
   }), []);
@@ -327,6 +333,10 @@ export function WebSocketProvider({ children }) {
           } else if (message.type === "progress") {
             progressRef.current = message.payload;
             progressAtRef.current = Date.now();
+          } else if (message.type === "FEATURES") {
+            // What this server offers, sent once per connection (Sign in
+            // with Apple). A server from before this message offers none.
+            setServerFeatures(message.payload && typeof message.payload === "object" ? message.payload : {});
           } else if (message.type === "APPLE_PLAYER_LEASE") {
             setApplePlayerLease(!!message.payload?.active);
           } else if (message.type === "LOGIN_SUCCESS") {
@@ -485,7 +495,7 @@ export function WebSocketProvider({ children }) {
   }, [clientId]);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, addMessageListener, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, showError, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, addMessageListener, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, showError, serverFeatures, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

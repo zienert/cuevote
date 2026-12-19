@@ -11,7 +11,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { useWebSocketContext } from '../hooks/useWebSocketContext';
 import { Language } from '../contexts/LanguageContext';
-import { GoogleAuthButton } from './GoogleAuthButton';
+import { SignInButton } from './SignInButton';
 import { GoogleGIcon } from './GoogleGIcon';
 import { deviceDetection } from '../utils/deviceDetection';
 import { isSignedIn } from '../utils/participation';
@@ -129,23 +129,24 @@ export function ConnectAI() {
     return <Card><p className="text-neutral-400">{t('connectAi.denied')}</p></Card>;
   }
 
-  // Not signed in yet → offer Google sign-in. A guest identity is not an
+  // Not signed in yet → offer Google sign-in (and Apple in the iOS app). A guest identity is not an
   // account: the grant is meant to let an AI act in a person's name, and the
   // server refuses to finalize one for a guest.
   if (!isSignedIn(user)) {
     return (
       <Card>
         <p className="mb-6 text-neutral-400">{t('connectAi.signInDesc')}</p>
-        <GoogleAuthButton
+        <SignInButton
           onLoginSuccess={handleLoginSuccess}
-          render={(login, disabled) => (
+          renderNote={() => <p className="text-sm text-neutral-400">{t('auth.unavailableInApp')}</p>}
+          render={(login, disabled, kind) => (
             <button
               onClick={() => login()}
               disabled={disabled}
               className={`flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 font-medium text-neutral-900 transition hover:bg-neutral-200 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
-              <GoogleGIcon className="h-5 w-5" />
-              {t('lobby.signInGoogle')}
+              {kind === 'google' && <GoogleGIcon className="h-5 w-5" />}
+              {kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}
             </button>
           )}
         />

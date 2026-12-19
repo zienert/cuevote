@@ -1,72 +1,713 @@
+import SafariServices
 import SwiftUI
 import WebKit
-import AuthenticationServices
-import CryptoKit
 
-/// The origins this wrapper trusts.
+/// Owns the one web view the app shows, its delegates and the bridge.
 ///
-/// Two separate jobs hang off this list, and both matter:
-///   * only these may load in the WebView's main frame, and
-///   * only these may talk to the native bridge.
-/// The bridge hands out a Google access token that doubles as the CueVote login,
-/// so any page that reaches it can take over the account. Keeping foreign pages
-/// out of the WebView entirely is the primary defence; the per-message origin
-/// check below is the backstop.
-enum CueVoteOrigin {
-    static let allowedHosts: Set<String> = ["cuevote.com", "www.cuevote.com"]
+/// The web view is created once and kept: SwiftUI only hosts it. Pages load
+/// when this store is told to (start, a universal link, a QR scan, Retry),
+/// never because SwiftUI redrew. The web app moves between channels with the
+/// History API, so its URL differs from whatever was loaded last; comparing
+/// the two on every redraw is what used to reload the lobby after a network
+/// drop.
+@MainActor
+final class WebViewStore: NSObject, ObservableObject {
+    @Published private(set) var isLoading = true
+    @Published private(set) var isOffline = false
+    /// The offline screen is up because the page stopped, not the network.
+    @Published private(set) var pageStopped = false
+    @Published private(set) var showsScanButton = false
+    @Published var isScanning = false
 
-    static func isTrusted(_ url: URL?) -> Bool {
-        guard let url = url,
-              url.scheme?.lowercased() == "https",
-              let host = url.host?.lowercased() else { return false }
-        return allowedHosts.contains(host)
+    let webView: WKWebView
+
+    private let activation = UserActivation()
+    private let googleSignIn = GoogleSignInFlow()
+    private let appleSignIn = AppleSignInFlow()
+    private var started = false
+    private var startURL: URL?
+    /// Whether a page has finished loading at least once since the last
+    /// failure: then a reconnect is enough, nothing needs to load again.
+    private var pageLoaded = false
+    /// What to load on Retry when a page did not load.
+    private var failedURL: URL?
+    private var crashes = CrashRecovery()
+    /// The page's zoom for the system's text size (TextZoom).
+    private var textZoom: CGFloat = 1
+    #if DEBUG
+    /// UI tests only (CUEVOTE_DEBUG_STOP_PAGE=n): stop WebKit's page process
+    /// after each of the first n loads; n = 2 reaches the Try again screen.
+    /// WebKit offers no public way to stop it, so this uses a private
+    /// selector, which a release build never contains.
+    private var debugPageStops = Int(ProcessInfo.processInfo.environment["CUEVOTE_DEBUG_STOP_PAGE"] ?? "") ?? 0
+    #endif
+
+    override init() {
+        let view = SizeReportingWebView(frame: .zero, configuration: Self.makeConfiguration())
+        webView = view
+        super.init()
+        view.sizeChanged = { [weak self] in self?.followTextSize() }
+
+        let controller = webView.configuration.userContentController
+        let proxy = ScriptMessageProxy(store: self)
+        controller.addScriptMessageHandler(proxy, contentWorld: .page, name: "cuevote")
+        // The handlers of app builds before 1.0.0, for a web client that does
+        // not know `cuevote` yet.
+        controller.add(proxy, name: "nativeGoogleLogin")
+        controller.add(proxy, name: "toggleQRButton")
+
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        let background = UIColor(named: "LaunchBackground") ?? .black
+        webView.backgroundColor = background
+        webView.scrollView.backgroundColor = background
+        webView.isOpaque = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        #if DEBUG
+        if #available(iOS 16.4, *) { webView.isInspectable = true }
+        #endif
+        activation.attach(to: webView)
+
+        followTextSize()
+        NotificationCenter.default.addObserver(self, selector: #selector(textSizeChanged), name: UIContentSizeCategory.didChangeNotification, object: nil)
     }
 
-    /// Origin of the frame that actually sent a script message.
-    ///
-    /// `message.webView?.url` is the MAIN frame's URL — checking that would let a
-    /// third-party iframe embedded on cuevote.com (the YouTube player is one)
-    /// speak with CueVote's authority. `WKFrameInfo.securityOrigin` is the frame's
-    /// own origin and cannot be spoofed from JS.
-    static func isTrusted(_ frame: WKFrameInfo) -> Bool {
-        let origin = frame.securityOrigin
-        return origin.`protocol`.lowercased() == "https"
-            && allowedHosts.contains(origin.host.lowercased())
+    private static func makeConfiguration() -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsInlineMediaPlayback = true
+        // Picture in Picture stays off: the YouTube player must not keep
+        // playing over other apps.
+        config.allowsPictureInPictureMediaPlayback = false
+        // WebKit's popup blocker: a page opens a window only right after a
+        // tap. Apple Music's sign-in opens in the click, as Safari requires.
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.applicationNameForUserAgent = "CueVoteWrapper/\(AppConfig.version)"
+
+        installUserScripts(in: config.userContentController, textZoom: 1)
+        return config
+    }
+
+    /// The page's scripts from the app, for every page from here on.
+    private static func installUserScripts(in controller: WKUserContentController, textZoom: CGFloat) {
+        controller.removeAllUserScripts()
+        // Main frame only: sub-frames are third parties (the YouTube player).
+        let marker = """
+        window.CueVoteAndroid = { isNative: function() { return true; } };
+        window.CueVoteIOS = Object.freeze({ version: \(Self.jsonString(AppConfig.version)), features: Object.freeze(\(Self.jsonArray(BridgeRequest.features))) });
+        """
+        controller.addUserScript(WKUserScript(source: marker, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // In the app's own world: the page cannot call it.
+        controller.addUserScript(WKUserScript(source: TextZoom.script(zoom: textZoom), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+    }
+
+    // MARK: Loading
+
+    func start() {
+        guard !started, !AppConfig.isRunningTests else { return }
+        started = true
+        load(startURL ?? AppConfig.baseURL)
+    }
+
+    /// A page from a universal link or a QR code, already checked.
+    func open(_ url: URL) {
+        guard started else {
+            startURL = url
+            return
+        }
+        load(url)
+    }
+
+    private func load(_ url: URL) {
+        failedURL = nil
+        if !pageLoaded { isLoading = true }
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+    }
+
+    func retry() {
+        isOffline = false
+        pageStopped = false
+        if let failedURL {
+            load(failedURL)
+        } else if pageLoaded {
+            reconnect()
+        } else {
+            load(startURL ?? AppConfig.baseURL)
+        }
+    }
+
+    func networkChanged(connected: Bool) {
+        switch NetworkRecovery.action(connected: connected, isOffline: isOffline, pageLoaded: pageLoaded, failedLoad: failedURL != nil) {
+        case .showOffline: pageStopped = false; isOffline = true
+        case .reconnect: isOffline = false; reconnect()
+        case .reload: retry()
+        case .none: break
+        }
+    }
+
+    func appBecameActive() {
+        if pageLoaded { reconnect() }
+    }
+
+    /// The web app's own reconnect: the socket comes back, the channel stays.
+    private func reconnect() {
+        webView.evaluateJavaScript("window.cuevoteReconnect && window.cuevoteReconnect()", completionHandler: nil)
+    }
+
+    // MARK: Text size
+
+    /// The page takes the system's text size as far as the web view leaves
+    /// it room, also when either changes while the app is open (Larger Text,
+    /// rotation, Split View, Stage Manager).
+    private func followTextSize() {
+        let zoom = TextZoom.pageZoom(for: UIApplication.shared.preferredContentSizeCategory, in: webView.bounds.size)
+        guard zoom != textZoom else { return }
+        textZoom = zoom
+        Self.installUserScripts(in: webView.configuration.userContentController, textZoom: zoom)
+        applyTextZoom()
+    }
+
+    /// Gives the open page the current zoom. The script that does it comes
+    /// with every page (TextZoom.script); this reaches a page that is open
+    /// already, or that started before the zoom changed.
+    private func applyTextZoom() {
+        webView.evaluateJavaScript("window.cuevoteSetTextZoom?.(\(textZoom))", in: nil, in: .defaultClient)
+    }
+
+    @objc private func textSizeChanged() {
+        followTextSize()
+    }
+
+    // MARK: Scanning
+
+    func handleScanned(_ url: URL) {
+        isScanning = false
+        load(url)
+    }
+
+    private func setScanButton(_ show: Bool) {
+        showsScanButton = show && QRScanner.isAvailable
+    }
+
+    // MARK: Bridge
+
+    fileprivate func receive(_ message: WKScriptMessage, reply: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard TrustedOrigin.isTrustedSender(message.frameInfo) else {
+            reply(nil, "refused")
+            return
+        }
+        let request: BridgeRequest
+        do {
+            request = try BridgeRequest(body: message.body)
+        } catch BridgeRequest.Refusal.nonceRequired {
+            // Google's sign-in stays closed; the page says why.
+            reply(["error": "nonce_required"], nil)
+            return
+        } catch {
+            reply(nil, "unknown request")
+            return
+        }
+        let frame = message.frameInfo
+        Task {
+            if request.needsUserActivation, await !activation.isActive(in: webView, frame: frame) {
+                reply(["error": "no-user-activation"], nil)
+                return
+            }
+            reply(await perform(request), nil)
+        }
+    }
+
+    private func perform(_ request: BridgeRequest) async -> [String: Any] {
+        switch request {
+        case .googleSignIn(let nonce):
+            do {
+                let tokens = try await googleSignIn.signIn(nonce: nonce)
+                guard let idToken = tokens.idToken else { return failed("failed") }
+                return ["idToken": idToken]
+            } catch {
+                return failed(error)
+            }
+        case .appleSignIn:
+            do {
+                let credential = try await appleSignIn.signIn()
+                var answer: [String: Any] = ["identityToken": credential.identityToken, "nonce": credential.nonce]
+                if let code = credential.authorizationCode { answer["authorizationCode"] = code }
+                if let given = credential.givenName { answer["givenName"] = given }
+                if let family = credential.familyName { answer["familyName"] = family }
+                return answer
+            } catch {
+                return failed(error)
+            }
+        case .qrButton(let show):
+            setScanButton(show)
+            return [:]
+        case .share(let url, let title, let anchor):
+            return ["completed": await ShareSheet.present(url: url, title: title, anchor: anchor, from: webView)]
+        case .haptic:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return [:]
+        case .keepAwake(let on):
+            // Only while a channel is open, as the page says.
+            UIApplication.shared.isIdleTimerDisabled = on
+            return [:]
+        }
+    }
+
+    /// The page gets a code; the person gets a message unless they closed
+    /// the sheet themselves.
+    private func failed(_ error: Error) -> [String: Any] {
+        switch error as? SignInFailure {
+        case .canceled: return ["error": "canceled"]
+        case .busy: return ["error": "busy"]
+        default:
+            Presenter.alert(
+                title: String(localized: "Sign-in failed"),
+                message: String(localized: "Please try again. You can join channels and vote without an account.")
+            )
+            return ["error": "failed"]
+        }
+    }
+
+    private func failed(_ code: String) -> [String: Any] {
+        failed(SignInFailure.failed)
+    }
+
+    /// Messages of the handlers older web clients call (no reply).
+    fileprivate func receiveLegacy(_ message: WKScriptMessage) {
+        guard TrustedOrigin.isTrustedSender(message.frameInfo) else { return }
+        switch message.name {
+        case "toggleQRButton":
+            setScanButton((message.body as? Bool) ?? ((message.body as? NSNumber)?.boolValue ?? false))
+        case "nativeGoogleLogin":
+            // The old web client gets an access token, never the ID token,
+            // and has no nonce to send.
+            let frame = message.frameInfo
+            Task {
+                guard await activation.isActive(in: webView, frame: frame),
+                      let tokens = try? await googleSignIn.signIn(nonce: nil) else { return }
+                deliverLegacyToken(tokens.accessToken)
+            }
+        default:
+            break
+        }
+    }
+
+    /// The old web client takes an access token through a global function.
+    /// Only if CueVote is still the page: the sign-in can take minutes.
+    private func deliverLegacyToken(_ token: String) {
+        guard TrustedOrigin.isTrusted(webView.url) else { return }
+        let js = "window.handleNativeGoogleLogin && window.handleNativeGoogleLogin(\(Self.jsonString(token)));"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private static func jsonString(_ value: String) -> String {
+        guard let data = try? JSONEncoder().encode(value), let json = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return json
+    }
+
+    private static func jsonArray(_ values: [String]) -> String {
+        guard let data = try? JSONEncoder().encode(values), let json = String(data: data, encoding: .utf8) else { return "[]" }
+        return json
+    }
+
+    // MARK: Leaving the app's pages
+
+    private func showInBrowser(_ url: URL) {
+        guard let presenter = Presenter.top() else { return }
+        let safari = SFSafariViewController(url: url)
+        safari.dismissButtonStyle = .close
+        presenter.present(safari, animated: true)
+    }
+
+    private func follow(_ decision: NavigationDecision, to url: URL) {
+        switch decision {
+        case .openInBrowser: showInBrowser(url)
+        case .openInSystem: UIApplication.shared.open(url)
+        case .allow, .block: break
+        }
     }
 }
 
-/// Apple Music's sign-in pages.
-enum AppleSignIn {
-    /// Where MusicKit JS opens its sign-in window.
-    static func isSignInPage(_ url: URL?) -> Bool {
-        guard let url = url, url.scheme?.lowercased() == "https" else { return false }
-        return url.host?.lowercased() == "authorize.music.apple.com"
+/// What to do when the network comes or goes, as a rule of its own so a test
+/// can hold it down.
+enum NetworkRecovery {
+    enum Action: Equatable {
+        case none, showOffline, reconnect, reload
     }
 
-    /// The pages that sign-in moves through: Apple ID, two-factor, password reset.
-    static func isApplePage(_ url: URL?) -> Bool {
-        guard let url = url, url.scheme?.lowercased() == "https",
-              let host = url.host?.lowercased() else { return false }
-        return host == "apple.com" || host.hasSuffix(".apple.com")
+    static func action(connected: Bool, isOffline: Bool, pageLoaded: Bool, failedLoad: Bool) -> Action {
+        if !connected { return isOffline ? .none : .showOffline }
+        guard isOffline else { return .none }
+        // The page is alive: its socket reconnects and the channel stays.
+        return pageLoaded && !failedLoad ? .reconnect : .reload
+    }
+}
+
+/// How large the page shows for the system's text size. The web client sets
+/// its text in pixels, so the Larger Text setting alone changes nothing in
+/// it; the page zooms instead, by as much as body text grows against the
+/// default size (Large), the way the app's own screens do, as far as the web
+/// view leaves the page the room a channel needs.
+///
+/// The zoom goes through the page's viewport, not WKWebView's pageZoom:
+/// pageZoom magnifies a page that still lays out at the web view's full
+/// width, so a zoomed page runs off the screen. The viewport makes the page
+/// lay out at the web view's width divided by the zoom.
+enum TextZoom {
+    /// 200 percent, the enlargement Apple asks apps to offer.
+    static let maximum: CGFloat = 2
+
+    /// Smaller text sizes keep the page at 100 percent, so that its small
+    /// print stays legible.
+    static let minimum: CGFloat = 1
+
+    /// The smallest page a channel works in, in CSS pixels: below it the web
+    /// client asks for a larger window (RoomBody.jsx). The zoom never takes
+    /// the page below it; a web view too small even at 100 percent stays
+    /// at 100 percent.
+    static let smallestPage = CGSize(width: 280, height: 400)
+
+    /// The zoom for a text size in a web view of `size` points. A web view
+    /// that has no size yet gets 100 percent.
+    static func pageZoom(for category: UIContentSizeCategory, in size: CGSize) -> CGFloat {
+        let standard = bodySize(.large)
+        guard standard > 0 else { return minimum }
+        // One point to spare, so that WebKit's rounding cannot take the page
+        // a pixel below the smallest.
+        let room = min((size.width - 1) / smallestPage.width, (size.height - 1) / smallestPage.height)
+        return max(min(bodySize(category) / standard, maximum, room), minimum)
     }
 
-    static func topViewController() -> UIViewController? {
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first { $0.isKeyWindow }
-        var top = window?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        return top
+    /// The page script that applies `zoom`: it rewrites the page's viewport
+    /// to `initial-scale=<zoom>` without a width, so that WebKit lays the
+    /// page out at the web view's width divided by the zoom. The page's own
+    /// scale limits grow with the zoom; its other settings (viewport-fit,
+    /// user-scalable) stay, so pinch zoom works as the page allows. At 100
+    /// percent the page keeps its own viewport.
+    ///
+    /// `cuevoteSetTextZoom(zoom)` changes the zoom of an open page. WebKit
+    /// keeps a scale that is still allowed, and after a pinch also keeps
+    /// the scale across a rotation, so a page would stay as large as before:
+    /// the scale limits are pinned to the new zoom until the screen shows
+    /// the page at it (the visible width is the page's width) for two
+    /// frames, or for two seconds at most. Then the page hears a resize:
+    /// WebKit's own came before the new scale was on the screen, so the
+    /// page's size checks (Window too small) saw a size in between.
+    static func script(zoom: CGFloat) -> String {
+        """
+        (() => {
+          const own = 'data-cuevote-own-viewport';
+          let zoom = \(zoom);
+          let changes = 0;
+          const viewport = (page, pinned) => {
+            if (zoom === 1 && !pinned) return page;
+            const parts = ['initial-scale=' + zoom];
+            for (const part of page.split(/[,;]/)) {
+              const text = part.trim();
+              const [key, value = ''] = text.split('=').map((item) => item.trim());
+              const name = key.toLowerCase();
+              if (!name || name === 'width' || name === 'initial-scale') continue;
+              if (name === 'minimum-scale' || name === 'maximum-scale') {
+                const scale = parseFloat(value);
+                if (!pinned && scale > 0) parts.push(name + '=' + scale * zoom);
+                continue;
+              }
+              parts.push(text);
+            }
+            if (pinned) parts.push('minimum-scale=' + zoom, 'maximum-scale=' + zoom);
+            return parts.join(', ');
+          };
+          const apply = (pin) => {
+            const meta = document.querySelector('meta[name="viewport"]');
+            if (!meta) return false;
+            if (!meta.hasAttribute(own)) meta.setAttribute(own, meta.getAttribute('content') || '');
+            const page = meta.getAttribute(own);
+            const change = ++changes;
+            const settle = () => {
+              if (change !== changes) return;
+              const content = viewport(page, false);
+              if (meta.getAttribute('content') !== content) meta.setAttribute('content', content);
+            };
+            if (!pin) {
+              settle();
+              return true;
+            }
+            meta.setAttribute('content', viewport(page, true));
+            let frames = 0;
+            let shown = 0;
+            const wait = () => {
+              if (change !== changes) return;
+              frames += 1;
+              shown = Math.abs(visualViewport.width - document.documentElement.clientWidth) < 1 ? shown + 1 : 0;
+              if (shown >= 2 || frames >= 120) {
+                settle();
+                window.dispatchEvent(new Event('resize'));
+              } else {
+                requestAnimationFrame(wait);
+              }
+            };
+            requestAnimationFrame(wait);
+            return true;
+          };
+          window.cuevoteSetTextZoom = (value) => {
+            if (value === zoom) return;
+            zoom = value;
+            apply(true);
+          };
+          if (apply(false)) return;
+          // The page's viewport is parsed after this script: catch it as it comes.
+          const observer = new MutationObserver(() => { if (apply(false)) observer.disconnect(); });
+          observer.observe(document, { childList: true, subtree: true });
+          document.addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
+        })();
+        """
     }
+
+    private static func bodySize(_ category: UIContentSizeCategory) -> CGFloat {
+        UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).pointSize
+    }
+}
+
+/// What to do when WebKit's page process stops: load the page again once,
+/// and when it stops again within a minute, show Try again.
+struct CrashRecovery {
+    enum Action: Equatable {
+        case reload, showRetry
+    }
+
+    static let window: Duration = .seconds(60)
+    private var lastStop: ContinuousClock.Instant?
+
+    mutating func pageStopped(at now: ContinuousClock.Instant = .now) -> Action {
+        defer { lastStop = now }
+        if let lastStop, now - lastStop < Self.window { return .showRetry }
+        return .reload
+    }
+}
+
+extension WebViewStore: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        // Sub-frames are the page's own business (the YouTube player); the
+        // server's CSP restricts them. Only the main frame is gated here.
+        if let target = navigationAction.targetFrame, !target.isMainFrame {
+            decisionHandler(.allow)
+            return
+        }
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        let source: WKFrameInfo? = navigationAction.sourceFrame
+        let fromTrustedFrame = TrustedOrigin.isTrustedSender(source)
+
+        // A new window (target="_blank"). Apple Music's sign-in has to stay a
+        // popup of this web view (see createWebViewWith); everything else
+        // goes to Safari or the system.
+        if navigationAction.targetFrame == nil {
+            if AppleMusicSignIn.isSignInPage(url), fromTrustedFrame {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            follow(LinkPolicy.newWindow(url, fromTrustedFrame: fromTrustedFrame), to: url)
+            return
+        }
+
+        let decision = LinkPolicy.mainFrame(url, fromTrustedFrame: fromTrustedFrame)
+        decisionHandler(decision == .allow ? .allow : .cancel)
+        follow(decision, to: url)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // A new document: the screen may sleep again until it says otherwise.
+        UIApplication.shared.isIdleTimerDisabled = false
+        showsScanButton = false
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageLoaded = true
+        failedURL = nil
+        isLoading = false
+        isOffline = false
+        pageStopped = false
+        applyTextZoom()
+        #if DEBUG
+        let stop = NSSelectorFromString("_killWebContentProcess")
+        if debugPageStops > 0, webView.responds(to: stop) {
+            debugPageStops -= 1
+            webView.perform(stop)
+        }
+        #endif
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loadFailed(error)
+    }
+
+    private func loadFailed(_ error: Error) {
+        let error = error as NSError
+        // Not failures: a load replaced by the next one, or one the policy
+        // above sent elsewhere.
+        if error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled { return }
+        if error.domain == "WebKitErrorDomain" && error.code == 102 { return }
+        isLoading = false
+        failedURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL).flatMap { TrustedOrigin.isTrusted($0) ? $0 : nil }
+            ?? webView.url.flatMap { TrustedOrigin.isTrusted($0) ? $0 : nil }
+            ?? AppConfig.baseURL
+        pageLoaded = false
+        pageStopped = false
+        isOffline = true
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // WebKit's page process stopped (memory, a crash). Load the same page
+        // again once; stopped again soon after, it waits for Try again
+        // instead of loading in a loop.
+        UIApplication.shared.isIdleTimerDisabled = false
+        let current = webView.url.flatMap { TrustedOrigin.isTrusted($0) ? $0 : nil } ?? AppConfig.baseURL
+        pageLoaded = false
+        switch crashes.pageStopped() {
+        case .reload:
+            load(current)
+        case .showRetry:
+            failedURL = current
+            isLoading = false
+            pageStopped = true
+            isOffline = true
+        }
+    }
+}
+
+extension WebViewStore: WKUIDelegate {
+    /// New windows. Only Apple Music's sign-in gets one: MusicKit opens it
+    /// with window.open and waits for the answer through window.opener, so it
+    /// must be a real popup of this web view.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let url = navigationAction.request.url else { return nil }
+        let source: WKFrameInfo? = navigationAction.sourceFrame
+        let fromTrustedFrame = TrustedOrigin.isTrustedSender(source)
+        if AppleMusicSignIn.isSignInPage(url), fromTrustedFrame, let presenter = Presenter.top() {
+            // CueVote's bridge and marker stay with CueVote.
+            configuration.userContentController = WKUserContentController()
+            let controller = AppleMusicSignInController(configuration: configuration)
+            presenter.present(controller, animated: true)
+            return controller.webView
+        }
+        follow(LinkPolicy.newWindow(url, fromTrustedFrame: fromTrustedFrame), to: url)
+        return nil
+    }
+
+    // The page's alert(), confirm() and prompt(), as system alerts. WebKit
+    // shows nothing by itself: an alert vanished and a confirm said no.
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) {
+        showPanel(.alert, message: message, from: frame) { _ in completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) {
+        showPanel(.confirm, message: message, from: frame) { completionHandler($0 != nil) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (String?) -> Void) {
+        showPanel(.prompt(defaultText: defaultText), message: prompt, from: frame, finish: completionHandler)
+    }
+
+    /// Only CueVote's own page gets a panel. Another frame (the YouTube
+    /// player), or a call while something else is on screen, gets the answer
+    /// of a closed panel at once: WebKit needs one, exactly once.
+    private func showPanel(_ kind: PagePanel.Kind, message: String, from frame: WKFrameInfo, finish: @escaping @MainActor (String?) -> Void) {
+        guard TrustedOrigin.isTrustedSender(frame), webView.window != nil,
+              let presenter = Presenter.top(), !(presenter is UIAlertController), !presenter.isBeingDismissed else {
+            finish(nil)
+            return
+        }
+        presenter.present(PagePanel.controller(kind, message: message, finish: finish), animated: true)
+    }
+}
+
+/// A system alert for the page's alert(), confirm() or prompt().
+@MainActor
+enum PagePanel {
+    enum Kind: Equatable {
+        case alert
+        case confirm
+        case prompt(defaultText: String?)
+    }
+
+    /// `finish` gets what the page's call returns: nil for Cancel, the text
+    /// for OK on a prompt, "" for OK otherwise.
+    static func controller(_ kind: Kind, message: String, finish: @escaping @MainActor (String?) -> Void) -> UIAlertController {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        if case .prompt(let defaultText) = kind {
+            alert.addTextField { field in field.text = defaultText }
+        }
+        if kind != .alert {
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in finish(nil) })
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default) { [weak alert] _ in
+            finish(alert?.textFields?.first?.text ?? "")
+        })
+        return alert
+    }
+}
+
+/// Passes messages on without keeping the store alive: the content
+/// controller holds its handlers strongly.
+@MainActor
+private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
+    weak var store: WebViewStore?
+
+    init(store: WebViewStore) {
+        self.store = store
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        store?.receiveLegacy(message)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let store else {
+            replyHandler(nil, "unavailable")
+            return
+        }
+        store.receive(message, reply: replyHandler)
+    }
+}
+
+/// The store's web view. It says when its size changes, because the page
+/// zoom depends on it (TextZoom).
+final class SizeReportingWebView: WKWebView {
+    var sizeChanged: (@MainActor () -> Void)?
+    private var reportedSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != reportedSize else { return }
+        reportedSize = bounds.size
+        sizeChanged?()
+    }
+}
+
+/// Hosts the store's web view in SwiftUI.
+struct WebViewHost: UIViewRepresentable {
+    let webView: WKWebView
+
+    func makeUIView(context: Context) -> WKWebView { webView }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
 /// Apple Music's sign-in, shown over CueVote as a sheet: a bar with the page's
 /// address and a close button, Apple's page underneath. The page is a popup of
-/// CueVote's WebView, so MusicKit gets its answer the regular way. Closing the
+/// CueVote's web view, so MusicKit gets its answer the regular way. Closing the
 /// sheet cancels the sign-in: the popup goes away, MusicKit sees its window
 /// closed and stops waiting.
-final class AppleSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class AppleMusicSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     private let address = UILabel()
 
@@ -79,23 +720,23 @@ final class AppleSignInController: UIViewController, WKNavigationDelegate, WKUID
         webView.uiDelegate = self
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+    required init?(coder: NSCoder) { nil }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = .systemBackground
 
-        let close = UIButton(type: .system)
-        close.setImage(UIImage(systemName: "xmark"), for: .normal)
-        close.tintColor = .white
+        let close = UIButton(type: .close)
         close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        close.accessibilityLabel = String(localized: "Close")
 
-        address.textColor = UIColor(white: 0.64, alpha: 1)
-        address.font = .systemFont(ofSize: 14)
+        address.textColor = .secondaryLabel
+        address.font = .preferredFont(forTextStyle: .subheadline)
+        address.adjustsFontForContentSizeCategory = true
         address.lineBreakMode = .byTruncatingMiddle
 
         let bar = UIView()
-        bar.backgroundColor = UIColor(white: 0.04, alpha: 1)
+        bar.backgroundColor = .secondarySystemBackground
         [address, close].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             bar.addSubview($0)
@@ -108,14 +749,14 @@ final class AppleSignInController: UIViewController, WKNavigationDelegate, WKUID
             bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 48),
+            bar.heightAnchor.constraint(equalToConstant: 52),
             address.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 16),
             address.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             address.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -8),
-            close.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -4),
+            close.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
             close.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 44),
-            close.heightAnchor.constraint(equalToConstant: 44),
+            close.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             webView.topAnchor.constraint(equalTo: bar.bottomAnchor),
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -129,8 +770,8 @@ final class AppleSignInController: UIViewController, WKNavigationDelegate, WKUID
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        // However the sheet went (close button, swipe, the page closing itself),
-        // the popup goes with it.
+        // However the sheet went (close button, swipe, the page closing
+        // itself), the popup goes with it.
         guard isBeingDismissed || presentingViewController == nil else { return }
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -138,21 +779,19 @@ final class AppleSignInController: UIViewController, WKNavigationDelegate, WKUID
         webView.removeFromSuperview()
     }
 
-    // Inside the sign-in, Apple's own pages only; anything else goes to Safari.
-    func webView(_ webView: WKWebView,
-                 decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    // Inside the sign-in, Apple's own pages only; web links go to Safari.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         if let target = navigationAction.targetFrame, !target.isMainFrame {
             decisionHandler(.allow)
             return
         }
         let url = navigationAction.request.url
-        if AppleSignIn.isApplePage(url) || url?.scheme?.lowercased() == "about" {
+        if AppleMusicSignIn.isApplePage(url) || url?.scheme?.lowercased() == "about" {
             decisionHandler(.allow)
             return
         }
         decisionHandler(.cancel)
-        if let url = url, url.scheme?.lowercased() == "https" {
+        if let url, url.scheme?.lowercased() == "https" {
             UIApplication.shared.open(url)
         }
     }
@@ -172,356 +811,5 @@ final class AppleSignInController: UIViewController, WKNavigationDelegate, WKUID
             UIApplication.shared.open(url)
         }
         return nil
-    }
-}
-
-struct WebView: UIViewRepresentable {
-    let url: URL
-    @Binding var isOffline: Bool
-    @Binding var isLoading: Bool
-    @Binding var pageLoaded: Bool
-    var reloadKey: UUID = UUID()
-    
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.allowsInlineMediaPlayback = true
-        config.preferences.javaScriptCanOpenWindowsAutomatically = true
-        config.applicationNameForUserAgent = "CueVoteWrapper"
-        
-        // One content controller for both the user script and the message
-        // handlers. Building a second one and assigning it over the first
-        // silently drops whatever was registered on the first — keep this as a
-        // single object so a future handler cannot be lost that way.
-        let contentController = WKUserContentController()
-
-        // Main frame only: sub-frames are third-party (the YouTube player) and
-        // have no business seeing the wrapper marker.
-        let scriptSource = "window.CueVoteAndroid = { isNative: function() { return true; } };"
-        let script = WKUserScript(source: scriptSource, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-        contentController.addUserScript(script)
-
-        contentController.add(context.coordinator, name: "nativeGoogleLogin")
-        contentController.add(context.coordinator, name: "toggleQRButton")
-        config.userContentController = contentController
-
-        let webView = WKWebView(frame: .zero, configuration: config)
-        webView.navigationDelegate = context.coordinator
-        webView.uiDelegate = context.coordinator
-        webView.allowsBackForwardNavigationGestures = true
-        webView.backgroundColor = .black
-        webView.scrollView.backgroundColor = .black
-        webView.scrollView.contentInsetAdjustmentBehavior = .never
-        
-        let tokenObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("InjectGoogleToken"), object: nil, queue: .main) { note in
-            // JSON-encode the token instead of raw string interpolation. Google
-            // OAuth tokens are alphanumeric in practice, but a single stray
-            // quote or backslash would break out of the JS string context and
-            // turn the bridge into an RCE primitive in the web layer.
-            //
-            // Re-check the origin at injection time, not just when the sign-in
-            // started. ASWebAuthenticationSession runs for as long as the user
-            // needs to type a password, and the page underneath can navigate in
-            // the meantime — deliver the token only if CueVote is still loaded.
-            guard CueVoteOrigin.isTrusted(webView.url) else { return }
-            if let token = note.object as? String,
-               let tokenData = try? JSONEncoder().encode(token),
-               let tokenJson = String(data: tokenData, encoding: .utf8) {
-                let js = "window.handleNativeGoogleLogin && window.handleNativeGoogleLogin(\(tokenJson));"
-                webView.evaluateJavaScript(js, completionHandler: nil)
-            }
-        }
-
-        let resumeObserver = NotificationCenter.default.addObserver(forName: NSNotification.Name("AppDidBecomeActive"), object: nil, queue: .main) { _ in
-            webView.evaluateJavaScript("window.cuevoteReconnect && window.cuevoteReconnect()", completionHandler: nil)
-        }
-
-        context.coordinator.observers.append(contentsOf: [tokenObserver, resumeObserver])
-
-        // WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: Date(timeIntervalSince1970: 0)) { }
-
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        webView.load(request)
-        
-        return webView
-    }
-    
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        if uiView.url?.absoluteString != url.absoluteString && !isOffline {
-            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-            uiView.load(request)
-        }
-    }
-    
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
-    
-    class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
-        var parent: WebView
-        var webAuthSession: ASWebAuthenticationSession?
-        var codeVerifier: String?
-        var observers: [NSObjectProtocol] = []
-
-        init(parent: WebView) { self.parent = parent }
-
-        deinit {
-            observers.forEach { NotificationCenter.default.removeObserver($0) }
-            observers.removeAll()
-        }
-
-        // Start
-        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-             // We can use this to keep loading true, but user sets it to true initially.
-        }
-
-        // Success
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            DispatchQueue.main.async {
-                self.parent.isOffline = false
-                self.parent.isLoading = false
-                self.parent.pageLoaded = true
-            }
-        }
-        
-        // Failure (Provisional - e.g. dns lookup failed, offline)
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            print("WebView Load Failed: \(error.localizedDescription)")
-            DispatchQueue.main.async {
-                self.parent.isOffline = true
-                self.parent.isLoading = false
-            }
-        }
-        
-        // Failure (during commit)
-        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            print("WebView Navigation Failed: \(error.localizedDescription)")
-             DispatchQueue.main.async {
-                self.parent.isOffline = true
-                self.parent.isLoading = false
-            }
-        }
-
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            print("[WKWebView] Content process terminated (likely OOM). Reloading.")
-            DispatchQueue.main.async {
-                self.parent.isLoading = true
-            }
-            webView.reload()
-        }
-
-        /// Gate on what may load in the WebView at all.
-        ///
-        /// The wrapper shows no address bar, so a foreign page loaded here looks
-        /// exactly like CueVote to the user — and sits next to a native bridge
-        /// that hands out a Google access token. Foreign pages are therefore
-        /// handed to the system browser instead, where the user can see the real
-        /// origin and where no bridge exists.
-        func webView(_ webView: WKWebView,
-                     decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-
-            // Sub-frames are the page's own business — the YouTube player lives in
-            // one, and the server's CSP (frame-src) already restricts them. Only
-            // the main frame is gated here. A nil targetFrame means a new window,
-            // which is treated like a main-frame navigation so target="_blank"
-            // links end up in the browser rather than dying silently.
-            if let target = navigationAction.targetFrame, !target.isMainFrame {
-                decisionHandler(.allow)
-                return
-            }
-
-            guard let url = navigationAction.request.url else {
-                decisionHandler(.cancel)
-                return
-            }
-
-            if CueVoteOrigin.isTrusted(url) {
-                decisionHandler(.allow)
-                return
-            }
-
-            // about:blank / about:srcdoc are WebKit's own, not a navigation away.
-            if url.scheme?.lowercased() == "about" {
-                decisionHandler(.allow)
-                return
-            }
-
-            // Apple Music's sign-in, opened by CueVote as a new window: it has to
-            // stay a popup of this WebView (see createWebViewWith below).
-            if navigationAction.targetFrame == nil,
-               AppleSignIn.isSignInPage(url),
-               CueVoteOrigin.isTrusted(navigationAction.sourceFrame) {
-                decisionHandler(.allow)
-                return
-            }
-
-            decisionHandler(.cancel)
-
-            // Only a page of ours earns the hand-off. The OAuth consent screen
-            // legitimately redirects to a DJ client's redirect_uri — https, or a
-            // custom scheme for a native client — and that has to reach the
-            // system. Granting the same to any page would turn a foreign document
-            // into a launcher for arbitrary app URLs.
-            guard CueVoteOrigin.isTrusted(navigationAction.sourceFrame),
-                  let scheme = url.scheme?.lowercased(),
-                  !["about", "data", "blob", "file", "javascript"].contains(scheme),
-                  UIApplication.shared.canOpenURL(url) else { return }
-
-            UIApplication.shared.open(url)
-        }
-
-        func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-            return UIApplication.shared.connectedScenes
-                .filter { $0.activationState == .foregroundActive }
-                .first(where: { $0 is UIWindowScene })
-                .flatMap({ $0 as? UIWindowScene })?.windows
-                .first(where: { $0.isKeyWindow }) ?? ASPresentationAnchor()
-        }
-
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            // Message handlers are NOT origin-bound: WebKit delivers messages from
-            // whatever document happens to be loaded, main frame or iframe. Every
-            // handler therefore has to check for itself who is calling.
-            guard CueVoteOrigin.isTrusted(message.frameInfo) else { return }
-
-            if message.name == "nativeGoogleLogin" {
-                startGoogleSignInPKCE()
-            } else if message.name == "toggleQRButton" {
-                // Parse boolean from JS payload
-                var show = false
-                if let boolVal = message.body as? Bool {
-                    show = boolVal
-                } else if let intVal = message.body as? Int {
-                    show = (intVal != 0)
-                } else if let numVal = message.body as? NSNumber {
-                    show = numVal.boolValue
-                }
-
-                NotificationCenter.default.post(name: NSNotification.Name("ToggleQRButton"), object: show)
-            }
-        }
-        
-        func startGoogleSignInPKCE() {
-            // TODO: Enter your iOS Client ID Here
-            let iosClientId = "296553515986-asvbr086mtb3e266srp1ccett5egjlh0.apps.googleusercontent.com"
-            
-            // Standard Custom Scheme for Google OAuth
-            // Remove .apps.googleusercontent.com from the end to get the scheme base
-            let schemeBase = iosClientId.replacingOccurrences(of: ".apps.googleusercontent.com", with: "")
-            let customScheme = "com.googleusercontent.apps.\(schemeBase)"
-            let redirectUri = "\(customScheme):/oauth2callback"
-            
-            // Safety Check
-            if iosClientId.contains("PASTE") {
-                print("Please configure iosClientId in WebView.swift")
-                return
-            }
-            
-            // Generate PKCE Verifier & Challenge
-            let verifier = generateCodeVerifier()
-            self.codeVerifier = verifier
-            let challenge = generateCodeChallenge(verifier: verifier)
-            
-            var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-            components.queryItems = [
-                URLQueryItem(name: "client_id", value: iosClientId),
-                URLQueryItem(name: "redirect_uri", value: redirectUri),
-                URLQueryItem(name: "response_type", value: "code"),
-                URLQueryItem(name: "scope", value: "email profile openid"),
-                URLQueryItem(name: "code_challenge", value: challenge),
-                URLQueryItem(name: "code_challenge_method", value: "S256")
-            ]
-            
-            guard let authUrl = components.url else { return }
-            
-            self.webAuthSession = ASWebAuthenticationSession(url: authUrl, callbackURLScheme: customScheme) { callbackURL, error in
-                guard error == nil, let callbackURL = callbackURL else { return }
-                
-                if let code = self.extractQueryParam(url: callbackURL, param: "code") {
-                    self.exchangeCodeForToken(code: code, clientId: iosClientId, redirectUri: redirectUri, verifier: verifier)
-                }
-            }
-            self.webAuthSession?.presentationContextProvider = self
-            self.webAuthSession?.start()
-        }
-        
-        func exchangeCodeForToken(code: String, clientId: String, redirectUri: String, verifier: String) {
-            let tokenEndpoint = URL(string: "https://oauth2.googleapis.com/token")!
-            var request = URLRequest(url: tokenEndpoint)
-            request.httpMethod = "POST"
-            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            
-            let bodyParams = [
-                "client_id": clientId,
-                "code": code,
-                "grant_type": "authorization_code",
-                "redirect_uri": redirectUri,
-                "code_verifier": verifier
-            ]
-            
-            let bodyString = bodyParams.map { "\($0)=\($1)" }.joined(separator: "&")
-            request.httpBody = bodyString.data(using: .utf8)
-            
-            let task = URLSession.shared.dataTask(with: request) { data, response, error in
-                guard let data = data, error == nil else { return }
-                
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let accessToken = json["access_token"] as? String {
-                    self.injectTokenToWeb(token: accessToken)
-                }
-            }
-            task.resume()
-        }
-        
-        func generateCodeVerifier() -> String {
-            var buffer = Array<UInt8>(repeating: 0, count: 32)
-            _ = SecRandomCopyBytes(kSecRandomDefault, buffer.count, &buffer)
-            return Data(buffer).base64EncodedString()
-                .replacingOccurrences(of: "+", with: "-")
-                .replacingOccurrences(of: "/", with: "_")
-                .replacingOccurrences(of: "=", with: "")
-                .trimmingCharacters(in: .whitespaces)
-        }
-
-        func generateCodeChallenge(verifier: String) -> String {
-            guard let data = verifier.data(using: .ascii) else { return "" }
-            let hash = SHA256.hash(data: data)
-            return Data(hash).base64EncodedString()
-                .replacingOccurrences(of: "+", with: "-")
-                .replacingOccurrences(of: "/", with: "_")
-                .replacingOccurrences(of: "=", with: "")
-                .trimmingCharacters(in: .whitespaces)
-        }
-        
-        func extractQueryParam(url: URL, param: String) -> String? {
-            guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  let items = components.queryItems else { return nil }
-            return items.first(where: { $0.name == param })?.value
-        }
-        
-        func injectTokenToWeb(token: String) {
-            DispatchQueue.main.async {
-                NotificationCenter.default.post(name: NSNotification.Name("InjectGoogleToken"), object: token)
-            }
-        }
-        
-        /// New windows. Only Apple Music's sign-in gets one: MusicKit JS opens it
-        /// with window.open and waits for it to post the result back through
-        /// window.opener, so it must be a real popup of this WebView. Handed to
-        /// Safari it can never report back and the host stays signed out.
-        /// Everything else has already gone to the system browser in
-        /// decidePolicyFor above.
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            guard AppleSignIn.isSignInPage(navigationAction.request.url),
-                  CueVoteOrigin.isTrusted(navigationAction.sourceFrame),
-                  let presenter = AppleSignIn.topViewController() else { return nil }
-            // CueVote's bridge and marker script stay with CueVote.
-            configuration.userContentController = WKUserContentController()
-            let controller = AppleSignInController(configuration: configuration)
-            presenter.present(controller, animated: true)
-            return controller.webView
-        }
-        func webViewDidClose(_ webView: WKWebView) {}
-        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) { completionHandler() }
     }
 }

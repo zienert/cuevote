@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { keepScreenAwake, tapHaptic } from "./utils/nativeBridge";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
 import { Volume2, VolumeX, ArrowLeft, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
@@ -63,6 +64,11 @@ const STUCK_DEADLINE_MS = 15 * 1000;
 const SEEK_AFTER_CHANGE_MS = 2000;
 
 function RoomBody() {
+  // The iOS app keeps the screen on while a channel is open, and only then.
+  useEffect(() => {
+    keepScreenAwake(true);
+    return () => keepScreenAwake(false);
+  }, []);
   const [CookieBlockedPlaceholderComponent, setCookieBlockedPlaceholder] = useState(null);
   const [pendingRequestsExports, setPendingRequestsExports] = useState(null);
   useEffect(() => {
@@ -1484,6 +1490,8 @@ function RoomBody() {
       return;
     }
     sendMessage({ type: "VOTE", payload: { trackId, voteType: type } });
+    // In the iOS app the vote is also felt: one light tap, with the press.
+    tapHaptic();
   };
 
 

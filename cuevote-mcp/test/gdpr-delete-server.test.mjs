@@ -123,4 +123,21 @@ describe("gdpr_delete_user against the real server", { skip }, () => {
     assert.equal(rows(id), 0);
     assert.match(audited(), /"action":"gdpr_delete_user"/);
   });
+
+  it("erases an account signed in with Apple and queues its Apple token for revocation", async () => {
+    const subject = "000888.aabbccddeeff00112233445566778899.0888";
+    const id = `apple:${subject}`;
+    account(id);
+    // The token as the server stores it: encrypted (here only a stand-in).
+    const stored = `v1.${randomBytes(12).toString("base64url")}.${randomBytes(16).toString("base64url")}.${randomBytes(24).toString("base64url")}`;
+    raw.prepare("INSERT INTO user_identities (provider, subject, user_id, refresh_token) VALUES ('apple', ?, ?, ?)").run(subject, id, stored);
+
+    const done = await client.callTool({ name: "gdpr_delete_user", arguments: { userId: id, confirm: true } });
+    assert.ok(!done.isError, done.content.map((c) => c.text).join("\n"));
+    assert.equal(rows(id), 0);
+    assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM user_identities WHERE subject = ?").get(subject).n, 0);
+    // Waiting to be revoked at Apple: this server has Sign in with Apple off.
+    assert.deepEqual(raw.prepare("SELECT token FROM apple_revocations").all().map((r) => r.token), [stored]);
+    assert.ok(!server.output().includes(subject), "no Apple ID in the server log");
+  });
 });

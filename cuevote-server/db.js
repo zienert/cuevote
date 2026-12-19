@@ -157,6 +157,13 @@ function getReportKeySecret() {
   return reportKeySecret;
 }
 
+// An account without a usable email address (see signInWithIdentity) gets one
+// under a reserved name that no mail can reach (RFC 2606).
+const PLACEHOLDER_EMAIL_DOMAIN = '@no-email.cuevote.invalid';
+function placeholderEmail(provider, subject) {
+  return `${provider}-${crypto.createHash('sha256').update(String(subject)).digest('hex').slice(0, 32)}${PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
 const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
   target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at`;
 
@@ -220,6 +227,215 @@ module.exports = {
     transaction();
     return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   },
+
+  // Sign-in through a provider identity (migration 014): the account the
+  // identity opens, created on first use, plus a new session, in one
+  // transaction. Every identity has an account of its own: an address never
+  // joins an identity to an existing account, because an address can change
+  // hands (a recycled mailbox, an expired domain) and would then open someone
+  // else's account. `identity`:
+  //   provider, subject: 'google' or 'apple' and the provider's account id
+  //   email: the address the provider reports, if any
+  //   emailVerified: the provider vouches for the address
+  //   name, picture: shown in channels; Apple sends a name only once
+  //   newUserId: the id of an account created for this identity
+  // Returns the user row and how it was found: 'identity', 'legacy' (a Google
+  // account from before migration 014, whose id is the Google subject) or
+  // 'created'.
+  signInWithIdentity: (identity, sessionToken, expiresAt) => {
+    const transaction = db.transaction(() => {
+      const { provider, subject } = identity;
+      const name = typeof identity.name === 'string' && identity.name.trim() ? identity.name.trim().slice(0, 100) : null;
+      const picture = typeof identity.picture === 'string' ? identity.picture : null;
+      const email = typeof identity.email === 'string' && identity.email.trim() ? identity.email.trim() : null;
+      const link = (userId) => db.prepare('INSERT INTO user_identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
+
+      let how = 'identity';
+      let userId = db.prepare('SELECT user_id FROM user_identities WHERE provider = ? AND subject = ?').get(provider, subject)?.user_id;
+      if (userId && !module.exports.getUser(userId)) {
+        // The account went without its identity (a users row deleted with
+        // foreign keys off): the row goes, its Apple token into the revocation
+        // queue (trigger), and the sign-in opens an account as if new.
+        db.prepare('DELETE FROM user_identities WHERE provider = ? AND subject = ?').run(provider, subject);
+        userId = undefined;
+      }
+      if (!userId && provider === 'google' && module.exports.getUser(subject)) {
+        how = 'legacy';
+        userId = subject;
+        link(userId);
+      }
+      if (!userId) {
+        how = 'created';
+        userId = identity.newUserId;
+        // users.email is unique and required. An address another account
+        // already has, or none at all, becomes a placeholder that is never
+        // shown or mailed.
+        const free = email && !module.exports.getUserByEmail(email);
+        db.prepare('INSERT INTO users (id, email, name, picture) VALUES (?, ?, ?, ?)')
+          .run(userId, free ? email : placeholderEmail(provider, subject), name, picture || '');
+        link(userId);
+      } else if (provider === 'google') {
+        // As before 014: Google's name and picture follow the account.
+        db.prepare('UPDATE users SET name = COALESCE(?, name), picture = COALESCE(?, picture) WHERE id = ?').run(name, picture, userId);
+      } else if (name) {
+        db.prepare("UPDATE users SET name = ? WHERE id = ? AND (name IS NULL OR name = '')").run(name, userId);
+      }
+      // The address the provider reports now, as a keyed hash, so the
+      // operator finds this identity by it (findAccountsByEmail).
+      if (email) {
+        db.prepare('UPDATE user_identities SET email_hash = ? WHERE provider = ? AND subject = ?')
+          .run(module.exports.emailHash(email), provider, subject);
+      }
+      // Apple: a private relay address forwards mail until Apple says it does
+      // not (email-disabled); another address has no relay state.
+      if (provider === 'apple' && email) {
+        db.prepare(`UPDATE user_identities SET relay_email = CASE WHEN ? THEN COALESCE(relay_email, 'enabled') ELSE NULL END
+          WHERE provider = 'apple' AND subject = ?`).run(identity.isPrivateEmail ? 1 : 0, subject);
+      }
+      db.prepare('UPDATE user_identities SET signed_in_at = unixepoch() WHERE provider = ? AND subject = ?').run(provider, subject);
+      module.exports.createSession(sessionToken, userId, expiresAt);
+      return { user: module.exports.getUser(userId), how };
+    });
+    return transaction();
+  },
+
+  // One sign-in identity: { user_id, created_at, signed_in_at, relay_email },
+  // or undefined.
+  getIdentity: (provider, subject) => db.prepare(
+    'SELECT user_id, created_at, signed_in_at, relay_email FROM user_identities WHERE provider = ? AND subject = ?',
+  ).get(provider, subject),
+
+  // Apple's consent-revoked: the person stopped using Sign in with Apple with
+  // CueVote. Every session of the account ends and the refresh token goes
+  // (Apple ended it; nothing to revoke); the account stays. Returns how many
+  // sessions ended.
+  endAppleConsent: (subject, userId) => db.transaction(() => {
+    db.prepare("UPDATE user_identities SET refresh_token = NULL WHERE provider = 'apple' AND subject = ?").run(subject);
+    return db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId).changes;
+  })(),
+
+  // Apple's email-enabled and email-disabled: 'enabled' or 'disabled'.
+  setAppleRelayEmail: (subject, state) => db.prepare(
+    "UPDATE user_identities SET relay_email = ? WHERE provider = 'apple' AND subject = ?",
+  ).run(state, subject).changes,
+
+  // A keyed hash of an address, trimmed and in lower case (migration 014,
+  // user_identities.email_hash). Keyed like the reporter keys. The key sits in
+  // the same database (server_config), so whoever has a full copy of the
+  // database can still test addresses against it; the hash only keeps the
+  // address itself out of this table.
+  emailHash: (email) => module.exports.reporterKey(`email:${String(email).trim().toLowerCase()}`),
+
+  // At start: identities without an address hash get the one of their
+  // account's own address, never of a placeholder. Covers identities from
+  // before the hash (the Google accounts migration 014 found). Logs counts only.
+  fillIdentityEmailHashes: () => {
+    const rows = db.prepare(`
+      SELECT i.provider, i.subject, u.email FROM user_identities i JOIN users u ON u.id = i.user_id
+      WHERE i.email_hash IS NULL AND u.email IS NOT NULL AND trim(u.email) <> ''
+    `).all().filter((row) => !module.exports.isPlaceholderEmail(row.email));
+    const update = db.prepare('UPDATE user_identities SET email_hash = ? WHERE provider = ? AND subject = ? AND email_hash IS NULL');
+    const filled = db.transaction(() => rows.reduce(
+      (n, row) => n + update.run(module.exports.emailHash(row.email), row.provider, row.subject).changes, 0,
+    ))();
+    if (filled) logger.info(`[Accounts] Stored the address hash of ${filled} sign-in identit${filled === 1 ? 'y' : 'ies'} from their account.`);
+    return filled;
+  },
+
+  // Every account an address belongs to, for a request about a person's data
+  // (admin POST /admin/accounts/find-by-email): by the hash a sign-in stored
+  // ('identity') or by the account's own address ('account'). Each as
+  // { userId, providers, via }; no address in the result.
+  findAccountsByEmail: (email) => {
+    const wanted = String(email).trim().toLowerCase();
+    const found = new Map();
+    const add = (userId, via) => {
+      if (!found.has(userId)) found.set(userId, new Set());
+      found.get(userId).add(via);
+    };
+    for (const row of db.prepare('SELECT user_id FROM user_identities WHERE email_hash = ?').all(module.exports.emailHash(wanted))) {
+      add(row.user_id, 'identity');
+    }
+    for (const row of db.prepare("SELECT id, email FROM users WHERE id <> 'system' AND email IS NOT NULL").all()) {
+      if (!module.exports.isPlaceholderEmail(row.email) && row.email.trim().toLowerCase() === wanted) add(row.id, 'account');
+    }
+    return [...found]
+      .filter(([userId]) => module.exports.getUser(userId))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([userId, via]) => ({
+        userId,
+        providers: [...new Set(module.exports.identitiesOf(userId).map((identity) => identity.provider))],
+        via: [...via].sort(),
+      }));
+  },
+
+  // Sign in with Apple takes each nonce once, until its token can no longer be
+  // valid (apple-sign-in.js). On disk, so a restart does not let the same
+  // token in again. False when the nonce was taken before.
+  takeAppleNonce: (hash, expiresAt, now = Math.floor(Date.now() / 1000)) => db.transaction(() => {
+    db.prepare('DELETE FROM apple_nonces WHERE expires_at <= ?').run(now);
+    return db.prepare('INSERT OR IGNORE INTO apple_nonces (hash, expires_at) VALUES (?, ?)').run(hash, expiresAt).changes === 1;
+  })(),
+
+  // Whether a nonce hash is taken and still counts (takeAppleNonce).
+  appleNonceTaken: (hash, now = Math.floor(Date.now() / 1000)) => !!db.prepare(
+    'SELECT 1 FROM apple_nonces WHERE hash = ? AND expires_at > ?',
+  ).get(hash, now),
+
+  // Returns how many identities took it: 0 when the identity is gone.
+  setIdentityRefreshToken: (provider, subject, encrypted) => db.prepare(
+    'UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?',
+  ).run(encrypted, provider, subject).changes,
+
+  // The Apple identities of an account, as { subject, hasToken }: whether a
+  // refresh token is stored to revoke when the account goes. An 'apple:'
+  // account without identity rows names its subject in its id (identitiesOf).
+  appleIdentitiesOf: (userId) => {
+    const rows = db.prepare(
+      "SELECT subject, refresh_token IS NOT NULL AS stored FROM user_identities WHERE user_id = ? AND provider = 'apple'",
+    ).all(userId);
+    if (rows.length) return rows.map((row) => ({ subject: row.subject, hasToken: row.stored === 1 }));
+    return module.exports.identitiesOf(userId)
+      .filter((identity) => identity.provider === 'apple')
+      .map((identity) => ({ subject: identity.subject, hasToken: false }));
+  },
+
+  // Refresh tokens of deleted accounts waiting to be revoked at Apple
+  // (apple_revocations, migration 014; apple-sign-in.js processRevocations).
+  // An identity row that goes queues its token by itself (trigger); this is
+  // for a token that arrives after its identity went.
+  queueAppleRevocation: (encrypted) => db.prepare('INSERT INTO apple_revocations (token) VALUES (?)').run(encrypted).changes,
+  // Queued entries due by `dueBy` (seconds), oldest first, after `afterId`.
+  listAppleRevocations: ({ dueBy, afterId = 0, limit = 20 }) => db.prepare(
+    'SELECT id, token, attempts, created_at FROM apple_revocations WHERE id > ? AND next_attempt_at <= ? ORDER BY id LIMIT ?',
+  ).all(afterId, dueBy, limit),
+  deleteAppleRevocation: (id) => db.prepare('DELETE FROM apple_revocations WHERE id = ?').run(id).changes,
+  postponeAppleRevocation: (id, attempts, nextAttemptAt) => db.prepare(
+    'UPDATE apple_revocations SET attempts = ?, next_attempt_at = ? WHERE id = ?',
+  ).run(attempts, nextAttemptAt, id).changes,
+  // How many wait, and when the next one is due (seconds), or null.
+  appleRevocationQueue: () => db.prepare(
+    'SELECT COUNT(*) AS waiting, MIN(next_attempt_at) AS nextAt FROM apple_revocations',
+  ).get(),
+  // Gives up on entries queued before `cutoff` (seconds); returns how many.
+  dropAppleRevocationsBefore: (cutoff) => db.prepare('DELETE FROM apple_revocations WHERE created_at < ?').run(cutoff).changes,
+
+  // Every stored Apple refresh token, encrypted, for a key change
+  // (apple-sign-in.js reencryptStoredTokens): { kind, id, token }, where kind
+  // 'identity' has id = the identity's subject and 'queue' the queue entry's id.
+  listStoredAppleTokens: () => [
+    ...db.prepare(
+      "SELECT 'identity' AS kind, subject AS id, refresh_token AS token FROM user_identities WHERE provider = 'apple' AND refresh_token IS NOT NULL",
+    ).all(),
+    ...db.prepare("SELECT 'queue' AS kind, id, token FROM apple_revocations").all(),
+  ],
+  // Puts `next` in the place of a token listStoredAppleTokens gave, if it is
+  // still there unchanged; returns 1 when it was replaced.
+  replaceStoredAppleToken: ({ kind, id, token }, next) => (kind === 'identity'
+    ? db.prepare("UPDATE user_identities SET refresh_token = ? WHERE provider = 'apple' AND subject = ? AND refresh_token = ?").run(next, id, token).changes
+    : db.prepare('UPDATE apple_revocations SET token = ? WHERE id = ? AND token = ?').run(next, id, token).changes),
+
+  isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
 
   // Room Management
   createRoom: (room) => {
@@ -429,6 +645,14 @@ module.exports = {
         removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
       };
 
+      // Sign-in identities (migration 014). An Apple refresh token goes into
+      // apple_revocations with its row (trigger), and apple-sign-in.js
+      // revokes it at Apple.
+      const appleTokens = db.prepare(
+        "SELECT COUNT(*) AS n FROM user_identities WHERE user_id = ? AND provider = 'apple' AND refresh_token IS NOT NULL",
+      ).get(userId).n;
+      db.prepare('DELETE FROM user_identities WHERE user_id = ?').run(userId);
+
       // Sessions
       const s1 = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 
@@ -450,7 +674,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}, Apple tokens queued for revocation: ${appleTokens}`);
       deleted = {
         user: u1.changes > 0,
         users: u1.changes + u2.changes,
@@ -458,6 +682,7 @@ module.exports = {
         rooms: r1.changes,
         roomStates: st,
         ...mod,
+        appleTokens,
       };
     });
 
@@ -828,13 +1053,18 @@ module.exports = {
     return tx();
   },
 
-  // The sign-in identities of an account, as { provider, subject }. Every
-  // lookup of who an account is at sign-in goes through here (ban markers,
-  // and the block and removal markers). On this branch an account's id is its
-  // Google subject; a guest ('guest:…') and the system user have none.
+  // The sign-in identities of an account, as { provider, subject } (migration
+  // 014). Every lookup of who an account is at sign-in goes through here (ban
+  // markers, and the block and removal markers). An account that has not
+  // signed in since 014 has no rows yet; its id names the identity: the Google
+  // subject, or 'apple:' plus Apple's. A guest ('guest:…') and the system user
+  // have none.
   identitiesOf: (userId) => {
+    const rows = db.prepare('SELECT provider, subject FROM user_identities WHERE user_id = ?').all(userId);
+    if (rows.length) return rows;
     const id = String(userId || '');
     if (!id || id.startsWith('guest:') || id === 'system') return [];
+    if (id.startsWith('apple:')) return [{ provider: 'apple', subject: id.slice('apple:'.length) }];
     return [{ provider: 'google', subject: id }];
   },
 
@@ -938,6 +1168,28 @@ module.exports = {
     const counts = tx();
     if (counts.accounts) {
       logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind - reports: ${counts.reports}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
+    }
+    return counts;
+  },
+
+  // At start, after purgeOrphanedModeration (whose markers still read these
+  // rows): sign-in identities whose account is gone, as a users row deleted
+  // with foreign keys off leaves them. Their Apple refresh tokens go into the
+  // revocation queue first (trigger, migration 014). Also the used Apple
+  // nonces that can no longer matter. Logs counts only.
+  purgeOrphanedIdentities: () => {
+    const tx = db.transaction(() => {
+      const orphaned = "user_id NOT IN (SELECT id FROM users)";
+      const appleTokens = db.prepare(
+        `SELECT COUNT(*) AS n FROM user_identities WHERE ${orphaned} AND provider = 'apple' AND refresh_token IS NOT NULL`,
+      ).get().n;
+      const identities = db.prepare(`DELETE FROM user_identities WHERE ${orphaned}`).run().changes;
+      const nonces = db.prepare('DELETE FROM apple_nonces WHERE expires_at <= unixepoch()').run().changes;
+      return { identities, appleTokens, nonces };
+    });
+    const counts = tx();
+    if (counts.identities) {
+      logger.info(`[Accounts] Removed ${counts.identities} sign-in identit${counts.identities === 1 ? 'y' : 'ies'} of deleted accounts; Apple tokens queued for revocation: ${counts.appleTokens}.`);
     }
     return counts;
   },

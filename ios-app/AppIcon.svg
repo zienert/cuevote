@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The app icon: logo-square.svg of the web client without its tagline,
+       which no home screen size can show. Rendered with
+       rsvg-convert -w 1024 -h 1024 -b '#050505' AppIcon.svg -o CueVote/Assets.xcassets/AppIcon.appiconset/AppIcon.png -->
+  <rect width="512" height="512" fill="#050505"/>
+  <text x="256" y="262" dominant-baseline="middle" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-weight="bold" font-size="110" fill="#f97316" letter-spacing="-0.03em">CueVote</text>
+</svg>
