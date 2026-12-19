@@ -129,15 +129,19 @@ ACTIVE_CHANNEL_DAYS=60
 # APPLE_MUSIC_KEY_ID=FGHIJ67890
 # APPLE_MUSIC_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_FGHIJ67890.p8
 #
-# Sign in with Apple (iOS app). Off unless the first four are set; while off,
-# the app shows no Apple button and the server refuses Apple sign-ins. The key
+# Sign in with Apple (iOS app). Required for every iOS release: without it the
+# iOS app offers only Google, and App Review refuses that (Guideline 4.8). Off
+# unless the first four are set; while off, the app shows no Apple button and
+# the server refuses Apple sign-ins. The web and Android clients do not use
+# it. The key
 # is a separate key with "Sign in with Apple" enabled (Keys), stored like the
 # MusicKit key. APPLE_BUNDLE_ID is the iOS app's bundle ID; APPLE_SERVICES_ID
 # only for a later sign-in on the website. Refresh tokens are stored encrypted
 # with a key derived from this private key. After a key change, set
 # APPLE_SIWA_PREVIOUS_KEY_PATH to the old key file until a start has moved the
 # stored tokens to the new key ("Changing the Sign in with Apple key" in
-# section 5). See "Sign in with Apple (optional)" in section 5.
+# section 5). See "Sign in with Apple and universal links (required for the
+# iOS app)" in section 5.
 # APPLE_TEAM_ID=ABCDE12345
 # APPLE_SIWA_KEY_ID=KLMNO12345
 # APPLE_SIWA_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_KLMNO12345.p8
@@ -413,10 +417,14 @@ An Apple channel plays only while the owner's player can play: with no player
 for 15 s it holds its position and waits (guests see that), and goes on when
 the player is back. After deploying a new client, reload the host's tab.
 
-### Sign in with Apple and universal links (optional, iOS app)
+### Sign in with Apple and universal links (required for the iOS app)
 
-The iOS app offers Sign in with Apple next to Google (App Store Review
-Guideline 4.8) and opens channel links (`/room/<id>`) directly.
+Set this up before any iOS release. The iOS app offers Sign in with Apple next
+to Google only while the server has the `APPLE_*` values; without them it
+shows Google alone, and App Review refuses an app whose only sign-in is
+another company's (App Store Review Guideline 4.8). Universal links let the
+app open channel links (`/room/<id>`) directly. The web and Android clients
+work without any of this.
 
 1. In Apple Developer: the App ID of the iOS app (`APPLE_BUNDLE_ID`) has the
    capabilities Sign in with Apple and Associated Domains. Create a key with
@@ -477,6 +485,14 @@ it is given up with an error in the log. The log says how many went through,
 and warns when a deleted Apple account had no token to revoke (the app sent no
 sign-in code, or Apple gave no token). While the `APPLE_*` values are missing,
 nothing is revoked and every start warns how many tokens wait.
+
+**Before an iOS release**, on the production server:
+
+1. Steps 1 to 6 above are done, and the checks of steps 4 and 5 pass.
+2. The start of the server logs no `[Apple]` warning or error.
+3. On a device with the release build: Sign in with Apple works, and deleting
+   that test account in the app logs `Revoked 1 Sign in with Apple token(s) of
+   deleted accounts`.
 
 **Changing the Sign in with Apple key.** The stored refresh tokens are
 encrypted with a key derived from the private key, so the server needs the old
