@@ -32,6 +32,8 @@ final class WebViewStore: NSObject, ObservableObject {
     /// What to load on Retry when a page did not load.
     private var failedURL: URL?
     private var crashes = CrashRecovery()
+    /// The page's zoom for the system's text size (TextZoom).
+    private var textZoom: CGFloat = 1
     #if DEBUG
     /// UI tests only (CUEVOTE_DEBUG_STOP_PAGE=n): stop WebKit's page process
     /// after each of the first n loads; n = 2 reaches the Try again screen.
@@ -83,13 +85,21 @@ final class WebViewStore: NSObject, ObservableObject {
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.applicationNameForUserAgent = "CueVoteWrapper/\(AppConfig.version)"
 
+        installUserScripts(in: config.userContentController, textZoom: 1)
+        return config
+    }
+
+    /// The page's scripts from the app, for every page from here on.
+    private static func installUserScripts(in controller: WKUserContentController, textZoom: CGFloat) {
+        controller.removeAllUserScripts()
         // Main frame only: sub-frames are third parties (the YouTube player).
         let marker = """
         window.CueVoteAndroid = { isNative: function() { return true; } };
         window.CueVoteIOS = Object.freeze({ version: \(Self.jsonString(AppConfig.version)), features: Object.freeze(\(Self.jsonArray(BridgeRequest.features))) });
         """
-        config.userContentController.addUserScript(WKUserScript(source: marker, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        return config
+        controller.addUserScript(WKUserScript(source: marker, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // In the app's own world: the page cannot call it.
+        controller.addUserScript(WKUserScript(source: TextZoom.script(zoom: textZoom), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
     }
 
     // MARK: Loading
@@ -152,7 +162,17 @@ final class WebViewStore: NSObject, ObservableObject {
     /// rotation, Split View, Stage Manager).
     private func followTextSize() {
         let zoom = TextZoom.pageZoom(for: UIApplication.shared.preferredContentSizeCategory, in: webView.bounds.size)
-        if webView.pageZoom != zoom { webView.pageZoom = zoom }
+        guard zoom != textZoom else { return }
+        textZoom = zoom
+        Self.installUserScripts(in: webView.configuration.userContentController, textZoom: zoom)
+        applyTextZoom()
+    }
+
+    /// Gives the open page the current zoom. The script that does it comes
+    /// with every page (TextZoom.script); this reaches a page that is open
+    /// already, or that started before the zoom changed.
+    private func applyTextZoom() {
+        webView.evaluateJavaScript("window.cuevoteSetTextZoom?.(\(textZoom))", in: nil, in: .defaultClient)
     }
 
     @objc private func textSizeChanged() {
@@ -329,13 +349,17 @@ enum NetworkRecovery {
 /// it; the page zooms instead, by as much as body text grows against the
 /// default size (Large), the way the app's own screens do, as far as the web
 /// view leaves the page the room a channel needs.
+///
+/// The zoom goes through the page's viewport, not WKWebView's pageZoom:
+/// pageZoom magnifies a page that still lays out at the web view's full
+/// width, so a zoomed page runs off the screen. The viewport makes the page
+/// lay out at the web view's width divided by the zoom.
 enum TextZoom {
     /// 200 percent, the enlargement Apple asks apps to offer.
     static let maximum: CGFloat = 2
 
-    /// Smaller sizes keep the page at 100 percent: below it WebKit shrinks
-    /// the page without making it wider, and leaves an empty band at the
-    /// right and bottom.
+    /// Smaller text sizes keep the page at 100 percent, so that its small
+    /// print stays legible.
     static let minimum: CGFloat = 1
 
     /// The smallest page a channel works in, in CSS pixels: below it the web
@@ -353,6 +377,91 @@ enum TextZoom {
         // a pixel below the smallest.
         let room = min((size.width - 1) / smallestPage.width, (size.height - 1) / smallestPage.height)
         return max(min(bodySize(category) / standard, maximum, room), minimum)
+    }
+
+    /// The page script that applies `zoom`: it rewrites the page's viewport
+    /// to `initial-scale=<zoom>` without a width, so that WebKit lays the
+    /// page out at the web view's width divided by the zoom. The page's own
+    /// scale limits grow with the zoom; its other settings (viewport-fit,
+    /// user-scalable) stay, so pinch zoom works as the page allows. At 100
+    /// percent the page keeps its own viewport.
+    ///
+    /// `cuevoteSetTextZoom(zoom)` changes the zoom of an open page. WebKit
+    /// keeps a scale that is still allowed, and after a pinch also keeps
+    /// the scale across a rotation, so a page would stay as large as before:
+    /// the scale limits are pinned to the new zoom until the screen shows
+    /// the page at it (the visible width is the page's width) for two
+    /// frames, or for two seconds at most. Then the page hears a resize:
+    /// WebKit's own came before the new scale was on the screen, so the
+    /// page's size checks (Window too small) saw a size in between.
+    static func script(zoom: CGFloat) -> String {
+        """
+        (() => {
+          const own = 'data-cuevote-own-viewport';
+          let zoom = \(zoom);
+          let changes = 0;
+          const viewport = (page, pinned) => {
+            if (zoom === 1 && !pinned) return page;
+            const parts = ['initial-scale=' + zoom];
+            for (const part of page.split(/[,;]/)) {
+              const text = part.trim();
+              const [key, value = ''] = text.split('=').map((item) => item.trim());
+              const name = key.toLowerCase();
+              if (!name || name === 'width' || name === 'initial-scale') continue;
+              if (name === 'minimum-scale' || name === 'maximum-scale') {
+                const scale = parseFloat(value);
+                if (!pinned && scale > 0) parts.push(name + '=' + scale * zoom);
+                continue;
+              }
+              parts.push(text);
+            }
+            if (pinned) parts.push('minimum-scale=' + zoom, 'maximum-scale=' + zoom);
+            return parts.join(', ');
+          };
+          const apply = (pin) => {
+            const meta = document.querySelector('meta[name="viewport"]');
+            if (!meta) return false;
+            if (!meta.hasAttribute(own)) meta.setAttribute(own, meta.getAttribute('content') || '');
+            const page = meta.getAttribute(own);
+            const change = ++changes;
+            const settle = () => {
+              if (change !== changes) return;
+              const content = viewport(page, false);
+              if (meta.getAttribute('content') !== content) meta.setAttribute('content', content);
+            };
+            if (!pin) {
+              settle();
+              return true;
+            }
+            meta.setAttribute('content', viewport(page, true));
+            let frames = 0;
+            let shown = 0;
+            const wait = () => {
+              if (change !== changes) return;
+              frames += 1;
+              shown = Math.abs(visualViewport.width - document.documentElement.clientWidth) < 1 ? shown + 1 : 0;
+              if (shown >= 2 || frames >= 120) {
+                settle();
+                window.dispatchEvent(new Event('resize'));
+              } else {
+                requestAnimationFrame(wait);
+              }
+            };
+            requestAnimationFrame(wait);
+            return true;
+          };
+          window.cuevoteSetTextZoom = (value) => {
+            if (value === zoom) return;
+            zoom = value;
+            apply(true);
+          };
+          if (apply(false)) return;
+          // The page's viewport is parsed after this script: catch it as it comes.
+          const observer = new MutationObserver(() => { if (apply(false)) observer.disconnect(); });
+          observer.observe(document, { childList: true, subtree: true });
+          document.addEventListener('DOMContentLoaded', () => observer.disconnect(), { once: true });
+        })();
+        """
     }
 
     private static func bodySize(_ category: UIContentSizeCategory) -> CGFloat {
@@ -422,6 +531,7 @@ extension WebViewStore: WKNavigationDelegate {
         isLoading = false
         isOffline = false
         pageStopped = false
+        applyTextZoom()
         #if DEBUG
         let stop = NSSelectorFromString("_killWebContentProcess")
         if debugPageStops > 0, webView.responds(to: stop) {
