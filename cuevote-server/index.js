@@ -630,8 +630,8 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        const success = db.deleteUser(userId);
-                        logger.info(`[GDPR TRACE] DB Deletion execution success: ${success}`);
+                        const deleted = db.deleteUser(userId);
+                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
                         // reads `rooms` by owner_id without joining `users`, so an

@@ -159,11 +159,20 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
+// Erases an account (or the traces of a guest id). Null when the database had
+// nothing under that id: no account row and nothing about it.
 function gdprDelete(rooms, userId) {
-    const dbDeleted = db.deleteUser(userId);
+    const deleted = db.deleteUser(userId);
+    const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
+    if (!found) {
+        logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
+        return null;
+    }
     const purge = purgeUserFromMemory(rooms, userId);
     logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
-    return { ok: true, dbDeleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
+    // dbDeleted, destroyedRooms and scrubbedRooms are what the operator tool
+    // prints; `deleted` counts the rows per kind.
+    return { ok: true, dbDeleted: true, deleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
 }
 
 // Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
@@ -379,12 +388,15 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 200, moderation.banUser(userId, { reason: shortText(body.reason), reportId }));
     }
 
-    // POST /admin/users/:id/gdpr-delete
-    if (parts[1] === 'users' && parts[3] === 'gdpr-delete' && M === 'POST') {
-        const userId = parts[2];
-        if (!userId) return sendJson(res, 400, { error: 'missing_user' });
-        try { return sendJson(res, 200, gdprDelete(rooms, userId)); }
-        catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
+    // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.
+    if (parts[1] === 'users' && parts.length === 4 && parts[3] === 'gdpr-delete' && M === 'POST') {
+        const userId = segment(parts[2]);
+        if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
+        try {
+            const result = gdprDelete(rooms, userId);
+            if (!result) return sendJson(res, 404, { error: 'user_not_found' });
+            return sendJson(res, 200, result);
+        } catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
     }
 
     // POST /admin/maintenance/:task

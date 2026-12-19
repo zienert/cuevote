@@ -227,6 +227,19 @@ describe('moderation storage', () => {
       assert.equal(db.listBanMarkers().length, 0);
     });
 
+    it('erases a banned guest id without a marker, and says what went', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.addBan('guest:gone', { reason: 'spam' });
+      const deleted = db.deleteUser('guest:gone');
+      assert.equal(deleted.user, false);
+      assert.equal(deleted.bans, 1);
+      assert.equal(deleted.banMarkers, 0);
+      assert.equal(db.listBanMarkers().length, 0);
+      assert.deepEqual(db.identitiesOf('guest:gone'), []);
+      assert.deepEqual(db.identitiesOf('system'), []);
+      assert.deepEqual(db.identitiesOf('1234'), [{ provider: 'google', subject: '1234' }]);
+    });
+
     it('leaves no marker when the deleted account was not banned', () => {
       raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
       db.upsertUser({ id: 'clean-sub', email: 'c@example.test', name: 'C', picture: '' });

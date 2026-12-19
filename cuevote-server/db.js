@@ -362,6 +362,9 @@ module.exports = {
       return null;
     }
   },
+  // Erases an account and what is about it or written by it. Returns what went,
+  // per kind, and whether the account's row existed (`user`), so a caller can
+  // tell an id that was never there from a deletion (admin.js answers 404).
   deleteUser: (userId) => {
     // 1. Get User Email for double-tap deletion (prevents email unique constraint zombies)
     const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
@@ -370,6 +373,7 @@ module.exports = {
     // Do not log email or stable user identifiers (PII); GDPR-compliant logging
     logger.info('[DB DELETE] Starting cleanup for user (ID redacted).');
 
+    let deleted = null;
     const transaction = db.transaction(() => {
       // Moderation data about the person, or written by them (migration 013):
       // reports about them and the hashed trace of the reports they filed,
@@ -381,13 +385,16 @@ module.exports = {
       const ownRooms = db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id);
       const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ?');
       for (const roomId of ownRooms) unlinkRoom.run(roomId);
+      const ban = module.exports.getBan(userId);
       const mod = {
         reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
-        // A ban leaves only a keyed hash of the sign-in identity behind, so
+        // A ban leaves only a keyed hash of each sign-in identity behind, so
         // the next account of that identity is banned again (ban_markers).
-        banMarkers: module.exports.getBan(userId)
-          ? module.exports.addBanMarker('google', userId, module.exports.getBan(userId).reason)
+        // A guest id has no sign-in identity and leaves none.
+        banMarkers: ban
+          ? module.exports.identitiesOf(userId)
+            .reduce((n, { provider, subject }) => n + module.exports.addBanMarker(provider, subject, ban.reason), 0)
           : 0,
         bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
         removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
@@ -415,13 +422,21 @@ module.exports = {
       const st = module.exports.scrubUserFromRoomStates(userId);
 
       logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}`);
+      deleted = {
+        user: u1.changes > 0,
+        users: u1.changes + u2.changes,
+        sessions: s1.changes,
+        rooms: r1.changes,
+        roomStates: st,
+        ...mod,
+      };
     });
 
     try {
       transaction();
       // FORCE synchronous write to disk and clear WAL
       db.pragma('wal_checkpoint(TRUNCATE)');
-      return true;
+      return deleted;
     } catch (err) {
       logger.error("[DB] deleteUser Transaction Failed:", err);
       throw err;
@@ -727,11 +742,22 @@ module.exports = {
   removeBan: (userId) => {
     const tx = db.transaction(() => {
       const lifted = db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes;
-      const markers = String(userId).startsWith('guest:') ? 0
-        : db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?').run(module.exports.banMarkerKey('google', userId)).changes;
+      const dropMarker = db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?');
+      const markers = module.exports.identitiesOf(userId)
+        .reduce((n, { provider, subject }) => n + dropMarker.run(module.exports.banMarkerKey(provider, subject)).changes, 0);
       return lifted + markers;
     });
     return tx();
+  },
+
+  // The sign-in identities of an account, as { provider, subject }. Every
+  // lookup of who an account is at sign-in goes through here (ban markers,
+  // and the block and removal markers). On this branch an account's id is its
+  // Google subject; a guest ('guest:…') and the system user have none.
+  identitiesOf: (userId) => {
+    const id = String(userId || '');
+    if (!id || id.startsWith('guest:') || id === 'system') return [];
+    return [{ provider: 'google', subject: id }];
   },
 
   // Ban markers (migration 013): a ban that outlives account deletion, kept as
