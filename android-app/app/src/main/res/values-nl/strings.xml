@@ -13,4 +13,7 @@
     <string name="qr_not_cuevote">Deze QR-code is geen CueVote-link.</string>
     <string name="qr_camera_permission">Sta cameratoegang toe om QR-codes te scannen.</string>
     <string name="qr_scan">QR-code scannen</string>
+    <string name="qr_camera_blocked_title">Cameratoegang staat uit</string>
+    <string name="qr_camera_blocked_message">Sta CueVote in de app-instellingen toe de camera te gebruiken om QR-codes te scannen.</string>
+    <string name="qr_open_settings">Instellingen openen</string>
 </resources>

@@ -1,9 +1,14 @@
 package com.cuevote.wrapper
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
@@ -51,11 +57,18 @@ class QRScannerBottomSheet : BottomSheetDialogFragment() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
-        if (isGranted) {
-            barcodeView.resume()
-        } else {
-            Toast.makeText(context, R.string.qr_camera_permission, Toast.LENGTH_LONG).show()
-            dismiss()
+        when {
+            isGranted -> barcodeView.resume()
+            // The system no longer asks: the user said no for good, or a
+            // policy blocks it. Only the app settings can turn it back on.
+            !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) -> {
+                showCameraBlocked()
+                dismiss()
+            }
+            else -> {
+                Toast.makeText(context, R.string.qr_camera_permission, Toast.LENGTH_LONG).show()
+                dismiss()
+            }
         }
     }
 
@@ -133,6 +146,29 @@ class QRScannerBottomSheet : BottomSheetDialogFragment() {
         if (status.text.toString() != hint) status.text = hint
         status.removeCallbacks(restoreStatus)
         status.postDelayed(restoreStatus, NOT_CUEVOTE_HINT_MS)
+    }
+
+    // Shown on the activity, as the sheet closes.
+    private fun showCameraBlocked() {
+        val activity = activity ?: return
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.qr_camera_blocked_title)
+            .setMessage(R.string.qr_camera_blocked_message)
+            .setPositiveButton(R.string.qr_open_settings) { _, _ -> openAppSettings(activity) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun openAppSettings(activity: Activity) {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", activity.packageName, null)
+        )
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // No settings screen for apps on this device; nothing else to offer.
+        }
     }
 
     override fun onStart() {
