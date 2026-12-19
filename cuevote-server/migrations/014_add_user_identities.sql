@@ -27,3 +27,27 @@ CREATE TABLE apple_nonces (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX idx_apple_nonces_expires ON apple_nonces(expires_at);
+
+-- Sign in with Apple: refresh tokens of deleted accounts that still have to be
+-- revoked at Apple (apple-sign-in.js, processRevocations). Encrypted as in
+-- user_identities, and with no account id: the account is gone. Tried at once,
+-- then again with growing pauses, also after a restart, until Apple confirms;
+-- given up with an error in the log 30 days after the deletion.
+CREATE TABLE apple_revocations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX idx_apple_revocations_next ON apple_revocations(next_attempt_at);
+
+-- An Apple identity that goes takes its refresh token into the queue above,
+-- however it goes: an account deletion, the foreign key above when the users
+-- row goes, or code from before this migration after a rollback.
+CREATE TRIGGER user_identities_revoke_apple_token
+AFTER DELETE ON user_identities
+WHEN OLD.provider = 'apple' AND OLD.refresh_token IS NOT NULL
+BEGIN
+  INSERT INTO apple_revocations (token) VALUES (OLD.refresh_token);
+END;

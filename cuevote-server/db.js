@@ -292,10 +292,38 @@ module.exports = {
     'UPDATE user_identities SET refresh_token = ? WHERE provider = ? AND subject = ?',
   ).run(encrypted, provider, subject).changes,
 
-  // The stored refresh tokens of an account's identities of one provider.
-  listIdentityRefreshTokens: (userId, provider) => db.prepare(
-    'SELECT refresh_token FROM user_identities WHERE user_id = ? AND provider = ? AND refresh_token IS NOT NULL',
-  ).all(userId, provider).map((row) => row.refresh_token),
+  // The Apple identities of an account, as { subject, hasToken }: whether a
+  // refresh token is stored to revoke when the account goes. An 'apple:'
+  // account without identity rows names its subject in its id (identitiesOf).
+  appleIdentitiesOf: (userId) => {
+    const rows = db.prepare(
+      "SELECT subject, refresh_token IS NOT NULL AS stored FROM user_identities WHERE user_id = ? AND provider = 'apple'",
+    ).all(userId);
+    if (rows.length) return rows.map((row) => ({ subject: row.subject, hasToken: row.stored === 1 }));
+    return module.exports.identitiesOf(userId)
+      .filter((identity) => identity.provider === 'apple')
+      .map((identity) => ({ subject: identity.subject, hasToken: false }));
+  },
+
+  // Refresh tokens of deleted accounts waiting to be revoked at Apple
+  // (apple_revocations, migration 014; apple-sign-in.js processRevocations).
+  // An identity row that goes queues its token by itself (trigger); this is
+  // for a token that arrives after its identity went.
+  queueAppleRevocation: (encrypted) => db.prepare('INSERT INTO apple_revocations (token) VALUES (?)').run(encrypted).changes,
+  // Queued entries due by `dueBy` (seconds), oldest first, after `afterId`.
+  listAppleRevocations: ({ dueBy, afterId = 0, limit = 20 }) => db.prepare(
+    'SELECT id, token, attempts, created_at FROM apple_revocations WHERE id > ? AND next_attempt_at <= ? ORDER BY id LIMIT ?',
+  ).all(afterId, dueBy, limit),
+  deleteAppleRevocation: (id) => db.prepare('DELETE FROM apple_revocations WHERE id = ?').run(id).changes,
+  postponeAppleRevocation: (id, attempts, nextAttemptAt) => db.prepare(
+    'UPDATE apple_revocations SET attempts = ?, next_attempt_at = ? WHERE id = ?',
+  ).run(attempts, nextAttemptAt, id).changes,
+  // How many wait, and when the next one is due (seconds), or null.
+  appleRevocationQueue: () => db.prepare(
+    'SELECT COUNT(*) AS waiting, MIN(next_attempt_at) AS nextAt FROM apple_revocations',
+  ).get(),
+  // Gives up on entries queued before `cutoff` (seconds); returns how many.
+  dropAppleRevocationsBefore: (cutoff) => db.prepare('DELETE FROM apple_revocations WHERE created_at < ?').run(cutoff).changes,
 
   isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
 
@@ -507,8 +535,12 @@ module.exports = {
         removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
       };
 
-      // Sign-in identities (migration 014); revoking Apple's tokens is up to
-      // the caller, which reads them before this runs.
+      // Sign-in identities (migration 014). An Apple refresh token goes into
+      // apple_revocations with its row (trigger), and apple-sign-in.js
+      // revokes it at Apple.
+      const appleTokens = db.prepare(
+        "SELECT COUNT(*) AS n FROM user_identities WHERE user_id = ? AND provider = 'apple' AND refresh_token IS NOT NULL",
+      ).get(userId).n;
       db.prepare('DELETE FROM user_identities WHERE user_id = ?').run(userId);
 
       // Sessions
@@ -532,7 +564,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}, Apple tokens queued for revocation: ${appleTokens}`);
       deleted = {
         user: u1.changes > 0,
         users: u1.changes + u2.changes,
@@ -540,6 +572,7 @@ module.exports = {
         rooms: r1.changes,
         roomStates: st,
         ...mod,
+        appleTokens,
       };
     });
 

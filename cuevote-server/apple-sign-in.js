@@ -10,7 +10,10 @@
 //   expiry, and that its nonce is the SHA-256 of the raw nonce, once only;
 // - the authorization code is exchanged for a refresh token, which is stored
 //   encrypted, so that deleting the account can revoke it at Apple (App Store
-//   Review Guideline 5.1.1(v)).
+//   Review Guideline 5.1.1(v)). A deleted account's token waits, still
+//   encrypted, in apple_revocations (migration 014) until Apple confirms the
+//   revocation: tried at once, then again with growing pauses, also after a
+//   restart (processRevocations).
 //
 // Off unless APPLE_TEAM_ID, APPLE_SIWA_KEY_ID, APPLE_SIWA_PRIVATE_KEY_PATH and
 // APPLE_BUNDLE_ID are set (APPLE_SERVICES_ID is optional). Clients learn it
@@ -29,7 +32,14 @@ const RELAY_SUFFIX = '@privaterelay.appleid.com';
 const TIMEOUT_MS = 10_000;
 // How far a token's times may be off from this server's clock.
 const CLOCK_TOLERANCE_S = 30;
-const REVOKE_DELAYS_MS = [0, 5_000, 60_000];
+const DAY_S = 24 * 60 * 60;
+// The pause after the first, second, ... failed revocation of a token; after
+// these, one day.
+const REVOKE_RETRY_S = [60, 5 * 60, 30 * 60, 2 * 60 * 60, 12 * 60 * 60];
+// A token Apple has not confirmed revoked this long after the deletion is
+// given up, with an error in the log.
+const REVOKE_GIVE_UP_S = 30 * DAY_S;
+const REVOKE_BATCH = 20;
 
 // jose is an ES module and this server is CommonJS.
 let josePromise = null;
@@ -48,12 +58,26 @@ function sha256Hex(text) {
  * @param {object} options
  * @param {object} [options.env] where the APPLE_* settings come from
  * @param {object} options.logger
- * @param {object} [options.db] takeAppleNonce, setIdentityRefreshToken and
- *   listIdentityRefreshTokens; without it, used nonces are kept in memory
+ * @param {object} [options.db] db.js: used nonces, stored refresh tokens and
+ *   the revocation queue; without it, used nonces are kept in memory and
+ *   nothing is queued
  * @param {object} [options.urls] Apple's endpoints, for tests
  * @param {Function} [options.fetchImpl] fetch, for tests
+ * @param {Function} [options.now] the clock in milliseconds, for tests
+ * @param {Function} [options.setTimer] (callback, ms) => handle, for the next
+ *   run of the revocation queue; tests pass one that only records
+ * @param {Function} [options.clearTimer]
  */
-function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchImpl = (...args) => globalThis.fetch(...args), now = () => Date.now() } = {}) {
+function setup({
+  env = process.env,
+  logger,
+  db = null,
+  urls = APPLE_URLS,
+  fetchImpl = (...args) => globalThis.fetch(...args),
+  now = () => Date.now(),
+  setTimer = (callback, ms) => setTimeout(callback, ms).unref(),
+  clearTimer = (handle) => clearTimeout(handle),
+} = {}) {
   const teamId = env.APPLE_TEAM_ID;
   const keyId = env.APPLE_SIWA_KEY_ID;
   const keyPath = env.APPLE_SIWA_PRIVATE_KEY_PATH;
@@ -178,20 +202,36 @@ function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchI
     return typeof answer.refresh_token === 'string' && answer.refresh_token ? encrypt({ token: answer.refresh_token, clientId }) : null;
   }
 
+  // Apple subjects whose authorization code is being redeemed right now, with
+  // how many codes: their token is not stored yet (accountDeleted).
+  const redeeming = new Map();
+
   /**
    * Redeems the authorization code of a sign-in and keeps Apple's refresh
    * token with the identity, so deleting the account can revoke it. Runs after
    * the sign-in has answered, so the account may be gone by the time Apple
-   * does (deleted at once): then nothing would ever revoke the token, and it is
-   * revoked right away. Resolves with 'stored', 'revoked' or 'none' (Apple
-   * gave no refresh token).
+   * does (deleted at once): then nothing else would revoke the token, and it
+   * goes into the revocation queue, which is worked at once. Resolves with
+   * 'stored', 'queued' or 'none' (Apple gave no refresh token).
    */
   async function redeemCode(code, clientId, sub) {
-    const encrypted = await exchangeCode(code, clientId, sub);
-    if (!encrypted) return 'none';
-    if (db && db.setIdentityRefreshToken('apple', sub, encrypted) > 0) return 'stored';
-    await revokeAll([decrypt(encrypted)]);
-    return 'revoked';
+    redeeming.set(sub, (redeeming.get(sub) || 0) + 1);
+    try {
+      const encrypted = await exchangeCode(code, clientId, sub);
+      if (!encrypted) return 'none';
+      if (!db) {
+        await revoke(decrypt(encrypted));
+        return 'revoked';
+      }
+      if (db.setIdentityRefreshToken('apple', sub, encrypted) > 0) return 'stored';
+      db.queueAppleRevocation(encrypted);
+      await processRevocations();
+      return 'queued';
+    } finally {
+      const left = redeeming.get(sub) - 1;
+      if (left > 0) redeeming.set(sub, left);
+      else redeeming.delete(sub);
+    }
   }
 
   function encrypt(value) {
@@ -221,44 +261,144 @@ function setup({ env = process.env, logger, db = null, urls = APPLE_URLS, fetchI
     if (!response.ok) throw new Error(`Apple's revoke endpoint answered ${response.status}`);
   }
 
+  // ---- The revocation queue (apple_revocations, migration 014)
+
+  const seconds = () => Math.floor(now() / 1000);
+  let revocationRun = null; // the run in progress
+  let runAgain = false; // a run was asked for while one was going
+  let revocationTimer = null;
+
   /**
-   * The Apple tokens of an account, decrypted. Read them before the account's
-   * rows are deleted, revoke them after (revokeAll).
+   * Revokes the queued refresh tokens of deleted accounts that are due; with
+   * `all`, every queued one (at start: a restart is often what fixed the
+   * cause). A token Apple confirms leaves the queue. One that fails waits
+   * REVOKE_RETRY_S, then a day, between tries, and is given up with an error
+   * in the log REVOKE_GIVE_UP_S after its deletion. Never rejects; resolves
+   * with { revoked, waiting, givenUp } and sets a timer for the next due entry.
+   * While Sign in with Apple is off, nothing can be revoked: the queue is only
+   * reported, and entries past REVOKE_GIVE_UP_S are given up.
    */
-  function tokensForUser(userId) {
-    if (!enabled || !db) return [];
-    const tokens = [];
-    for (const stored of db.listIdentityRefreshTokens(userId, 'apple')) {
+  function processRevocations({ all = false } = {}) {
+    if (!db) return Promise.resolve({ revoked: 0, waiting: 0, givenUp: 0 });
+    if (revocationRun) {
+      runAgain = true;
+      return revocationRun;
+    }
+    revocationRun = (async () => {
+      const counts = { revoked: 0, waiting: 0, givenUp: 0 };
+      let everything = all;
       try {
-        tokens.push(decrypt(stored));
-      } catch {
-        // Encrypted with an earlier Sign in with Apple key (see DEPLOYMENT.md).
-        logger?.warn('[Apple] A stored refresh token cannot be decrypted with the current key; it was not revoked.');
+        do {
+          runAgain = false;
+          if (enabled) await revocationPass(everything, counts);
+          else reportQueueWhileOff(counts);
+          everything = false;
+        } while (runAgain);
+      } catch (err) {
+        logger?.error(`[Apple] Working the revocation queue failed: ${err.message}`);
       }
-    }
-    return tokens;
+      if (counts.revoked || counts.givenUp || (enabled && counts.waiting)) {
+        logger?.info(`[Apple] Revoked ${counts.revoked} Sign in with Apple token(s) of deleted accounts; ${counts.waiting} wait for another try, ${counts.givenUp} given up.`);
+      }
+      return counts;
+    })().finally(() => {
+      revocationRun = null;
+      scheduleRevocations();
+    });
+    return revocationRun;
   }
 
-  /** Revokes tokens in the background, retrying a few times. Resolves with how many went through. */
-  async function revokeAll(tokens, { delays = REVOKE_DELAYS_MS } = {}) {
-    let revoked = 0;
-    for (const entry of tokens) {
-      for (const delay of delays) {
-        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+  async function revocationPass(all, counts) {
+    let afterId = 0;
+    for (;;) {
+      const rows = db.listAppleRevocations({ dueBy: all ? Number.MAX_SAFE_INTEGER : seconds(), afterId, limit: REVOKE_BATCH });
+      if (!rows.length) return;
+      for (const row of rows) {
+        afterId = row.id;
+        let failure = null;
+        let entry = null;
         try {
-          await revoke(entry);
-          revoked++;
-          break;
-        } catch (err) {
-          logger?.warn(`[Apple] Revoking a Sign in with Apple token failed: ${err.message}`);
+          entry = decrypt(row.token);
+        } catch {
+          failure = 'it cannot be decrypted with the Sign in with Apple key (see DEPLOYMENT.md)';
         }
+        if (entry) {
+          try {
+            await revoke(entry);
+          } catch (err) {
+            failure = err.message;
+          }
+        }
+        if (!failure) {
+          db.deleteAppleRevocation(row.id);
+          counts.revoked++;
+          continue;
+        }
+        const nowS = seconds();
+        if (nowS - row.created_at >= REVOKE_GIVE_UP_S) {
+          db.deleteAppleRevocation(row.id);
+          counts.givenUp++;
+          logger?.error(`[Apple] Gave up revoking a Sign in with Apple token of a deleted account after ${row.attempts + 1} tries in ${Math.round((nowS - row.created_at) / DAY_S)} days: ${failure}.`);
+          continue;
+        }
+        const attempts = row.attempts + 1;
+        const pause = REVOKE_RETRY_S[attempts - 1] ?? DAY_S;
+        db.postponeAppleRevocation(row.id, attempts, nowS + pause);
+        counts.waiting++;
+        logger?.warn(`[Apple] Revoking a Sign in with Apple token of a deleted account failed (try ${attempts}): ${failure}. Next try in ${Math.round(pause / 60)} min.`);
       }
     }
-    if (tokens.length) logger?.info(`[Apple] Revoked ${revoked} of ${tokens.length} Sign in with Apple token(s) of a deleted account.`);
-    return revoked;
   }
 
-  return { enabled, verifyIdentityToken, exchangeCode, redeemCode, tokensForUser, revokeAll, encrypt, decrypt };
+  function reportQueueWhileOff(counts) {
+    const givenUp = db.dropAppleRevocationsBefore(seconds() - REVOKE_GIVE_UP_S);
+    if (givenUp) {
+      counts.givenUp += givenUp;
+      logger?.error(`[Apple] Gave up revoking ${givenUp} Sign in with Apple token(s) of accounts deleted over 30 days ago: Sign in with Apple is off.`);
+    }
+    const { waiting } = db.appleRevocationQueue();
+    counts.waiting += waiting;
+    if (waiting) {
+      logger?.warn(`[Apple] ${waiting} Sign in with Apple token(s) of deleted accounts wait to be revoked, but Sign in with Apple is off: set the APPLE_* values (DEPLOYMENT.md).`);
+    }
+  }
+
+  // The next run, when the next queued entry is due: at least a second, at
+  // most a day away (the daily cleanup in index.js runs the queue as well).
+  function scheduleRevocations() {
+    if (revocationTimer) clearTimer(revocationTimer);
+    revocationTimer = null;
+    if (!enabled) return;
+    let nextAt;
+    try {
+      nextAt = db.appleRevocationQueue().nextAt;
+    } catch (err) {
+      logger?.error(`[Apple] Reading the revocation queue failed: ${err.message}`);
+      return;
+    }
+    if (nextAt === null || nextAt === undefined) return;
+    const delayMs = Math.min(DAY_S * 1000, Math.max(1000, nextAt * 1000 - now()));
+    revocationTimer = setTimer(() => {
+      revocationTimer = null;
+      processRevocations();
+    }, delayMs);
+  }
+
+  /**
+   * After an account went (gdpr.eraseAccount), with what its Apple identities
+   * held (db.appleIdentitiesOf, read before): their refresh tokens are in the
+   * queue (migration 014's trigger) and are revoked now. An identity without
+   * a token leaves nothing to revoke, which is logged, without any id, unless
+   * its code is still being redeemed: redeemCode queues that token.
+   */
+  function accountDeleted(appleIdentities = []) {
+    if (appleIdentities.some((identity) => !identity.hasToken && !redeeming.has(identity.subject))) {
+      logger?.warn('[Apple] A deleted account signed in with Apple had no stored refresh token, so nothing was revoked at Apple: the app sent no sign-in code, Apple gave no token, or the person had stopped using Sign in with Apple with CueVote.');
+    }
+    return appleIdentities.some((identity) => identity.hasToken) ? processRevocations() : null;
+  }
+
+  return { enabled, verifyIdentityToken, exchangeCode, redeemCode, processRevocations, accountDeleted, encrypt, decrypt };
 }
 
 module.exports = { setup, sha256Hex, APPLE_URLS, APPLE_ISSUER };

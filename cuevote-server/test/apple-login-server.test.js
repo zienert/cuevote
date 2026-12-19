@@ -8,6 +8,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const Database = require('better-sqlite3');
 const WebSocket = require('ws');
 const { ORIGIN, makeWorkDir, startServer, request, waitFor } = require('./helpers/server');
 const { sha256Hex } = require('../apple-sign-in');
@@ -146,6 +147,86 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal(reply.payload.user.id, 'apple:002.apple');
     // The address stays with the account that had it.
     assert.equal(reply.payload.user.email, null);
+  });
+});
+
+describe('Revoking at Apple when Apple does not answer', () => {
+  let dir;
+  let log;
+  let server;
+  const sockets = [];
+
+  const env = (extra = {}) => ({
+    APPLE_TEAM_ID: 'TEAM123456',
+    APPLE_SIWA_KEY_ID: 'KEY1234567',
+    APPLE_SIWA_PRIVATE_KEY_PATH: path.join(dir, 'AuthKey.p8'),
+    APPLE_BUNDLE_ID: BUNDLE_ID,
+    CUEVOTE_TEST_APPLE_JWKS: jwks,
+    CUEVOTE_TEST_APPLE_LOG: log,
+    ...extra,
+  });
+  const start = (extra) => startServer({ cwd: dir, preload: [path.join(__dirname, 'helpers', 'apple-probe.js')], env: env(extra) });
+  const calls = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
+  const read = (sql) => {
+    const raw = new Database(path.join(dir, 'cuevote.db'), { readonly: true });
+    try {
+      return raw.prepare(sql).all();
+    } finally {
+      raw.close();
+    }
+  };
+  async function signIn(sub, nonce, code) {
+    const ws = await open(server.port);
+    sockets.push(ws);
+    const apple = { identityToken: await identityToken(sub, null, nonce), nonce, ...(code ? { authorizationCode: code } : {}) };
+    const reply = await request(ws, { type: 'LOGIN', payload: { apple } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'LOGIN_SUCCESS');
+    return ws;
+  }
+  const deleteAccount = async (ws) => {
+    const reply = await request(ws, { type: 'DELETE_ACCOUNT', payload: {} }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'DELETE_ACCOUNT_SUCCESS');
+  };
+
+  before(async () => {
+    dir = makeWorkDir();
+    const siwa = await jose.generateKeyPair('ES256', { extractable: true });
+    fs.writeFileSync(path.join(dir, 'AuthKey.p8'), await jose.exportPKCS8(siwa.privateKey));
+    log = path.join(dir, 'apple-calls.log');
+    fs.writeFileSync(log, '');
+  });
+
+  after(async () => {
+    for (const ws of sockets) ws.close();
+    await server?.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps the token of a deleted account until Apple confirms, also across a restart', async () => {
+    server = await start({ CUEVOTE_TEST_APPLE_REVOKE_STATUS: '503' });
+    const ws = await signIn('010.apple', 'q'.repeat(43), 'code-10');
+    await waitFor(() => read("SELECT 1 FROM user_identities WHERE subject = '010.apple' AND refresh_token IS NOT NULL").length === 1, { what: 'the stored token' });
+    await deleteAccount(ws);
+    // Tried at once; Apple fails, and the token waits, still encrypted.
+    await waitFor(() => calls().includes(`revoke-refused:${BUNDLE_ID}:refresh-code-10`), { what: 'the first try' });
+    await waitFor(() => read('SELECT attempts FROM apple_revocations').some((row) => row.attempts === 1), { what: 'the next try in the queue' });
+    const [queued] = read('SELECT token FROM apple_revocations');
+    assert.ok(!queued.token.includes('refresh-code-10'));
+    await server.stop();
+
+    // Apple works again; the restart tries what waits.
+    server = await start();
+    await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-10`), { what: 'the revocation after the restart' });
+    await waitFor(() => read('SELECT id FROM apple_revocations').length === 0, { what: 'an empty queue' });
+    const lines = server.logLines().map((line) => String(line.msg));
+    assert.ok(lines.some((line) => line.includes('Revoked 1 Sign in with Apple token(s) of deleted accounts')));
+  });
+
+  it('warns, without any id, when a deleted Apple account had no token to revoke', async () => {
+    const ws = await signIn('011.apple', 'u'.repeat(43), null);
+    await deleteAccount(ws);
+    await waitFor(() => server.logLines().some((line) => String(line.msg).includes('had no stored refresh token')), { what: 'the warning' });
+    assert.ok(!server.output().includes('011.apple'), 'the Apple id is in no log line');
   });
 });
 

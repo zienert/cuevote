@@ -213,6 +213,11 @@ try {
     logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
 }
 
+// Sign in with Apple: the refresh tokens of deleted accounts that Apple has
+// not confirmed revoked, also from before this start (apple-sign-in.js). All
+// of them are tried now; the daily timer below is a second net.
+appleSignIn.processRevocations({ all: true });
+
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
 // needs it before letting anyone in. Ids match in any case, for typed links.
 function findRoom(roomId) {
@@ -244,10 +249,11 @@ function wakeRoom(roomId) {
     return room;
 }
 
-// Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
-adminApi.start({ rooms, appleSignIn });
-
 const clients = new Set();
+
+// Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
+adminApi.start({ rooms, clients, appleSignIn });
+
 moderation.init({ rooms, clients });
 
 // A socket that was a guest and has just signed in: hand its votes to the
@@ -747,10 +753,13 @@ wss.on("connection", (ws, req) => {
                     }
                     const userId = ws.user.id;
                     logger.info(`[GDPR] Deleting account for user: ${redactForLog(userId)}`);
-                    // Read before the rows go; revoked at Apple after.
-                    const appleTokens = appleSignIn.tokensForUser(userId);
 
-                    // 1. Delete from DB (Synchronous Transaction)
+                    // The database (synchronous transaction), the loaded
+                    // rooms, the account's other sockets and its access at
+                    // Apple. Shared with the admin GDPR endpoint and Apple's
+                    // account-delete notification, so all of them erase the
+                    // same (gdpr.eraseAccount).
+                    let erased;
                     try {
                         logger.info(`[GDPR TRACE] Starting DB Deletion for ${redactForLog(userId)}...`);
 
@@ -758,8 +767,8 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        const deleted = db.deleteUser(userId);
-                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${deleted.user}).`);
+                        erased = gdpr.eraseAccount({ rooms, clients, appleSignIn }, userId, { except: ws });
+                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${erased.deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
                         // reads `rooms` by owner_id without joining `users`, so an
@@ -774,14 +783,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", message: "Failed to delete account data." }));
                         return;
                     }
-
-                    // 2 + 2b. Destroy owned rooms and scrub the user's PII from
-                    // every remaining loaded room. Shared with the admin GDPR
-                    // endpoint so both paths behave identically (see gdpr.js).
-                    const purge = gdpr.purgeUserFromMemory(rooms, userId);
-                    logger.info(`[GDPR] Memory purge — destroyed ${purge.destroyedRooms.length} room(s), scrubbed ${purge.scrubbedRooms}.`);
-                    // Sign in with Apple: the app's access ends at Apple too.
-                    appleSignIn.revokeAll(appleTokens).catch((err) => logger.error({ err }, '[Apple] Revoking tokens failed'));
+                    logger.info(`[GDPR] Memory purge — destroyed ${erased.purge.destroyedRooms.length} room(s), scrubbed ${erased.purge.scrubbedRooms}, other sockets signed out: ${erased.signedOut}.`);
 
                     // 3. Success
                     logger.info("[GDPR TRACE] Sending DELETE_ACCOUNT_SUCCESS");
@@ -1357,6 +1359,7 @@ setInterval(() => {
 setInterval(() => {
     logger.info("Running daily cleanup task...");
     dbAsync.runDailyCleanup();
+    appleSignIn.processRevocations();
 }, 24 * 60 * 60 * 1000);
 
 // Run all cleanups once on startup as well

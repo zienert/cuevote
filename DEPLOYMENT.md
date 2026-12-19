@@ -432,8 +432,14 @@ Guideline 4.8) and opens channel links (`/room/<id>`) directly.
    `https://app-site-association.cdn-apple.com/a/v1/your-domain.com` shows
    what Apple has.
 
-Deleting an account revokes its Apple tokens at Apple in the background
-(three tries); the log says how many went through.
+Deleting an account revokes its Apple refresh token at Apple: the token waits,
+still encrypted, in the table `apple_revocations` and is tried at once. When
+Apple does not confirm, it is tried again after 1 min, 5 min, 30 min, 2 h and
+12 h, then daily, and at every start of the server; 30 days after the deletion
+it is given up with an error in the log. The log says how many went through,
+and warns when a deleted Apple account had no token to revoke (the app sent no
+sign-in code, or Apple gave no token). While the `APPLE_*` values are missing,
+nothing is revoked and every start warns how many tokens wait.
 
 ## 6. SSL Setup (Optional but Recommended)
 

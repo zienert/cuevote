@@ -6,13 +6,16 @@
 // CUEVOTE_TEST_APPLE_JWKS; each token exchange and revocation is written as a
 // line to CUEVOTE_TEST_APPLE_LOG ("token:<client>:<code>",
 // "revoke:<client>:<token>"). A code starting with "slow-" is answered after
-// half a second, as a slow Apple would. Anything else still fails like
+// half a second, as a slow Apple would. With CUEVOTE_TEST_APPLE_REVOKE_STATUS
+// set, the revoke endpoint answers with that status instead of 200, and the
+// line reads "revoke-refused:<client>:<token>". Anything else still fails like
 // server-probe.js.
 
 const fs = require('node:fs');
 
 const jwks = process.env.CUEVOTE_TEST_APPLE_JWKS || '{"keys":[]}';
 const logFile = process.env.CUEVOTE_TEST_APPLE_LOG;
+const revokeStatus = Number(process.env.CUEVOTE_TEST_APPLE_REVOKE_STATUS || 200);
 const record = (line) => {
   if (logFile) fs.appendFileSync(logFile, `${line}\n`);
 };
@@ -32,6 +35,10 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (href === 'https://appleid.apple.com/auth/revoke') {
     const body = form();
+    if (revokeStatus !== 200) {
+      record(`revoke-refused:${body.get('client_id')}:${body.get('token')}`);
+      return new Response('', { status: revokeStatus });
+    }
     record(`revoke:${body.get('client_id')}:${body.get('token')}`);
     return new Response('', { status: 200 });
   }

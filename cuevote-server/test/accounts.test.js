@@ -95,12 +95,15 @@ describe('sign-in identities', () => {
     assert.equal(signIn(apple('a-8', 'new@example.test')).user.id, 'apple:a-8');
   });
 
-  it('deletes the identities with the account, and lists Apple tokens until then', () => {
+  it('deletes the identities with the account, and queues the Apple token for revocation', () => {
     signIn(apple('a-7', 'a7@example.test'));
     db.setIdentityRefreshToken('apple', 'a-7', 'v1.encrypted');
-    assert.deepEqual(db.listIdentityRefreshTokens('apple:a-7', 'apple'), ['v1.encrypted']);
-    db.deleteUser('apple:a-7');
-    assert.deepEqual(db.listIdentityRefreshTokens('apple:a-7', 'apple'), []);
+    assert.deepEqual(db.appleIdentitiesOf('apple:a-7'), [{ subject: 'a-7', hasToken: true }]);
+    const waiting = db.appleRevocationQueue().waiting;
+    assert.equal(db.deleteUser('apple:a-7').appleTokens, 1);
+    assert.equal(db.appleRevocationQueue().waiting, waiting + 1);
+    // Gone: only what the id says is left.
+    assert.deepEqual(db.appleIdentitiesOf('apple:a-7'), [{ subject: 'a-7', hasToken: false }]);
     assert.equal(db.getUser('apple:a-7'), undefined);
     // The same Apple ID signs in again: a fresh account.
     assert.equal(signIn(apple('a-7', 'a7@example.test')).how, 'created');

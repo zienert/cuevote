@@ -15,7 +15,7 @@ const fs = require('fs');
 const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
-const { purgeUserFromMemory } = require('./gdpr');
+const { eraseAccount } = require('./gdpr');
 const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
@@ -159,20 +159,17 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
-// Erases an account (or the traces of a guest id). Null when the database had
-// nothing under that id: no account row and nothing about it.
+// Erases an account (or the traces of a guest id) like DELETE_ACCOUNT does
+// (gdpr.eraseAccount). Null when the database had nothing under that id: no
+// account row and nothing about it.
 function gdprDelete(rooms, userId) {
-    // Read before the rows go; revoked at Apple after (as DELETE_ACCOUNT).
-    const appleTokens = appleSignInRef ? appleSignInRef.tokensForUser(userId) : [];
-    const deleted = db.deleteUser(userId);
-    const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
-    if (!found) {
+    const erased = eraseAccount({ rooms, clients: clientsRef, appleSignIn: appleSignInRef }, userId);
+    if (!erased.found) {
         logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
         return null;
     }
-    const purge = purgeUserFromMemory(rooms, userId);
-    if (appleTokens.length) appleSignInRef.revokeAll(appleTokens).catch((err) => logger.error({ err }, '[Admin][GDPR] Revoking Apple tokens failed'));
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
+    const { deleted, purge } = erased;
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}, sockets signed out: ${erased.signedOut}.`);
     // dbDeleted, destroyedRooms and scrubbedRooms are what the operator tool
     // prints; `deleted` counts the rows per kind.
     return { ok: true, dbDeleted: true, deleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
@@ -439,9 +436,11 @@ async function handle(req, res, rooms, secrets) {
  * so existing deployments are unaffected until they opt in.
  */
 let appleSignInRef = null;
+let clientsRef = null;
 
-function start({ rooms, appleSignIn = null }) {
+function start({ rooms, clients = null, appleSignIn = null }) {
     appleSignInRef = appleSignIn;
+    clientsRef = clients;
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {
