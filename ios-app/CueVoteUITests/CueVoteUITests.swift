@@ -139,10 +139,11 @@ final class CueVoteUITests: XCTestCase {
 
     // MARK: The web client, from a local CueVote
 
-    /// The lobby's create card calls alert() while nobody is signed in: the
-    /// page's own trigger for a system alert. Its text depends on the server:
-    /// no sign-in in the app (no Sign in with Apple configured), no cookie
-    /// consent yet, or signed out.
+    /// The lobby's create card while nobody is signed in. With Sign in with
+    /// Apple on the server it opens the sign-in sheet. Otherwise it calls
+    /// alert(), the page's own trigger for a system alert, and the text
+    /// depends on the server: no sign-in in the app (no Sign in with Apple
+    /// configured), no cookie consent yet, or signed out.
     @MainActor
     func testLobbyAlertFromTheWebClient() throws {
         let app = launch(try localCueVote())
@@ -152,11 +153,20 @@ final class CueVoteUITests: XCTestCase {
         let text = card.label
         card.tap()
         let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: Self.timeout), "No alert")
-        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.exists, "The alert does not say \(text)")
-        save(app, as: "lobby-alert")
-        alert.buttons["OK"].tap()
-        XCTAssertTrue(alert.waitForNonExistence(timeout: Self.timeout))
+        let apple = app.buttons["Sign in with Apple"]
+        let answer = firstToAppear([alert, apple], timeout: Self.timeout)
+        XCTAssertNotNil(answer, "Neither an alert nor the sign-in sheet")
+        if answer == 1 {
+            XCTAssertEqual(text, "Log in to create")
+            save(app, as: "lobby-sign-in")
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(apple.waitForNonExistence(timeout: Self.timeout))
+        } else if answer == 0 {
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch.exists, "The alert does not say \(text)")
+            save(app, as: "lobby-alert")
+            alert.buttons["OK"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: Self.timeout))
+        }
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -244,6 +254,18 @@ final class CueVoteUITests: XCTestCase {
             throw XCTSkip("Set TEST_RUNNER_CUEVOTE_BASE_URL to a local CueVote (README, UI tests).")
         }
         return url
+    }
+
+    /// The index of the first of the elements that shows within the
+    /// timeout, or nil when none does.
+    @MainActor
+    private func firstToAppear(_ elements: [XCUIElement], timeout: TimeInterval) -> Int? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let index = elements.firstIndex(where: { $0.exists }) { return index }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return nil
     }
 
     @MainActor
