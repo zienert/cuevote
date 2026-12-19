@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// Storage for reports, bans, blocks and removals (migration 013): duplicates,
+// retention in both daily-cleanup paths, and account deletion.
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Database = require('better-sqlite3');
+const { purgeModerationData } = require('../cleanup-helpers');
+
+const DAY = 24 * 60 * 60;
+const now = () => Math.floor(Date.now() / 1000);
+
+describe('moderation storage', () => {
+  let dir;
+  let cwd;
+  let db;
+  let raw; // a second connection, as the write worker has
+
+  const report = (over = {}) => ({
+    kind: 'room', reason: 'spam', target_key: 'room:r1', room_id: 'r1', room_name: 'Room One',
+    target_user: 'owner-a', reporter: db.reporterKey('reporter-1'), reporter_is_guest: 0, ...over,
+  });
+
+  before(() => {
+    cwd = process.cwd();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-moddb-'));
+    process.chdir(dir);
+    db = require('../db');
+    raw = new Database(path.join(dir, 'cuevote.db'));
+    raw.pragma('foreign_keys = ON');
+    for (const id of ['owner-a', 'owner-b', 'user-c']) {
+      db.upsertUser({ id, email: `${id}@example.test`, name: id, picture: '' });
+    }
+    db.createRoom({ id: 'r1', name: 'Room One', description: '', owner_id: 'owner-a', color: 'x', is_public: 1, password: null });
+    db.createRoom({ id: 'r2', name: 'Room Two', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+  });
+
+  after(() => {
+    raw.close();
+    process.chdir(cwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('adds the terms columns to users', () => {
+    const user = db.acceptTerms('user-c', 1);
+    assert.equal(user.terms_version, 1);
+    assert.ok(user.terms_accepted_at > 0);
+  });
+
+  it('keys reporters by a hash, not by their id', () => {
+    const key = db.reporterKey('reporter-1');
+    assert.equal(key, db.reporterKey('reporter-1'));
+    assert.notEqual(key, db.reporterKey('reporter-2'));
+    assert.ok(!key.includes('reporter-1'));
+  });
+
+  it('counts a repeat by the same reporter once', () => {
+    const first = db.insertReport(report());
+    const again = db.insertReport(report({ reason: 'hateful', note: 'second try' }));
+    assert.equal(first.duplicate, false);
+    assert.equal(again.duplicate, true);
+    assert.equal(again.id, first.id);
+    assert.deepEqual(db.openReportCount('room:r1'), { reports: 1, reporters: 1 });
+  });
+
+  it('takes a new report from the same reporter once the old one is acted on', () => {
+    const first = db.insertReport(report({ target_key: 'room:r2', room_id: 'r2', target_user: 'owner-b' }));
+    assert.equal(db.resolveReports({ id: first.id, status: 'resolved', scope: 'report' }), 1);
+    const later = db.insertReport(report({ target_key: 'room:r2', room_id: 'r2', target_user: 'owner-b' }));
+    assert.equal(later.duplicate, false);
+    assert.notEqual(later.id, first.id);
+  });
+
+  it('lists only the channel reports of established accounts for the lobby', () => {
+    db.insertReport(report({ reporter: db.reporterKey('reporter-2'), reporter_established: 1 }));
+    db.insertReport(report({ reporter: db.reporterKey('reporter-new') }));
+    db.insertReport(report({ reporter: db.reporterKey('guest:g1'), reporter_is_guest: 1 }));
+    const r1 = db.openLobbyReports().filter((row) => row.room_id === 'r1');
+    assert.deepEqual(r1.map((row) => row.reporter), [db.reporterKey('reporter-2')]);
+  });
+
+  it('decides every open report about a target at once', () => {
+    const { id } = db.insertReport(report({ reporter: db.reporterKey('reporter-3') }));
+    const changed = db.resolveReports({ id, status: 'resolved', resolution: 'channel deleted' });
+    assert.equal(changed, 5);
+    assert.deepEqual(db.openReportCount('room:r1'), { reports: 0, reporters: 0 });
+    assert.equal(db.getReport(id).resolution, 'channel deleted');
+  });
+
+  it('never hands out the reporter hash', () => {
+    const [row] = db.listReports({ status: 'all', limit: 1 });
+    assert.equal(row.reporter, undefined);
+    assert.equal(db.getReport(row.id).reporter, undefined);
+  });
+
+  it('names reporters and people by stable pseudonyms that carry neither hash nor id', () => {
+    const a = db.insertReport(report({ target_key: 'person:p1', kind: 'person', target_user: 'p1', reporter: db.reporterKey('tagger') }));
+    const b = db.insertReport(report({ target_key: 'person:p2', kind: 'person', target_user: 'p2', reporter: db.reporterKey('tagger') }));
+    const c = db.insertReport(report({ target_key: 'person:p1', kind: 'person', target_user: 'p1', reporter: db.reporterKey('other') }));
+    const [ra, rb, rc] = [a, b, c].map(({ id }) => db.getReport(id));
+    assert.match(ra.reporter_tag, /^R-[0-9a-f]{8}$/);
+    assert.equal(ra.reporter_tag, rb.reporter_tag, 'the same reporter, the same pseudonym');
+    assert.notEqual(ra.reporter_tag, rc.reporter_tag);
+    assert.ok(!db.reporterKey('tagger').includes(ra.reporter_tag.slice(2)));
+    assert.match(ra.target_tag, /^P-[0-9a-f]{8}$/);
+    assert.equal(ra.target_tag, rc.target_tag);
+    assert.equal(ra.target_tag, db.personTag('p1'));
+    assert.notEqual(ra.target_tag, rb.target_tag);
+    assert.deepEqual(db.openReporterTags('person:p1').sort(), [ra.reporter_tag, rc.reporter_tag].sort());
+  });
+
+  describe('after a dismissal', () => {
+    const DAY_S = 24 * 60 * 60;
+    const about = (reporter, over = {}) => report({ target_key: 'room:quiet', room_id: 'r1', reporter: db.reporterKey(reporter), ...over });
+
+    it('takes the same reporters\' next report about the target like a repeat for 30 days', () => {
+      const first = db.insertReport(about('q1'));
+      db.insertReport(about('q2'));
+      assert.equal(db.resolveReports({ id: first.id, status: 'dismissed' }), 2);
+      assert.deepEqual(db.insertReport(about('q1')), { id: null, duplicate: true, quiet: true });
+      assert.deepEqual(db.insertReport(about('q2')), { id: null, duplicate: true, quiet: true });
+      assert.equal(db.insertReport(about('q3')).duplicate, false, 'someone new counts');
+      assert.equal(db.insertReport(about('q1', { target_key: 'room:other', room_id: 'r2' })).duplicate, false, 'another target counts');
+    });
+
+    it('keeps the quiet time after the decided report is gone, and ends it after 30 days', () => {
+      raw.prepare("UPDATE reports SET resolved_at = ? WHERE target_key = 'room:quiet' AND status = 'dismissed'").run(now() - 31 * DAY_S);
+      purgeModerationData(raw);
+      assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM reports WHERE target_key = 'room:quiet' AND status = 'dismissed'").get().n, 0);
+      assert.equal(db.insertReport(about('q1')).quiet, true);
+      raw.prepare("UPDATE report_dismissals SET until = ? WHERE target_key = 'room:quiet'").run(now() - 1);
+      assert.equal(db.insertReport(about('q1')).duplicate, false);
+      assert.equal(purgeModerationData(raw).dismissals, 2);
+    });
+
+    it('does not start one when the operator acted on the report', () => {
+      const { id } = db.insertReport(about('q4', { target_key: 'room:acted', room_id: 'r2' }));
+      db.resolveReports({ id, status: 'resolved', scope: 'report' });
+      assert.equal(db.insertReport(about('q4', { target_key: 'room:acted', room_id: 'r2' })).duplicate, false);
+    });
+  });
+
+  it('bans, lists and lifts', () => {
+    db.addBan('user-c', { reason: 'spam' });
+    assert.equal(db.getBan('user-c').reason, 'spam');
+    db.addBan('owner-b', { reason: 'hate' });
+    assert.deepEqual(db.roomsOfBannedOwners(), ['r2']);
+    assert.equal(db.removeBan('owner-b'), 1);
+    assert.deepEqual(db.roomsOfBannedOwners(), []);
+  });
+
+  it('keeps blocks per account', () => {
+    db.addBlock('owner-a', 'user-c', 'User C');
+    db.addBlock('owner-a', 'guest:g9', 'Guest G9');
+    assert.deepEqual(db.listBlocks('owner-a').map((b) => b.blocked_id).sort(), ['guest:g9', 'user-c']);
+    assert.equal(db.removeBlock('owner-a', 'guest:g9'), 1);
+  });
+
+  it('keeps removals per channel and drops them with the channel', () => {
+    db.addRoomRemoval('r1', 'guest:g5', 'Guest G5');
+    assert.equal(db.isRemovedFromRoom('r1', 'guest:g5'), true);
+    assert.equal(db.isRemovedFromRoom('r2', 'guest:g5'), false);
+    db.createRoom({ id: 'r3', name: 'Room Three', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+    db.addRoomRemoval('r3', 'user-c', 'User C');
+    db.deleteRoom('r3');
+    assert.equal(db.isRemovedFromRoom('r3', 'user-c'), false);
+    const [removal] = db.listRoomRemovals('r1');
+    assert.equal(db.deleteRoomRemoval('r2', removal.id), 0, 'another channel cannot lift it');
+    assert.equal(db.deleteRoomRemoval('r1', removal.id), 1);
+  });
+
+  describe('retention', () => {
+    const age = (table, column, where, seconds) => raw.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${where}`).run(seconds);
+
+    const seed = () => {
+      raw.exec("DELETE FROM reports; DELETE FROM user_bans; DELETE FROM report_dismissals;");
+      const decidedOld = db.insertReport(report({ target_key: 'person:x1', kind: 'person', reporter: db.reporterKey('a') }));
+      db.resolveReports({ id: decidedOld.id, status: 'resolved', scope: 'report' });
+      age('reports', 'resolved_at', `id = ${decidedOld.id}`, now() - 31 * DAY);
+      const decidedNew = db.insertReport(report({ target_key: 'person:x2', kind: 'person', reporter: db.reporterKey('a') }));
+      db.resolveReports({ id: decidedNew.id, status: 'dismissed', scope: 'report' });
+      const openOld = db.insertReport(report({ target_key: 'person:x3', kind: 'person', reporter: db.reporterKey('a') }));
+      age('reports', 'created_at', `id = ${openOld.id}`, now() - 91 * DAY);
+      const openNew = db.insertReport(report({ target_key: 'person:x4', kind: 'person', reporter: db.reporterKey('a') }));
+      age('reports', 'created_at', `id = ${openNew.id}`, now() - 89 * DAY);
+      db.addBan('guest:old', {});
+      db.addBan('guest:new', {});
+      db.addBan('user-c', {});
+      age('user_bans', 'created_at', "user_id IN ('guest:old', 'user-c')", now() - 91 * DAY);
+      return { kept: [decidedNew.id, openNew.id].sort((a, b) => a - b) };
+    };
+
+    const check = (kept) => {
+      assert.deepEqual(raw.prepare('SELECT id FROM reports ORDER BY id').all().map((r) => r.id), kept);
+      assert.deepEqual(raw.prepare('SELECT user_id FROM user_bans ORDER BY user_id').all().map((r) => r.user_id), ['guest:new', 'user-c']);
+    };
+
+    it('runs in db.js daily cleanup', () => {
+      const { kept } = seed();
+      db.runDailyCleanup();
+      check(kept);
+    });
+
+    it('runs on the write worker\'s connection too', () => {
+      const { kept } = seed();
+      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1, banMarkers: 0, blockMarkers: 0, removalMarkers: 0, dismissals: 0 });
+      check(kept);
+    });
+  });
+
+  describe('account deletion', () => {
+    it('removes what is about the person or written by them, and keeps the rest', () => {
+      raw.exec('DELETE FROM reports; DELETE FROM user_bans; DELETE FROM user_blocks; DELETE FROM room_removals;');
+      db.upsertUser({ id: 'leaver', email: 'leaver@example.test', name: 'Leaver', picture: '' });
+      db.createRoom({ id: 'leaver-room', name: 'Leaver Party', description: '', owner_id: 'leaver', color: 'x', is_public: 1, password: null });
+
+      const about = db.insertReport(report({ kind: 'person', target_key: 'person:leaver', target_user: 'leaver', reporter: db.reporterKey('owner-b') }));
+      const filed = db.insertReport(report({ kind: 'person', target_key: 'person:user-c', target_user: 'user-c', reporter: db.reporterKey('leaver') }));
+      const inTheirRoom = db.insertReport(report({ kind: 'track', target_key: 'track:leaver-room:v1', room_id: 'leaver-room', room_name: 'Leaver Party', target_user: 'user-c', reporter: db.reporterKey('owner-b') }));
+      const unrelated = db.insertReport(report({ kind: 'person', target_key: 'person:owner-b', target_user: 'owner-b', reporter: db.reporterKey('user-c') }));
+      db.addBlock('leaver', 'user-c', 'User C');
+      db.addBlock('owner-a', 'leaver', 'Leaver');
+      db.addBlock('owner-a', 'user-c', 'User C');
+      db.addBan('leaver', { reason: 'spam' });
+      db.addRoomRemoval('r1', 'leaver', 'Leaver');
+      db.addRoomRemoval('leaver-room', 'user-c', 'User C');
+
+      db.deleteUser('leaver');
+
+      assert.equal(db.getReport(about.id), undefined);
+      assert.equal(db.getReport(filed.id), undefined);
+      const kept = db.getReport(inTheirRoom.id);
+      assert.equal(kept.room_id, null);
+      assert.equal(kept.room_name, null);
+      assert.ok(db.getReport(unrelated.id));
+      assert.deepEqual(raw.prepare("SELECT blocker_id, blocked_id FROM user_blocks").all(), [{ blocker_id: 'owner-a', blocked_id: 'user-c' }]);
+      assert.equal(db.getBan('leaver'), undefined);
+      assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM room_removals').get().n, 0);
+    });
+
+    it('keeps a ban as a hashed marker that bans the next account of the identity', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.upsertUser({ id: 'banned-sub', email: 'b@example.test', name: 'B', picture: '' });
+      db.addBan('banned-sub', { reason: 'hate' });
+      db.deleteUser('banned-sub');
+
+      const markers = db.listBanMarkers();
+      assert.equal(markers.length, 1);
+      assert.equal(markers[0].identity_hash, db.banMarkerKey('google', 'banned-sub'));
+      assert.ok(!JSON.stringify(markers).includes('banned-sub'), 'no plain account id is kept');
+      assert.ok(markers[0].expires_at - markers[0].created_at <= 730 * DAY);
+
+      db.upsertUser({ id: 'banned-sub', email: 'b@example.test', name: 'B', picture: '' });
+      assert.equal(db.applyBanMarker('google', 'banned-sub', 'banned-sub'), true);
+      assert.equal(db.getBan('banned-sub').reason, 'hate');
+      assert.equal(db.applyBanMarker('google', 'someone-else', 'someone-else'), false);
+    });
+
+    it('lets the operator lift the ban together with its marker', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.addBanMarker('google', 'lifted-sub', 'spam');
+      db.addBan('lifted-sub', { reason: 'spam' });
+      db.removeBan('lifted-sub');
+      assert.equal(db.listBanMarkers().length, 0);
+      assert.equal(db.applyBanMarker('google', 'lifted-sub', 'lifted-sub'), false);
+
+      db.addBanMarker('google', 'other-sub', 'spam');
+      assert.equal(db.removeBanMarker(db.banMarkerKey('google', 'other-sub')), 1);
+      assert.equal(db.listBanMarkers().length, 0);
+    });
+
+    it('erases a banned guest id without a marker, and says what went', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.addBan('guest:gone', { reason: 'spam' });
+      const deleted = db.deleteUser('guest:gone');
+      assert.equal(deleted.user, false);
+      assert.equal(deleted.bans, 1);
+      assert.equal(deleted.banMarkers, 0);
+      assert.equal(db.listBanMarkers().length, 0);
+      assert.deepEqual(db.identitiesOf('guest:gone'), []);
+      assert.deepEqual(db.identitiesOf('system'), []);
+      assert.deepEqual(db.identitiesOf('1234'), [{ provider: 'google', subject: '1234' }]);
+    });
+
+    it('leaves no marker when the deleted account was not banned', () => {
+      raw.exec('DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.upsertUser({ id: 'clean-sub', email: 'c@example.test', name: 'C', picture: '' });
+      db.deleteUser('clean-sub');
+      assert.equal(db.listBanMarkers().length, 0);
+    });
+
+    it('drops expired markers in the daily cleanup', () => {
+      raw.exec('DELETE FROM ban_markers;');
+      db.addBanMarker('google', 'old-sub', null);
+      raw.prepare('UPDATE ban_markers SET expires_at = ?').run(now() - 1);
+      assert.equal(db.applyBanMarker('google', 'old-sub', 'old-sub'), false);
+      assert.equal(purgeModerationData(raw).banMarkers, 1);
+    });
+  });
+
+  describe('blocks and removals against a deleted account', () => {
+    const hash = () => db.banMarkerKey('google', 'returner');
+    const markers = () => ({
+      blocks: raw.prepare('SELECT * FROM block_markers').all(),
+      removals: raw.prepare('SELECT * FROM removal_markers').all(),
+    });
+    const leave = () => {
+      db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
+      db.addBlock('owner-a', 'returner', 'Returner');
+      db.addRoomRemoval('r2', 'returner', 'Returner');
+      return db.deleteUser('returner');
+    };
+
+    before(() => {
+      raw.exec('DELETE FROM user_blocks; DELETE FROM room_removals; DELETE FROM block_markers; DELETE FROM removal_markers;');
+    });
+
+    it('keeps them as keyed hashes of the sign-in identity, without a name', () => {
+      const deleted = leave();
+      assert.equal(deleted.blockMarkers, 1);
+      assert.equal(deleted.removalMarkers, 1);
+      const kept = markers();
+      assert.deepEqual(kept.blocks.map((m) => [m.identity_hash, m.blocker_id]), [[hash(), 'owner-a']]);
+      assert.deepEqual(kept.removals.map((m) => [m.identity_hash, m.room_id]), [[hash(), 'r2']]);
+      assert.ok(!JSON.stringify(kept).includes('eturner'), 'neither the id nor the name');
+      for (const m of [...kept.blocks, ...kept.removals]) assert.ok(m.expires_at - m.created_at <= 730 * DAY);
+      assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM user_blocks WHERE blocked_id = 'returner'").get().n, 0);
+      assert.equal(db.isRemovedFromRoom('r2', 'returner'), false);
+    });
+
+    it('blocks and keeps out the next account of the identity, under its new name', () => {
+      db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Back Again', picture: '' });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', 'Back Again'), { blockers: ['owner-a'], rooms: ['r2'] });
+      assert.deepEqual(db.listBlocks('owner-a').filter((b) => b.blocked_id === 'returner').map((b) => b.blocked_name), ['Back Again']);
+      assert.equal(db.isRemovedFromRoom('r2', 'returner'), true);
+      assert.deepEqual(markers(), { blocks: [], removals: [] }, 'the markers turned back into rows');
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', 'Back Again'), { blockers: [], rooms: [] });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'stranger', 'stranger', null), { blockers: [], rooms: [] });
+    });
+
+    it('drops them with the blocker\'s account and with the channel', () => {
+      leave();
+      db.upsertUser({ id: 'owner-z', email: 'z@example.test', name: 'Z', picture: '' });
+      db.createRoom({ id: 'rz', name: 'Room Z', description: '', owner_id: 'owner-z', color: 'x', is_public: 1, password: null });
+      db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
+      db.addBlock('owner-z', 'returner', 'Returner');
+      db.addRoomRemoval('rz', 'returner', 'Returner');
+      db.deleteUser('returner');
+      assert.equal(markers().blocks.length, 2);
+      assert.equal(markers().removals.length, 2);
+      assert.equal(db.deleteUser('owner-z').ownBlockMarkers, 1, 'the blocker\'s own marker goes with their account');
+      assert.deepEqual(markers().blocks.map((m) => m.blocker_id), ['owner-a']);
+      assert.deepEqual(markers().removals.map((m) => m.room_id), ['r2'], 'the channel went with its owner');
+      raw.prepare("DELETE FROM rooms WHERE id = 'r2'").run();
+      assert.equal(markers().removals.length, 0, 'a channel deleted later takes its markers too');
+    });
+
+    it('drops them two years after the deletion, in the daily cleanup', () => {
+      raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
+      db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', null).blockers, [], 'an expired marker applies no more');
+      db.addBlock('owner-a', 'returner', 'Returner');
+      db.deleteUser('returner');
+      raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
+      const purged = purgeModerationData(raw);
+      assert.equal(purged.blockMarkers, 1);
+      assert.equal(markers().blocks.length, 0);
+    });
+
+    it('leaves none for a guest id', () => {
+      raw.exec('DELETE FROM user_blocks; DELETE FROM block_markers;');
+      db.addBlock('owner-a', 'guest:someone', null);
+      assert.deepEqual(db.keepMarkersOf('guest:someone'), { blockMarkers: 0, removalMarkers: 0 });
+    });
+  });
+
+  describe('after a rollback', () => {
+    // What an account deletion by a version without migration 013's code left:
+    // the users row is gone, the moderation rows about the account are not.
+    before(() => {
+      raw.exec('DELETE FROM reports; DELETE FROM user_bans; DELETE FROM user_blocks; DELETE FROM room_removals; DELETE FROM ban_markers; DELETE FROM block_markers; DELETE FROM removal_markers; DELETE FROM report_dismissals;');
+      for (const id of ['gone-sub', 'gone-blocker']) db.upsertUser({ id, email: `${id}@example.test`, name: id, picture: '' });
+      db.insertReport(report({ kind: 'person', target_key: 'person:gone-sub', target_user: 'gone-sub', reporter: db.reporterKey('owner-a') }));
+      db.insertReport(report({ kind: 'person', target_key: 'person:user-c', target_user: 'user-c', reporter: db.reporterKey('gone-sub'), note: 'their words' }));
+      db.insertReport(report({ kind: 'person', target_key: 'person:system', target_user: 'system', reporter: db.reporterKey('owner-a') }));
+      db.insertReport(report({ kind: 'person', target_key: 'person:guest:g1', target_user: 'guest:g1', reporter: db.reporterKey('owner-a') }));
+      db.addBan('gone-sub', { reason: 'slurs' });
+      db.addBan('guest:g2', { reason: 'spam' });
+      db.addBlock('owner-a', 'gone-sub', 'Gone');
+      db.addBlock('gone-blocker', 'user-c', 'User C');
+      db.addBlock('owner-a', 'guest:g3', null);
+      db.addRoomRemoval('r1', 'gone-sub', 'Gone');
+      db.addRoomRemoval('r1', 'guest:g4', null);
+      // The old code: the users rows go, with no thought for the rows above.
+      raw.pragma('foreign_keys = OFF');
+      raw.prepare("DELETE FROM users WHERE id IN ('gone-sub', 'gone-blocker')").run();
+      raw.pragma('foreign_keys = ON');
+    });
+
+    it('clears what deleted accounts left at the next start, and keeps markers like a deletion', () => {
+      const counts = db.purgeOrphanedModeration();
+      assert.deepEqual(counts, {
+        accounts: 2, reports: 2, dismissals: 0, bans: 1, banMarkers: 1,
+        blocks: 2, blockMarkers: 1, removals: 1, removalMarkers: 1,
+      });
+      assert.equal(db.listBanMarkers()[0].identity_hash, db.banMarkerKey('google', 'gone-sub'));
+      assert.deepEqual(raw.prepare('SELECT blocker_id FROM block_markers').all(), [{ blocker_id: 'owner-a' }]);
+      assert.deepEqual(raw.prepare('SELECT room_id FROM removal_markers').all(), [{ room_id: 'r1' }]);
+      const left = JSON.stringify([
+        raw.prepare('SELECT target_user, note FROM reports').all(),
+        raw.prepare('SELECT * FROM user_bans').all(),
+        raw.prepare('SELECT blocker_id, blocked_id FROM user_blocks').all(),
+        raw.prepare('SELECT user_id FROM room_removals').all(),
+      ]);
+      assert.ok(!left.includes('gone-'), 'nothing names the deleted accounts');
+      assert.ok(!left.includes('their words'));
+      for (const kept of ['system', 'guest:g1', 'guest:g2', 'guest:g3', 'guest:g4']) assert.ok(left.includes(kept), kept);
+    });
+
+    it('finds nothing the second time', () => {
+      assert.equal(db.purgeOrphanedModeration().accounts, 0);
+    });
+  });
+});

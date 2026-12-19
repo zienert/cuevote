@@ -6,7 +6,7 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata } = require('./cleanup-helpers');
+const { stripStateMetadata, purgeModerationData } = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
@@ -122,6 +122,10 @@ const runDailyCleanupTx = db.transaction(() => {
   if (s5.changes > 0) {
     logger.info(`[DB Worker Cleanup] Deleted ${s5.changes} empty channels older than 7 days.`);
   }
+
+  // Reports, guest bans: same retention as db.js runDailyCleanup.
+  const m = purgeModerationData(db, now);
+  logger.info(`[DB Worker Cleanup] Moderation retention - decided reports: ${m.decided}, stale open reports: ${m.open}, guest bans: ${m.guestBans}, expired ban markers: ${m.banMarkers}, expired block markers: ${m.blockMarkers}, expired removal markers: ${m.removalMarkers}, ended dismissal quiet times: ${m.dismissals}.`);
 });
 
 // Message handler — all operations are fire-and-forget

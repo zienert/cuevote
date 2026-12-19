@@ -16,6 +16,14 @@ const BUDGETS = Object.freeze({
     // slot in a shared store for ten minutes, so one network gets a few at a
     // time and cannot fill the store for everyone else.
     loginNoncePerNet: Object.freeze({ capacity: 20, windowMs: 10 * 60 * 1000 }),
+
+    // Reports. Each one may page the operator (REPORT_WEBHOOK_URL) and three
+    // can take a channel out of the lobby, so a burst is cheap to allow and a
+    // stream is not. Per reporter: someone reporting a few entries of one bad
+    // queue in a row. Per network: a party behind one address, where several
+    // people may report the same thing.
+    reportPerReporter: Object.freeze({ capacity: 5, windowMs: 10 * 60 * 1000 }),
+    reportPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 60 * 1000 }),
 });
 
 /**

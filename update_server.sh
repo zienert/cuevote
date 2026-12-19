@@ -314,6 +314,7 @@ roll_back() {
     fi
     rm -rf "$CLIENT_DIR/dist.next" "$MCP_DIR/dist.next"
     echo "  -> Code, client and MCP build are back on ${PREV_SHA}; restarting."
+    echo "  -> The database stays as the new version migrated it; see DEPLOYMENT.md, section 10 (migrations do not roll back)."
 
     if ! pm2_up "$PM2_PROCESS_NAME" "$SERVER_DIR" index.js reload || ! server_healthy; then
         echo "Error: the previous version is unhealthy too. Manual intervention required."

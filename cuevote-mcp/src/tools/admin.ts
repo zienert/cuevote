@@ -9,7 +9,7 @@ import { audit } from "../audit.js";
 import { ok, fail, guard, table, duration, type ToolResult } from "../util.js";
 
 // Map an admin HTTP response to a clean tool result.
-function mapErr(r: AdminResponse): ToolResult | null {
+export function mapErr(r: AdminResponse): ToolResult | null {
   if (r.status === 0)
     return fail(
       `Cannot reach the admin API: ${r.json?.message ?? "connection failed"}. ` +

@@ -9,11 +9,14 @@ import PropTypes from 'prop-types';
  * the create dialog's music source and privacy, and the views of a room on a
  * phone (`size="sm"` where three have to fit).
  *
+ * With `wrap`, a label that does not fit goes onto a second line instead of
+ * being cut off (where the choice has to be read in full, as in a report).
+ *
  * Plain toggle buttons rather than a radio group: a radio group takes the
  * arrow keys for itself, and a TV remote needs them to move on to the next
  * field of the dialog.
  */
-export function SegmentedControl({ labelledBy, options, value, onChange, size = 'md' }) {
+export function SegmentedControl({ labelledBy, options, value, onChange, size = 'md', wrap = false }) {
 	const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
 
 	return (
@@ -39,10 +42,10 @@ export function SegmentedControl({ labelledBy, options, value, onChange, size = 
 						type="button"
 						aria-pressed={selected}
 						onClick={() => onChange(option.value)}
-						className={`cv-hit relative flex min-w-0 items-center justify-center gap-2 rounded-lg font-semibold transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/80 ${size === 'sm' ? 'h-9 px-1.5 text-[13px]' : 'h-10 px-3 text-sm'} ${selected ? 'text-accent-ink' : 'text-ink-2 hover:text-ink'}`}
+						className={`cv-hit relative flex min-w-0 items-center justify-center gap-2 rounded-lg font-semibold transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-ink/80 ${size === 'sm' ? 'h-9 px-1.5 text-[13px]' : wrap ? 'min-h-10 px-1.5 py-2 text-sm leading-snug' : 'h-10 px-3 text-sm'} ${selected ? 'text-accent-ink' : 'text-ink-2 hover:text-ink'}`}
 					>
 						{Icon ? <Icon size={16} className="shrink-0" /> : null}
-						<span className="truncate">{option.label}</span>
+						<span className={wrap ? "min-w-0 text-center [overflow-wrap:anywhere]" : "truncate"}>{option.label}</span>
 					</button>
 				);
 			})}
@@ -59,5 +62,6 @@ SegmentedControl.propTypes = {
 	})).isRequired,
 	value: PropTypes.string.isRequired,
 	onChange: PropTypes.func.isRequired,
+	wrap: PropTypes.bool,
 	size: PropTypes.oneOf(['md', 'sm']),
 };
