@@ -173,14 +173,18 @@ function loadRooms() {
 
 loadRooms();
 
-// Moderation rows about accounts deleted by a version that did not know them
-// (a rollback past migration 013, see DEPLOYMENT.md): cleared, or kept as
-// markers like a deletion now does, before anything reads them.
-try {
-    db.purgeOrphanedModeration();
-} catch (e) {
-    logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+// Moderation rows about accounts that no longer exist, for example deleted by
+// a version that did not know them (a rollback past migration 013, see
+// DEPLOYMENT.md): cleared, or kept as markers like a deletion now does. At
+// start, before anything reads them, and with the daily cleanup.
+function clearWhatDeletedAccountsLeft() {
+    try {
+        db.purgeOrphanedModeration();
+    } catch (e) {
+        logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+    }
 }
+clearWhatDeletedAccountsLeft();
 
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
 // needs it before letting anyone in. Ids match in any case, for typed links.
@@ -1267,6 +1271,7 @@ setInterval(() => {
 setInterval(() => {
     logger.info("Running daily cleanup task...");
     dbAsync.runDailyCleanup();
+    clearWhatDeletedAccountsLeft();
 }, 24 * 60 * 60 * 1000);
 
 // Run all cleanups once on startup as well

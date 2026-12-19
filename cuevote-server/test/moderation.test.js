@@ -376,6 +376,23 @@ describe('moderation', () => {
       assert.deepEqual(db.listBlocks('dave').map((b) => b.blocked_id), ['bob'], 'never yourself');
     });
 
+    it('turns a device\'s block of an account deleted since into a marker, without its id or name', () => {
+      db.upsertUser({ id: 'xavier', email: 'xavier@example.test', name: 'Xavier Example', picture: '' });
+      const token = moderation.sealId('xavier');
+      db.deleteUser('xavier');
+      oldAccount('yara');
+      const ws = socket(db.getUser('yara'));
+      const result = moderation.syncBlocks(ws, [{ token, name: 'Xavier Example' }]);
+      assert.equal(result.imported, true);
+      assert.deepEqual(result.items, []);
+      assert.equal(rawDb().prepare("SELECT COUNT(*) AS n FROM user_blocks WHERE blocked_id = 'xavier' OR blocked_name = 'Xavier Example'").get().n, 0);
+      assert.equal(rawDb().prepare("SELECT COUNT(*) AS n FROM block_markers WHERE blocker_id = 'yara'").get().n, 1);
+      // The same Google account signs up again: the block is back.
+      db.upsertUser({ id: 'xavier', email: 'xavier@example.test', name: 'Xavier Again', picture: '' });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'xavier', 'xavier', 'Xavier Again').blockers, ['yara']);
+      assert.deepEqual(db.listBlocks('yara').map((b) => b.blocked_id), ['xavier']);
+    });
+
     it('names a blocked guest by its tag', () => {
       const room = openRoom('blk-tag', 'owner', [track('tg0', 'owner'), track('tg1', guest.userFromId('noisy').id, { suggestedByIsGuest: true })]);
       const ws = socket(account('erin'), { roomId: 'blk-tag' });

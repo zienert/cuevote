@@ -325,7 +325,9 @@ function syncBlocks(ws, items) {
         });
         return { ok: true, imported: false };
     }
-    for (const e of entries) db.addBlock(ws.user.id, e.id, isGuestId(e.id) ? null : e.name);
+    // An account deleted since the device blocked it becomes a marker
+    // (db.importBlock), so neither its id nor its name is stored again.
+    for (const e of entries) db.importBlock(ws.user.id, e.id, isGuestId(e.id) ? null : e.name);
     const ids = db.listBlocks(ws.user.id).map((b) => b.blocked_id);
     updateViewerBlocks(ws.user.id, (set) => {
         set.clear();

@@ -894,8 +894,8 @@ module.exports = {
 
   // Moderation rows about accounts that no longer exist: what an account
   // deletion by a version without this code left behind (a rollback past
-  // migration 013, see DEPLOYMENT.md). Run at start. Guest ids and the Auto-DJ
-  // never have a users row and are left alone. As at deletion, a ban, and
+  // migration 013, see DEPLOYMENT.md). Run at start and daily. Guest ids and
+  // the Auto-DJ never have a users row and are left alone. As at deletion, a ban, and
   // blocks and removals against the account, stay as markers first; reports
   // about it or filed by it, its blocks both ways, its removals and quiet
   // times go. Returns counts; logs counts only.
@@ -982,6 +982,26 @@ module.exports = {
     INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name) VALUES (?, ?, ?)
     ON CONFLICT(blocker_id, blocked_id) DO UPDATE SET blocked_name = excluded.blocked_name
   `).run(blockerId, blockedId, name).changes,
+  // A block a device brings along at sign-in (moderation.syncBlocks). An
+  // account that is gone leaves neither its id nor a name here: the block
+  // becomes a marker of its sign-in identities at once, as the deletion made
+  // of the blocks stored then (keepMarkersOf). Returns { blocks, markers }.
+  importBlock: (blockerId, blockedId, name = null) => {
+    const id = String(blockedId || '');
+    if (!id) return { blocks: 0, markers: 0 };
+    if (id.startsWith('guest:') || db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) {
+      return { blocks: module.exports.addBlock(blockerId, id, name), markers: 0 };
+    }
+    const addMarker = db.prepare(`
+      INSERT INTO block_markers (identity_hash, blocker_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, blocker_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    let markers = 0;
+    for (const { provider, subject } of module.exports.identitiesOf(id)) {
+      markers += addMarker.run(module.exports.banMarkerKey(provider, subject), blockerId, BAN_MARKER_DAYS * 24 * 60 * 60).changes;
+    }
+    return { blocks: 0, markers };
+  },
   removeBlock: (blockerId, blockedId) => db.prepare(
     'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
   ).run(blockerId, blockedId).changes,
