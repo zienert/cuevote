@@ -325,7 +325,9 @@ function syncBlocks(ws, items) {
         });
         return { ok: true, imported: false };
     }
-    for (const e of entries) db.addBlock(ws.user.id, e.id, isGuestId(e.id) ? null : e.name);
+    // An account deleted since the device blocked it becomes a marker
+    // (db.importBlock), so neither its id nor its name is stored again.
+    for (const e of entries) db.importBlock(ws.user.id, e.id, isGuestId(e.id) ? null : e.name);
     const ids = db.listBlocks(ws.user.id).map((b) => b.blocked_id);
     updateViewerBlocks(ws.user.id, (set) => {
         set.clear();
@@ -411,7 +413,9 @@ function reportTarget(ws, data) {
 
 /**
  * Files a report. A repeat of an open report by the same person counts once
- * and costs nothing from their budget. Returns { ok, duplicate } or a refusal.
+ * and costs nothing from their budget. Returns { ok, duplicate, reviewed } or
+ * a refusal; reviewed says the operator already looked at this person's
+ * report about the same target for the same reason and took no action.
  */
 /** A signed-in account at least a week old: its channel reports count toward the lobby. */
 function isEstablishedAccount(user) {
@@ -444,12 +448,13 @@ function fileReport(ws, data) {
         reporter_established: isEstablishedAccount(ws.user) ? 1 : 0,
     });
     // A repeat, or a report the operator dismissed less than 30 days ago
-    // raised again: answered like a repeat, counted nowhere.
+    // raised again for the same reason: counted nowhere. The reporter learns
+    // the second case, so that they report something else under its reason.
     if (result.duplicate) {
         reportBudgets.reporter.refund(reporterId);
         reportBudgets.net.refund(netKey);
         if (result.quiet) logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
-        return { ok: true, duplicate: true };
+        return { ok: true, duplicate: true, reviewed: result.quiet };
     }
 
     if (target.row.kind === 'room') refresh();
@@ -464,7 +469,7 @@ function fileReport(ws, data) {
         openReports: open.reports,
         hiddenFromLobby: hiddenNow,
     });
-    return { ok: true, duplicate: false };
+    return { ok: true, duplicate: false, reviewed: false };
 }
 
 /** Decides a report, or every open report about the same target (scope 'target'). */

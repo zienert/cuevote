@@ -15,6 +15,7 @@ import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
 import { Avatar } from "./Avatar";
+import { useSheetHistory } from "../hooks/useSheetHistory";
 
 
 export function Header({
@@ -54,6 +55,15 @@ export function Header({
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
   const [showProfileModal, setShowProfileModal] = React.useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false); // Account Delete
+  // Back closes these before it leaves the page, as it does a sheet:
+  // the Android app answers its back button with the page's history
+  // (useSheetHistory). The account deletion is a step inside the profile dialog.
+  useSheetHistory(showExitConfirm, () => setShowExitConfirm(false));
+  useSheetHistory(showProfileModal, () => {
+    setShowProfileModal(false);
+    setShowDeleteConfirm(false);
+  });
+  useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
   // const [showDeleteChannelConfirm, setShowDeleteChannelConfirm] = React.useState(false); // Moved to SettingsView
   // const [deleteChannelText, setDeleteChannelText] = React.useState(""); // Moved to SettingsView
 

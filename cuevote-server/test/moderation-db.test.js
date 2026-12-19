@@ -118,14 +118,21 @@ describe('moderation storage', () => {
     const DAY_S = 24 * 60 * 60;
     const about = (reporter, over = {}) => report({ target_key: 'room:quiet', room_id: 'r1', reporter: db.reporterKey(reporter), ...over });
 
-    it('takes the same reporters\' next report about the target like a repeat for 30 days', () => {
+    it('takes the same reporters\' next report about the target for the same reason like a repeat for 30 days', () => {
       const first = db.insertReport(about('q1'));
-      db.insertReport(about('q2'));
+      db.insertReport(about('q2', { reason: 'hateful' }));
       assert.equal(db.resolveReports({ id: first.id, status: 'dismissed' }), 2);
       assert.deepEqual(db.insertReport(about('q1')), { id: null, duplicate: true, quiet: true });
-      assert.deepEqual(db.insertReport(about('q2')), { id: null, duplicate: true, quiet: true });
+      assert.deepEqual(db.insertReport(about('q2', { reason: 'hateful' })), { id: null, duplicate: true, quiet: true });
       assert.equal(db.insertReport(about('q3')).duplicate, false, 'someone new counts');
       assert.equal(db.insertReport(about('q1', { target_key: 'room:other', room_id: 'r2' })).duplicate, false, 'another target counts');
+      // Each reporter's own reason is on the list, not the other's.
+      const other = db.insertReport(about('q2'));
+      assert.equal(other.duplicate, false, 'another reason counts');
+      db.resolveReports({ id: other.id, status: 'resolved', scope: 'report' });
+      const later = db.insertReport(about('q1', { reason: 'hateful' }));
+      assert.equal(later.duplicate, false);
+      db.resolveReports({ id: later.id, status: 'resolved', scope: 'report' });
     });
 
     it('keeps the quiet time after the decided report is gone, and ends it after 30 days', () => {
@@ -136,6 +143,10 @@ describe('moderation storage', () => {
       raw.prepare("UPDATE report_dismissals SET until = ? WHERE target_key = 'room:quiet'").run(now() - 1);
       assert.equal(db.insertReport(about('q1')).duplicate, false);
       assert.equal(purgeModerationData(raw).dismissals, 2);
+      assert.deepEqual(
+        raw.prepare("SELECT COUNT(*) AS n FROM report_dismissals WHERE target_key = 'room:quiet'").get(),
+        { n: 0 },
+      );
     });
 
     it('does not start one when the operator acted on the report', () => {

@@ -168,7 +168,7 @@ const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, 
   target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at`;
 
 // How long the reporters of a dismissed report cannot raise the same target
-// again (report_dismissals).
+// for the same reason again (report_dismissals).
 const REPORT_QUIET_DAYS = 30;
 
 // A short stable label from a keyed hash: 8 hex characters after a prefix.
@@ -941,8 +941,9 @@ module.exports = {
 
   // Files a report, or finds the open one this reporter already filed about
   // the same target. Within 30 days after the operator dismissed this
-  // reporter's report about the same target, a new one is taken like a
-  // repeat and not stored (quiet). Returns { id, duplicate, quiet }.
+  // reporter's report about the same target, a new one for the same reason is
+  // taken like a repeat and not stored (quiet); another reason goes through.
+  // Returns { id, duplicate, quiet }.
   insertReport: (report) => {
     const tx = db.transaction(() => {
       const existing = db.prepare(
@@ -950,8 +951,8 @@ module.exports = {
       ).get(report.reporter, report.target_key);
       if (existing) return { id: existing.id, duplicate: true, quiet: false };
       const quiet = db.prepare(
-        'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND until > unixepoch()',
-      ).get(report.reporter, report.target_key);
+        'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND reason = ? AND until > unixepoch()',
+      ).get(report.reporter, report.target_key, report.reason);
       if (quiet) return { id: null, duplicate: true, quiet: true };
       const info = db.prepare(`
         INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
@@ -1005,17 +1006,17 @@ module.exports = {
     if (!report) return 0;
     const now = Math.floor(Date.now() / 1000);
     const tx = db.transaction(() => {
-      // A dismissal keeps its reporters from raising the same target again
-      // for a while (insertReport).
+      // A dismissal keeps its reporters from raising the same target for the
+      // same reason again for a while (insertReport).
       if (status === 'dismissed') {
-        const reporters = scope === 'target'
-          ? db.prepare("SELECT DISTINCT reporter FROM reports WHERE target_key = ? AND (status = 'open' OR id = ?)").all(report.target_key, id)
-          : db.prepare('SELECT reporter FROM reports WHERE id = ?').all(id);
+        const dismissed = scope === 'target'
+          ? db.prepare("SELECT DISTINCT reporter, reason FROM reports WHERE target_key = ? AND (status = 'open' OR id = ?)").all(report.target_key, id)
+          : db.prepare('SELECT reporter, reason FROM reports WHERE id = ?').all(id);
         const quiet = db.prepare(`
-          INSERT INTO report_dismissals (reporter, target_key, until) VALUES (?, ?, ?)
-          ON CONFLICT(reporter, target_key) DO UPDATE SET until = MAX(until, excluded.until)
+          INSERT INTO report_dismissals (reporter, target_key, reason, until) VALUES (?, ?, ?, ?)
+          ON CONFLICT(reporter, target_key, reason) DO UPDATE SET until = MAX(until, excluded.until)
         `);
-        for (const { reporter } of reporters) quiet.run(reporter, report.target_key, now + REPORT_QUIET_DAYS * 24 * 60 * 60);
+        for (const { reporter, reason } of dismissed) quiet.run(reporter, report.target_key, reason, now + REPORT_QUIET_DAYS * 24 * 60 * 60);
       }
       let changes = 0;
       if (scope === 'target') {
@@ -1122,8 +1123,8 @@ module.exports = {
 
   // Moderation rows about accounts that no longer exist: what an account
   // deletion by a version without this code left behind (a rollback past
-  // migration 013, see DEPLOYMENT.md). Run at start. Guest ids and the Auto-DJ
-  // never have a users row and are left alone. As at deletion, a ban, and
+  // migration 013, see DEPLOYMENT.md). Run at start and daily. Guest ids and
+  // the Auto-DJ never have a users row and are left alone. As at deletion, a ban, and
   // blocks and removals against the account, stay as markers first; reports
   // about it or filed by it, its blocks both ways, its removals and quiet
   // times go. Returns counts; logs counts only.
@@ -1232,6 +1233,26 @@ module.exports = {
     INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name) VALUES (?, ?, ?)
     ON CONFLICT(blocker_id, blocked_id) DO UPDATE SET blocked_name = excluded.blocked_name
   `).run(blockerId, blockedId, name).changes,
+  // A block a device brings along at sign-in (moderation.syncBlocks). An
+  // account that is gone leaves neither its id nor a name here: the block
+  // becomes a marker of its sign-in identities at once, as the deletion made
+  // of the blocks stored then (keepMarkersOf). Returns { blocks, markers }.
+  importBlock: (blockerId, blockedId, name = null) => {
+    const id = String(blockedId || '');
+    if (!id) return { blocks: 0, markers: 0 };
+    if (id.startsWith('guest:') || db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) {
+      return { blocks: module.exports.addBlock(blockerId, id, name), markers: 0 };
+    }
+    const addMarker = db.prepare(`
+      INSERT INTO block_markers (identity_hash, blocker_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, blocker_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    let markers = 0;
+    for (const { provider, subject } of module.exports.identitiesOf(id)) {
+      markers += addMarker.run(module.exports.banMarkerKey(provider, subject), blockerId, BAN_MARKER_DAYS * 24 * 60 * 60).changes;
+    }
+    return { blocks: 0, markers };
+  },
   removeBlock: (blockerId, blockedId) => db.prepare(
     'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
   ).run(blockerId, blockedId).changes,

@@ -217,14 +217,18 @@ function loadRooms() {
 
 loadRooms();
 
-// Moderation rows about accounts deleted by a version that did not know them
-// (a rollback past migration 013, see DEPLOYMENT.md): cleared, or kept as
-// markers like a deletion now does, before anything reads them.
-try {
-    db.purgeOrphanedModeration();
-} catch (e) {
-    logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+// Moderation rows about accounts that no longer exist, for example deleted by
+// a version that did not know them (a rollback past migration 013, see
+// DEPLOYMENT.md): cleared, or kept as markers like a deletion now does. At
+// start, before anything reads them, and with the daily cleanup.
+function clearWhatDeletedAccountsLeft() {
+    try {
+        db.purgeOrphanedModeration();
+    } catch (e) {
+        logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+    }
 }
+clearWhatDeletedAccountsLeft();
 
 // Sign-in identities of accounts that went without them (a deletion with
 // foreign keys off); their Apple tokens are queued for revocation below.
@@ -1168,7 +1172,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate } }));
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate, reviewed: filed.reviewed } }));
                     return;
                 }
                 case "BLOCK_USER": {
@@ -1400,6 +1404,7 @@ setInterval(() => {
     logger.info("Running daily cleanup task...");
     dbAsync.runDailyCleanup();
     appleSignIn.processRevocations();
+    clearWhatDeletedAccountsLeft();
 }, 24 * 60 * 60 * 1000);
 
 // Run all cleanups once on startup as well

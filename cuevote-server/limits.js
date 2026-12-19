@@ -12,10 +12,11 @@ const BUDGETS = Object.freeze({
     // loop (~70 ms) and is a guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
-    // Nonces for the apps' Google sign-in (login-nonce.js). Each one holds a
-    // slot in a shared store for ten minutes, so one network gets a few at a
-    // time and cannot fill the store for everyone else.
-    loginNoncePerNet: Object.freeze({ capacity: 20, windowMs: 10 * 60 * 1000 }),
+    // Nonces for the apps' Google sign-in (login-nonce.js). A nonce stores
+    // nothing until a sign-in uses it, so this only keeps a script from asking
+    // without end. The guests of a party share one address: 200 at once, then
+    // one every 3 seconds.
+    loginNoncePerNet: Object.freeze({ capacity: 200, windowMs: 10 * 60 * 1000 }),
 
     // Reports. Each one may page the operator (REPORT_WEBHOOK_URL) and three
     // can take a channel out of the lobby, so a burst is cheap to allow and a

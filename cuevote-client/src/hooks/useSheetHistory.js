@@ -19,7 +19,7 @@
 //     closes it; its entry stays below, and Back opens it again.
 //   - When the browser has already shown the way back (the iOS back swipe
 //     slides the page in), the sheet leaves without its own way out.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 import { useLatestRef } from "./useLatestRef";
 
@@ -136,6 +136,23 @@ function onPopState(event) {
 	if (dead) window.history.back();
 }
 
+// Whether any sheet is open, for what sits above the page outside React: the
+// apps' native QR button must not cover a sheet's buttons (Lobby.jsx).
+const openWatchers = new Set();
+const anySheetOpen = () => [...sheets].some((sheet) => sheet.open);
+function noteOpenChange() {
+	for (const watcher of openWatchers) watcher();
+}
+function watchOpen(watcher) {
+	openWatchers.add(watcher);
+	return () => openWatchers.delete(watcher);
+}
+
+/** True while any sheet or dialog that keeps its history here is open. */
+export function useAnySheetOpen() {
+	return useSyncExternalStore(watchOpen, anySheetOpen, () => false);
+}
+
 function start() {
 	if (started) return;
 	started = true;
@@ -191,6 +208,7 @@ export function useSheetHistory(open, onClose, onReopen) {
 		return () => {
 			sheets.delete(sheet);
 			queueSync();
+			noteOpenChange();
 		};
 	}, [sheet]);
 
@@ -207,6 +225,7 @@ export function useSheetHistory(open, onClose, onReopen) {
 			}
 		}
 		queueSync();
+		noteOpenChange();
 	}, [open, sheet]);
 
 	// A sheet belongs to the page it opened on.

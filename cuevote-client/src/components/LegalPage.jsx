@@ -40,11 +40,11 @@ export function LegalPage() {
 
     // A link such as /legal?tab=privacy#delete-account lands on that section
     // (app stores link there for account deletion).
+    const [hashTarget] = useState(() => window.location.hash.slice(1));
     useEffect(() => {
-        if (!content) return;
-        const target = window.location.hash.slice(1);
-        if (target) document.getElementById(target)?.scrollIntoView({ block: 'start' });
-    }, [content]);
+        if (!content || !hashTarget) return;
+        document.getElementById(hashTarget)?.scrollIntoView({ block: 'start' });
+    }, [content, hashTarget]);
 
     if (!content) {
         return <SpinnerScreen />;
@@ -185,6 +185,13 @@ export function LegalPage() {
 
                                         {content.privacy.sections.map((section, idx) => (
                                             <div key={idx} id={section.id} className="mb-6 scroll-mt-32">
+                                                {/* Such a link lands below the note on which language
+                                                    is binding: the section it lands on repeats it. */}
+                                                {section.id && section.id === hashTarget && currentLang !== 'en' && (
+                                                    <div className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-6 italic">
+                                                        {content.disclaimer}
+                                                    </div>
+                                                )}
                                                 <h3>{section.title}</h3>
                                                 {section.content && <p dangerouslySetInnerHTML={dangerousHtml(section.content)} />}
                                                 {section.intro && <p>{section.intro}</p>}

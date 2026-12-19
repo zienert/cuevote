@@ -13,7 +13,7 @@ const { createIdTokenVerifier } = require('../google-id-token');
 const { createNonceStore } = require('../login-nonce');
 const { BUDGETS } = require('../limits');
 const schemas = require('../schemas');
-const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
+const { makeWorkDir, startServer, connect } = require('./helpers/server');
 
 const AUDIENCE = '123-web.apps.googleusercontent.com';
 const ANDROID_CLIENT = '123-android.apps.googleusercontent.com';
@@ -237,25 +237,27 @@ describe('Google ID token nonce', () => {
 });
 
 describe('Login nonce store', () => {
+  const NONCE = /^[A-Za-z0-9_-]{56}$/;
+
   it('issues distinct, URL-safe nonces', () => {
     const nonces = createNonceStore();
     const a = nonces.issue().nonce;
     const b = nonces.issue().nonce;
     assert.notEqual(a, b);
-    assert.match(a, /^[A-Za-z0-9_-]{32}$/);
+    assert.match(a, NONCE);
   });
 
-  it('refuses new nonces when full instead of dropping live ones', () => {
-    const nonces = createNonceStore({ max: 2 });
-    const first = nonces.issue('net-a').nonce;
-    nonces.issue('net-b');
-    assert.deepEqual(nonces.issue('net-c'), { nonce: null, reason: 'full', inARow: 1 });
-    assert.equal(nonces.issue('net-c').inARow, 2);
-    assert.equal(nonces.consume(first), true);
-    assert.ok(nonces.issue('net-c').nonce);
+  it('stores nothing for an issued nonce, so many networks cannot shut out another', () => {
+    const nonces = createNonceStore();
+    // More than the old shared store held (10,000), from 1,000 networks.
+    for (let net = 0; net < 1000; net++) {
+      for (let i = 0; i < 12; i++) assert.ok(nonces.issue(`2001:db8:0:${net.toString(16)}::/64`).nonce);
+    }
+    assert.equal(nonces.size, 0);
+    assert.match(nonces.issue('198.51.100.7').nonce, NONCE);
   });
 
-  it('gives one network a few nonces at a time, others theirs', () => {
+  it('gives one network many nonces, then a few at a time', () => {
     let clock = 0;
     const nonces = createNonceStore({ perNet: { capacity: 2, windowMs: 60_000 }, now: () => clock });
     assert.ok(nonces.issue('net-a').nonce);
@@ -267,18 +269,82 @@ describe('Login nonce store', () => {
     assert.ok(nonces.issue('net-a').nonce, 'the budget refills');
   });
 
-  it('frees expired nonces', () => {
-    let clock = 0;
-    const nonces = createNonceStore({ ttlMs: 10, max: 1, now: () => clock });
-    nonces.issue();
-    clock = 11;
-    assert.equal(nonces.size, 0);
-    assert.ok(nonces.issue().nonce);
+  it('leaves room for a party behind one address', () => {
+    const nonces = createNonceStore();
+    for (let i = 0; i < BUDGETS.loginNoncePerNet.capacity; i++) assert.ok(nonces.issue('203.0.113.9').nonce);
+    assert.ok(BUDGETS.loginNoncePerNet.capacity >= 100);
   });
 
-  it('ignores anything that is not a string', () => {
-    assert.equal(createNonceStore().consume(undefined), false);
-    assert.equal(createNonceStore().consume(42), false);
+  it('takes a nonce once, and remembers it only until it expires', () => {
+    let clock = 1_000_000;
+    const nonces = createNonceStore({ ttlMs: 1000, now: () => clock });
+    const { nonce } = nonces.issue();
+    assert.equal(nonces.size, 0, 'issuing stores nothing');
+    assert.equal(nonces.consume(nonce), true);
+    assert.equal(nonces.size, 1);
+    assert.equal(nonces.consume(nonce), false, 'used');
+    clock += 1000;
+    assert.equal(nonces.consume(nonce), false, 'expired');
+    assert.equal(nonces.size, 0);
+  });
+
+  it('refuses a nonce that expired before its first use', () => {
+    let clock = 1_000_000;
+    const nonces = createNonceStore({ ttlMs: 1000, now: () => clock });
+    const { nonce } = nonces.issue();
+    clock += 1000;
+    assert.equal(nonces.consume(nonce), false);
+    assert.equal(nonces.size, 0);
+  });
+
+  it('refuses a nonce from another key, a restarted server among them', () => {
+    const before = createNonceStore();
+    const after = createNonceStore();
+    assert.equal(after.consume(before.issue().nonce), false);
+  });
+
+  it('refuses a nonce that was changed, in its expiry or anywhere else', () => {
+    let clock = 1_000_000;
+    const nonces = createNonceStore({ now: () => clock });
+    const raw = Buffer.from(nonces.issue().nonce, 'base64url');
+    for (const at of [0, 15, 16, 21, 22, 41]) {
+      const changed = Buffer.from(raw);
+      changed[at] ^= 1;
+      assert.equal(nonces.consume(changed.toString('base64url')), false, `byte ${at}`);
+    }
+    // A later expiry without the key to sign it.
+    const later = Buffer.from(raw);
+    later.writeUIntBE(clock + 60 * 60 * 1000, 16, 6);
+    assert.equal(nonces.consume(later.toString('base64url')), false);
+    assert.equal(nonces.consume(raw.toString('base64url')), true);
+  });
+
+  it('does not let a clock that stepped back make a nonce live longer', () => {
+    let clock = 10_000_000;
+    const nonces = createNonceStore({ ttlMs: 1000, now: () => clock });
+    const { nonce } = nonces.issue();
+    clock -= 5000;
+    assert.equal(nonces.consume(nonce), false);
+  });
+
+  it('refuses further sign-ins while the list of used nonces is full, instead of forgetting one', () => {
+    let clock = 1_000_000;
+    const nonces = createNonceStore({ ttlMs: 1000, maxUsed: 2, now: () => clock });
+    const [a, b, c] = [nonces.issue().nonce, nonces.issue().nonce, nonces.issue().nonce];
+    assert.equal(nonces.consume(a), true);
+    assert.equal(nonces.consume(b), true);
+    assert.equal(nonces.consume(c), false, 'full');
+    assert.equal(nonces.consume(a), false, 'a stays used');
+    clock += 1000;
+    const d = nonces.issue().nonce;
+    assert.equal(nonces.consume(d), true, 'expired uses make room');
+  });
+
+  it('ignores anything that is not a nonce of its own', () => {
+    const nonces = createNonceStore();
+    for (const value of [undefined, null, 42, '', 'made-up', 'A'.repeat(56), `${nonces.issue().nonce}=`]) {
+      assert.equal(nonces.consume(value), false, String(value));
+    }
   });
 });
 
@@ -286,7 +352,29 @@ describe('GET_LOGIN_NONCE on the server', () => {
   let dir;
   let server;
   const sockets = [];
-  const ask = (ws) => request(ws, { type: 'GET_LOGIN_NONCE' }, (m) => m.type === 'LOGIN_NONCE');
+  // Sends `count` requests at once and collects the answers in order.
+  const askMany = (ws, count) => new Promise((resolve, reject) => {
+    const replies = [];
+    const timer = setTimeout(() => reject(new Error('no answer')), 10_000);
+    const onMessage = (raw) => {
+      const message = JSON.parse(raw);
+      if (message.type !== 'LOGIN_NONCE') return;
+      replies.push(message.payload);
+      if (replies.length === count) {
+        clearTimeout(timer);
+        ws.off('message', onMessage);
+        resolve(replies);
+      }
+    };
+    ws.on('message', onMessage);
+    for (let i = 0; i < count; i++) ws.send(JSON.stringify({ type: 'GET_LOGIN_NONCE' }));
+  });
+  const ask = async (ws) => (await askMany(ws, 1))[0];
+  const open = async (ip) => {
+    const ws = await connect(server.port, { ip });
+    sockets.push(ws);
+    return ws;
+  };
 
   before(async () => {
     dir = makeWorkDir();
@@ -299,20 +387,32 @@ describe('GET_LOGIN_NONCE on the server', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('answers a nonce, and refuses a network that asked too often', async () => {
-    const ws = await connect(server.port, { ip: '198.51.100.7' });
-    sockets.push(ws);
+  it('answers nonces to a party behind one address, and refuses a network that asked too often', async () => {
     const { capacity } = BUDGETS.loginNoncePerNet;
-    for (let i = 0; i < capacity; i++) {
-      const reply = await ask(ws);
-      assert.match(reply.payload.nonce, /^[A-Za-z0-9_-]{32}$/);
+    // Several guests behind one address; each socket stays under the
+    // server's message rate (60 in 10 seconds).
+    const perGuest = 40;
+    let issued = 0;
+    for (let left = capacity; left > 0; left -= perGuest) {
+      const guest = await open('198.51.100.7');
+      for (const reply of await askMany(guest, Math.min(perGuest, left))) {
+        assert.match(reply.nonce, /^[A-Za-z0-9_-]{56}$/);
+        issued++;
+      }
     }
-    assert.deepEqual((await ask(ws)).payload, { nonce: null, reason: 'limited' });
+    assert.equal(issued, capacity);
+    assert.deepEqual(await ask(await open('198.51.100.7')), { nonce: null, reason: 'limited' });
 
-    const other = await connect(server.port, { ip: '198.51.100.8' });
-    sockets.push(other);
-    assert.match((await ask(other)).payload.nonce, /^[A-Za-z0-9_-]{32}$/);
+    assert.match((await ask(await open('198.51.100.8'))).nonce, /^[A-Za-z0-9_-]{56}$/);
     assert.equal(server.logLines().filter((line) => line.event === 'login_nonce_refused').length, 1);
+  });
+
+  it('keeps answering other networks while many networks ask at once', async () => {
+    // The attack of the third review: many /64s of one /55 asking at once.
+    const askers = await Promise.all(Array.from({ length: 32 }, (_, i) => open(`2001:db8:0:${(0x1000 + i).toString(16)}::7`)));
+    const replies = (await Promise.all(askers.map((ws) => askMany(ws, 21)))).flat();
+    assert.equal(replies.filter((reply) => reply.nonce).length, 32 * 21);
+    assert.match((await ask(await open('192.0.2.44'))).nonce, /^[A-Za-z0-9_-]{56}$/);
   });
 });
 
