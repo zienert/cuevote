@@ -68,9 +68,9 @@ describe('moderation storage', () => {
     assert.deepEqual(db.openReportCount('room:r1'), { reports: 1, reporters: 1 });
   });
 
-  it('takes a new report from the same reporter once the old one is decided', () => {
+  it('takes a new report from the same reporter once the old one is acted on', () => {
     const first = db.insertReport(report({ target_key: 'room:r2', room_id: 'r2', target_user: 'owner-b' }));
-    assert.equal(db.resolveReports({ id: first.id, status: 'dismissed', scope: 'report' }), 1);
+    assert.equal(db.resolveReports({ id: first.id, status: 'resolved', scope: 'report' }), 1);
     const later = db.insertReport(report({ target_key: 'room:r2', room_id: 'r2', target_user: 'owner-b' }));
     assert.equal(later.duplicate, false);
     assert.notEqual(later.id, first.id);
@@ -96,6 +96,53 @@ describe('moderation storage', () => {
     const [row] = db.listReports({ status: 'all', limit: 1 });
     assert.equal(row.reporter, undefined);
     assert.equal(db.getReport(row.id).reporter, undefined);
+  });
+
+  it('names reporters and people by stable pseudonyms that carry neither hash nor id', () => {
+    const a = db.insertReport(report({ target_key: 'person:p1', kind: 'person', target_user: 'p1', reporter: db.reporterKey('tagger') }));
+    const b = db.insertReport(report({ target_key: 'person:p2', kind: 'person', target_user: 'p2', reporter: db.reporterKey('tagger') }));
+    const c = db.insertReport(report({ target_key: 'person:p1', kind: 'person', target_user: 'p1', reporter: db.reporterKey('other') }));
+    const [ra, rb, rc] = [a, b, c].map(({ id }) => db.getReport(id));
+    assert.match(ra.reporter_tag, /^R-[0-9a-f]{8}$/);
+    assert.equal(ra.reporter_tag, rb.reporter_tag, 'the same reporter, the same pseudonym');
+    assert.notEqual(ra.reporter_tag, rc.reporter_tag);
+    assert.ok(!db.reporterKey('tagger').includes(ra.reporter_tag.slice(2)));
+    assert.match(ra.target_tag, /^P-[0-9a-f]{8}$/);
+    assert.equal(ra.target_tag, rc.target_tag);
+    assert.equal(ra.target_tag, db.personTag('p1'));
+    assert.notEqual(ra.target_tag, rb.target_tag);
+    assert.deepEqual(db.openReporterTags('person:p1').sort(), [ra.reporter_tag, rc.reporter_tag].sort());
+  });
+
+  describe('after a dismissal', () => {
+    const DAY_S = 24 * 60 * 60;
+    const about = (reporter, over = {}) => report({ target_key: 'room:quiet', room_id: 'r1', reporter: db.reporterKey(reporter), ...over });
+
+    it('takes the same reporters\' next report about the target like a repeat for 30 days', () => {
+      const first = db.insertReport(about('q1'));
+      db.insertReport(about('q2'));
+      assert.equal(db.resolveReports({ id: first.id, status: 'dismissed' }), 2);
+      assert.deepEqual(db.insertReport(about('q1')), { id: null, duplicate: true, quiet: true });
+      assert.deepEqual(db.insertReport(about('q2')), { id: null, duplicate: true, quiet: true });
+      assert.equal(db.insertReport(about('q3')).duplicate, false, 'someone new counts');
+      assert.equal(db.insertReport(about('q1', { target_key: 'room:other', room_id: 'r2' })).duplicate, false, 'another target counts');
+    });
+
+    it('keeps the quiet time after the decided report is gone, and ends it after 30 days', () => {
+      raw.prepare("UPDATE reports SET resolved_at = ? WHERE target_key = 'room:quiet' AND status = 'dismissed'").run(now() - 31 * DAY_S);
+      purgeModerationData(raw);
+      assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM reports WHERE target_key = 'room:quiet' AND status = 'dismissed'").get().n, 0);
+      assert.equal(db.insertReport(about('q1')).quiet, true);
+      raw.prepare("UPDATE report_dismissals SET until = ? WHERE target_key = 'room:quiet'").run(now() - 1);
+      assert.equal(db.insertReport(about('q1')).duplicate, false);
+      assert.equal(purgeModerationData(raw).dismissals, 2);
+    });
+
+    it('does not start one when the operator acted on the report', () => {
+      const { id } = db.insertReport(about('q4', { target_key: 'room:acted', room_id: 'r2' }));
+      db.resolveReports({ id, status: 'resolved', scope: 'report' });
+      assert.equal(db.insertReport(about('q4', { target_key: 'room:acted', room_id: 'r2' })).duplicate, false);
+    });
   });
 
   it('bans, lists and lifts', () => {
@@ -131,7 +178,7 @@ describe('moderation storage', () => {
     const age = (table, column, where, seconds) => raw.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${where}`).run(seconds);
 
     const seed = () => {
-      raw.exec("DELETE FROM reports; DELETE FROM user_bans;");
+      raw.exec("DELETE FROM reports; DELETE FROM user_bans; DELETE FROM report_dismissals;");
       const decidedOld = db.insertReport(report({ target_key: 'person:x1', kind: 'person', reporter: db.reporterKey('a') }));
       db.resolveReports({ id: decidedOld.id, status: 'resolved', scope: 'report' });
       age('reports', 'resolved_at', `id = ${decidedOld.id}`, now() - 31 * DAY);
@@ -161,7 +208,7 @@ describe('moderation storage', () => {
 
     it('runs on the write worker\'s connection too', () => {
       const { kept } = seed();
-      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1, banMarkers: 0 });
+      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1, banMarkers: 0, dismissals: 0 });
       check(kept);
     });
   });

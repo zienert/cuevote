@@ -88,8 +88,12 @@ function hiddenByReports(rows, nowSeconds) {
 
 function refresh() {
     try {
-        banned = new Set(db.listBans().map((b) => b.user_id));
-        const next = hiddenByReports(db.openLobbyReports(), Math.floor(Date.now() / 1000));
+        const bans = db.listBans();
+        banned = new Set(bans.map((b) => b.user_id));
+        // A banned person's reports do not take a channel out of the lobby.
+        const bannedReporters = new Set(bans.map((b) => db.reporterKey(b.user_id)));
+        const lobbyReports = db.openLobbyReports().filter((row) => !bannedReporters.has(row.reporter));
+        const next = hiddenByReports(lobbyReports, Math.floor(Date.now() / 1000));
         for (const roomId of db.roomsOfBannedOwners()) next.set(roomId, Infinity);
         hidden = next;
     } catch (err) {
@@ -431,9 +435,12 @@ function fileReport(ws, data) {
         reporter_is_guest: ws.user.isGuest ? 1 : 0,
         reporter_established: isEstablishedAccount(ws.user) ? 1 : 0,
     });
+    // A repeat, or a report the operator dismissed less than 30 days ago
+    // raised again: answered like a repeat, counted nowhere.
     if (result.duplicate) {
         reportBudgets.reporter.refund(reporterId);
         reportBudgets.net.refund(netKey);
+        if (result.quiet) logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
         return { ok: true, duplicate: true };
     }
 

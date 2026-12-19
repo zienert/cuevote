@@ -158,7 +158,29 @@ function getReportKeySecret() {
 }
 
 const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
-  target_user, target_name, reporter_is_guest, status, resolution, created_at, resolved_at`;
+  target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at`;
+
+// How long the reporters of a dismissed report cannot raise the same target
+// again (report_dismissals).
+const REPORT_QUIET_DAYS = 30;
+
+// A short stable label from a keyed hash: 8 hex characters after a prefix.
+function tag(prefix, label, value) {
+  return `${prefix}-${crypto.createHmac('sha256', getReportKeySecret()).update(`${label}:${value}`).digest('hex').slice(0, 8)}`;
+}
+
+// A report as the operator sees it: the reporter as a pseudonym (R-…) that
+// stays the same across reports, never their hash; the person it is about
+// also as a pseudonym (P-…), for tools that do not show ids.
+function reportView(row) {
+  if (!row) return row;
+  const { reporter, ...rest } = row;
+  return {
+    ...rest,
+    reporter_tag: tag('R', 'reporter-tag', reporter),
+    target_tag: row.target_user ? tag('P', 'person-tag', row.target_user) : null,
+  };
+}
 
 module.exports = {
   getUser: (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id),
@@ -388,6 +410,7 @@ module.exports = {
       const ban = module.exports.getBan(userId);
       const mod = {
         reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
+        dismissals: db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(module.exports.reporterKey(userId), `person:${userId}`).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
         // A ban leaves only a keyed hash of each sign-in identity behind, so
         // the next account of that identity is banned again (ban_markers).
@@ -421,7 +444,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}`);
       deleted = {
         user: u1.changes > 0,
         users: u1.changes + u2.changes,
@@ -683,14 +706,24 @@ module.exports = {
   // and account deletion can find their reports. It does not say who it is.
   reporterKey: (id) => crypto.createHmac('sha256', getReportKeySecret()).update(String(id)).digest('base64url'),
 
+  // The pseudonym of a person (P-…) in what the operator sees, the same in
+  // reports and bans; not the id, and not linkable to a reporter's R-….
+  personTag: (userId) => tag('P', 'person-tag', userId),
+
   // Files a report, or finds the open one this reporter already filed about
-  // the same target. Returns { id, duplicate }.
+  // the same target. Within 30 days after the operator dismissed this
+  // reporter's report about the same target, a new one is taken like a
+  // repeat and not stored (quiet). Returns { id, duplicate, quiet }.
   insertReport: (report) => {
     const tx = db.transaction(() => {
       const existing = db.prepare(
         "SELECT id FROM reports WHERE reporter = ? AND target_key = ? AND status = 'open'",
       ).get(report.reporter, report.target_key);
-      if (existing) return { id: existing.id, duplicate: true };
+      if (existing) return { id: existing.id, duplicate: true, quiet: false };
+      const quiet = db.prepare(
+        'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND until > unixepoch()',
+      ).get(report.reporter, report.target_key);
+      if (quiet) return { id: null, duplicate: true, quiet: true };
       const info = db.prepare(`
         INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
           target_user, target_name, reporter, reporter_is_guest, reporter_established)
@@ -700,7 +733,7 @@ module.exports = {
         note: null, room_id: null, room_name: null, video_id: null, video_title: null,
         target_user: null, target_name: null, reporter_is_guest: 0, reporter_established: 0, ...report,
       });
-      return { id: Number(info.lastInsertRowid), duplicate: false };
+      return { id: Number(info.lastInsertRowid), duplicate: false, quiet: false };
     });
     return tx();
   },
@@ -724,12 +757,17 @@ module.exports = {
   listReports: ({ status = 'open', limit = 50 } = {}) => {
     const cap = Math.max(1, Math.min(200, limit | 0 || 50));
     if (status === 'all') {
-      return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY created_at DESC, id DESC LIMIT ?`).all(cap);
+      return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY created_at DESC, id DESC LIMIT ?`).all(cap).map(reportView);
     }
-    return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT ?`).all(status, cap);
+    return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT ?`).all(status, cap).map(reportView);
   },
 
-  getReport: (id) => db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`).get(id),
+  getReport: (id) => reportView(db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`).get(id)),
+
+  // The pseudonyms of the people with an open report on a target.
+  openReporterTags: (targetKey) => db.prepare(
+    "SELECT DISTINCT reporter FROM reports WHERE target_key = ? AND status = 'open' ORDER BY reporter",
+  ).all(targetKey).map((r) => tag('R', 'reporter-tag', r.reporter)),
 
   // Decides one report, or with scope 'target' every open report about the
   // same target at once. Returns how many reports changed.
@@ -738,6 +776,18 @@ module.exports = {
     if (!report) return 0;
     const now = Math.floor(Date.now() / 1000);
     const tx = db.transaction(() => {
+      // A dismissal keeps its reporters from raising the same target again
+      // for a while (insertReport).
+      if (status === 'dismissed') {
+        const reporters = scope === 'target'
+          ? db.prepare("SELECT DISTINCT reporter FROM reports WHERE target_key = ? AND (status = 'open' OR id = ?)").all(report.target_key, id)
+          : db.prepare('SELECT reporter FROM reports WHERE id = ?').all(id);
+        const quiet = db.prepare(`
+          INSERT INTO report_dismissals (reporter, target_key, until) VALUES (?, ?, ?)
+          ON CONFLICT(reporter, target_key) DO UPDATE SET until = MAX(until, excluded.until)
+        `);
+        for (const { reporter } of reporters) quiet.run(reporter, report.target_key, now + REPORT_QUIET_DAYS * 24 * 60 * 60);
+      }
       let changes = 0;
       if (scope === 'target') {
         changes += db.prepare(`
@@ -842,7 +892,7 @@ module.exports = {
 
   cleanupModerationData: () => {
     const removed = purgeModerationData(db);
-    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}.`);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}, ended dismissal quiet times: ${removed.dismissals}.`);
     return removed;
   },
 

@@ -125,7 +125,7 @@ const runDailyCleanupTx = db.transaction(() => {
 
   // Reports, guest bans: same retention as db.js runDailyCleanup.
   const m = purgeModerationData(db, now);
-  logger.info(`[DB Worker Cleanup] Moderation retention - decided reports: ${m.decided}, stale open reports: ${m.open}, guest bans: ${m.guestBans}.`);
+  logger.info(`[DB Worker Cleanup] Moderation retention - decided reports: ${m.decided}, stale open reports: ${m.open}, guest bans: ${m.guestBans}, expired ban markers: ${m.banMarkers}, ended dismissal quiet times: ${m.dismissals}.`);
 });
 
 // Message handler — all operations are fire-and-forget

@@ -676,5 +676,26 @@ describe('moderation', () => {
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
       assert.equal(reportRow(open.id).status, 'dismissed');
     });
+
+    it('does not let the same people hide it again right after a dismissal', () => {
+      const report = (id) => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason: 'hateful' });
+      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true }, id);
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
+      // Others still can.
+      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false }, id);
+    });
+
+    it('does not count the reports of a banned person toward hiding a channel', () => {
+      openRoom('brigade', 'owner');
+      for (const id of ['br-1', 'br-2', 'br-3']) {
+        moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'brigade', reason: 'spam' });
+      }
+      assert.equal(moderation.isHiddenFromLobby('brigade'), true);
+      moderation.banUser('br-2');
+      assert.equal(moderation.isHiddenFromLobby('brigade'), false);
+      moderation.unbanUser('br-2');
+      assert.equal(moderation.isHiddenFromLobby('brigade'), true);
+    });
   });
 });

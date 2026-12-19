@@ -194,13 +194,17 @@ function shortText(value) {
 }
 
 // One report with what the operator needs to decide: how many reports and
-// reporters there are on the same target, whether the person is banned, and
-// whether the channel is out of the lobby. Who reported is never included.
+// reporters there are on the same target and their pseudonyms, whether the
+// person is banned, and whether the channel is out of the lobby. A reporter
+// is only ever a pseudonym (R-…, db.listReports): the same person gets the
+// same one on every report, so the operator sees who keeps coming back
+// without learning who it is.
 function reportView(report) {
     const open = db.openReportCount(report.target_key);
     return {
         report,
         openOnTarget: open,
+        openReporters: db.openReporterTags(report.target_key),
         targetBanned: report.target_user ? moderation.isBanned(report.target_user) : false,
         hiddenFromLobby: report.room_id ? moderation.isHiddenFromLobby(report.room_id) : false,
     };
@@ -231,7 +235,7 @@ function banFromReport(reportId, body) {
     if (body.resolve !== false) {
         resolved = moderation.resolveReport(reportId, { status: 'resolved', resolution: shortText(body.resolution) || 'banned', scope: 'target' });
     }
-    return { status: 200, json: { ...result, resolved, userId: report.target_user } };
+    return { status: 200, json: { ...result, resolved, userId: report.target_user, person: report.target_tag } };
 }
 
 function mintSession(userId) {
@@ -360,9 +364,9 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 404, { error: 'not_found' });
     }
 
-    // GET /admin/bans
+    // GET /admin/bans, each with the person's pseudonym (P-…) as reports show it.
     if (parts[1] === 'bans' && parts.length === 2 && M === 'GET') {
-        return sendJson(res, 200, { bans: db.listBans() });
+        return sendJson(res, 200, { bans: db.listBans().map((b) => ({ ...b, user_tag: db.personTag(b.user_id) })) });
     }
 
     // GET /admin/ban-markers: bans kept after the account was deleted, as a
@@ -385,7 +389,7 @@ async function handle(req, res, rooms, secrets) {
         if (parts[3] === 'unban') return sendJson(res, 200, moderation.unbanUser(userId));
         const body = await readBody(req);
         const reportId = Number.isSafeInteger(body.reportId) && body.reportId > 0 ? body.reportId : null;
-        return sendJson(res, 200, moderation.banUser(userId, { reason: shortText(body.reason), reportId }));
+        return sendJson(res, 200, { ...moderation.banUser(userId, { reason: shortText(body.reason), reportId }), person: db.personTag(userId) });
     }
 
     // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.

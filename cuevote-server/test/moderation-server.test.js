@@ -331,7 +331,11 @@ describe('user-content safety over the wire', () => {
       for (const r of ours) {
         assert.equal(r.reporter, undefined);
         assert.equal(r.target_user, 'owner');
+        assert.match(r.reporter_tag, /^R-[0-9a-f]{8}$/);
+        assert.match(r.target_tag, /^P-[0-9a-f]{8}$/);
       }
+      assert.equal(new Set(ours.map((r) => r.reporter_tag)).size, 3, 'three people, three pseudonyms');
+      assert.equal(new Set(ours.map((r) => r.target_tag)).size, 1);
     });
 
     it('shows one report with the count on its target and the lobby state', async () => {
@@ -340,6 +344,7 @@ describe('user-content safety over the wire', () => {
       const { status, json } = await admin('GET', `/admin/reports/${first.id}`);
       assert.equal(status, 200);
       assert.deepEqual(json.openOnTarget, { reports: 3, reporters: 3 });
+      assert.deepEqual([...json.openReporters].sort(), list.reports.filter((r) => r.room_id === ROOM).map((r) => r.reporter_tag).sort());
       assert.equal(json.hiddenFromLobby, true);
       assert.equal(json.targetBanned, false);
       assert.equal((await admin('GET', '/admin/reports/999999')).status, 404);
@@ -370,10 +375,12 @@ describe('user-content safety over the wire', () => {
       const { status, json } = await admin('POST', `/admin/reports/${report.id}/ban`, {});
       assert.equal(status, 200);
       assert.equal(json.userId, 'bob');
+      assert.equal(json.person, report.target_tag);
       assert.equal(json.resolved, 1);
       const { json: bans } = await admin('GET', '/admin/bans');
       const ban = bans.bans.find((b) => b.user_id === 'bob');
       assert.equal(ban.report_id, report.id);
+      assert.equal(ban.user_tag, report.target_tag, 'the same pseudonym in bans and reports');
       assert.equal((await admin('GET', `/admin/reports/${report.id}`)).json.targetBanned, true);
 
       const bob = await signIn('bob');

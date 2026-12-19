@@ -36,6 +36,19 @@ CREATE INDEX idx_reports_target_user ON reports(target_user);
 CREATE INDEX idx_reports_reporter ON reports(reporter);
 CREATE INDEX idx_reports_room ON reports(room_id);
 
+-- After the operator dismisses reports, their reporters cannot raise the same
+-- target again at once: a new report of theirs about it is taken like a
+-- repeat and not counted until `until` (30 days). Keyed like
+-- reports.reporter; kept apart from reports, whose retention is separate.
+CREATE TABLE report_dismissals (
+  reporter TEXT NOT NULL,
+  target_key TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  PRIMARY KEY (reporter, target_key)
+);
+CREATE INDEX idx_report_dismissals_until ON report_dismissals(until);
+CREATE INDEX idx_report_dismissals_target ON report_dismissals(target_key);
+
 -- People the operator has shut out of taking part: an account id (Google
 -- subject) or a guest id ('guest:…').
 CREATE TABLE user_bans (
