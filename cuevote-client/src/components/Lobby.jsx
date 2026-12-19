@@ -433,6 +433,14 @@ export function Lobby() {
                 return; // Let user type in search
             }
 
+            // Enter on a button or link in focus belongs to that control: the
+            // report button on a card opens the report sheet, not the channel.
+            // The arrow keys move the marked item, so they leave such a control
+            // and Enter acts on the marked item again.
+            const control = e.target instanceof Element ? e.target.closest('button, a[href]') : null;
+            if (control && e.key === 'Enter') return;
+            if (control && e.key.startsWith('Arrow')) control.blur();
+
             if (e.key.startsWith('Arrow') || e.key === 'Enter') setKeyboardFocus(true);
 
             // Total items on THIS page
@@ -972,8 +980,8 @@ export function Lobby() {
                                                 event.stopPropagation();
                                                 safety.openReport({ kind: 'room', roomId: channel.id, name: channel.name });
                                             }}
-                                            aria-label={t('safety.reportChannel')}
-                                            title={t('safety.reportChannel')}
+                                            aria-label={t('safety.reportChannelNamed', { name: channel.name })}
+                                            title={t('safety.reportChannelNamed', { name: channel.name })}
                                             className="cv-hit absolute right-2 top-2 z-20 flex h-8 w-8 items-center justify-center rounded-lg bg-black/35 text-white/75 backdrop-blur-sm transition-[opacity,background-color,color] duration-150 ease-cv hover:bg-black/55 hover:text-white focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                                         >
                                             <Flag size={15} aria-hidden="true" />

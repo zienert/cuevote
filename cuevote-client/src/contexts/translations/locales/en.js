@@ -346,6 +346,7 @@ export default {
 		"more": "More",
 		"moreTitle": "Safety and help",
 		"reportChannel": "Report channel",
+		"reportChannelNamed": "Report channel: {name}",
 		"reportTitle": "Report",
 		"reportWhat": "What do you want to report?",
 		"reportVideo": "The song",
