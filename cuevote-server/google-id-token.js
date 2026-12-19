@@ -8,6 +8,12 @@
 // published keys, and its claims against what this server expects. The
 // account is the same either way: `sub` is the Google account ID that the
 // userinfo endpoint reports for an access token.
+//
+// A token from an app must carry a one-time nonce this server issued
+// (login-nonce.js), so a token that is captured on the way cannot be used
+// again. The app is told apart by the token's authorized party: Credential
+// Manager issues the token for the web client ID (`aud`) and names the
+// Android client as `azp`.
 
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
@@ -31,11 +37,33 @@ function loadJose() {
  *   caches them and fetches again when a token names an unknown key.
  * - `nonces`: the store of nonces this server issued (login-nonce.js). A token
  *   with a `nonce` claim is accepted only if the store issued that nonce and
- *   it is still fresh; the nonce is used up then. A token without one is
- *   accepted as before (the web sign-in, older app versions).
+ *   it is still fresh; the nonce is used up then.
+ * - `webClientId`: the web OAuth client ID. A token whose authorized party
+ *   (`azp`, or `aud` without one) is any other client comes from an app and
+ *   is refused without a nonce.
+ * - `webNonceRequiredFrom`: when the web client's own tokens need a nonce too
+ *   (ms since 1970). Before then they may come without one, so pages loaded
+ *   before the change keep signing in. null: from now on.
  */
-function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL, nonces = null } = {}) {
+function createIdTokenVerifier({
+  audience,
+  jwksUrl = GOOGLE_JWKS_URL,
+  nonces = null,
+  webClientId = null,
+  webNonceRequiredFrom = null,
+  now = Date.now,
+} = {}) {
   let keys = null;
+
+  // Only the web client's own tokens, and only until webNonceRequiredFrom.
+  function mayGoWithoutNonce(payload) {
+    if (!webClientId || webNonceRequiredFrom === null) return false;
+    const presenter = typeof payload.azp === 'string' && payload.azp
+      ? payload.azp
+      : (Array.isArray(payload.aud) ? payload.aud[0] : payload.aud);
+    return presenter === webClientId && now() < webNonceRequiredFrom;
+  }
+
   return async function verifyIdToken(idToken) {
     if (!audience) throw new Error('No Google client ID configured');
     const { createRemoteJWKSet, jwtVerify } = await loadJose();
@@ -55,7 +83,9 @@ function createIdTokenVerifier({ audience, jwksUrl = GOOGLE_JWKS_URL, nonces = n
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
       throw new Error('ID token has no subject');
     }
-    if (payload.nonce !== undefined && !(nonces && nonces.consume(payload.nonce))) {
+    if (payload.nonce === undefined) {
+      if (!mayGoWithoutNonce(payload)) throw new Error('ID token has no nonce');
+    } else if (!(nonces && nonces.consume(payload.nonce))) {
       throw new Error('ID token nonce is unknown, used or expired');
     }
     return {

@@ -116,11 +116,27 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
 // The Android app signs in with Credential Manager, which returns an ID token
-// issued for the web client ID (see google-id-token.js).
-// Each token the app brings with a nonce must name one issued here
-// (GET_LOGIN_NONCE), once.
+// issued for the web client ID (see google-id-token.js). Each token an app
+// brings must name a nonce issued here (GET_LOGIN_NONCE), once. The web
+// client's own ID tokens need one from GOOGLE_WEB_NONCE_REQUIRED_FROM on (a
+// date; unset: now), so pages loaded before a change keep working until then.
 const googleLoginNonces = createNonceStore();
-const verifyGoogleIdToken = createIdTokenVerifier({ audience: GOOGLE_CLIENT_ID, nonces: googleLoginNonces });
+const verifyGoogleIdToken = createIdTokenVerifier({
+    audience: GOOGLE_CLIENT_ID,
+    nonces: googleLoginNonces,
+    webClientId: GOOGLE_CLIENT_ID,
+    webNonceRequiredFrom: webNonceDate(process.env.GOOGLE_WEB_NONCE_REQUIRED_FROM),
+});
+
+function webNonceDate(value) {
+    if (!value) return null;
+    const at = Date.parse(value);
+    if (Number.isNaN(at)) {
+        logger.warn('[Login] GOOGLE_WEB_NONCE_REQUIRED_FROM is not a date; web ID tokens need a nonce from now on.');
+        return null;
+    }
+    return at;
+}
 
 async function verifyGoogleToken(token) {
     try {
@@ -470,10 +486,18 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
                 case "GET_LOGIN_NONCE": {
-                    // A one-time nonce for the app's Google sign-in (see
-                    // login-nonce.js). null while none can be issued; the
-                    // sign-in then goes ahead without one.
-                    ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: { nonce: googleLoginNonces.issue() } }));
+                    // A one-time nonce for an app's Google sign-in (see
+                    // login-nonce.js). While none can be issued the answer
+                    // says why, and the page asks the person to try again:
+                    // the sign-in never goes ahead without one.
+                    const issued = googleLoginNonces.issue(ws.netKey);
+                    if (!issued.nonce && issued.inARow === 1) {
+                        logger.warn({ event: 'login_nonce_refused', reason: issued.reason, netKey: ws.netKey }, '[Login] No sign-in nonce issued');
+                    }
+                    ws.send(JSON.stringify({
+                        type: "LOGIN_NONCE",
+                        payload: issued.nonce ? { nonce: issued.nonce } : { nonce: null, reason: issued.reason },
+                    }));
                     return;
                 }
                 case "GUEST_SESSION": {
