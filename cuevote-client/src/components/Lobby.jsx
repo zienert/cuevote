@@ -702,13 +702,16 @@ export function Lobby() {
     // The server gives a channel the line "Hosted by <name>"; say it in the
     // reader's language. Anything else a channel carries there shows as it
     // is. A channel without one (no name to show) has no line, and so has one
-    // that older apps created as "Hosted by null" for an account without a name.
+    // that older apps created for an account without a name: "Hosted by
+    // null", "Hosted by undefined" or "Hosted by " with no name after it.
     const hostLine = (description) => {
         const text = typeof description === 'string' ? description.trim() : '';
-        const host = /^Hosted by (.+)$/.exec(text);
-        if (!host) return text ? { text } : null;
-        if (host[1] === 'null' || host[1] === 'undefined') return null;
-        return { name: host[1] };
+        if (!text || text === 'null' || text === 'undefined') return null;
+        const host = /^Hosted by(?:\s+(.*))?$/.exec(text);
+        if (!host) return { text };
+        const name = (host[1] ?? '').trim();
+        if (!name || name === 'null' || name === 'undefined') return null;
+        return { name };
     };
 
     return (
