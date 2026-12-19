@@ -132,8 +132,9 @@ describe('Apple server notifications', () => {
   it('answers 200 for an Apple ID no account here signs in with, and for types it does not handle', async () => {
     assert.equal(await notify('account-delete', '201.apple'), 200);
     assert.equal(await notify('something-new', '201.apple'), 200);
-    assert.ok(logged('Server notification account-delete: no account here signs in with that Apple ID.'));
-    assert.ok(logged('Server notification of another type: not handled here.'));
+    // The log lines come through the server's output, which can arrive after the replies.
+    await waitFor(() => logged('Server notification account-delete: no account here signs in with that Apple ID.'), { what: 'the account-delete log line' });
+    await waitFor(() => logged('Server notification of another type: not handled here.'), { what: 'the log line for the other type' });
   });
 
   it('erases the account of an Apple ID deleted at Apple, as DELETE_ACCOUNT does, and revokes nothing', async () => {

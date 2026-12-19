@@ -288,8 +288,8 @@ describe('Revoking at Apple when Apple does not answer', () => {
     server = await start();
     await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-10`), { what: 'the revocation after the restart' });
     await waitFor(() => read('SELECT id FROM apple_revocations').length === 0, { what: 'an empty queue' });
-    const lines = server.logLines().map((line) => String(line.msg));
-    assert.ok(lines.some((line) => line.includes('Revoked 1 Sign in with Apple token(s) of deleted accounts')));
+    // The log line comes through the server's output, which can arrive after the queue is empty.
+    await waitFor(() => server.logLines().some((line) => String(line.msg).includes('Revoked 1 Sign in with Apple token(s) of deleted accounts')), { what: 'the revocation log line' });
   });
 
   it('warns, without any id, when a deleted Apple account had no token to revoke', async () => {
