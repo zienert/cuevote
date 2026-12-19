@@ -170,12 +170,16 @@ export function Track({
   const voteDisc = "flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-cv group-active/vote:scale-90";
   const voteGiven = "scale-110 text-white shadow-[0_4px_10px_-2px_rgb(0_0_0/0.55)]";
   const actionButton = "cv-btn h-11 w-full";
+  // A narrow row gives the cover's room to the title and the artist: with
+  // less than 19.5rem inside the row (a phone narrower than 360 px, or large
+  // text) the cover goes.
+  const coverBox = "h-12 w-12 flex-shrink-0 rounded-lg [@container(max-width:19.49rem)]:hidden";
 
   return (
     <div
       ref={rowRef}
       onClick={() => onToggleExpand(track.id)}
-      className={`cursor-pointer overflow-hidden rounded-xl px-3 py-2 transition-colors duration-150 ${isExpanded
+      className={`cursor-pointer overflow-hidden rounded-xl px-3 py-2 transition-colors duration-150 [container-type:inline-size] ${isExpanded
         ? "bg-raised"
         : isActive
           ? "bg-card"
@@ -207,17 +211,17 @@ export function Track({
         {!track.title ? (
           // Metadata still loading — cleared by the 28-day cleanup, refilled on
           // join. Don't show YouTube imagery until we have fresh metadata.
-          <div className="skeleton h-12 w-12 flex-shrink-0 rounded-lg bg-raised" aria-hidden="true" />
+          <div className={`skeleton bg-raised ${coverBox}`} aria-hidden="true" />
         ) : (isApple ? hasAppleConsent : hasConsent) && thumbnailSrc ? (
           <CoverImage
             src={thumbnailSrc}
             fallbackSrc={isApple ? undefined : buildThumbnailUrl(track.videoId)}
             alt={track.title}
-            className="h-12 w-12 flex-shrink-0 rounded-lg"
+            className={coverBox}
             loading="lazy"
           />
         ) : (
-          <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-raised">
+          <div className={`flex items-center justify-center bg-raised ${coverBox}`}>
             <Headphones size={20} className="text-ink-3" />
           </div>
         )}
