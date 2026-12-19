@@ -1464,7 +1464,7 @@ class Room {
             return;
         }
         // The rules come first: the page shows them on TERMS_REQUIRED.
-        if (!moderation.hasAcceptedTerms(ws)) {
+        if (moderation.needsTerms(ws)) {
             const refusal = moderation.termsRefusal();
             ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
             return;

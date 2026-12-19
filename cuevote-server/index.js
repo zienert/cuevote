@@ -345,6 +345,9 @@ wss.on("connection", (ws, req) => {
     // Parse Client ID
     const urlParams = new URLSearchParams(req.url.split('?')[1]);
     const clientId = urlParams.get('clientId');
+    // What the client can show: with 'rules', it has to have the community
+    // rules accepted before suggesting or opening a channel (moderation.needsTerms).
+    ws.caps = moderation.parseCaps(urlParams.get('caps'));
 
     if (clientId) {
         ws.id = clientId;
@@ -758,7 +761,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }
-                    if (!moderation.hasAcceptedTerms(ws)) {
+                    if (moderation.needsTerms(ws)) {
                         const refusal = moderation.termsRefusal();
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;

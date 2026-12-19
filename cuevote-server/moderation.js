@@ -500,6 +500,31 @@ function hasAcceptedTerms(ws) {
     return ws.user.terms_version === TERMS_VERSION;
 }
 
+// What a client can do, from the `caps` query parameter of its WebSocket URL
+// (a comma-separated list). 'rules': it shows the community rules and sends
+// ACCEPT_TERMS. Unknown words are dropped.
+const KNOWN_CAPS = new Set(['rules']);
+
+function parseCaps(value) {
+    const caps = new Set();
+    if (typeof value !== 'string') return caps;
+    for (const part of value.slice(0, 200).split(',')) {
+        const cap = part.trim();
+        if (KNOWN_CAPS.has(cap)) caps.add(cap);
+    }
+    return caps;
+}
+
+/**
+ * Whether this socket has to accept the current rules before it suggests or
+ * opens a channel. A client built before the rules cannot show them and says
+ * nothing about them: it goes on as before until it reloads.
+ */
+function needsTerms(ws) {
+    if (!ws || !(ws.caps instanceof Set) || !ws.caps.has('rules')) return false;
+    return !hasAcceptedTerms(ws);
+}
+
 /** The refusal before someone suggests or opens a channel without the current rules. */
 function termsRefusal() {
     return fail('TERMS_REQUIRED', 'Please accept the community rules first.');
@@ -551,6 +576,8 @@ module.exports = {
     resolveReport,
     acceptTerms,
     hasAcceptedTerms,
+    parseCaps,
+    needsTerms,
     termsRefusal,
     notifyOperator,
 };

@@ -19,12 +19,14 @@ let cwd;
 let dir;
 let netCounter = 0;
 
-function socket(user, { roomId = null, netKey } = {}) {
+// caps: what the client said it can do (index.js parses the URL's `caps`).
+function socket(user, { roomId = null, netKey, caps } = {}) {
   const ws = {
     id: `ws-${Math.random().toString(36).slice(2)}`,
     readyState: 1,
     user,
     roomId,
+    caps: moderation.parseCaps(caps),
     netKey: netKey || `198.51.100.${++netCounter}`,
     _messages: [],
     send(data) { this._messages.push(JSON.parse(data)); },
@@ -503,9 +505,25 @@ describe('moderation', () => {
       assert.equal(db.getUser('grace').terms_version, null);
     });
 
+    it('reads what a client can do from its caps, and nothing else', () => {
+      assert.deepEqual([...moderation.parseCaps('rules')], ['rules']);
+      assert.deepEqual([...moderation.parseCaps(' radio , rules ')], ['rules']);
+      assert.deepEqual([...moderation.parseCaps('rulesx,RULES')], []);
+      assert.deepEqual([...moderation.parseCaps(null)], []);
+    });
+
+    it('lets a client that cannot show the rules suggest as before', async () => {
+      const room = openRoom('terms-old-client', 'owner');
+      const ws = socket(account('olga'), { roomId: 'terms-old-client' });
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      assert.equal(moderation.needsTerms(ws), false);
+      await room.handleSuggestSong(ws, { query: 'anything' });
+      assert.ok(!ws._messages.some((m) => m.code === 'TERMS_REQUIRED'));
+    });
+
     it('refuses a suggestion until the rules are accepted', async () => {
       const room = openRoom('terms-room', 'owner');
-      const ws = socket(account('heidi'), { roomId: 'terms-room' });
+      const ws = socket(account('heidi'), { roomId: 'terms-room', caps: 'rules' });
       ws.termsVersion = undefined;
       await room.handleSuggestSong(ws, { query: 'anything' });
       assert.equal(ws._messages.at(-1).code, 'TERMS_REQUIRED');

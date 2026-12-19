@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -34,14 +34,15 @@ describe('user-content safety over the wire', () => {
   let adminPort;
   const sockets = [];
 
-  const open = async (ip = '192.0.2.10') => {
-    const ws = await connect(server.port, { ip });
+  // caps 'rules': a client that shows the community rules (the web client).
+  const open = async (ip = '192.0.2.10', caps) => {
+    const ws = await connect(server.port, { ip, caps });
     sockets.push(ws);
     return ws;
   };
 
-  const signIn = async (id, ip) => {
-    const ws = await open(ip);
+  const signIn = async (id, ip, caps) => {
+    const ws = await open(ip, caps);
     const reply = await request(ws, { type: 'RESUME_SESSION', payload: { token: token(id) } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'SESSION_INVALID');
     assert.equal(reply.type, 'LOGIN_SUCCESS', `sign-in of ${id}`);
     return ws;
@@ -75,8 +76,8 @@ describe('user-content safety over the wire', () => {
       const Database = require('better-sqlite3');
       const raw = new Database(path.join(dir, 'cuevote.db'));
       raw.prepare('UPDATE users SET created_at = unixepoch() - 8 * 86400').run();
-      // Everyone but the newcomer accepted the current community rules.
-      raw.prepare("UPDATE users SET terms_version = 1 WHERE id != 'newbie'").run();
+      // Everyone but the newcomers accepted the current community rules.
+      raw.prepare("UPDATE users SET terms_version = 1 WHERE id NOT IN ('newbie', 'legacy')").run();
       raw.close();
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
@@ -98,11 +99,19 @@ describe('user-content safety over the wire', () => {
 
   describe('community rules', () => {
     it('refuses a new channel before the rules are accepted, and takes it after', async () => {
-      const ws = await signIn('newbie', '192.0.2.77');
+      const ws = await signIn('newbie', '192.0.2.77', 'rules');
       const create = () => request(ws, { type: 'CREATE_ROOM', payload: { name: 'Newbie Night' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
       assert.equal((await create()).code, 'TERMS_REQUIRED');
       await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
       assert.equal((await create()).type, 'ROOM_CREATED');
+    });
+
+    it('lets a client that cannot show the rules go on as before, and asks a new one', async () => {
+      const create = (ws, name) => request(ws, { type: 'CREATE_ROOM', payload: { name } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+      const older = await signIn('legacy', '192.0.2.78');
+      assert.equal((await create(older, 'Legacy Night')).type, 'ROOM_CREATED');
+      const newer = await signIn('legacy', '192.0.2.78', 'radio, rules');
+      assert.equal((await create(newer, 'Legacy Two')).code, 'TERMS_REQUIRED');
     });
   });
 
