@@ -163,6 +163,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
       <div className="keep-open flex items-center gap-2">
         <input
           type="text"
+          data-suggest-input=""
           value={songSuggestion}
           onChange={handleInputChange}
           onKeyDown={handleKeyPress}

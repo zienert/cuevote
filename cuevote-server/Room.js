@@ -5,7 +5,7 @@ const db = require("./db");
 const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
-const { sortUpcoming, AUTO_DJ } = require("./queue-order");
+const { sortUpcoming, withoutParticipants, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
@@ -277,6 +277,15 @@ class Room {
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
                 if (saved.isPlaying) this.state.isPlaying = saved.isPlaying;
+                // Someone banned while the room slept leaves what is still to
+                // come. A ban cleans stored states too (moderation.banUser);
+                // this catches a save that landed after it.
+                const cleaned = withoutParticipants(this.state.queue, this.state.pendingSuggestions, (id) => moderation.isBanned(id));
+                if (cleaned) {
+                    this.state.queue = cleaned.queue;
+                    this.state.pendingSuggestions = cleaned.pendingSuggestions;
+                    logger.info(`[Room ${this.id}] Left out ${cleaned.removed} saved entr${cleaned.removed === 1 ? 'y' : 'ies'} of banned people.`);
+                }
                 // Recalculate startedAt from saved progress so tick() doesn't
                 // see a stale timestamp and immediately advance past the track,
                 // also at progress 0.
@@ -1455,7 +1464,7 @@ class Room {
             return;
         }
         // The rules come first: the page shows them on TERMS_REQUIRED.
-        if (!moderation.hasAcceptedTerms(ws)) {
+        if (moderation.needsTerms(ws)) {
             const refusal = moderation.termsRefusal();
             ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
             return;
@@ -2370,23 +2379,10 @@ class Room {
     // are taken back. What plays now plays on. Returns the entries removed.
     purgeParticipant(userId) {
         if (!userId) return 0;
-        const takeBackVote = (track) => {
-            const vote = track.voters ? track.voters[userId] : undefined;
-            if (vote === undefined) return track;
-            const { [userId]: _gone, ...voters } = track.voters;
-            return { ...track, voters, score: (track.score || 0) - (vote === 'up' ? 1 : -1) };
-        };
-        const queue = this.state.queue || [];
-        const head = queue.slice(0, 1);
-        const kept = queue.slice(1).filter((t) => t.suggestedBy !== userId);
-        const pending = this.state.pendingSuggestions || [];
-        const keptPending = pending.filter((t) => t.suggestedBy !== userId);
-        const removed = (queue.length - head.length - kept.length) + (pending.length - keptPending.length);
-        const upcoming = kept.map(takeBackVote);
-        const votesTaken = upcoming.some((t, i) => t !== kept[i]);
-        if (!removed && !votesTaken) return 0;
-        this.updateState({ queue: sortUpcoming([...head, ...upcoming]), pendingSuggestions: keptPending });
-        return removed;
+        const next = withoutParticipants(this.state.queue, this.state.pendingSuggestions, (id) => id === userId);
+        if (!next) return 0;
+        this.updateState({ queue: next.queue, pendingSuggestions: next.pendingSuggestions });
+        return next.removed;
     }
 
     // The owner takes someone out of this channel and keeps them out: their

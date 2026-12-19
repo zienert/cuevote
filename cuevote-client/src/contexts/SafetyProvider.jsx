@@ -4,7 +4,7 @@
 // Reports, blocks, an owner's removals and the one-time terms, for the lobby
 // and the room alike. The server decides everything (moderation.js); this
 // keeps the sheets, the answers, and what a device has to remember itself:
-// a guest's block list and that the terms were accepted here.
+// a guest's block list and that a guest accepted the terms here.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { SafetyContext } from "./SafetyContext";
@@ -49,6 +49,10 @@ const syncPayload = (list) => ({
 
 // The value while it is set, and the last one after it went back to null, so
 // a closing sheet keeps its content until it has slid away.
+// After the rules, focus goes to the field for suggestions when the place it
+// came from is gone (the person was about to suggest a song).
+const suggestField = () => document.querySelector("[data-suggest-input]");
+
 function useLastValue(value) {
 	const [last, setLast] = useState(value);
 	if (value != null && value !== last) setLast(value);
@@ -77,6 +81,11 @@ export function SafetyProvider({ children }) {
 	// What the next answer from the server belongs to.
 	const pendingRef = useRef(null);
 	const termsNextRef = useRef(null);
+	// The last sheet of each kind, for Forward after Back (see Sheet).
+	const lastSheetRef = useRef({});
+	useEffect(() => {
+		if (sheet) lastSheetRef.current[sheet.type] = sheet;
+	}, [sheet]);
 
 	const saveLocalBlocks = useCallback((list) => {
 		setLocalBlocks(list);
@@ -108,14 +117,10 @@ export function SafetyProvider({ children }) {
 				// account (the server answers with BLOCK_LIST, imported).
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
-				// What this device agreed to never counts for an account: another
-				// person may have agreed here. An account answers for itself.
-				const local = Number(readLocal(TERMS_KEY, 0)) || 0;
-				const account = Number(payload.user?.terms_version) || 0;
-				if (account >= TERMS_VERSION && local < TERMS_VERSION) {
-					writeLocal(TERMS_KEY, TERMS_VERSION);
-					setLocalTerms(TERMS_VERSION);
-				}
+				// Nothing about the rules goes either way: the device's answer
+				// is a guest's and never counts for an account, and the
+				// account's own answer (on the server, in payload.user) never
+				// lands on the device, which the next person may use as a guest.
 				setAccountBlocks(null);
 				break;
 			}
@@ -124,7 +129,9 @@ export function SafetyProvider({ children }) {
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
 				// So does a guest's acceptance of the rules, which the server
-				// needs before a suggestion.
+				// needs before a suggestion. The server forgets it at every
+				// sign-in and sign-out, so a guest after a sign-out sends it
+				// again; the device holds only what a guest agreed to here.
 				if ((Number(readLocal(TERMS_KEY, 0)) || 0) >= TERMS_VERSION) {
 					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
 				}
@@ -134,6 +141,8 @@ export function SafetyProvider({ children }) {
 			case "REPORT_RECEIVED":
 				stopReportTimer();
 				setReportFailed(false);
+				// Sent: Forward does not bring the form back to send it twice.
+				delete lastSheetRef.current.report;
 				if (pendingRef.current === "report") {
 					pendingRef.current = null;
 					setBusy(false);
@@ -215,12 +224,16 @@ export function SafetyProvider({ children }) {
 	}, [termsAccepted]);
 
 	const acceptTerms = useCallback(() => {
-		writeLocal(TERMS_KEY, TERMS_VERSION);
-		setLocalTerms(TERMS_VERSION);
-		// An account keeps it on the server; a guest's socket needs it too.
 		const current = userRef.current;
+		// An account keeps its answer on the server only. A guest's stays on
+		// this device too, and goes to the server with every new guest identity.
+		if (current && !current.isGuest) {
+			setAgreedAccount(current.id);
+		} else {
+			writeLocal(TERMS_KEY, TERMS_VERSION);
+			setLocalTerms(TERMS_VERSION);
+		}
 		if (current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
-		if (current && !current.isGuest) setAgreedAccount(current.id);
 		const next = termsNextRef.current;
 		termsNextRef.current = null;
 		setSheet(null);
@@ -292,6 +305,30 @@ export function SafetyProvider({ children }) {
 
 	const openRoomMenu = useCallback((room) => setSheet({ type: "room", room }), []);
 
+	// Forward to a sheet that Back closed: the same sheet with what it showed,
+	// lists asked for again. The terms are not shown again: what waited for
+	// them was cancelled.
+	const reopenReport = useCallback(() => {
+		const last = lastSheetRef.current.report;
+		if (!last) return false;
+		openReport(last.target);
+		return true;
+	}, [openReport]);
+	const reopenBlocked = useCallback(() => {
+		openBlocked();
+		return true;
+	}, [openBlocked]);
+	const reopenRemoved = useCallback(() => {
+		openRemoved();
+		return true;
+	}, [openRemoved]);
+	const reopenRoomMenu = useCallback(() => {
+		const last = lastSheetRef.current.room;
+		if (!last) return false;
+		setSheet(last);
+		return true;
+	}, []);
+
 	const isAccount = !!user && !user.isGuest;
 	const value = useMemo(() => ({
 		termsAccepted,
@@ -319,6 +356,7 @@ export function SafetyProvider({ children }) {
 				failed={reportFailed}
 				onSend={sendReport}
 				onClose={closeSheet}
+				onReopen={reopenReport}
 			/>
 			<BlockedSheet
 				open={sheet?.type === "blocked"}
@@ -326,20 +364,23 @@ export function SafetyProvider({ children }) {
 				local={!isAccount}
 				onUnblock={unblock}
 				onClose={closeSheet}
+				onReopen={reopenBlocked}
 			/>
-			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} />
+			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} fallbackFocus={suggestField} />
 			<RoomMenuSheet
 				open={sheet?.type === "room"}
 				isOwner={!!room?.isOwner}
 				onReport={() => openReport({ kind: "room", roomId: room?.roomId, name: room?.name })}
 				onBlocked={openBlocked}
 				onClose={closeSheet}
+				onReopen={reopenRoomMenu}
 			/>
 			<RemovedSheet
 				open={sheet?.type === "removed"}
 				items={removed}
 				onLetBackIn={(removalId) => sendMessage({ type: "UNREMOVE_PARTICIPANT", payload: { removalId } })}
 				onClose={closeSheet}
+				onReopen={reopenRemoved}
 			/>
 			{toast && <Toast key={toast.message} message={toast.message} type={toast.type} onClose={dismissToast} duration={4000} />}
 		</SafetyContext.Provider>

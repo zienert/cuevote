@@ -120,11 +120,27 @@ const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
 // The Android app signs in with Credential Manager, which returns an ID token
 // issued for the web client ID; the iOS app's token is issued for its own
-// client ID (see google-id-token.js).
-// Each token an app brings with a nonce must name one issued here
-// (GET_LOGIN_NONCE), once.
+// client ID (see google-id-token.js). Each token an app brings must name a
+// nonce issued here (GET_LOGIN_NONCE), once. The web client's own ID tokens
+// need one from GOOGLE_WEB_NONCE_REQUIRED_FROM on (a date; unset: now), so
+// pages loaded before a change keep working until then.
 const googleLoginNonces = createNonceStore();
-const verifyGoogleIdToken = createIdTokenVerifier({ audience: VALID_GOOGLE_CLIENT_IDS, nonces: googleLoginNonces });
+const verifyGoogleIdToken = createIdTokenVerifier({
+    audience: VALID_GOOGLE_CLIENT_IDS,
+    nonces: googleLoginNonces,
+    webClientId: GOOGLE_CLIENT_ID,
+    webNonceRequiredFrom: webNonceDate(process.env.GOOGLE_WEB_NONCE_REQUIRED_FROM),
+});
+
+function webNonceDate(value) {
+    if (!value) return null;
+    const at = Date.parse(value);
+    if (Number.isNaN(at)) {
+        logger.warn('[Login] GOOGLE_WEB_NONCE_REQUIRED_FROM is not a date; web ID tokens need a nonce from now on.');
+        return null;
+    }
+    return at;
+}
 // Sign in with Apple from the iOS app; off unless APPLE_* is configured.
 const appleSignIn = appleSignInModule.setup({ logger, db });
 // The account as its owner sees it after sign-in: an account without a usable
@@ -188,6 +204,15 @@ function loadRooms() {
 
 loadRooms();
 
+// Moderation rows about accounts deleted by a version that did not know them
+// (a rollback past migration 013, see DEPLOYMENT.md): cleared, or kept as
+// markers like a deletion now does, before anything reads them.
+try {
+    db.purgeOrphanedModeration();
+} catch (e) {
+    logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+}
+
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
 // needs it before letting anyone in. Ids match in any case, for typed links.
 function findRoom(roomId) {
@@ -239,6 +264,17 @@ function adoptGuestIdentity(ws, previousIdentity) {
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
     }
+}
+
+// The line under a channel's name in the lobby: "Hosted by <name>", from the
+// name the account shows to others (content-filter.publicName). None when it
+// shows none: no name, or one the word filter keeps out. The client puts it in
+// the reader's language.
+function hostLine(user) {
+    const name = [...(publicName(user) || '').trim()].slice(0, 100).join('');
+    if (!name) return null;
+    const line = `Hosted by ${name}`;
+    return isObjectionable(line) ? null : line;
 }
 
 // Someone a channel's owner removed can get in before their identity arrives:
@@ -360,6 +396,9 @@ wss.on("connection", (ws, req) => {
     // Parse Client ID
     const urlParams = new URLSearchParams(req.url.split('?')[1]);
     const clientId = urlParams.get('clientId');
+    // What the client can show: with 'rules', it has to have the community
+    // rules accepted before suggesting or opening a channel (moderation.needsTerms).
+    ws.caps = moderation.parseCaps(urlParams.get('caps'));
 
     if (clientId) {
         ws.id = clientId;
@@ -495,12 +534,21 @@ wss.on("connection", (ws, req) => {
                         // Atomic: upsert user + create session in one transaction
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
+                        let bannedAgain = false;
+                        let keptAgainst = { blockers: [], rooms: [] };
                         try {
                             const signedIn = db.signInWithIdentity(identity, sessionToken, expiresAt);
                             ws.user = signedIn.user;
+                            // Rules accepted on this socket were a guest's; the
+                            // account counts with its own.
+                            moderation.forgetTerms(ws);
                             // A ban the identity carried before deleting an
                             // earlier account applies to this one too.
-                            if (db.applyBanMarker(identity.provider, identity.subject, ws.user.id)) moderation.refresh();
+                            bannedAgain = db.applyBanMarker(identity.provider, identity.subject, ws.user.id);
+                            if (bannedAgain) moderation.refresh();
+                            // So do blocks and channel removals others set
+                            // against it.
+                            keptAgainst = db.applyIdentityMarkers(identity.provider, identity.subject, ws.user.id, publicName(ws.user));
                             logger.info(`[LOGIN TRACE] Login transaction successful (${identity.provider}, account ${signedIn.how}).`);
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
@@ -516,6 +564,10 @@ wss.on("connection", (ws, req) => {
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
+                        // Banned again by a marker: what the guest suggested is
+                        // the account's now, and leaves like any banned entry.
+                        if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
+                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         // Apple's refresh token, for revoking it when the account
@@ -537,10 +589,18 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
                 case "GET_LOGIN_NONCE": {
-                    // A one-time nonce for the app's Google sign-in (see
-                    // login-nonce.js). null while none can be issued; the
-                    // sign-in then goes ahead without one.
-                    ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: { nonce: googleLoginNonces.issue() } }));
+                    // A one-time nonce for an app's Google sign-in (see
+                    // login-nonce.js). While none can be issued the answer
+                    // says why, and the page asks the person to try again:
+                    // the sign-in never goes ahead without one.
+                    const issued = googleLoginNonces.issue(ws.netKey);
+                    if (!issued.nonce && issued.inARow === 1) {
+                        logger.warn({ event: 'login_nonce_refused', reason: issued.reason, netKey: ws.netKey }, '[Login] No sign-in nonce issued');
+                    }
+                    ws.send(JSON.stringify({
+                        type: "LOGIN_NONCE",
+                        payload: issued.nonce ? { nonce: issued.nonce } : { nonce: null, reason: issued.reason },
+                    }));
                     return;
                 }
                 case "GUEST_SESSION": {
@@ -625,6 +685,7 @@ wss.on("connection", (ws, req) => {
                         if (user) {
                             const previousIdentity = ws.user;
                             ws.user = user;
+                            if (!previousIdentity || previousIdentity.id !== user.id) moderation.forgetTerms(ws);
                             adoptGuestIdentity(ws, previousIdentity);
                             moderation.loadBlocks(ws);
                             keepOutIfRemoved(ws);
@@ -661,6 +722,9 @@ wss.on("connection", (ws, req) => {
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
                     ws.user = null;
+                    // The guest that follows answers for itself: its device sends
+                    // ACCEPT_TERMS again when it agreed.
+                    moderation.forgetTerms(ws);
                     moderation.setSocketBlocks(ws, []);
                     // Same reason as on login: the state this socket holds still
                     // shows the previous identity's votes.
@@ -694,8 +758,8 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        const success = db.deleteUser(userId);
-                        logger.info(`[GDPR TRACE] DB Deletion execution success: ${success}`);
+                        const deleted = db.deleteUser(userId);
+                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
                         // reads `rooms` by owner_id without joining `users`, so an
@@ -723,6 +787,7 @@ wss.on("connection", (ws, req) => {
                     logger.info("[GDPR TRACE] Sending DELETE_ACCOUNT_SUCCESS");
                     ws.send(JSON.stringify({ type: "DELETE_ACCOUNT_SUCCESS" }));
                     ws.user = null;
+                    moderation.forgetTerms(ws);
                     return;
                 }
                 case "STATE_ACK": {
@@ -819,7 +884,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }
-                    if (!moderation.hasAcceptedTerms(ws)) {
+                    if (moderation.needsTerms(ws)) {
                         const refusal = moderation.termsRefusal();
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
@@ -831,15 +896,14 @@ wss.on("connection", (ws, req) => {
                     }
                     const { name, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
                     // The name is shown in the lobby: a word on the list is
-                    // refused, so its author can pick another. The description
-                    // is written by the app ("Hosted by <account name>"), so a
-                    // hit there is most likely the Google name: replaced, not
-                    // refused, which would leave the person unable to host.
+                    // refused, so its author can pick another.
                     if (isObjectionable(name)) {
                         ws.send(JSON.stringify({ type: "error", code: "TEXT_NOT_ALLOWED", message: "This name contains a word that is not allowed on CueVote. Please choose another." }));
                         return;
                     }
-                    const description = isObjectionable(createResult.data.description) ? undefined : createResult.data.description;
+                    // The line under the name is the app's, built here from the
+                    // account's shown name; no client lets a person write one.
+                    const description = hostLine(ws.user);
                     // An Apple room cannot play anything without developer tokens.
                     if (provider === 'apple' && !appleMusicTokens.enabled) {
                         ws.send(JSON.stringify({ type: "error", code: "APPLE_MUSIC_UNAVAILABLE", message: "Apple Music is not available on this server." }));
@@ -880,7 +944,7 @@ wss.on("connection", (ws, req) => {
                             const roomData = {
                                 id,
                                 name,
-                                description: description || "Community Station",
+                                description,
                                 owner_id: ownerId,
                                 color: color || "from-gray-700 to-black",
                                 is_public: isPrivate ? 0 : 1,

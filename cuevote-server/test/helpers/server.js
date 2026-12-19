@@ -130,10 +130,14 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000, preload = [] }) 
   };
 }
 
-/** A WebSocket the server counts under `ip`. */
-function connect(port, { ip } = {}) {
+/**
+ * A WebSocket the server counts under `ip`. `caps` is what the client says it
+ * can do (the web client sends 'rules'); without it, it is an older client.
+ */
+function connect(port, { ip, caps } = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/?clientId=${randomUUID()}`, {
+    const query = `clientId=${randomUUID()}${caps ? `&caps=${encodeURIComponent(caps)}` : ''}`;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/?${query}`, {
       origin: ORIGIN,
       headers: ip ? { 'X-Real-IP': ip } : {},
     });

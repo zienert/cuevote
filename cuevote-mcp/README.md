@@ -24,7 +24,7 @@ pure read-only console without ever touching the live server.
 |---|---|---|
 | **Read-only ops** — `list_rooms`, `get_room`, `find_user`, `platform_stats`, `db_health` | stdio | read access to `cuevote.db` (defaults to the sibling server DB) |
 | **Live ops / moderation** — `list_active_rooms`, `get_live_room`, `skip_track`, `ban_video`, `approve_suggestion`, `delete_room`, `gdpr_delete_user`, `run_maintenance`, … | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
-| **Reports and bans** — `list_reports`, `get_report`, `resolve_report`, `ban_user`, `unban_user`, `list_bans` | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
+| **Reports and bans** — `list_reports`, `get_report`, `resolve_report`, `ban_user`, `unban_user`, `list_bans`, `list_ban_markers`, `lift_ban_marker` | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
 | **AI DJ** — `cv_list_rooms`, `cv_join_room`, `cv_now_playing`, `cv_get_queue`, `cv_suggest`, `cv_vote`, `cv_skip`, `cv_play_pause` | stdio (single-user via session token) **or** HTTP (multi-user via OAuth) | a `CUEVOTE_SESSION_TOKEN`, or the public OAuth deploy |
 
 ## Install & build
@@ -113,6 +113,17 @@ is gated on the YouTube quota review. Users then add
   data, but a model that reads it can still be steered by it. Keep a human
   decision in front of `ban_user`: an `ask` permission rule for it in the
   client is the simplest way. Who sent a report never leaves the server.
+- The report and ban tools name people by pseudonyms the server derives with
+  a key of its own: a reporter as `R-…`, the person a report or ban is about as
+  `P-…` (with their shown name). Each stays the same across reports, so you see
+  who keeps reporting or being reported without an account id. A note is
+  printed only by `get_report`; anything shaped like an email address is taken
+  out of all user text. `ban_user` takes a `reportId` (or a `userId`);
+  `unban_user` takes the `P-…` that `list_bans` shows (or a `userId`).
+- A ban outlives the deletion of the banned account as a marker: a keyed hash
+  of the sign-in identity, which bans the next account of that identity again
+  and ends after two years. `list_ban_markers` shows them; `lift_ban_marker`
+  (`confirm: true`, audit-logged) ends one at once.
 - The audit log also records the OAuth lifecycle of the public DJ server:
   `oauth_client_registered`, `oauth_consent_requested`, `oauth_consent_granted`,
   `oauth_consent_failed`, `oauth_token_issued`, `oauth_token_revoked`,
@@ -120,6 +131,19 @@ is gated on the YouTube quota review. Users then add
   and the client/token stores are in-memory, so without this log a restart
   leaves no way to tell which clients were ever registered. Tokens themselves
   are never logged — only a 12-char SHA-256 prefix, enough to tie an issue to
-  its revocation. It rotates at `CUEVOTE_AUDIT_MAX_BYTES`, keeping
-  `CUEVOTE_AUDIT_KEEP` files.
+  its revocation.
+- The audit log names accounts only by a keyed reference (`acct:` and 16 hex
+  characters), never by id; an `email` field is written as `[removed]`.
+  `audit()` does this for every entry, and at start it rewrites entries an
+  older version wrote with plain ids. The key is `CUEVOTE_AUDIT_KEY`, or else
+  `<log>.key` next to the log, made once with mode 0600. It is never logged.
+  Keep it with the log: without it the references still hide the account, but
+  you can no longer find a known account's entries. To find them, print its
+  reference from `cuevote-mcp/` with the same environment:
+  `node --input-type=module -e "const m = await import('./dist/audit.js'); console.log(m.accountRef(process.argv[1]))" '<account id>'`.
+- The audit log keeps entries for at most a year. It starts a new file each
+  month and at `CUEVOTE_AUDIT_MAX_BYTES` (default 10 MB), keeps at most
+  `CUEVOTE_AUDIT_KEEP` old files (default 13), and deletes an old file once its
+  first entry is a year old, whatever these are set to. A daily check covers a
+  server that writes nothing for months.
 - All code is PolyForm Noncommercial licensed, like the rest of CueVote.

@@ -45,9 +45,10 @@ const RoomProviderPayload = z.object({
   roomId: z.string().min(1).max(200),
 });
 
+// A description older clients still send is dropped: the server writes the
+// line under a channel's name (index.js hostLine).
 const CreateRoomPayload = z.object({
   name: z.string().min(1).max(100),
-  description: z.string().max(500).optional(),
   color: z.string().max(100).optional(),
   isPrivate: z.boolean().optional(),
   // Lobby builds already in browsers send null for a public room.

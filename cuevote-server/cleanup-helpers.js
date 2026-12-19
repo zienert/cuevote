@@ -4,6 +4,8 @@
 // write-worker (db-worker.js), so the daily-cleanup logic can't diverge. All
 // are pure except purgeModerationData, which takes the database handle.
 
+const { withoutParticipants } = require('./queue-order');
+
 // YouTube-derived fields subject to the API's metadata retention limit. App data
 // (id, videoId, score, voters, suggestedBy, timestamps, …) is intentionally kept.
 const YT_METADATA_FIELDS = ['title', 'artist', 'thumbnail', 'duration', 'category_id', 'language'];
@@ -91,6 +93,30 @@ function scrubUserFromState(stateJson, userId) {
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
 
+/**
+ * A ban reaches a room that is not loaded: takes the people `isGone(id)` names
+ * out of what is still to come in a persisted room_state JSON blob, by the
+ * same rule as a loaded room (queue-order.withoutParticipants). What plays
+ * now stays.
+ *
+ * @returns {{ json: string, changed: boolean, removed: number }}
+ */
+function purgeParticipantsFromState(stateJson, isGone) {
+  let state;
+  try {
+    state = JSON.parse(stateJson);
+  } catch {
+    return { json: stateJson, changed: false, removed: 0 };
+  }
+  if (!state || typeof state !== 'object') return { json: stateJson, changed: false, removed: 0 };
+  const next = withoutParticipants(state.queue, state.pendingSuggestions, isGone);
+  if (!next) return { json: stateJson, changed: false, removed: 0 };
+  state.queue = next.queue;
+  // Current snapshots keep no pending suggestions; older ones may.
+  if (Array.isArray(state.pendingSuggestions)) state.pendingSuggestions = next.pendingSuggestions;
+  return { json: JSON.stringify(state), changed: true, removed: next.removed };
+}
+
 // How long moderation data is kept (migration 013). The privacy policy names
 // these periods; change both together.
 const MODERATION_RETENTION_DAYS = Object.freeze({
@@ -123,7 +149,23 @@ function purgeModerationData(db, nowSeconds = Math.floor(Date.now() / 1000)) {
   const banMarkers = db.prepare(
     'DELETE FROM ban_markers WHERE expires_at <= ?',
   ).run(nowSeconds).changes;
-  return { decided, open, guestBans, banMarkers };
+  const blockMarkers = db.prepare(
+    'DELETE FROM block_markers WHERE expires_at <= ?',
+  ).run(nowSeconds).changes;
+  const removalMarkers = db.prepare(
+    'DELETE FROM removal_markers WHERE expires_at <= ?',
+  ).run(nowSeconds).changes;
+  // The quiet time after a dismissal is over.
+  const dismissals = db.prepare(
+    'DELETE FROM report_dismissals WHERE until <= ?',
+  ).run(nowSeconds).changes;
+  return { decided, open, guestBans, banMarkers, blockMarkers, removalMarkers, dismissals };
 }
 
-module.exports = { stripStateMetadata, scrubUserFromState, purgeModerationData, MODERATION_RETENTION_DAYS };
+module.exports = {
+  stripStateMetadata,
+  scrubUserFromState,
+  purgeParticipantsFromState,
+  purgeModerationData,
+  MODERATION_RETENTION_DAYS,
+};

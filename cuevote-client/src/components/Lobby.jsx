@@ -21,6 +21,7 @@ import { LoadingScreen } from './LoadingScreen';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
+import { TextWithName } from './TextWithName';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 import { setNativeQrButton } from '../utils/nativeBridge';
@@ -632,11 +633,12 @@ export function Lobby() {
     const createRoomNow = () => {
         refusedNameRef.current = newRoomName;
         setNameRefused(false);
+        // No description: the server writes "Hosted by <name>" from the name
+        // others see, or none when there is no such name.
         sendMessage({
             type: "CREATE_ROOM",
             payload: {
                 name: newRoomName,
-                description: `Hosted by ${user.name}`,
                 color: "from-gray-700 to-black",
                 isPrivate,
                 ...(isPrivate ? { password: createPassword } : {}),
@@ -685,11 +687,16 @@ export function Lobby() {
     const tabClass = (active, index) =>
         `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors duration-150 sm:flex-none ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
     const avatar = (size) => <Avatar picture={user.picture} name={displayName(user, t)} className={size} />;
-    // A channel is created with the line "Hosted by <name>"; say it in the
-    // reader's language. Anything else a channel carries there shows as it is.
+    // The server gives a channel the line "Hosted by <name>"; say it in the
+    // reader's language. Anything else a channel carries there shows as it
+    // is. A channel without one (no name to show) has no line, and so has one
+    // that older apps created as "Hosted by null" for an account without a name.
     const hostLine = (description) => {
-        const host = /^Hosted by (.+)$/.exec(description || '');
-        return host ? t('lobby.hostedBy', { name: host[1] }) : description;
+        const text = typeof description === 'string' ? description.trim() : '';
+        const host = /^Hosted by (.+)$/.exec(text);
+        if (!host) return text ? { text } : null;
+        if (host[1] === 'null' || host[1] === 'undefined') return null;
+        return { name: host[1] };
     };
 
     return (
@@ -902,6 +909,7 @@ export function Lobby() {
                             // If not, first room is index 0.
                             const actualIndex = showCreateButton ? i + 1 : i;
                             const hasThumbnail = channel.currentTrack?.thumbnail && hasConsent && !failedThumbnails.has(channel.currentTrack.thumbnail);
+                            const hosted = hostLine(channel.description);
 
                             return (
                                 <div
@@ -972,7 +980,11 @@ export function Lobby() {
                                             </h3>
                                             {/* One line, and none on a phone, where the card has no room
                                                 for it: the name and the source label keep theirs. */}
-                                            <p dir="auto" className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">{hostLine(channel.description)}</p>
+                                            {hosted && (
+                                                <p dir={hosted.text ? 'auto' : undefined} className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
+                                                    {hosted.text ?? <TextWithName text={t('lobby.hostedBy')} name={hosted.name} />}
+                                                </p>
+                                            )}
 
                                             <div className="mt-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-2 sm:mt-3">
                                                 <div className="flex items-center gap-1.5 tabular-nums">

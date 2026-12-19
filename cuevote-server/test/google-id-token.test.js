@@ -2,16 +2,22 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // The ID-token check of the Android app's sign-in, against a key generated
-// here and a local stand-in for Google's JWKS endpoint.
+// here and a local stand-in for Google's JWKS endpoint, and the nonces it
+// needs (login-nonce.js), also through the running server.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
 const { createIdTokenVerifier } = require('../google-id-token');
 const { createNonceStore } = require('../login-nonce');
+const { BUDGETS } = require('../limits');
 const schemas = require('../schemas');
+const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
 
 const AUDIENCE = '123-web.apps.googleusercontent.com';
+const ANDROID_CLIENT = '123-android.apps.googleusercontent.com';
+const IOS_CLIENT = '123-ios.apps.googleusercontent.com';
 const KID = 'test-key-1';
 
 let jose;
@@ -27,7 +33,7 @@ async function makeToken({ claims = {}, header = {}, key = signingKey } = {}) {
   return new jose.SignJWT({
     iss: 'https://accounts.google.com',
     aud: AUDIENCE,
-    azp: '123-android.apps.googleusercontent.com',
+    azp: ANDROID_CLIENT,
     sub: '110169484474386276334',
     email: 'guest@example.com',
     email_verified: true,
@@ -41,8 +47,17 @@ async function makeToken({ claims = {}, header = {}, key = signingKey } = {}) {
     .sign(key);
 }
 
-function verifier() {
-  return createIdTokenVerifier({ audience: AUDIENCE, jwksUrl });
+function verifier(options = {}) {
+  return createIdTokenVerifier({ audience: AUDIENCE, jwksUrl, ...options });
+}
+
+// A verifier with a nonce store of its own, and a token carrying a nonce
+// from it, as the app brings one.
+async function signedInWithNonce(claims = {}) {
+  const nonces = createNonceStore();
+  const verify = verifier({ nonces });
+  const token = await makeToken({ claims: { nonce: nonces.issue().nonce, ...claims } });
+  return { verify, token, nonces };
 }
 
 before(async () => {
@@ -70,7 +85,8 @@ after(() => new Promise((resolve) => server.close(resolve)));
 describe('Google ID token verification', () => {
   it('accepts a valid token and returns the account', async () => {
     const before = jwksRequests;
-    const account = await verifier()(await makeToken());
+    const { verify, token } = await signedInWithNonce();
+    const account = await verify(token);
     assert.deepEqual(account, {
       sub: '110169484474386276334',
       email: 'guest@example.com',
@@ -82,8 +98,8 @@ describe('Google ID token verification', () => {
   });
 
   it('accepts the issuer without scheme, which Google also uses', async () => {
-    const account = await verifier()(await makeToken({ claims: { iss: 'accounts.google.com' } }));
-    assert.equal(account.sub, '110169484474386276334');
+    const { verify, token } = await signedInWithNonce({ iss: 'accounts.google.com' });
+    assert.equal((await verify(token)).sub, '110169484474386276334');
   });
 
   it('rejects a token for another client ID', async () => {
@@ -121,8 +137,8 @@ describe('Google ID token verification', () => {
   });
 
   it('rejects an account whose email is not verified', async () => {
-    const token = await makeToken({ claims: { email_verified: false } });
-    await assert.rejects(verifier()(token), /email is not verified/);
+    const { verify, token } = await signedInWithNonce({ email_verified: false });
+    await assert.rejects(verify(token), /email is not verified/);
   });
 
   it('rejects a token signed with a shared secret instead of Google\'s key', async () => {
@@ -152,10 +168,7 @@ describe('Google ID token verification', () => {
 
 describe('Google ID token nonce', () => {
   it('accepts a token with a nonce this server issued, once', async () => {
-    const nonces = createNonceStore();
-    const verify = createIdTokenVerifier({ audience: AUDIENCE, jwksUrl, nonces });
-    const nonce = nonces.issue();
-    const token = await makeToken({ claims: { nonce } });
+    const { verify, token } = await signedInWithNonce();
     assert.equal((await verify(token)).sub, '110169484474386276334');
     await assert.rejects(verify(token), /nonce is unknown, used or expired/);
   });
@@ -163,8 +176,8 @@ describe('Google ID token nonce', () => {
   it('accepts a token the iOS app got for its own client ID, with a nonce, once', async () => {
     const IOS_AUDIENCE = '123-ios.apps.googleusercontent.com';
     const nonces = createNonceStore();
-    const verify = createIdTokenVerifier({ audience: [AUDIENCE, IOS_AUDIENCE], jwksUrl, nonces });
-    const nonce = nonces.issue();
+    const verify = createIdTokenVerifier({ audience: [AUDIENCE, IOS_AUDIENCE], jwksUrl, nonces, webClientId: AUDIENCE });
+    const { nonce } = nonces.issue();
     const token = await makeToken({ claims: { aud: IOS_AUDIENCE, azp: IOS_AUDIENCE, nonce } });
     assert.equal((await verify(token)).sub, '110169484474386276334');
     await assert.rejects(verify(token), /nonce/);
@@ -172,22 +185,50 @@ describe('Google ID token nonce', () => {
   });
 
   it('rejects a token with a nonce this server never issued', async () => {
-    const verify = createIdTokenVerifier({ audience: AUDIENCE, jwksUrl, nonces: createNonceStore() });
+    const verify = verifier({ nonces: createNonceStore() });
     await assert.rejects(verify(await makeToken({ claims: { nonce: 'made-up' } })), /nonce/);
   });
 
   it('rejects a token whose nonce expired', async () => {
     let clock = 1_000_000;
     const nonces = createNonceStore({ ttlMs: 1000, now: () => clock });
-    const verify = createIdTokenVerifier({ audience: AUDIENCE, jwksUrl, nonces });
-    const nonce = nonces.issue();
+    const verify = verifier({ nonces });
+    const { nonce } = nonces.issue();
     clock += 1001;
     await assert.rejects(verify(await makeToken({ claims: { nonce } })), /nonce/);
   });
 
-  it('still accepts a token without a nonce (web sign-in, older apps)', async () => {
-    const verify = createIdTokenVerifier({ audience: AUDIENCE, jwksUrl, nonces: createNonceStore() });
-    assert.equal((await verify(await makeToken())).sub, '110169484474386276334');
+  it('rejects an Android token without a nonce', async () => {
+    const verify = verifier({ nonces: createNonceStore(), webClientId: AUDIENCE });
+    await assert.rejects(verify(await makeToken()), /has no nonce/);
+  });
+
+  it('rejects an iOS token without a nonce', async () => {
+    const verify = verifier({ audience: [AUDIENCE, IOS_CLIENT], nonces: createNonceStore(), webClientId: AUDIENCE });
+    await assert.rejects(verify(await makeToken({ claims: { aud: IOS_CLIENT, azp: IOS_CLIENT } })), /has no nonce/);
+  });
+
+  it('rejects the web client\'s own token without a nonce unless a later date is set', async () => {
+    const web = { claims: { azp: AUDIENCE } };
+    const now = () => Date.parse('2027-01-15T00:00:00Z');
+    const noDate = verifier({ nonces: createNonceStore(), webClientId: AUDIENCE, now });
+    await assert.rejects(noDate(await makeToken(web)), /has no nonce/);
+    const datePassed = verifier({ nonces: createNonceStore(), webClientId: AUDIENCE, now, webNonceRequiredFrom: Date.parse('2027-01-01') });
+    await assert.rejects(datePassed(await makeToken(web)), /has no nonce/);
+    const beforeDate = verifier({ nonces: createNonceStore(), webClientId: AUDIENCE, now, webNonceRequiredFrom: Date.parse('2027-02-01') });
+    assert.equal((await beforeDate(await makeToken(web))).sub, '110169484474386276334');
+    // A token without azp names its client in aud (undefined leaves the claim out).
+    assert.equal((await beforeDate(await makeToken({ claims: { azp: undefined } }))).sub, '110169484474386276334');
+  });
+
+  it('still requires a nonce from the apps before that date', async () => {
+    const verify = verifier({
+      nonces: createNonceStore(),
+      webClientId: AUDIENCE,
+      now: () => Date.parse('2027-01-15T00:00:00Z'),
+      webNonceRequiredFrom: Date.parse('2027-02-01'),
+    });
+    await assert.rejects(verify(await makeToken()), /has no nonce/);
   });
 
   it('rejects a token with a nonce when no store is configured', async () => {
@@ -198,18 +239,32 @@ describe('Google ID token nonce', () => {
 describe('Login nonce store', () => {
   it('issues distinct, URL-safe nonces', () => {
     const nonces = createNonceStore();
-    const a = nonces.issue();
-    const b = nonces.issue();
+    const a = nonces.issue().nonce;
+    const b = nonces.issue().nonce;
     assert.notEqual(a, b);
     assert.match(a, /^[A-Za-z0-9_-]{32}$/);
   });
 
-  it('stops issuing when full instead of dropping live nonces', () => {
+  it('refuses new nonces when full instead of dropping live ones', () => {
     const nonces = createNonceStore({ max: 2 });
-    const first = nonces.issue();
-    nonces.issue();
-    assert.equal(nonces.issue(), null);
+    const first = nonces.issue('net-a').nonce;
+    nonces.issue('net-b');
+    assert.deepEqual(nonces.issue('net-c'), { nonce: null, reason: 'full', inARow: 1 });
+    assert.equal(nonces.issue('net-c').inARow, 2);
     assert.equal(nonces.consume(first), true);
+    assert.ok(nonces.issue('net-c').nonce);
+  });
+
+  it('gives one network a few nonces at a time, others theirs', () => {
+    let clock = 0;
+    const nonces = createNonceStore({ perNet: { capacity: 2, windowMs: 60_000 }, now: () => clock });
+    assert.ok(nonces.issue('net-a').nonce);
+    assert.ok(nonces.issue('net-a').nonce);
+    assert.deepEqual(nonces.issue('net-a'), { nonce: null, reason: 'limited', inARow: 1 });
+    assert.equal(nonces.issue('net-a').inARow, 2);
+    assert.ok(nonces.issue('net-b').nonce);
+    clock += 30_000;
+    assert.ok(nonces.issue('net-a').nonce, 'the budget refills');
   });
 
   it('frees expired nonces', () => {
@@ -218,12 +273,46 @@ describe('Login nonce store', () => {
     nonces.issue();
     clock = 11;
     assert.equal(nonces.size, 0);
-    assert.ok(nonces.issue());
+    assert.ok(nonces.issue().nonce);
   });
 
   it('ignores anything that is not a string', () => {
     assert.equal(createNonceStore().consume(undefined), false);
     assert.equal(createNonceStore().consume(42), false);
+  });
+});
+
+describe('GET_LOGIN_NONCE on the server', () => {
+  let dir;
+  let server;
+  const sockets = [];
+  const ask = (ws) => request(ws, { type: 'GET_LOGIN_NONCE' }, (m) => m.type === 'LOGIN_NONCE');
+
+  before(async () => {
+    dir = makeWorkDir();
+    server = await startServer({ cwd: dir });
+  });
+
+  after(async () => {
+    for (const ws of sockets) ws.close();
+    await server?.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('answers a nonce, and refuses a network that asked too often', async () => {
+    const ws = await connect(server.port, { ip: '198.51.100.7' });
+    sockets.push(ws);
+    const { capacity } = BUDGETS.loginNoncePerNet;
+    for (let i = 0; i < capacity; i++) {
+      const reply = await ask(ws);
+      assert.match(reply.payload.nonce, /^[A-Za-z0-9_-]{32}$/);
+    }
+    assert.deepEqual((await ask(ws)).payload, { nonce: null, reason: 'limited' });
+
+    const other = await connect(server.port, { ip: '198.51.100.8' });
+    sockets.push(other);
+    assert.match((await ask(other)).payload.nonce, /^[A-Za-z0-9_-]{32}$/);
+    assert.equal(server.logLines().filter((line) => line.event === 'login_nonce_refused').length, 1);
   });
 });
 

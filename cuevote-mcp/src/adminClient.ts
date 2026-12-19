@@ -59,4 +59,6 @@ export const adminClient = {
   banUser: (userId: string, body: unknown) => req("POST", `/admin/users/${id(userId)}/ban`, body),
   unbanUser: (userId: string) => req("POST", `/admin/users/${id(userId)}/unban`),
   listBans: () => req("GET", "/admin/bans"),
+  listBanMarkers: () => req("GET", "/admin/ban-markers"),
+  liftBanMarker: (hash: string) => req("DELETE", `/admin/ban-markers/${id(hash)}`),
 };

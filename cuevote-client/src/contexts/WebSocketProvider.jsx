@@ -146,11 +146,24 @@ export function WebSocketProvider({ children }) {
     sendMessage({ type: "LOGIN", payload });
   }, [sendMessage]);
 
+  // An error the page found itself, shown like one from the server.
+  const showError = useCallback((message, code = null) => {
+    if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
+    setLastError(message);
+    setLastErrorCode(code);
+    setLastErrorTimestamp(Date.now());
+    errorClearTimer.current = setTimeout(() => {
+      setLastError(null);
+      setLastErrorCode(null);
+      errorClearTimer.current = null;
+    }, 5000);
+  }, []);
+
   // A one-time nonce from the server for the app's Google sign-in (the
-  // server's login-nonce.js). Resolves with null when the socket is not open
-  // or no answer comes within 5 seconds; the sign-in then goes ahead without.
-  // Resolves with null when none comes within `timeoutMs`; the sign-in then
-  // goes ahead without one.
+  // server's login-nonce.js). Resolves with null when the socket is not open,
+  // the server issues none right now, or no answer comes within `timeoutMs`.
+  // The server refuses an app's sign-in without one, so the caller does not
+  // start it then and tells the person to try again.
   const requestLoginNonce = useCallback(({ timeoutMs = 5000 } = {}) => new Promise((resolve) => {
     const socket = ws.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
@@ -217,6 +230,10 @@ export function WebSocketProvider({ children }) {
 
       const wsUrl = new URL(WEBSOCKET_URL);
       wsUrl.searchParams.append("clientId", clientId);
+      // This client can show the rules sheet, so the server may ask it to
+      // accept the rules before a suggestion or a new channel. Clients from
+      // before the sheet do not send it and are not asked until they reload.
+      wsUrl.searchParams.append("caps", "rules");
 
       const socket = new WebSocket(wsUrl.toString());
       ws.current = socket;
@@ -477,7 +494,7 @@ export function WebSocketProvider({ children }) {
   }, [clientId]);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, addMessageListener, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, serverFeatures, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, addMessageListener, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, showError, serverFeatures, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

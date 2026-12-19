@@ -19,12 +19,14 @@ let cwd;
 let dir;
 let netCounter = 0;
 
-function socket(user, { roomId = null, netKey } = {}) {
+// caps: what the client said it can do (index.js parses the URL's `caps`).
+function socket(user, { roomId = null, netKey, caps } = {}) {
   const ws = {
     id: `ws-${Math.random().toString(36).slice(2)}`,
     readyState: 1,
     user,
     roomId,
+    caps: moderation.parseCaps(caps),
     netKey: netKey || `198.51.100.${++netCounter}`,
     _messages: [],
     send(data) { this._messages.push(JSON.parse(data)); },
@@ -237,6 +239,44 @@ describe('moderation', () => {
       moderation.unbanUser('erin');
     });
 
+    it('clears a sleeping channel\'s saved queue too, and counts what went', () => {
+      db.createRoom({ id: 'ban-asleep', name: 'Asleep', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+      const head = track('s0', 'yuri');
+      db.saveRoomState('ban-asleep', {
+        queue: [head, track('s1', 'yuri'), track('s2', 'alice', { voters: { yuri: 'up', alice: 'up' }, score: 2 }), track('s3', 'yuri')],
+        currentTrack: head, progress: 12, isPlaying: true,
+      });
+      const live = openRoom('ban-awake', 'owner', [track('w0', 'owner'), track('w1', 'yuri')]);
+
+      assert.equal(moderation.banUser('yuri').removedEntries, 3, 'one loaded, two saved');
+      const saved = db.loadRoomState('ban-asleep');
+      assert.deepEqual(saved.queue.map((t) => t.id), ['s0', 's2'], 'what plays now stays');
+      assert.deepEqual(saved.queue[1].voters, { alice: 'up' });
+      assert.equal(saved.queue[1].score, 1);
+      assert.equal(saved.currentTrack.id, 's0');
+      assert.deepEqual(live.state.queue.map((t) => t.id), ['w0']);
+      moderation.unbanUser('yuri');
+    });
+
+    it('leaves a banned person\'s saved entries out when a channel wakes', () => {
+      moderation.banUser('zed');
+      // Saved after the ban, as a late write of the room's last state could.
+      db.createRoom({ id: 'ban-wake', name: 'Wake', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+      const head = track('z0', 'owner');
+      db.saveRoomState('ban-wake', {
+        queue: [head, track('z1', 'zed'), track('z2', 'owner', { voters: { zed: 'down' }, score: -1 })],
+        currentTrack: head, progress: 0, isPlaying: false,
+      });
+      const room = new Room('ban-wake', 'Wake', null, db.getRoom('ban-wake'));
+      try {
+        assert.deepEqual(room.state.queue.map((t) => t.id), ['z0', 'z2']);
+        assert.equal(room.state.queue[1].score, 0);
+      } finally {
+        room.destroy();
+        moderation.unbanUser('zed');
+      }
+    });
+
     it('takes a banned owner\'s channels out of the lobby until the ban is lifted', () => {
       openRoom('ban-owner-room', 'grace');
       moderation.banUser('grace');
@@ -444,6 +484,19 @@ describe('moderation', () => {
     });
   });
 
+  describe('blocks that come back', () => {
+    it('hides an account on its blockers\' open sockets when an old block applies again', () => {
+      const blocker = socket(oldAccount('vera'));
+      moderation.setSocketBlocks(blocker, []);
+      const other = socket(oldAccount('walt'));
+      moderation.setSocketBlocks(other, []);
+      moderation.blockAgain('returning-sub', ['vera']);
+      assert.ok(blocker.blocks.has('returning-sub'));
+      assert.ok(blocker.blockSig);
+      assert.ok(!other.blocks.has('returning-sub'));
+    });
+  });
+
   describe('terms', () => {
     it('keeps an account\'s acceptance on the server', () => {
       const ws = socket(account('frank'));
@@ -465,10 +518,25 @@ describe('moderation', () => {
       assert.equal(db.getUser('grace').terms_version, null);
     });
 
+    it('reads what a client can do from its caps, and nothing else', () => {
+      assert.deepEqual([...moderation.parseCaps('rules')], ['rules']);
+      assert.deepEqual([...moderation.parseCaps(' radio , rules ')], ['rules']);
+      assert.deepEqual([...moderation.parseCaps('rulesx,RULES')], []);
+      assert.deepEqual([...moderation.parseCaps(null)], []);
+    });
+
+    it('lets a client that cannot show the rules suggest as before', async () => {
+      const room = openRoom('terms-old-client', 'owner');
+      const ws = socket(account('olga'), { roomId: 'terms-old-client' });
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      assert.equal(moderation.needsTerms(ws), false);
+      await room.handleSuggestSong(ws, { query: 'anything' });
+      assert.ok(!ws._messages.some((m) => m.code === 'TERMS_REQUIRED'));
+    });
+
     it('refuses a suggestion until the rules are accepted', async () => {
       const room = openRoom('terms-room', 'owner');
-      const ws = socket(account('heidi'), { roomId: 'terms-room' });
-      ws.termsVersion = undefined;
+      const ws = socket(oldAccount('heidi'), { roomId: 'terms-room', caps: 'rules' });
       await room.handleSuggestSong(ws, { query: 'anything' });
       assert.equal(ws._messages.at(-1).code, 'TERMS_REQUIRED');
       assert.equal(moderation.hasAcceptedTerms(ws), false);
@@ -488,6 +556,32 @@ describe('moderation', () => {
       db.upsertUser({ id: 'ivan', email: 'ivan@example.test', name: 'Ivan', picture: '' });
       db.acceptTerms('ivan', moderation.TERMS_VERSION);
       assert.equal(moderation.hasAcceptedTerms(socket(db.getUser('ivan'))), true);
+    });
+
+    it('never counts what a guest accepted on the socket for the account that signs in there', () => {
+      const ws = socket(guest.userFromId('terms-guest-3'), { caps: 'rules' });
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.equal(moderation.needsTerms(ws), false);
+      // As LOGIN leaves the socket, but without its forgetTerms: the account
+      // answers with its own record anyway.
+      ws.user = db.getUser(oldAccount('judy').id);
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      assert.equal(moderation.needsTerms(ws), true);
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.equal(db.getUser('judy').terms_version, moderation.TERMS_VERSION, 'the account keeps a record');
+      assert.equal(moderation.hasAcceptedTerms(ws), true);
+    });
+
+    it('forgets the socket\'s acceptance when its identity changes', () => {
+      const ws = socket(guest.userFromId('terms-guest-4'), { caps: 'rules' });
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      moderation.forgetTerms(ws);
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      // An acceptance sent before the socket had an identity counts for nobody.
+      const early = socket(null, { caps: 'rules' });
+      moderation.acceptTerms(early, moderation.TERMS_VERSION);
+      early.user = guest.userFromId('terms-guest-5');
+      assert.equal(moderation.hasAcceptedTerms(early), false);
     });
   });
 
@@ -594,6 +688,27 @@ describe('moderation', () => {
       assert.equal(moderation.resolveReport(open.id, { status: 'dismissed' }), 9);
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
       assert.equal(reportRow(open.id).status, 'dismissed');
+    });
+
+    it('does not let the same people hide it again right after a dismissal', () => {
+      const report = (id) => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason: 'hateful' });
+      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true }, id);
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
+      // Others still can.
+      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false }, id);
+    });
+
+    it('does not count the reports of a banned person toward hiding a channel', () => {
+      openRoom('brigade', 'owner');
+      for (const id of ['br-1', 'br-2', 'br-3']) {
+        moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'brigade', reason: 'spam' });
+      }
+      assert.equal(moderation.isHiddenFromLobby('brigade'), true);
+      moderation.banUser('br-2');
+      assert.equal(moderation.isHiddenFromLobby('brigade'), false);
+      moderation.unbanUser('br-2');
+      assert.equal(moderation.isHiddenFromLobby('brigade'), true);
     });
   });
 });

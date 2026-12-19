@@ -159,14 +159,23 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
+// Erases an account (or the traces of a guest id). Null when the database had
+// nothing under that id: no account row and nothing about it.
 function gdprDelete(rooms, userId) {
     // Read before the rows go; revoked at Apple after (as DELETE_ACCOUNT).
     const appleTokens = appleSignInRef ? appleSignInRef.tokensForUser(userId) : [];
-    const dbDeleted = db.deleteUser(userId);
+    const deleted = db.deleteUser(userId);
+    const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
+    if (!found) {
+        logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
+        return null;
+    }
     const purge = purgeUserFromMemory(rooms, userId);
     if (appleTokens.length) appleSignInRef.revokeAll(appleTokens).catch((err) => logger.error({ err }, '[Admin][GDPR] Revoking Apple tokens failed'));
     logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
-    return { ok: true, dbDeleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
+    // dbDeleted, destroyedRooms and scrubbedRooms are what the operator tool
+    // prints; `deleted` counts the rows per kind.
+    return { ok: true, dbDeleted: true, deleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
 }
 
 // Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
@@ -188,13 +197,17 @@ function shortText(value) {
 }
 
 // One report with what the operator needs to decide: how many reports and
-// reporters there are on the same target, whether the person is banned, and
-// whether the channel is out of the lobby. Who reported is never included.
+// reporters there are on the same target and their pseudonyms, whether the
+// person is banned, and whether the channel is out of the lobby. A reporter
+// is only ever a pseudonym (R-…, db.listReports): the same person gets the
+// same one on every report, so the operator sees who keeps coming back
+// without learning who it is.
 function reportView(report) {
     const open = db.openReportCount(report.target_key);
     return {
         report,
         openOnTarget: open,
+        openReporters: db.openReporterTags(report.target_key),
         targetBanned: report.target_user ? moderation.isBanned(report.target_user) : false,
         hiddenFromLobby: report.room_id ? moderation.isHiddenFromLobby(report.room_id) : false,
     };
@@ -225,7 +238,7 @@ function banFromReport(reportId, body) {
     if (body.resolve !== false) {
         resolved = moderation.resolveReport(reportId, { status: 'resolved', resolution: shortText(body.resolution) || 'banned', scope: 'target' });
     }
-    return { status: 200, json: { ...result, resolved, userId: report.target_user } };
+    return { status: 200, json: { ...result, resolved, userId: report.target_user, person: report.target_tag } };
 }
 
 function mintSession(userId) {
@@ -354,9 +367,9 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 404, { error: 'not_found' });
     }
 
-    // GET /admin/bans
+    // GET /admin/bans, each with the person's pseudonym (P-…) as reports show it.
     if (parts[1] === 'bans' && parts.length === 2 && M === 'GET') {
-        return sendJson(res, 200, { bans: db.listBans() });
+        return sendJson(res, 200, { bans: db.listBans().map((b) => ({ ...b, user_tag: db.personTag(b.user_id) })) });
     }
 
     // GET /admin/ban-markers: bans kept after the account was deleted, as a
@@ -379,15 +392,18 @@ async function handle(req, res, rooms, secrets) {
         if (parts[3] === 'unban') return sendJson(res, 200, moderation.unbanUser(userId));
         const body = await readBody(req);
         const reportId = Number.isSafeInteger(body.reportId) && body.reportId > 0 ? body.reportId : null;
-        return sendJson(res, 200, moderation.banUser(userId, { reason: shortText(body.reason), reportId }));
+        return sendJson(res, 200, { ...moderation.banUser(userId, { reason: shortText(body.reason), reportId }), person: db.personTag(userId) });
     }
 
-    // POST /admin/users/:id/gdpr-delete
-    if (parts[1] === 'users' && parts[3] === 'gdpr-delete' && M === 'POST') {
-        const userId = parts[2];
-        if (!userId) return sendJson(res, 400, { error: 'missing_user' });
-        try { return sendJson(res, 200, gdprDelete(rooms, userId)); }
-        catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
+    // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.
+    if (parts[1] === 'users' && parts.length === 4 && parts[3] === 'gdpr-delete' && M === 'POST') {
+        const userId = segment(parts[2]);
+        if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
+        try {
+            const result = gdprDelete(rooms, userId);
+            if (!result) return sendJson(res, 404, { error: 'user_not_found' });
+            return sendJson(res, 200, result);
+        } catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
     }
 
     // POST /admin/maintenance/:task

@@ -88,8 +88,12 @@ function hiddenByReports(rows, nowSeconds) {
 
 function refresh() {
     try {
-        banned = new Set(db.listBans().map((b) => b.user_id));
-        const next = hiddenByReports(db.openLobbyReports(), Math.floor(Date.now() / 1000));
+        const bans = db.listBans();
+        banned = new Set(bans.map((b) => b.user_id));
+        // A banned person's reports do not take a channel out of the lobby.
+        const bannedReporters = new Set(bans.map((b) => db.reporterKey(b.user_id)));
+        const lobbyReports = db.openLobbyReports().filter((row) => !bannedReporters.has(row.reporter));
+        const next = hiddenByReports(lobbyReports, Math.floor(Date.now() / 1000));
         for (const roomId of db.roomsOfBannedOwners()) next.set(roomId, Infinity);
         hidden = next;
     } catch (err) {
@@ -118,15 +122,13 @@ function bannedRefusal() {
 }
 
 /**
- * Shuts a person out of taking part, everywhere: no voting, suggesting or
- * creating channels. Their upcoming entries and pending suggestions leave
- * every loaded channel, and their votes on what is still to come are taken
- * back. Their own channels leave the lobby.
+ * A banned person's upcoming entries and pending suggestions leave every
+ * channel, and their votes on what is still to come are taken back: in the
+ * loaded channels and in the saved state of those that sleep. Returns how
+ * many entries left.
  */
-function banUser(userId, { reason = null, reportId = null } = {}) {
+function clearBannedEntries(userId) {
     const id = String(userId);
-    db.addBan(id, { reason, reportId });
-    refresh();
     let removedEntries = 0;
     for (const room of ctx.rooms.values()) {
         try {
@@ -135,6 +137,24 @@ function banUser(userId, { reason = null, reportId = null } = {}) {
             logger.error({ err }, `[Moderation] Could not clear a banned person's entries in ${room.id}`);
         }
     }
+    try {
+        removedEntries += db.purgeParticipantsFromRoomStates((other) => other === id, new Set(ctx.rooms.keys()));
+    } catch (err) {
+        logger.error({ err }, '[Moderation] Could not clear a banned person\'s entries in saved channels');
+    }
+    return removedEntries;
+}
+
+/**
+ * Shuts a person out of taking part, everywhere: no voting, suggesting or
+ * creating channels. What they still had coming leaves every channel
+ * (clearBannedEntries). Their own channels leave the lobby.
+ */
+function banUser(userId, { reason = null, reportId = null } = {}) {
+    const id = String(userId);
+    db.addBan(id, { reason, reportId });
+    refresh();
+    const removedEntries = clearBannedEntries(id);
     logger.info(`[Moderation] Ban added (id redacted). Entries removed: ${removedEntries}.`);
     return { ok: true, removedEntries };
 }
@@ -314,6 +334,14 @@ function syncBlocks(ws, items) {
     return { ok: true, imported: true, items: listBlocks(ws) };
 }
 
+/**
+ * At sign-in, blocks set against the identity's earlier account came back
+ * (db.applyIdentityMarkers): the blockers' open sockets hide the new account.
+ */
+function blockAgain(userId, blockers) {
+    for (const blocker of blockers || []) updateViewerBlocks(blocker, (set) => set.add(userId));
+}
+
 /** Account deletion: nobody keeps hiding an id that no longer exists. */
 function forgetUser(userId) {
     refresh();
@@ -415,9 +443,12 @@ function fileReport(ws, data) {
         reporter_is_guest: ws.user.isGuest ? 1 : 0,
         reporter_established: isEstablishedAccount(ws.user) ? 1 : 0,
     });
+    // A repeat, or a report the operator dismissed less than 30 days ago
+    // raised again: answered like a repeat, counted nowhere.
     if (result.duplicate) {
         reportBudgets.reporter.refund(reporterId);
         reportBudgets.net.refund(netKey);
+        if (result.quiet) logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
         return { ok: true, duplicate: true };
     }
 
@@ -475,13 +506,50 @@ function notifyOperator(event) {
 
 /**
  * Whether this socket's person accepted the current terms: an account by its
- * stored version, a guest by the ACCEPT_TERMS its device sent on this socket.
+ * stored version only, a guest by the ACCEPT_TERMS its device sent on this
+ * socket for this guest id. What a socket accepted never counts for an
+ * account that signs in on it.
  */
 function hasAcceptedTerms(ws) {
     if (!ws || !ws.user) return false;
-    if (ws.termsVersion === TERMS_VERSION) return true;
-    if (ws.user.isGuest) return false;
+    if (ws.user.isGuest) return ws.termsVersion === TERMS_VERSION && ws.termsFor === ws.user.id;
     return ws.user.terms_version === TERMS_VERSION;
+}
+
+/**
+ * The socket's identity changes (LOGIN, LOGOUT, a resumed session of someone
+ * else, a deleted account): what it accepted belonged to the identity before.
+ * The client sends ACCEPT_TERMS again for a guest whose device agreed.
+ */
+function forgetTerms(ws) {
+    if (!ws) return;
+    ws.termsVersion = undefined;
+    ws.termsFor = undefined;
+}
+
+// What a client can do, from the `caps` query parameter of its WebSocket URL
+// (a comma-separated list). 'rules': it shows the community rules and sends
+// ACCEPT_TERMS. Unknown words are dropped.
+const KNOWN_CAPS = new Set(['rules']);
+
+function parseCaps(value) {
+    const caps = new Set();
+    if (typeof value !== 'string') return caps;
+    for (const part of value.slice(0, 200).split(',')) {
+        const cap = part.trim();
+        if (KNOWN_CAPS.has(cap)) caps.add(cap);
+    }
+    return caps;
+}
+
+/**
+ * Whether this socket has to accept the current rules before it suggests or
+ * opens a channel. A client built before the rules cannot show them and says
+ * nothing about them: it goes on as before until it reloads.
+ */
+function needsTerms(ws) {
+    if (!ws || !(ws.caps instanceof Set) || !ws.caps.has('rules')) return false;
+    return !hasAcceptedTerms(ws);
 }
 
 /** The refusal before someone suggests or opens a channel without the current rules. */
@@ -489,11 +557,13 @@ function termsRefusal() {
     return fail('TERMS_REQUIRED', 'Please accept the community rules first.');
 }
 
-/** Records that a signed-in person accepted the terms. A guest's device keeps it. */
+/**
+ * Records that a signed-in person accepted the terms, on the account. A
+ * guest's device keeps its answer and sends it on every new socket; the
+ * socket holds it for that guest id only.
+ */
 function acceptTerms(ws, version) {
     if (version !== TERMS_VERSION) return fail('TERMS_OUTDATED', 'Please reload the page to see the current terms.');
-    // A guest's device keeps its answer and sends it on every new socket.
-    ws.termsVersion = version;
     if (ws.user && !ws.user.isGuest) {
         const user = db.acceptTerms(ws.user.id, version);
         if (user) {
@@ -502,7 +572,10 @@ function acceptTerms(ws, version) {
             }
             ws.user = user;
         }
+        return { ok: true, version };
     }
+    ws.termsVersion = version;
+    ws.termsFor = ws.user ? ws.user.id : null;
     return { ok: true, version };
 }
 
@@ -518,6 +591,7 @@ module.exports = {
     bannedRefusal,
     isHiddenFromLobby,
     banUser,
+    clearBannedEntries,
     unbanUser,
     personBehind,
     nameFields,
@@ -534,6 +608,10 @@ module.exports = {
     resolveReport,
     acceptTerms,
     hasAcceptedTerms,
+    forgetTerms,
+    blockAgain,
+    parseCaps,
+    needsTerms,
     termsRefusal,
     notifyOperator,
 };

@@ -13,11 +13,19 @@ import { REPORT_REASONS, REPORT_NOTE_MAX } from "../../constants/safety";
 import { legalProfile } from "../../constants/legalProfile";
 import { personLabel } from "../../utils/participation";
 
-const footerButton = "cv-btn h-11 flex-1";
+// A person in a list and the button for them: the button moves under the
+// name when both do not fit on one line.
+const listRow = "flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl bg-page px-3.5 py-2";
+const listButton = "cv-btn cv-btn-quiet h-auto min-h-9 flex-none px-3 py-1.5";
+
+// Side by side while both labels fit, else stacked with the main action on
+// top (the row that holds them wraps in reverse): long labels and large text
+// wrap instead of being cut off.
+const footerButton = "cv-btn h-auto min-h-11 min-w-0 flex-auto py-2 text-center leading-snug [overflow-wrap:anywhere]";
 
 // ---- Report
 
-export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
+export function ReportSheet({ open, target, busy, failed, onSend, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	const choiceId = useId();
 	const reasonId = useId();
@@ -49,13 +57,14 @@ export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
 		<Sheet
 			open={open}
 			onClose={onClose}
+			onReopen={onReopen}
 			title={isEntry ? t("safety.reportTitle") : t("safety.reportChannel")}
 			footer={
 				<div className="flex min-w-0 flex-1 flex-col gap-3">
 					{/* Next to the button it is about, where it is seen even when
 					    the form above has scrolled. */}
 					{failed && <p role="alert" className="text-sm text-red-400">{t("safety.reportFailed")}</p>}
-					<div className="flex gap-3">
+					<div className="flex flex-wrap-reverse gap-3">
 						<button type="button" onClick={onClose} className={`${footerButton} cv-btn-quiet`}>{t("lobby.cancel")}</button>
 						<button type="button" onClick={send} disabled={!reason || busy} className={`${footerButton} cv-btn-accent font-semibold`}>
 							{busy ? t("safety.sending") : t("safety.sendReport")}
@@ -82,6 +91,7 @@ export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
 						]}
 						value={about}
 						onChange={setAbout}
+						wrap
 					/>
 				</div>
 			)}
@@ -100,7 +110,7 @@ export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
 							onClick={() => setReason(value)}
 							className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-[background-color,border-color,transform] duration-150 ease-cv active:scale-[0.98] ${selected ? "border-accent/70 bg-raised text-ink" : "border-line bg-page text-ink-2 [@media(hover:hover)]:hover:text-ink"}`}
 						>
-							<span>{t(`safety.reason.${value}`)}</span>
+							<span className="min-w-0 break-words">{t(`safety.reason.${value}`)}</span>
 							<span aria-hidden="true" className={`flex h-5 w-5 flex-none items-center justify-center rounded-full border transition-colors duration-150 ${selected ? "border-accent" : "border-ink/25"}`}>
 								<span className={`h-2.5 w-2.5 rounded-full bg-accent transition-transform duration-150 ease-cv ${selected ? "scale-100" : "scale-0"}`} />
 							</span>
@@ -135,14 +145,15 @@ ReportSheet.propTypes = {
 	failed: PropTypes.bool,
 	onSend: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
 
 // ---- Blocked people
 
-export function BlockedSheet({ open, items, local, onUnblock, onClose }) {
+export function BlockedSheet({ open, items, local, onUnblock, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	return (
-		<Sheet open={open} onClose={onClose} title={t("safety.blockedPeople")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.blockedPeople")}>
 			{items === null ? (
 				<div className="space-y-2" aria-busy="true">
 					<div className="skeleton h-12 rounded-xl bg-raised" />
@@ -153,9 +164,9 @@ export function BlockedSheet({ open, items, local, onUnblock, onClose }) {
 			) : (
 				<ul className="space-y-2">
 					{items.map((item) => (
-						<li key={item.token} className="flex min-h-12 items-center justify-between gap-3 rounded-xl bg-page px-3.5 py-2">
-							<span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink">{personLabel(item, t)}</span>
-							<button type="button" onClick={() => onUnblock(item.token)} className="cv-btn cv-btn-quiet h-9 flex-none px-3">
+						<li key={item.token} className={listRow}>
+							<span dir="auto" className="cv-bidi min-w-0 flex-1 basis-32 break-words text-sm font-medium text-ink">{personLabel(item, t)}</span>
+							<button type="button" onClick={() => onUnblock(item.token)} className={listButton}>
 								{t("safety.unblock")}
 							</button>
 						</li>
@@ -173,16 +184,18 @@ BlockedSheet.propTypes = {
 	local: PropTypes.bool,
 	onUnblock: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
 
 // ---- Terms
 
-export function TermsSheet({ open, onAccept, onClose }) {
+export function TermsSheet({ open, onAccept, onClose, fallbackFocus }) {
 	const { t } = Language.useLanguage();
 	return (
 		<Sheet
 			open={open}
 			onClose={onClose}
+			fallbackFocus={fallbackFocus}
 			title={t("safety.termsTitle")}
 			footer={
 				<>
@@ -212,17 +225,18 @@ TermsSheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	onAccept: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	fallbackFocus: PropTypes.func,
 };
 
 // ---- The channel's "More" menu
 
 function MenuRow({ icon, label, onClick, href }) {
 	const Icon = icon;
-	const className = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-ink transition-[background-color,transform] duration-150 ease-cv active:scale-[0.98] [@media(hover:hover)]:hover:bg-raised";
+	const className = "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-ink transition-[background-color,transform] duration-150 ease-cv active:scale-[0.98] [@media(hover:hover)]:hover:bg-raised";
 	const inner = (
 		<>
 			<Icon size={18} className="flex-none text-ink-2" aria-hidden="true" />
-			<span className="min-w-0 flex-1">{label}</span>
+			<span className="min-w-0 flex-1 break-words">{label}</span>
 			<ChevronRight size={16} className="flex-none text-ink-3" aria-hidden="true" />
 		</>
 	);
@@ -239,11 +253,11 @@ MenuRow.propTypes = {
 	href: PropTypes.string,
 };
 
-export function RoomMenuSheet({ open, isOwner, onReport, onBlocked, onClose }) {
+export function RoomMenuSheet({ open, isOwner, onReport, onBlocked, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	const email = legalProfile.abuseEmail;
 	return (
-		<Sheet open={open} onClose={onClose} title={t("safety.moreTitle")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.moreTitle")}>
 			<div className="-mx-2 flex flex-col">
 				{!isOwner && <MenuRow icon={Flag} label={t("safety.reportChannel")} onClick={onReport} />}
 				<MenuRow icon={UserX} label={t("safety.blockedPeople")} onClick={onBlocked} />
@@ -266,11 +280,12 @@ RoomMenuSheet.propTypes = {
 	onReport: PropTypes.func.isRequired,
 	onBlocked: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
 
 // ---- Removed people (the owner's list)
 
-export function RemovedSheet({ open, items, onLetBackIn, onClose }) {
+export function RemovedSheet({ open, items, onLetBackIn, onClose, onReopen }) {
 	const { t, language } = Language.useLanguage();
 	const date = (seconds) => {
 		try {
@@ -280,7 +295,7 @@ export function RemovedSheet({ open, items, onLetBackIn, onClose }) {
 		}
 	};
 	return (
-		<Sheet open={open} onClose={onClose} title={t("safety.removedPeople")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.removedPeople")}>
 			{items === null ? (
 				<div className="space-y-2" aria-busy="true">
 					<div className="skeleton h-12 rounded-xl bg-raised" />
@@ -290,12 +305,12 @@ export function RemovedSheet({ open, items, onLetBackIn, onClose }) {
 			) : (
 				<ul className="space-y-2">
 					{items.map((item) => (
-						<li key={item.id} className="flex min-h-12 items-center justify-between gap-3 rounded-xl bg-page px-3.5 py-2">
-							<span className="min-w-0">
-								<span dir="auto" className="cv-bidi block truncate text-sm font-medium text-ink">{personLabel(item, t)}</span>
+						<li key={item.id} className={listRow}>
+							<span className="min-w-0 flex-1 basis-32">
+								<span dir="auto" className="cv-bidi block break-words text-sm font-medium text-ink">{personLabel(item, t)}</span>
 								{item.at ? <span className="block text-xs text-ink-3">{date(item.at)}</span> : null}
 							</span>
-							<button type="button" onClick={() => onLetBackIn(item.id)} className="cv-btn cv-btn-quiet h-9 flex-none px-3">
+							<button type="button" onClick={() => onLetBackIn(item.id)} className={listButton}>
 								{t("safety.letBackIn")}
 							</button>
 						</li>
@@ -311,4 +326,5 @@ RemovedSheet.propTypes = {
 	items: PropTypes.array,
 	onLetBackIn: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };

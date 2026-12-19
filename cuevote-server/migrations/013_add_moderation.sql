@@ -36,6 +36,19 @@ CREATE INDEX idx_reports_target_user ON reports(target_user);
 CREATE INDEX idx_reports_reporter ON reports(reporter);
 CREATE INDEX idx_reports_room ON reports(room_id);
 
+-- After the operator dismisses reports, their reporters cannot raise the same
+-- target again at once: a new report of theirs about it is taken like a
+-- repeat and not counted until `until` (30 days). Keyed like
+-- reports.reporter; kept apart from reports, whose retention is separate.
+CREATE TABLE report_dismissals (
+  reporter TEXT NOT NULL,
+  target_key TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  PRIMARY KEY (reporter, target_key)
+);
+CREATE INDEX idx_report_dismissals_until ON report_dismissals(until);
+CREATE INDEX idx_report_dismissals_target ON report_dismissals(target_key);
+
 -- People the operator has shut out of taking part: an account id (Google
 -- subject) or a guest id ('guest:…').
 CREATE TABLE user_bans (
@@ -77,6 +90,31 @@ CREATE TABLE room_removals (
   UNIQUE (room_id, user_id)
 );
 CREATE INDEX idx_room_removals_user ON room_removals(user_id);
+
+-- Blocks and removals others set against a person who deleted their account.
+-- Kept like ban_markers, as a keyed hash of the sign-in identity
+-- (db.banMarkerKey) and no name, so the next account of that identity is
+-- blocked or kept out again at sign-in. They go with the blocker's account or
+-- the channel, when they apply again, and two years after the deletion.
+CREATE TABLE block_markers (
+  identity_hash TEXT NOT NULL,
+  blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (identity_hash, blocker_id)
+);
+CREATE INDEX idx_block_markers_blocker ON block_markers(blocker_id);
+CREATE INDEX idx_block_markers_expires ON block_markers(expires_at);
+
+CREATE TABLE removal_markers (
+  identity_hash TEXT NOT NULL,
+  room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (identity_hash, room_id)
+);
+CREATE INDEX idx_removal_markers_room ON removal_markers(room_id);
+CREATE INDEX idx_removal_markers_expires ON removal_markers(expires_at);
 
 ALTER TABLE users ADD COLUMN terms_version INTEGER;
 ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER;

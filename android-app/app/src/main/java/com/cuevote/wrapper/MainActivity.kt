@@ -60,6 +60,20 @@ private val BRIDGE_ORIGINS = setOf("https://cuevote.com", "https://www.cuevote.c
 private const val START_URL = "https://cuevote.com"
 // The CueVote page on screen, kept across a recreated activity.
 private const val STATE_URL = "cuevote.url"
+// The WebView's history, kept the same way, so Back still walks it. A long
+// one is dropped instead: the saved state has to fit in one binder call.
+private const val STATE_HISTORY = "cuevote.history"
+private const val MAX_HISTORY_BYTES = 100_000
+
+// Debug builds only: the origin of a web client on the development machine
+// that this run loads instead of cuevote.com, from the intent extra below
+// (DevServer.kt). Its pages count as CueVote's, for navigation and the
+// bridge. Release builds never set it.
+private const val EXTRA_DEV_URL = "devUrl"
+private var devOrigin: String? = null
+
+// Where the app starts: CueVote's lobby, or the development web client.
+private fun startUrl(): String = devOrigin?.let { "$it/" } ?: START_URL
 
 // When the WebView's renderer was last lost, for the whole app process, so a
 // recreated activity still knows. A loss within this window of the previous
@@ -70,12 +84,22 @@ private var lastRendererLoss = 0L
 
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
     if (uri == null) return false
-    return uri.scheme?.lowercase() == "https" && uri.host?.lowercase() in CUEVOTE_HOSTS
+    if (uri.scheme?.lowercase() == "https" && uri.host?.lowercase() in CUEVOTE_HOSTS) return true
+    val dev = devOrigin ?: return false
+    val port = if (uri.port == -1) "" else ":${uri.port}"
+    return "${uri.scheme?.lowercase()}://${uri.host?.lowercase()}$port" == dev
 }
 
 private fun isCueVoteUrl(url: String?): Boolean =
     if (url.isNullOrBlank()) false
     else try { isCueVoteUrl(android.net.Uri.parse(url)) } catch (_: Exception) { false }
+
+// CueVote's lobby, the start page.
+private fun isLobbyUrl(url: String?): Boolean {
+    if (!isCueVoteUrl(url)) return false
+    val path = try { android.net.Uri.parse(url).path } catch (_: Exception) { null }
+    return path.isNullOrEmpty() || path == "/"
+}
 
 // Apple Music's sign-in. MusicKit JS opens it with window.open and waits for the
 // popup to post the result back to window.opener, so it has to run as a real
@@ -135,14 +159,34 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // The Apple Music sign-in currently on screen, if any.
     internal var appleSignIn: AppleSignInWindow? = null
 
-    // Back walks the page's history first. The callback is enabled only while
-    // there is history to walk, so on the first page the system's predictive
-    // back gesture shows its back-to-home preview and leaves the app.
+    // Popups whose first page has not yet decided what they become (see
+    // onCreateWindow), so they go with the activity too.
+    private val openingPopups = mutableSetOf<WebView>()
+
+    // Back walks the page's history first. On a page without history other
+    // than the lobby, such as a channel after a lost renderer, it opens the
+    // lobby. The callback is enabled only while Back has one of these to do,
+    // so in the lobby the system's predictive back gesture shows its
+    // back-to-home preview and leaves the app.
     private val historyBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            if (webView.canGoBack()) webView.goBack() else isEnabled = false
+            when {
+                webView.canGoBack() -> webView.goBack()
+                isCueVoteUrl(webView.url) && !isLobbyUrl(webView.url) -> {
+                    lobbyReplacesHistory = true
+                    webView.loadUrl(startUrl())
+                }
+                else -> isEnabled = false
+            }
         }
     }
+
+    // The lobby that Back opened replaces the history once it is shown, so
+    // the next Back leaves the app instead of returning to the channel.
+    private var lobbyReplacesHistory = false
+
+    private fun canGoBackInApp(): Boolean =
+        webView.canGoBack() || (isCueVoteUrl(webView.url) && !isLobbyUrl(webView.url))
 
     private val googleSignIn = GoogleSignIn(this)
 
@@ -164,6 +208,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         super.onCreate(savedInstanceState)
         // The screen stays on only while the page asks for it: while a
         // channel is open (keepAwake from the bridge).
+
+        // A debug run against the development machine (DevServer.kt).
+        devOrigin = if (BuildConfig.DEBUG) devOriginOf(intent?.getStringExtra(EXTRA_DEV_URL)) else null
 
         // 1. Setup Layout Container (FrameLayout)
         val container = FrameLayout(this)
@@ -270,7 +317,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 this@MainActivity.openExternally(
                     try { android.net.Uri.parse(url) } catch (_: Exception) { null }
                 )
-                if (webView.canGoBack()) webView.goBack() else webView.loadUrl(START_URL)
+                if (webView.canGoBack()) webView.goBack() else webView.loadUrl(startUrl())
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -278,14 +325,18 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 if (isCueVoteUrl(url)) currentUrl = url
                 // Hide Loader when done
                 loadingView.visibility = android.view.View.GONE
-                historyBack.isEnabled = webView.canGoBack()
+                if (lobbyReplacesHistory && isLobbyUrl(url)) {
+                    lobbyReplacesHistory = false
+                    webView.clearHistory()
+                }
+                historyBack.isEnabled = canGoBackInApp()
             }
 
             // Also called for the page's own pushState navigations.
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (isCueVoteUrl(url)) currentUrl = url
-                historyBack.isEnabled = webView.canGoBack()
+                historyBack.isEnabled = canGoBackInApp()
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
@@ -316,6 +367,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     android.util.Log.w("CueVote", "WebView renderer gone again; showing the offline view")
                     keepScreenOn(false)
                     pageFailed = true
+                    // The network is fine: the view says what happened, without
+                    // its no-connection icon. Retry starts the screen afresh.
+                    offlineView.findViewById<TextView>(R.id.offline_title).setText(R.string.page_stopped)
+                    offlineView.findViewById<View>(R.id.offline_icon).visibility = View.GONE
                     fab.hide()
                     loadingView.visibility = android.view.View.GONE
                     offlineView.visibility = android.view.View.VISIBLE
@@ -348,6 +403,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 // Apple's sign-in goes to the system browser and the WebView is
                 // destroyed. It never gets the CueVoteAndroid bridge.
                 val popup = WebView(this@MainActivity)
+                openingPopups += popup
                 popup.settings.apply {
                     // Apple's sign-in is a script-driven page. It gets the
                     // WebView's own user agent.
@@ -355,17 +411,23 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     domStorageEnabled = true
                 }
                 var signIn: AppleSignInWindow? = null
+                // Gone before it became anything.
+                fun discard() {
+                    openingPopups -= popup
+                    popup.destroy()
+                }
                 popup.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val url = request?.url
                         val window = signIn
                         if (window == null) {
                             if (isAppleSignInUrl(url) && isCueVoteUrl(webView.url)) {
+                                openingPopups -= popup
                                 signIn = AppleSignInWindow(this@MainActivity, popup).also { it.show() }
                                 return false
                             }
                             this@MainActivity.openExternally(url)
-                            popup.destroy()
+                            discard()
                             return true
                         }
                         // Inside the sign-in, Apple's own pages only.
@@ -388,7 +450,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     // restarts the screen; the popup just goes away.
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                         val open = signIn
-                        if (open != null) open.close() else popup.destroy()
+                        if (open != null) open.close() else discard()
                         return true
                     }
                 }
@@ -396,7 +458,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     // Apple's page closes itself once MusicKit has the result.
                     override fun onCloseWindow(window: WebView?) {
                         val open = signIn
-                        if (open != null) open.close() else popup.destroy()
+                        if (open != null) open.close() else discard()
                     }
                 }
                 transport.webView = popup
@@ -421,11 +483,18 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // The bridge applies to documents loaded after this call.
         installBridge()
 
-        // The page that was open before the activity was recreated, else the
-        // lobby. Only a CueVote page qualifies.
+        // A recreated activity gets the WebView's history back, which opens
+        // the page that was on screen. Without a usable history it opens that
+        // page alone, else the lobby. Only a CueVote page qualifies.
         val restored = savedInstanceState?.getString(STATE_URL)?.takeIf { isCueVoteUrl(it) }
         currentUrl = restored
-        webView.loadUrl(restored ?: START_URL)
+        val history = savedInstanceState?.getBundle(STATE_HISTORY)
+        if (history == null || webView.restoreState(history) == null ||
+            !isCueVoteUrl(webView.copyBackForwardList().currentItem?.url)
+        ) {
+            webView.loadUrl(restored ?: startUrl())
+        }
+        historyBack.isEnabled = canGoBackInApp()
 
         // The WebView goes underneath the offline and loading views, so they
         // cover the page when they are shown.
@@ -447,6 +516,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         fab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FF8C00")) // Orange
         // Use custom QR Icon
         fab.setImageResource(R.drawable.ic_qr_code)
+        // What screen readers say for the icon-only button.
+        fab.contentDescription = getString(R.string.qr_scan)
         
         // Initially HIDDEN
         fab.visibility = android.view.View.GONE
@@ -515,6 +586,23 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         currentUrl?.let { outState.putString(STATE_URL, it) }
+        // After a lost renderer the WebView is gone, and its history with it.
+        if (::webView.isInitialized && !rendererGone) {
+            val history = Bundle()
+            if (webView.saveState(history) != null && bundleBytes(history) <= MAX_HISTORY_BYTES) {
+                outState.putBundle(STATE_HISTORY, history)
+            }
+        }
+    }
+
+    private fun bundleBytes(bundle: Bundle): Int {
+        val parcel = android.os.Parcel.obtain()
+        return try {
+            parcel.writeBundle(bundle)
+            parcel.dataSize()
+        } finally {
+            parcel.recycle()
+        }
     }
 
     override fun onResume() {
@@ -534,18 +622,42 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     override fun onDestroy() {
         appleSignIn?.close()
+        openingPopups.forEach { it.destroy() }
+        openingPopups.clear()
         reconnectRunnable?.let { reconnectHandler?.removeCallbacks(it) }
         reconnectHandler = null
         networkCallback?.let {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.unregisterNetworkCallback(it)
         }
+        releaseWebView()
         super.onDestroy()
+    }
+
+    // The WebView goes with its activity. A change of font size, language or
+    // display size recreates the activity with a new WebView; until destroy()
+    // the old page went on running unseen, stayed in the channel as a second
+    // listener and could play the music twice. Leaving the page closes its
+    // WebSocket.
+    private fun releaseWebView() {
+        // After a lost renderer it is destroyed already.
+        if (!::webView.isInitialized || rendererGone) return
+        // Without the app's clients, about:blank is no foreign page to send
+        // to the browser, and nothing answers the page any more.
+        webView.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?) = true
+        }
+        webView.webChromeClient = null
+        webView.stopLoading()
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.loadUrl("about:blank")
+        webView.destroy()
     }
 
     private fun installBridge() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", BRIDGE_ORIGINS) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            val origins = devOrigin?.let { BRIDGE_ORIGINS + it } ?: BRIDGE_ORIGINS
+            WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", origins) { _, message, sourceOrigin, isMainFrame, replyProxy ->
                 // Called on the main thread. WebView already limits the origins.
                 if (!isMainFrame || !isCueVoteUrl(sourceOrigin)) return@addWebMessageListener
                 val data = message.data ?: return@addWebMessageListener
@@ -564,10 +676,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         }
     }
 
-    // The server's one-time nonce for the Google sign-in: URL-safe base64 of
-    // fixed length (cuevote-server/login-nonce.js). Anything else is dropped.
-    private fun loginNonce(json: JSONObject): String? =
-        json.optString("nonce").takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,128}$")) }
+    // The server's one-time nonce for the Google sign-in, if the page passed
+    // one in its format (LoginNonce.kt). Without one the sign-in does not start.
+    private fun loginNonce(json: JSONObject): String? = loginNonceOrNull(json.opt("nonce"))
 
     // While a channel is open the page asks to keep the screen on, as the
     // iOS app does; everywhere else the screen sleeps as usual.
@@ -622,15 +733,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // QRScanListener Implementation
     override fun onScanComplete(url: String) {
         if (rendererGone) return
-        // Loads the app starts bypass shouldOverrideUrlLoading, so the scanned
-        // text is checked strictly here (see cueVoteLinkFromQr).
-        val link = cueVoteLinkFromQr(url)
-        if (link == null) {
-            if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
-                android.widget.Toast.makeText(this, R.string.qr_not_cuevote, android.widget.Toast.LENGTH_LONG).show()
-            }
-            return
-        }
+        // The scanner passes CueVote links only and shows its own hint for any
+        // other code. Loads the app starts bypass shouldOverrideUrlLoading, so
+        // the link is checked strictly here as well (see cueVoteLinkFromQr).
+        val link = cueVoteLinkFromQr(url) ?: return
         // webView.loadUrl triggers a full page reload, which tears down the JS
         // context before the Lobby useEffect cleanup can call toggleQRButton(false).
         // Hide the FAB from Kotlin so it doesn't linger over the room view.
@@ -735,8 +841,11 @@ internal class AppleSignInWindow(
         pageBack.isEnabled = popup.canGoBack()
     }
 
+    // The popup goes at once, not only when the dismiss listener runs later:
+    // the activity may be on its way out.
     fun close() {
-        if (dialog.isShowing) dialog.dismiss() else destroyPopup()
+        if (dialog.isShowing) dialog.dismiss()
+        destroyPopup()
     }
 
     private fun destroyPopup() {

@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -34,14 +34,15 @@ describe('user-content safety over the wire', () => {
   let adminPort;
   const sockets = [];
 
-  const open = async (ip = '192.0.2.10') => {
-    const ws = await connect(server.port, { ip });
+  // caps 'rules': a client that shows the community rules (the web client).
+  const open = async (ip = '192.0.2.10', caps) => {
+    const ws = await connect(server.port, { ip, caps });
     sockets.push(ws);
     return ws;
   };
 
-  const signIn = async (id, ip) => {
-    const ws = await open(ip);
+  const signIn = async (id, ip, caps) => {
+    const ws = await open(ip, caps);
     const reply = await request(ws, { type: 'RESUME_SESSION', payload: { token: token(id) } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'SESSION_INVALID');
     assert.equal(reply.type, 'LOGIN_SUCCESS', `sign-in of ${id}`);
     return ws;
@@ -70,13 +71,19 @@ describe('user-content safety over the wire', () => {
       db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
       db.createSession(token(id), id, expires);
     }
+    // Accounts whose name the lobby cannot show: one on the word list, one
+    // without a name (Apple can sign in without one).
+    for (const [id, name] of [['rude', 'Cunt Face'], ['nameless', null]]) {
+      db.upsertUser({ id, email: `${id}@example.test`, name, picture: '' });
+      db.createSession(token(id), id, expires);
+    }
     // Accounts older than a week, whose channel reports count toward the lobby.
     {
       const Database = require('better-sqlite3');
       const raw = new Database(path.join(dir, 'cuevote.db'));
       raw.prepare('UPDATE users SET created_at = unixepoch() - 8 * 86400').run();
-      // Everyone but the newcomer accepted the current community rules.
-      raw.prepare("UPDATE users SET terms_version = 1 WHERE id != 'newbie'").run();
+      // Everyone but the newcomers accepted the current community rules.
+      raw.prepare("UPDATE users SET terms_version = 1 WHERE id NOT IN ('newbie', 'legacy')").run();
       raw.close();
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
@@ -98,11 +105,41 @@ describe('user-content safety over the wire', () => {
 
   describe('community rules', () => {
     it('refuses a new channel before the rules are accepted, and takes it after', async () => {
-      const ws = await signIn('newbie', '192.0.2.77');
+      const ws = await signIn('newbie', '192.0.2.77', 'rules');
       const create = () => request(ws, { type: 'CREATE_ROOM', payload: { name: 'Newbie Night' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
       assert.equal((await create()).code, 'TERMS_REQUIRED');
       await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
       assert.equal((await create()).type, 'ROOM_CREATED');
+    });
+
+    it('lets a client that cannot show the rules go on as before, and asks a new one', async () => {
+      const create = (ws, name) => request(ws, { type: 'CREATE_ROOM', payload: { name } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+      const older = await signIn('legacy', '192.0.2.78');
+      assert.equal((await create(older, 'Legacy Night')).type, 'ROOM_CREATED');
+      const newer = await signIn('legacy', '192.0.2.78', 'radio, rules');
+      assert.equal((await create(newer, 'Legacy Two')).code, 'TERMS_REQUIRED');
+    });
+
+    it('does not let a guest\'s acceptance on a socket count for the account that signs in there', async () => {
+      const ws = await open('192.0.2.79', 'rules');
+      await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      const login = await request(ws, { type: 'RESUME_SESSION', payload: { token: token('legacy') } }, (m) => m.type === 'LOGIN_SUCCESS');
+      assert.equal(login.payload.user.terms_version, null);
+      const reply = await request(ws, { type: 'CREATE_ROOM', payload: { name: 'Borrowed Rules' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+      assert.equal(reply.code, 'TERMS_REQUIRED');
+    });
+
+    it('forgets the acceptance at sign-out, until the guest\'s device sends its own', async () => {
+      // Signs out for good: its session is gone after this.
+      const ws = await signIn('switcher', '192.0.2.80', 'rules');
+      await request(ws, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      await request(ws, { type: 'LOGOUT', payload: { token: token('switcher') } }, (m) => m.type === 'state');
+      await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      const suggest = () => request(ws, { type: 'SUGGEST_SONG', payload: { query: 'some song' } }, (m) => m.type === 'error');
+      assert.equal((await suggest()).code, 'TERMS_REQUIRED');
+      await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      assert.notEqual((await suggest()).code, 'TERMS_REQUIRED');
     });
   });
 
@@ -206,10 +243,25 @@ describe('user-content safety over the wire', () => {
       assert.equal(reply.code, 'TEXT_NOT_ALLOWED');
     });
 
-    it('opens the channel, without the description, when only the account name trips it', async () => {
-      const reply = await create(await signIn('alice'), { name: 'Sunday Brunch', description: 'Hosted by Cunt Face' });
+    it('writes the host line from the account\'s name, never from the client', async () => {
+      // Sockets from addresses of their own: each address may hold 20.
+      const reply = await create(await signIn('alice', '192.0.2.81'), { name: 'Sunday Brunch', description: 'Hosted by Cunt Face' });
       assert.equal(reply.type, 'ROOM_CREATED');
-      assert.equal(reply.payload.description, 'Community Station');
+      assert.equal(reply.payload.description, 'Hosted by Person alice');
+      const row = (await request(await open('192.0.2.81'), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST'))
+        .payload.find((r) => r.id === reply.payload.id);
+      assert.equal(row.description, 'Hosted by Person alice');
+    });
+
+    it('opens the channel without a host line when the account shows no name', async () => {
+      for (const id of ['rude', 'nameless']) {
+        const reply = await create(await signIn(id, '192.0.2.82'), { name: `Night of ${id}`, description: 'Hosted by null' });
+        assert.equal(reply.type, 'ROOM_CREATED', id);
+        assert.equal(reply.payload.description, null, id);
+        const card = (await request(await open('192.0.2.82'), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST'))
+          .payload.find((r) => r.id === reply.payload.id);
+        assert.ok(!card.description, `${id}: no host line in the lobby`);
+      }
     });
 
     it('keeps channels named before the filter out of the lobby, and their bad descriptions too', async () => {
@@ -279,7 +331,11 @@ describe('user-content safety over the wire', () => {
       for (const r of ours) {
         assert.equal(r.reporter, undefined);
         assert.equal(r.target_user, 'owner');
+        assert.match(r.reporter_tag, /^R-[0-9a-f]{8}$/);
+        assert.match(r.target_tag, /^P-[0-9a-f]{8}$/);
       }
+      assert.equal(new Set(ours.map((r) => r.reporter_tag)).size, 3, 'three people, three pseudonyms');
+      assert.equal(new Set(ours.map((r) => r.target_tag)).size, 1);
     });
 
     it('shows one report with the count on its target and the lobby state', async () => {
@@ -288,6 +344,7 @@ describe('user-content safety over the wire', () => {
       const { status, json } = await admin('GET', `/admin/reports/${first.id}`);
       assert.equal(status, 200);
       assert.deepEqual(json.openOnTarget, { reports: 3, reporters: 3 });
+      assert.deepEqual([...json.openReporters].sort(), list.reports.filter((r) => r.room_id === ROOM).map((r) => r.reporter_tag).sort());
       assert.equal(json.hiddenFromLobby, true);
       assert.equal(json.targetBanned, false);
       assert.equal((await admin('GET', '/admin/reports/999999')).status, 404);
@@ -318,10 +375,12 @@ describe('user-content safety over the wire', () => {
       const { status, json } = await admin('POST', `/admin/reports/${report.id}/ban`, {});
       assert.equal(status, 200);
       assert.equal(json.userId, 'bob');
+      assert.equal(json.person, report.target_tag);
       assert.equal(json.resolved, 1);
       const { json: bans } = await admin('GET', '/admin/bans');
       const ban = bans.bans.find((b) => b.user_id === 'bob');
       assert.equal(ban.report_id, report.id);
+      assert.equal(ban.user_tag, report.target_tag, 'the same pseudonym in bans and reports');
       assert.equal((await admin('GET', `/admin/reports/${report.id}`)).json.targetBanned, true);
 
       const bob = await signIn('bob');

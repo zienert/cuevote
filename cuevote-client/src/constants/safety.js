@@ -14,7 +14,9 @@ export const REPORT_NOTE_MAX = 300;
 // The server's cap on a block list.
 export const MAX_BLOCKS = 500;
 
-// This device: whether the terms were accepted here, and the people a guest
-// blocked (sealed tokens the server hands out, with the name it showed).
-export const TERMS_KEY = 'cuevote_terms_version';
+// This device: whether a guest accepted the terms here (never an account: a
+// party tablet is shared), and the people a guest blocked (sealed tokens the
+// server hands out, with the name it showed). A new key, because early test
+// builds also stored an account's acceptance under the old one.
+export const TERMS_KEY = 'cuevote_guest_terms';
 export const BLOCKS_KEY = 'cuevote_blocks';

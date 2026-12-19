@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "This channel requires a signed-in account.",
+		"signInUnavailable": "Sign-in is not available right now. Please try again in a moment.",
 		"accountRequired": "Please sign in to do that.",
 		"sessionNotReady": "Your session is not ready yet. Please reload the page.",
 		"guestLimit": "Too many new guests on this network. Please sign in to continue.",
@@ -370,9 +371,9 @@ export default {
 		"report": "Report",
 		"block": "Block",
 		"blockLabel": "Block the person who added this",
-		"blockConfirm": "Block {name}? Their upcoming songs disappear for you and their name is hidden on songs. The song playing now and songs already played stay. They are not told.",
+		"blockConfirm": "Block {name}? Their songs disappear from your list. If one of them plays in the channel, you see it without their name. They are not told.",
 		"blockAction": "Block",
-		"blockedToast": "Blocked. You no longer see this person's upcoming songs.",
+		"blockedToast": "Blocked. Their songs disappear from your list.",
 		"remove": "Remove",
 		"removeLabel": "Remove the person who added this from your channel",
 		"removeConfirm": "Remove {name} from your channel? They leave now and their upcoming songs go. Their account or guest ID stays out until you let them in again.",

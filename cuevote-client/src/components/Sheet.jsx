@@ -6,6 +6,7 @@ import PropTypes from "prop-types";
 import { X } from "lucide-react";
 import { Language } from "../contexts/LanguageContext";
 import { useLatestRef } from "../hooks/useLatestRef";
+import { useSheetHistory } from "../hooks/useSheetHistory";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -13,16 +14,24 @@ const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), in
 // page until then.
 const EXIT_MS = 260;
 
+// Where focus goes back to, per open sheet: a sheet opened from another one
+// (the menu opening "Blocked people") goes back to where the first came from.
+const returnTargets = new WeakMap();
+const canTakeFocus = (el) => el && typeof el.focus === "function" && el !== document.body && document.contains(el) && !el.disabled;
+
 // A sheet: from the bottom edge on a phone, a card in the middle on a wider
-// screen. Escape, a tap on the dimmed page and the close button all cancel.
-// Focus moves into the sheet and back to where it came from; Tab stays
-// inside while it is open.
-export function Sheet({ open, onClose, title, children, footer }) {
+// screen. Escape, a tap on the dimmed page, the close button and Back (the
+// Android back button, the iOS back swipe, a browser's Back) all cancel; see
+// useSheetHistory. Focus moves into the sheet and back to where it came
+// from; Tab stays inside while it is open.
+export function Sheet({ open, onClose, onReopen, fallbackFocus, title, children, footer }) {
 	const { t } = Language.useLanguage();
 	const titleId = useId();
 	const panelRef = useRef(null);
 	const returnFocusRef = useRef(null);
 	const onCloseRef = useLatestRef(onClose);
+	const fallbackFocusRef = useLatestRef(fallbackFocus);
+	const leavesAtOnce = useSheetHistory(open, onClose, onReopen);
 
 	// In the page from the moment it opens until its way out has ended.
 	const [mounted, setMounted] = useState(open);
@@ -40,25 +49,36 @@ export function Sheet({ open, onClose, title, children, footer }) {
 			return undefined;
 		}
 		setVisible(false);
+		// The iOS back swipe has already slid the page in: no second way out.
+		if (leavesAtOnce()) {
+			setMounted(false);
+			return undefined;
+		}
 		const timer = setTimeout(() => setMounted(false), EXIT_MS);
 		return () => clearTimeout(timer);
-	}, [open, mounted]);
+	}, [open, mounted, leavesAtOnce]);
 
 	// Focus in on open, back out once it has left. The sheet itself takes the
 	// focus, never one of its buttons: the Enter that opened it (a field's
 	// submit, a button) must not also press "Agree" or pick a reason.
 	useEffect(() => {
 		if (!open || !mounted) return undefined;
-		returnFocusRef.current = document.activeElement;
+		const from = document.activeElement;
+		const host = from?.closest?.('[role="dialog"]');
+		returnFocusRef.current = (host && returnTargets.get(host)) || from;
+		if (panelRef.current) returnTargets.set(panelRef.current, returnFocusRef.current);
 		panelRef.current?.focus({ preventScroll: true });
 		const { overflow } = document.body.style;
 		document.body.style.overflow = "hidden";
+		// The latest one when it closes, not the one at opening.
+		const fallback = fallbackFocusRef;
 		return () => {
 			document.body.style.overflow = overflow;
-			const back = returnFocusRef.current;
-			if (back && typeof back.focus === "function" && document.contains(back)) back.focus({ preventScroll: true });
+			const from = returnFocusRef.current;
+			const back = canTakeFocus(from) ? from : fallback.current?.();
+			if (canTakeFocus(back)) back.focus({ preventScroll: true });
 		};
-	}, [open, mounted]);
+	}, [open, mounted, fallbackFocusRef]);
 
 	useEffect(() => {
 		if (!open) return undefined;
@@ -117,7 +137,7 @@ export function Sheet({ open, onClose, title, children, footer }) {
 					{children}
 				</div>
 				{footer && (
-					<div className="flex flex-none gap-3 border-t border-line px-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 sm:pb-4">
+					<div className="flex flex-none flex-wrap-reverse gap-3 border-t border-line px-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 sm:pb-4">
 						{footer}
 					</div>
 				)}
@@ -130,6 +150,12 @@ export function Sheet({ open, onClose, title, children, footer }) {
 Sheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	onClose: PropTypes.func.isRequired,
+	// Forward to this sheet's entry after it closed: open it again with what
+	// it showed. Returns false when it cannot.
+	onReopen: PropTypes.func,
+	// Where focus goes when the sheet closes and the place it came from is
+	// gone or turned off.
+	fallbackFocus: PropTypes.func,
 	title: PropTypes.string.isRequired,
 	children: PropTypes.node,
 	footer: PropTypes.node,

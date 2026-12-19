@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Dieser Kanal erfordert ein angemeldetes Konto.",
+		"signInUnavailable": "Die Anmeldung geht gerade nicht. Bitte versuche es gleich noch einmal.",
 		"accountRequired": "Bitte melde dich an, um das zu tun.",
 		"sessionNotReady": "Deine Sitzung ist noch nicht bereit. Bitte lade die Seite neu.",
 		"guestLimit": "Zu viele neue Gäste in diesem Netzwerk. Bitte melde dich an.",
@@ -370,9 +371,9 @@ export default {
 		"report": "Melden",
 		"block": "Blockieren",
 		"blockLabel": "Die Person blockieren, die das hinzugefügt hat",
-		"blockConfirm": "{name} blockieren? Ihre nächsten Songs verschwinden für dich und ihr Name wird bei Songs ausgeblendet. Der laufende Song und bereits gespielte Songs bleiben. Die Person erfährt davon nichts.",
+		"blockConfirm": "{name} blockieren? Die Songs dieser Person verschwinden aus deiner Liste. Wenn einer davon im Kanal läuft, siehst du ihn ohne ihren Namen. Die Person erfährt davon nichts.",
 		"blockAction": "Blockieren",
-		"blockedToast": "Blockiert. Die nächsten Songs dieser Person siehst du nicht mehr.",
+		"blockedToast": "Blockiert. Die Songs dieser Person verschwinden aus deiner Liste.",
 		"remove": "Entfernen",
 		"removeLabel": "Die Person, die das hinzugefügt hat, aus deinem Kanal entfernen",
 		"removeConfirm": "{name} aus deinem Kanal entfernen? Die Person verlässt den Kanal sofort und ihre nächsten Songs fallen weg. Ihr Konto oder ihre Gast-ID bleibt draußen, bis du sie wieder zulässt.",

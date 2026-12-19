@@ -11,8 +11,13 @@
 
     <!-- Offline and loading views, QR scanner -->
     <string name="offline_title">No internet connection</string>
+    <string name="page_stopped">The page stopped unexpectedly</string>
     <string name="offline_retry">Try again</string>
     <string name="loading">Loading…</string>
     <string name="qr_not_cuevote">This QR code is not a CueVote link.</string>
     <string name="qr_camera_permission">Allow camera access to scan QR codes.</string>
+    <string name="qr_scan">Scan QR code</string>
+    <string name="qr_camera_blocked_title">Camera access is off</string>
+    <string name="qr_camera_blocked_message">To scan QR codes, allow CueVote to use the camera in the app settings.</string>
+    <string name="qr_open_settings">Open settings</string>
 </resources>

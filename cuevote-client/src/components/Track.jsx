@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { ThumbsUp, ThumbsDown, Headphones, Trash2, Loader2, UserRound, Flag, UserX, UserMinus } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
@@ -12,12 +12,31 @@ import { suggesterLabel } from "../utils/participation";
 import { formatCount } from "../utils/numbers";
 import { isAppleKey } from "../utils/trackKeys";
 import { useSafety } from "../hooks/useSafety";
+import { TextWithName } from "./TextWithName";
 
 const buildWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
+
+// Report, block, remove and the confirmation: in one row while the labels
+// fit, else on more rows (the confirmation stacks with Cancel at the
+// bottom). Long labels and large text wrap instead of being cut off.
+const safetyButton = "cv-btn cv-btn-quiet h-auto min-h-11 min-w-0 flex-auto px-2 py-2";
+const confirmButton = "cv-btn cv-btn-quiet h-auto min-h-11 min-w-0 flex-auto py-2 text-center leading-snug [overflow-wrap:anywhere]";
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
 // One row of a list: the cover, the title over the artist, who suggested it,
 // and the vote. A tap opens what can be done with the track.
+// A button that leaves the page while it holds the focus (Block after the
+// block) hands the focus to the first button left in its row, else to the
+// row's opener. Called before the button leaves, so it still has the focus.
+function handOnFocus(button, buttonsRef, rowRef) {
+  if (!button || document.activeElement !== button) return;
+  setTimeout(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rest = buttonsRef.current?.querySelector("button");
+    (rest || rowRef.current?.querySelector("[data-track-opener]"))?.focus();
+  }, 0);
+}
+
 export function Track({
   track,
   isActive,
@@ -69,6 +88,42 @@ export function Track({
     if (opener && (!document.activeElement || document.activeElement === document.body)) opener.focus();
   }, [confirming]);
 
+  // After a block or a removal the person's songs leave the list, or stay
+  // without the person (the song playing now, the ones played) and so
+  // without Block and Remove. Focus on them must not fall back to the page:
+  // it goes to what is left of the row, else to the next row, else to the
+  // field for suggestions.
+  const rowRef = useRef(null);
+  const safetyRowRef = useRef(null);
+  const blockRef = useCallback((el) => {
+    blockButtonRef.current = el;
+    return () => {
+      blockButtonRef.current = null;
+      handOnFocus(el, safetyRowRef, rowRef);
+    };
+  }, []);
+  const removeRef = useCallback((el) => {
+    removeButtonRef.current = el;
+    return () => {
+      removeButtonRef.current = null;
+      handOnFocus(el, safetyRowRef, rowRef);
+    };
+  }, []);
+  useLayoutEffect(() => () => {
+    // Runs before the row leaves the page, while focus is still inside it.
+    const row = rowRef.current;
+    if (!row || !row.contains(document.activeElement)) return;
+    const openers = [...document.querySelectorAll("[data-track-opener]")];
+    const at = openers.indexOf(row.querySelector("[data-track-opener]"));
+    const next = [...openers.slice(at + 1), ...openers.slice(0, Math.max(at, 0)).reverse()];
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const usable = (el) => el.isConnected && el.getClientRects().length > 0 && !el.closest("[inert]");
+      const target = next.find(usable) || document.querySelector("[data-suggest-input]:not(:disabled)");
+      target?.focus();
+    }, 0);
+  }, []);
+
   const isActiveSuggestion = activeSuggestionId === track.id; // Check if active
 
 
@@ -118,6 +173,7 @@ export function Track({
 
   return (
     <div
+      ref={rowRef}
       onClick={() => onToggleExpand(track.id)}
       className={`cursor-pointer overflow-hidden rounded-xl px-3 py-2 transition-colors duration-150 ${isExpanded
         ? "bg-raised"
@@ -140,6 +196,7 @@ export function Track({
             anywhere else in the row does the same. */}
         <button
           type="button"
+          data-track-opener=""
           aria-expanded={isExpanded}
           onClick={(event) => {
             event.stopPropagation();
@@ -324,17 +381,20 @@ export function Track({
                   }}
                   className="animate-fadeIn rounded-xl border border-line bg-page p-3"
                 >
-                  <p id={confirmTextId} dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
-                    {t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm", { name: suggester || t("safety.thisPerson") })}
+                  <p id={confirmTextId} className="mb-3 text-sm leading-relaxed text-ink-2">
+                    <TextWithName
+                      text={t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm")}
+                      name={suggester || t("safety.thisPerson")}
+                    />
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap-reverse gap-2">
                     <button
                       ref={confirmCancelRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming(null);
                       }}
-                      className="cv-btn cv-btn-quiet h-11 flex-1"
+                      className={confirmButton}
                     >
                       {t("track.cancel")}
                     </button>
@@ -345,50 +405,50 @@ export function Track({
                         else safety.removeParticipant(track);
                         setConfirming(null);
                       }}
-                      className="cv-btn cv-btn-quiet h-11 flex-1 font-semibold"
+                      className={`${confirmButton} font-semibold`}
                     >
                       {t(confirming === "block" ? "safety.blockAction" : "safety.removeAction")}
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className={`grid gap-2 ${track.byPerson ? (isOwner ? "grid-cols-3" : "grid-cols-2") : "grid-cols-1"}`}>
+                <div ref={safetyRowRef} className="flex flex-wrap gap-2">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       safety.openReport({ kind: "entry", track });
                     }}
-                    className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                    className={safetyButton}
                   >
                     <Flag size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                    <span className="truncate">{t("safety.report")}</span>
+                    <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">{t("safety.report")}</span>
                   </button>
                   {track.byPerson && (
                     <button
-                      ref={blockButtonRef}
+                      ref={blockRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming("block");
                       }}
                       aria-label={t("safety.blockLabel")}
-                      className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                      className={safetyButton}
                     >
                       <UserX size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                      <span className="truncate">{t("safety.block")}</span>
+                      <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">{t("safety.block")}</span>
                     </button>
                   )}
                   {track.byPerson && isOwner && (
                     <button
-                      ref={removeButtonRef}
+                      ref={removeRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming("remove");
                       }}
                       aria-label={t("safety.removeLabel")}
-                      className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                      className={safetyButton}
                     >
                       <UserMinus size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                      <span className="truncate">{t("safety.remove")}</span>
+                      <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">{t("safety.remove")}</span>
                     </button>
                   )}
                 </div>

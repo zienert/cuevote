@@ -283,7 +283,10 @@ describe('Database Module', () => {
       });
 
       const result = db.deleteUser(userId);
-      assert.equal(result, true);
+      assert.equal(result.user, true);
+      assert.equal(result.sessions, 1);
+      assert.equal(result.rooms, 1);
+      assert.equal(db.deleteUser(userId).user, false, 'a second deletion finds nothing');
 
       assert.equal(db.getUser(userId), undefined);
       assert.equal(db.getSession('gdpr-session'), undefined);
