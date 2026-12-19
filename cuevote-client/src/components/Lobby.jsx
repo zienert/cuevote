@@ -369,6 +369,10 @@ export function Lobby() {
         setIsCreatingRoom(true);
         setIsPrivate(true);
         setCreatePassword("");
+        // The dialog may have closed (Cancel, X, Escape or Back) while its
+        // country list was open; the list must not open again by itself.
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
     };
 
     const handleRoomClick = (room) => {
