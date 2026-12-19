@@ -134,14 +134,16 @@ ACTIVE_CHANNEL_DAYS=60
 # is a separate key with "Sign in with Apple" enabled (Keys), stored like the
 # MusicKit key. APPLE_BUNDLE_ID is the iOS app's bundle ID; APPLE_SERVICES_ID
 # only for a later sign-in on the website. Refresh tokens are stored encrypted
-# with a key derived from this private key: keep the old key until accounts
-# are migrated, or deleting an account cannot revoke its token at Apple. See
-# "Sign in with Apple (optional)" in section 5.
+# with a key derived from this private key. After a key change, set
+# APPLE_SIWA_PREVIOUS_KEY_PATH to the old key file until a start has moved the
+# stored tokens to the new key ("Changing the Sign in with Apple key" in
+# section 5). See "Sign in with Apple (optional)" in section 5.
 # APPLE_TEAM_ID=ABCDE12345
 # APPLE_SIWA_KEY_ID=KLMNO12345
 # APPLE_SIWA_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_KLMNO12345.p8
 # APPLE_BUNDLE_ID=com.cuevote.app
 # APPLE_SERVICES_ID=com.cuevote.web
+# APPLE_SIWA_PREVIOUS_KEY_PATH=/etc/cuevote/AuthKey_PQRST67890.p8
 ```
 
 > **MCP ops server (optional):** rather than setting `ADMIN_TOKEN` by hand, run
@@ -440,6 +442,28 @@ it is given up with an error in the log. The log says how many went through,
 and warns when a deleted Apple account had no token to revoke (the app sent no
 sign-in code, or Apple gave no token). While the `APPLE_*` values are missing,
 nothing is revoked and every start warns how many tokens wait.
+
+**Changing the Sign in with Apple key.** The stored refresh tokens are
+encrypted with a key derived from the private key, so the server needs the old
+key once to move them to the new one:
+
+1. In Apple Developer, create a new key with Sign in with Apple enabled for the
+   same App ID (Keys) and download it. Copy it next to the old one (step 2
+   above); keep the old file.
+2. Set `APPLE_SIWA_KEY_ID` and `APPLE_SIWA_PRIVATE_KEY_PATH` to the new key and
+   `APPLE_SIWA_PREVIOUS_KEY_PATH` to the old key file (section 3). Restart the
+   server.
+3. The log says `Encrypted <n> stored Sign in with Apple token(s) again under
+   the current key` (nothing when none were stored). A warning that tokens
+   `open with neither` key means the previous key path names the wrong file:
+   correct it and restart.
+4. Remove `APPLE_SIWA_PREVIOUS_KEY_PATH`, restart, and delete the old key file.
+   Revoke the old key in Apple Developer only after this step.
+
+If the key was changed without `APPLE_SIWA_PREVIOUS_KEY_PATH`, every start
+warns that tokens open with neither key, and deletions cannot revoke them.
+They wait in `apple_revocations` (up to 30 days) and go through at the first
+start with the old key set as previous key.
 
 ## 6. SSL Setup (Optional but Recommended)
 

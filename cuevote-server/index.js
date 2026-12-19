@@ -213,6 +213,14 @@ try {
     logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
 }
 
+// Sign in with Apple: after a key change, the stored refresh tokens move to
+// the current key (APPLE_SIWA_PREVIOUS_KEY_PATH, DEPLOYMENT.md).
+try {
+    appleSignIn.reencryptStoredTokens();
+} catch (e) {
+    logger.error({ err: e }, '[Apple] Encrypting the stored tokens under the current key failed');
+}
+
 // Sign in with Apple: the refresh tokens of deleted accounts that Apple has
 // not confirmed revoked, also from before this start (apple-sign-in.js). All
 // of them are tried now; the daily timer below is a second net.

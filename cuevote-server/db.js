@@ -325,6 +325,21 @@ module.exports = {
   // Gives up on entries queued before `cutoff` (seconds); returns how many.
   dropAppleRevocationsBefore: (cutoff) => db.prepare('DELETE FROM apple_revocations WHERE created_at < ?').run(cutoff).changes,
 
+  // Every stored Apple refresh token, encrypted, for a key change
+  // (apple-sign-in.js reencryptStoredTokens): { kind, id, token }, where kind
+  // 'identity' has id = the identity's subject and 'queue' the queue entry's id.
+  listStoredAppleTokens: () => [
+    ...db.prepare(
+      "SELECT 'identity' AS kind, subject AS id, refresh_token AS token FROM user_identities WHERE provider = 'apple' AND refresh_token IS NOT NULL",
+    ).all(),
+    ...db.prepare("SELECT 'queue' AS kind, id, token FROM apple_revocations").all(),
+  ],
+  // Puts `next` in the place of a token listStoredAppleTokens gave, if it is
+  // still there unchanged; returns 1 when it was replaced.
+  replaceStoredAppleToken: ({ kind, id, token }, next) => (kind === 'identity'
+    ? db.prepare("UPDATE user_identities SET refresh_token = ? WHERE provider = 'apple' AND subject = ? AND refresh_token = ?").run(next, id, token).changes
+    : db.prepare('UPDATE apple_revocations SET token = ? WHERE id = ? AND token = ?').run(next, id, token).changes),
+
   isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
 
   // Room Management

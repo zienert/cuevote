@@ -192,6 +192,9 @@ describe('Revoking at Apple when Apple does not answer', () => {
     dir = makeWorkDir();
     const siwa = await jose.generateKeyPair('ES256', { extractable: true });
     fs.writeFileSync(path.join(dir, 'AuthKey.p8'), await jose.exportPKCS8(siwa.privateKey));
+    // The key after a key change.
+    const next = await jose.generateKeyPair('ES256', { extractable: true });
+    fs.writeFileSync(path.join(dir, 'AuthKey2.p8'), await jose.exportPKCS8(next.privateKey));
     log = path.join(dir, 'apple-calls.log');
     fs.writeFileSync(log, '');
   });
@@ -227,6 +230,23 @@ describe('Revoking at Apple when Apple does not answer', () => {
     await deleteAccount(ws);
     await waitFor(() => server.logLines().some((line) => String(line.msg).includes('had no stored refresh token')), { what: 'the warning' });
     assert.ok(!server.output().includes('011.apple'), 'the Apple id is in no log line');
+  });
+
+  it('moves a waiting token to a new key at start, and revokes it with that key', async () => {
+    await server.stop();
+    server = await start({ CUEVOTE_TEST_APPLE_REVOKE_STATUS: '503' });
+    const ws = await signIn('012.apple', 'k'.repeat(43), 'code-12');
+    await waitFor(() => read("SELECT 1 FROM user_identities WHERE subject = '012.apple' AND refresh_token IS NOT NULL").length === 1, { what: 'the stored token' });
+    await deleteAccount(ws);
+    await waitFor(() => read('SELECT attempts FROM apple_revocations').some((row) => row.attempts === 1), { what: 'the next try in the queue' });
+    const [before] = read('SELECT token FROM apple_revocations');
+    await server.stop();
+
+    server = await start({ APPLE_SIWA_PRIVATE_KEY_PATH: path.join(dir, 'AuthKey2.p8'), APPLE_SIWA_PREVIOUS_KEY_PATH: path.join(dir, 'AuthKey.p8') });
+    await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-12`), { what: 'the revocation after the key change' });
+    const lines = server.logLines().map((line) => String(line.msg));
+    assert.ok(lines.some((line) => line.includes('Encrypted 1 stored Sign in with Apple token(s) again under the current key')));
+    assert.ok(!server.output().includes(before.token), 'no token in the log');
   });
 });
 

@@ -35,6 +35,8 @@ const calls = [];
 let db;
 let raw;
 let dbDir;
+// Where the throwaway Sign in with Apple keys are.
+let keyDir;
 // What the stand-in revoke endpoint answers.
 let revokeStatus = 200;
 // A code 'held-code' is answered once this is resolved.
@@ -126,12 +128,12 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   jwksUrl = `http://127.0.0.1:${server.address().port}/auth/keys`;
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-apple-'));
+  keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-apple-'));
   const siwa = await jose.generateKeyPair('ES256', { extractable: true });
   siwaPublicKey = siwa.publicKey;
-  keyPath = path.join(dir, 'AuthKey.p8');
+  keyPath = path.join(keyDir, 'AuthKey.p8');
   fs.writeFileSync(keyPath, await jose.exportPKCS8(siwa.privateKey));
-  otherKeyPath = path.join(dir, 'Other.p8');
+  otherKeyPath = path.join(keyDir, 'Other.p8');
   fs.writeFileSync(otherKeyPath, await jose.exportPKCS8((await jose.generateKeyPair('ES256', { extractable: true })).privateKey));
 
   const cwd = process.cwd();
@@ -149,6 +151,7 @@ after(async () => {
   raw.close();
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(dbDir, { recursive: true, force: true });
+  fs.rmSync(keyDir, { recursive: true, force: true });
 });
 
 describe('Sign in with Apple: configuration', () => {
@@ -249,6 +252,13 @@ describe('Sign in with Apple: refresh tokens', () => {
     assert.throws(() => apple({ APPLE_SIWA_PRIVATE_KEY_PATH: otherKeyPath }).decrypt(stored));
   });
 
+  it('reads its tokens from a copy of the key file with other line breaks', async () => {
+    const stored = apple().encrypt({ token: 't', clientId: BUNDLE_ID });
+    const copy = path.join(keyDir, 'Copy.p8');
+    fs.writeFileSync(copy, `${fs.readFileSync(keyPath, 'utf8').trim().replace(/\n/g, '\r\n')}\r\n\r\n`);
+    assert.deepEqual(apple({ APPLE_SIWA_PRIVATE_KEY_PATH: copy }).decrypt(stored), { token: 't', clientId: BUNDLE_ID });
+  });
+
   it('keeps the token of a redeemed code, or queues and revokes it when the account is already gone', async () => {
     raw.exec('DELETE FROM apple_revocations');
     const instance = apple({}, { db });
@@ -264,6 +274,65 @@ describe('Sign in with Apple: refresh tokens', () => {
     assert.equal(await instance.redeemCode('code-3', BUNDLE_ID, 'sub-3'), 'queued');
     assert.deepEqual(revokedTokens(), ['refresh-code-3']);
     assert.equal(queue().length, 0);
+  });
+});
+
+describe('Sign in with Apple: a key change', () => {
+  // keyPath is the key the tokens were stored under; otherKeyPath the new one.
+  const rotated = (extra = {}, options = {}) => apple({ APPLE_SIWA_PRIVATE_KEY_PATH: otherKeyPath, APPLE_SIWA_PREVIOUS_KEY_PATH: keyPath, ...extra }, { db, ...options });
+
+  beforeEach(() => {
+    raw.exec('DELETE FROM apple_revocations');
+    // No tokens left by the tests before.
+    raw.exec('UPDATE user_identities SET refresh_token = NULL');
+    calls.length = 0;
+    revokeStatus = 200;
+  });
+
+  it('reads tokens stored under the previous key, and encrypts new ones under the current key', () => {
+    const before = apple().encrypt({ token: 'old', clientId: BUNDLE_ID });
+    const instance = rotated();
+    assert.deepEqual(instance.decrypt(before), { token: 'old', clientId: BUNDLE_ID });
+    const after = instance.encrypt({ token: 'new', clientId: BUNDLE_ID });
+    assert.deepEqual(apple({ APPLE_SIWA_PRIVATE_KEY_PATH: otherKeyPath }).decrypt(after), { token: 'new', clientId: BUNDLE_ID });
+  });
+
+  it('moves every stored token to the current key at start, and counts what neither key opens', async () => {
+    const old = apple();
+    signIn('k-1');
+    db.setIdentityRefreshToken('apple', 'k-1', old.encrypt({ token: 'refresh-k-1', clientId: BUNDLE_ID }));
+    db.queueAppleRevocation(old.encrypt({ token: 'refresh-k-2', clientId: BUNDLE_ID }));
+    // Stored under the current key already, and under a third key.
+    signIn('k-3');
+    db.setIdentityRefreshToken('apple', 'k-3', apple({ APPLE_SIWA_PRIVATE_KEY_PATH: otherKeyPath }).encrypt({ token: 'refresh-k-3', clientId: BUNDLE_ID }));
+    db.queueAppleRevocation('v1.AAAA.BBBB.CCCC');
+
+    const log = recorder();
+    assert.deepEqual(rotated({}, { logger: log }).reencryptStoredTokens(), { reencrypted: 2, unreadable: 1 });
+    assert.match(log.lines.info.join('\n'), /Encrypted 2 stored Sign in with Apple token\(s\) again/);
+    assert.match(log.lines.warn.join('\n'), /1 stored Sign in with Apple token\(s\) open with neither/);
+    assert.ok(!/refresh-k|v1\./.test(log.all()), 'counts only in the log');
+
+    // Without the previous key, the current key opens them all.
+    const current = apple({ APPLE_SIWA_PRIVATE_KEY_PATH: otherKeyPath }, { db });
+    const identityToken = (subject) => raw.prepare("SELECT refresh_token FROM user_identities WHERE provider = 'apple' AND subject = ?").get(subject).refresh_token;
+    assert.equal(current.decrypt(identityToken('k-1')).token, 'refresh-k-1');
+    assert.equal(current.decrypt(identityToken('k-3')).token, 'refresh-k-3');
+    assert.equal(current.decrypt(queue()[0].token).token, 'refresh-k-2');
+    // A second start has nothing left to move.
+    assert.deepEqual(rotated().reencryptStoredTokens(), { reencrypted: 0, unreadable: 1 });
+    // And the queue revokes what it can open.
+    assert.equal((await current.processRevocations({ all: true })).revoked, 1);
+    assert.deepEqual(revokedTokens(), ['refresh-k-2']);
+    db.deleteUser('apple:k-1');
+    db.deleteUser('apple:k-3');
+  });
+
+  it('stays on when the previous key file cannot be read, and says so', () => {
+    const log = recorder();
+    const instance = rotated({ APPLE_SIWA_PREVIOUS_KEY_PATH: path.join(keyDir, 'missing.p8') }, { logger: log });
+    assert.equal(instance.enabled, true);
+    assert.match(log.lines.error.join('\n'), /Cannot read the previous Sign in with Apple key/);
   });
 });
 

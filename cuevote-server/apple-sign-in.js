@@ -54,6 +54,14 @@ function sha256Hex(text) {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+// The AES key for stored refresh tokens, from a Sign in with Apple private key.
+// From the key itself, not from the file's text, so a copy with other line
+// breaks (a rotation moves the old file around) opens the same tokens.
+function deriveTokenKey(pem) {
+  const der = crypto.createPrivateKey(pem).export({ format: 'der', type: 'pkcs8' });
+  return Buffer.from(crypto.hkdfSync('sha256', der, Buffer.from('cuevote'), Buffer.from('apple-refresh-token'), 32));
+}
+
 /**
  * @param {object} options
  * @param {object} [options.env] where the APPLE_* settings come from
@@ -85,11 +93,17 @@ function setup({
   const servicesId = env.APPLE_SERVICES_ID;
   const audiences = [bundleId, servicesId].filter(Boolean);
 
+  // The refresh tokens are encrypted with a key derived from the Sign in with
+  // Apple key, which lives outside the database: a copy of the database or a
+  // backup alone cannot revoke or use them.
   let keyPem = null;
+  let tokenKey = null;
   if (teamId && keyId && keyPath && bundleId) {
     try {
       keyPem = fs.readFileSync(keyPath, 'utf8');
+      tokenKey = deriveTokenKey(keyPem);
     } catch (err) {
+      keyPem = null;
       logger?.error(`[Apple] Cannot read the Sign in with Apple key: ${err.code || err.message}. Sign in with Apple stays off.`);
     }
   } else if (teamId || keyId || keyPath || bundleId) {
@@ -97,12 +111,17 @@ function setup({
   }
   const enabled = keyPem !== null;
 
-  // The refresh tokens are encrypted with a key derived from the Sign in with
-  // Apple key, which lives outside the database: a copy of the database or a
-  // backup alone cannot revoke or use them.
-  const tokenKey = enabled
-    ? Buffer.from(crypto.hkdfSync('sha256', Buffer.from(keyPem, 'utf8'), Buffer.from('cuevote'), Buffer.from('apple-refresh-token'), 32))
-    : null;
+  // After a key change, the key the stored tokens were encrypted with
+  // (APPLE_SIWA_PREVIOUS_KEY_PATH, DEPLOYMENT.md): decrypt falls back to it,
+  // and reencryptStoredTokens moves every token it opens to the current key.
+  let previousTokenKey = null;
+  if (enabled && env.APPLE_SIWA_PREVIOUS_KEY_PATH) {
+    try {
+      previousTokenKey = deriveTokenKey(fs.readFileSync(env.APPLE_SIWA_PREVIOUS_KEY_PATH, 'utf8'));
+    } catch (err) {
+      logger?.error(`[Apple] Cannot read the previous Sign in with Apple key (APPLE_SIWA_PREVIOUS_KEY_PATH): ${err.code || err.message}. Tokens stored under it stay unreadable.`);
+    }
+  }
 
   let keys = null;
   let signingKey = null;
@@ -241,13 +260,60 @@ function setup({
     return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), data.toString('base64url')].join('.');
   }
 
-  function decrypt(stored) {
+  function openWith(key, stored) {
     const [version, iv, tag, data] = String(stored).split('.');
     if (version !== 'v1' || !iv || !tag || !data) throw new Error('Unknown token format');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', tokenKey, Buffer.from(iv, 'base64url'));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
     decipher.setAuthTag(Buffer.from(tag, 'base64url'));
     const plain = Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
     return JSON.parse(plain);
+  }
+
+  // With the current key, else with the previous one after a key change.
+  function decrypt(stored) {
+    try {
+      return openWith(tokenKey, stored);
+    } catch (err) {
+      if (!previousTokenKey) throw err;
+      return openWith(previousTokenKey, stored);
+    }
+  }
+
+  /**
+   * At start: every stored token (identities and the revocation queue) that
+   * the current key cannot open but the previous one can is encrypted again
+   * under the current key, so the previous key file can go. Tokens neither
+   * opens are counted: they were stored under yet another key. Logs counts
+   * only; resolves with { reencrypted, unreadable }.
+   */
+  function reencryptStoredTokens() {
+    const counts = { reencrypted: 0, unreadable: 0 };
+    if (!enabled || !db) return counts;
+    for (const row of db.listStoredAppleTokens()) {
+      try {
+        openWith(tokenKey, row.token);
+        continue;
+      } catch {
+        // Not under the current key.
+      }
+      let value = null;
+      if (previousTokenKey) {
+        try {
+          value = openWith(previousTokenKey, row.token);
+        } catch {
+          // Under neither.
+        }
+      }
+      if (value === null) counts.unreadable++;
+      else counts.reencrypted += db.replaceStoredAppleToken(row, encrypt(value));
+    }
+    if (counts.reencrypted) {
+      logger?.info(`[Apple] Encrypted ${counts.reencrypted} stored Sign in with Apple token(s) again under the current key; the previous key file is no longer needed for them.`);
+    }
+    if (counts.unreadable) {
+      logger?.warn(`[Apple] ${counts.unreadable} stored Sign in with Apple token(s) open with neither the current key nor APPLE_SIWA_PREVIOUS_KEY_PATH, so they cannot be revoked. Set APPLE_SIWA_PREVIOUS_KEY_PATH to the key they were stored under (DEPLOYMENT.md).`);
+    }
+    return counts;
   }
 
   /** Revokes one refresh token at Apple; resolves when Apple confirmed it. */
@@ -398,7 +464,7 @@ function setup({
     return appleIdentities.some((identity) => identity.hasToken) ? processRevocations() : null;
   }
 
-  return { enabled, verifyIdentityToken, exchangeCode, redeemCode, processRevocations, accountDeleted, encrypt, decrypt };
+  return { enabled, verifyIdentityToken, exchangeCode, redeemCode, processRevocations, accountDeleted, reencryptStoredTokens, encrypt, decrypt };
 }
 
 module.exports = { setup, sha256Hex, APPLE_URLS, APPLE_ISSUER };
