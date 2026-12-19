@@ -13,7 +13,7 @@ const { createIdTokenVerifier } = require('../google-id-token');
 const { createNonceStore } = require('../login-nonce');
 const { BUDGETS } = require('../limits');
 const schemas = require('../schemas');
-const { makeWorkDir, startServer, connect } = require('./helpers/server');
+const { makeWorkDir, startServer, connect, waitFor } = require('./helpers/server');
 
 const AUDIENCE = '123-web.apps.googleusercontent.com';
 const ANDROID_CLIENT = '123-android.apps.googleusercontent.com';
@@ -392,6 +392,8 @@ describe('GET_LOGIN_NONCE on the server', () => {
     assert.deepEqual(await ask(await open('198.51.100.7')), { nonce: null, reason: 'limited' });
 
     assert.match((await ask(await open('198.51.100.8'))).nonce, /^[A-Za-z0-9_-]{56}$/);
+    // The refusal reaches the log through the server's output, which can arrive after the replies.
+    await waitFor(() => server.logLines().some((line) => line.event === 'login_nonce_refused'), { what: 'the refusal in the log' });
     assert.equal(server.logLines().filter((line) => line.event === 'login_nonce_refused').length, 1);
   });
 
