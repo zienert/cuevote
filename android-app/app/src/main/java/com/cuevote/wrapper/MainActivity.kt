@@ -471,6 +471,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         fab.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FF8C00")) // Orange
         // Use custom QR Icon
         fab.setImageResource(R.drawable.ic_qr_code)
+        // What screen readers say for the icon-only button.
+        fab.contentDescription = getString(R.string.qr_scan)
         
         // Initially HIDDEN
         fab.visibility = android.view.View.GONE

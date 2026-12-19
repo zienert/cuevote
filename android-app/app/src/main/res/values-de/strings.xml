@@ -11,4 +11,5 @@
     <string name="loading">Wird geladen…</string>
     <string name="qr_not_cuevote">Dieser QR-Code ist kein CueVote-Link.</string>
     <string name="qr_camera_permission">Erlaube den Kamerazugriff, um QR-Codes zu scannen.</string>
+    <string name="qr_scan">QR-Code scannen</string>
 </resources>

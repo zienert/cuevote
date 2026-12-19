@@ -11,4 +11,5 @@
     <string name="loading">Laden…</string>
     <string name="qr_not_cuevote">Deze QR-code is geen CueVote-link.</string>
     <string name="qr_camera_permission">Sta cameratoegang toe om QR-codes te scannen.</string>
+    <string name="qr_scan">QR-code scannen</string>
 </resources>
