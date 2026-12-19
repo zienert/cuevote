@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>CueVote uses the camera to scan a channel's QR code, so you can join it.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CueVote saves the channel's QR code to your photos, so you can show or print it later.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
