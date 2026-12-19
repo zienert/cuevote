@@ -83,7 +83,8 @@ export function SignInSheet({ open, onClose, onLoginSuccess }) {
 					)}
 				/>
 			</div>
-			{problem && <p role="alert" className="mt-3 text-sm leading-relaxed text-red-400">{problem}</p>}
+			{/* Shown again on every failed try, so a second failure is seen too. */}
+			{problem && <p role="alert" className="mt-3 animate-fadeIn text-sm leading-relaxed text-red-400">{problem}</p>}
 			{!hasConsent && <p className="mt-3 text-xs leading-relaxed text-ink-3">{t('auth.googleNeedsConsent')}</p>}
 		</Sheet>
 	);
