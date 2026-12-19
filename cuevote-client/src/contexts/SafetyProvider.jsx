@@ -148,7 +148,12 @@ export function SafetyProvider({ children }) {
 					setBusy(false);
 					setSheet(null);
 				}
-				setToast({ type: "success", message: t("safety.reportSent") });
+				// Nothing was filed when the operator already looked at this
+				// person's report about the same thing for the same reason: say
+				// so, and say how to report something else.
+				setToast(payload.reviewed
+					? { type: "info", message: t("safety.reportAlreadyReviewed"), duration: 8000 }
+					: { type: "success", message: t("safety.reportSent") });
 				break;
 			case "BLOCKED": {
 				if (pendingRef.current === "block") pendingRef.current = null;
@@ -382,7 +387,7 @@ export function SafetyProvider({ children }) {
 				onClose={closeSheet}
 				onReopen={reopenRemoved}
 			/>
-			{toast && <Toast key={toast.message} message={toast.message} type={toast.type} onClose={dismissToast} duration={4000} />}
+			{toast && <Toast key={toast.message} message={toast.message} type={toast.type} onClose={dismissToast} duration={toast.duration ?? 4000} />}
 		</SafetyContext.Provider>
 	);
 }

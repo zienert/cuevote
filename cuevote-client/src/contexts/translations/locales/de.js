@@ -367,6 +367,7 @@ export default {
 		"sending": "Wird gesendet …",
 		"reportFailed": "Nicht gesendet. Prüfe deine Verbindung und sende die Meldung noch einmal.",
 		"reportSent": "Meldung gesendet. Wir prüfen jede Meldung innerhalb von 24 Stunden.",
+		"reportAlreadyReviewed": "Deine Meldung dazu mit diesem Grund haben wir schon geprüft und nichts unternommen. Wenn etwas anderes nicht stimmt, wähle den passenden Grund.",
 		"report": "Melden",
 		"block": "Blockieren",
 		"blockLabel": "Die Person blockieren, die das hinzugefügt hat",
