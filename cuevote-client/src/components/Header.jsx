@@ -436,8 +436,11 @@ export function Header({
 
       {
         showExitConfirm && createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center">
+          // This dialog and the two below scroll on a short screen instead
+          // of reaching past the top and the bottom of the screen: my-auto
+          // centres the card only while it fits.
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+            <div className="my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center">
               <h3 className="text-xl font-semibold text-ink mb-2">{t('header.leaveChannel')}</h3>
               <p className="text-ink-2 mb-6">{t('header.leaveChannelConfirm')}</p>
 
@@ -487,11 +490,11 @@ export function Header({
       {
         showQRCode && createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
             onClick={() => onShowQRCode(false)}
           >
             <div
-              className="qr-code-modal bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center flex flex-col items-center"
+              className="qr-code-modal my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center flex flex-col items-center"
               onClick={(e) => e.stopPropagation()}
             >
               <h3 className="text-xl font-semibold text-accent mb-4">{t('header.share')}</h3>
@@ -548,11 +551,11 @@ export function Header({
       {
         showProfileModal && createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
             onClick={() => setShowProfileModal(false)}
           >
             <div
-              className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
+              className="my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
 
