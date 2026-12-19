@@ -22,6 +22,8 @@ const { slugify } = require('transliteration');
 const db = require('./db');
 const dbAsync = require('./db-async');
 const gdpr = require('./gdpr');
+const moderation = require('./moderation');
+const { isObjectionable, publicName } = require('./content-filter');
 const guest = require('./guest');
 const clientIp = require('./client-ip');
 const roomPassword = require('./room-password');
@@ -171,6 +173,19 @@ function loadRooms() {
 
 loadRooms();
 
+// Moderation rows about accounts that no longer exist, for example deleted by
+// a version that did not know them (a rollback past migration 013, see
+// DEPLOYMENT.md): cleared, or kept as markers like a deletion now does. At
+// start, before anything reads them, and with the daily cleanup.
+function clearWhatDeletedAccountsLeft() {
+    try {
+        db.purgeOrphanedModeration();
+    } catch (e) {
+        logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+    }
+}
+clearWhatDeletedAccountsLeft();
+
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
 // needs it before letting anyone in. Ids match in any case, for typed links.
 function findRoom(roomId) {
@@ -206,6 +221,7 @@ function wakeRoom(roomId) {
 adminApi.start({ rooms });
 
 const clients = new Set();
+moderation.init({ rooms, clients });
 
 // A socket that was a guest and has just signed in: hand its votes to the
 // account. Guest ids never appear in `users`, so nothing else would ever
@@ -217,9 +233,34 @@ function adoptGuestIdentity(ws, previousIdentity) {
     ws.guestToken = undefined;
     if (!ws.roomId || !rooms.has(ws.roomId)) return;
     try {
-        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, ws.user.name);
+        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
+    }
+}
+
+// The line under a channel's name in the lobby: "Hosted by <name>", from the
+// name the account shows to others (content-filter.publicName). None when it
+// shows none: no name, or one the word filter keeps out. The client puts it in
+// the reader's language.
+function hostLine(user) {
+    const name = [...(publicName(user) || '').trim()].slice(0, 100).join('');
+    if (!name) return null;
+    const line = `Hosted by ${name}`;
+    return isObjectionable(line) ? null : line;
+}
+
+// Someone a channel's owner removed can get in before their identity arrives:
+// a guest's socket joins first and says who it is next, and a sign-in can turn
+// a socket into a removed account. Checked whenever the identity changes.
+function keepOutIfRemoved(ws) {
+    if (!ws.user || !ws.roomId) return;
+    const room = rooms.get(ws.roomId);
+    if (!room || room.metadata.owner_id === ws.user.id) return;
+    try {
+        if (db.isRemovedFromRoom(room.id, ws.user.id)) room.ejectUser(ws.user.id);
+    } catch (e) {
+        logger.error({ err: e }, '[Moderation] Removal check failed');
     }
 }
 
@@ -328,6 +369,9 @@ wss.on("connection", (ws, req) => {
     // Parse Client ID
     const urlParams = new URLSearchParams(req.url.split('?')[1]);
     const clientId = urlParams.get('clientId');
+    // What the client can show: with 'rules', it has to have the community
+    // rules accepted before suggesting or opening a channel (moderation.needsTerms).
+    ws.caps = moderation.parseCaps(urlParams.get('caps'));
 
     if (clientId) {
         ws.id = clientId;
@@ -432,8 +476,20 @@ wss.on("connection", (ws, req) => {
                         // Atomic: upsert user + create session in one transaction
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
+                        let bannedAgain = false;
+                        let keptAgainst = { blockers: [], rooms: [] };
                         try {
                             ws.user = db.loginUser(userData, sessionToken, expiresAt);
+                            // Rules accepted on this socket were a guest's; the
+                            // account counts with its own.
+                            moderation.forgetTerms(ws);
+                            // A ban the identity carried before deleting an
+                            // earlier account applies to this one too.
+                            bannedAgain = db.applyBanMarker('google', payload.sub, ws.user.id);
+                            if (bannedAgain) moderation.refresh();
+                            // So do blocks and channel removals others set
+                            // against it.
+                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, ws.user.id, publicName(ws.user));
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
@@ -449,6 +505,12 @@ wss.on("connection", (ws, req) => {
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
+                        // Banned again by a marker: what the guest suggested is
+                        // the account's now, and leaves like any banned entry.
+                        if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
+                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
+                        moderation.loadBlocks(ws);
+                        keepOutIfRemoved(ws);
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we
                         // know who they are.
@@ -512,6 +574,10 @@ wss.on("connection", (ws, req) => {
 
                     ws.user = guest.userFromId(guestId);
                     ws.guestToken = guestToken;
+                    // A guest's blocks live on its device, which sends them
+                    // next (BLOCKS_SYNC).
+                    moderation.setSocketBlocks(ws, []);
+                    keepOutIfRemoved(ws);
                     ws.send(JSON.stringify({
                         type: "GUEST_SESSION_OK",
                         payload: { user: ws.user, guestToken }
@@ -537,7 +603,10 @@ wss.on("connection", (ws, req) => {
                         if (user) {
                             const previousIdentity = ws.user;
                             ws.user = user;
+                            if (!previousIdentity || previousIdentity.id !== user.id) moderation.forgetTerms(ws);
                             adoptGuestIdentity(ws, previousIdentity);
+                            moderation.loadBlocks(ws);
+                            keepOutIfRemoved(ws);
                             const resumePayload = { user: ws.user, sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
@@ -571,6 +640,10 @@ wss.on("connection", (ws, req) => {
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
                     ws.user = null;
+                    // The guest that follows answers for itself: its device sends
+                    // ACCEPT_TERMS again when it agreed.
+                    moderation.forgetTerms(ws);
+                    moderation.setSocketBlocks(ws, []);
                     // Same reason as on login: the state this socket holds still
                     // shows the previous identity's votes.
                     if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
@@ -601,8 +674,8 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        const success = db.deleteUser(userId);
-                        logger.info(`[GDPR TRACE] DB Deletion execution success: ${success}`);
+                        const deleted = db.deleteUser(userId);
+                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
                         // reads `rooms` by owner_id without joining `users`, so an
@@ -628,6 +701,7 @@ wss.on("connection", (ws, req) => {
                     logger.info("[GDPR TRACE] Sending DELETE_ACCOUNT_SUCCESS");
                     ws.send(JSON.stringify({ type: "DELETE_ACCOUNT_SUCCESS" }));
                     ws.user = null;
+                    moderation.forgetTerms(ws);
                     return;
                 }
                 case "STATE_ACK": {
@@ -658,6 +732,13 @@ wss.on("connection", (ws, req) => {
                     const target = findRoom(roomId);
                     if (!target) {
                         ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
+                        return;
+                    }
+
+                    // Removed by the owner: kept out, with or without the
+                    // password.
+                    if (ws.user && ws.user.id !== target.ownerId && db.isRemovedFromRoom(target.id, ws.user.id)) {
+                        ws.send(JSON.stringify({ type: "error", code: "REMOVED_FROM_ROOM", message: "The host removed you from this channel." }));
                         return;
                     }
 
@@ -712,12 +793,31 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: "ACCOUNT_REQUIRED", message: "You must be logged in to create a room." }));
                         return;
                     }
+                    if (moderation.isBanned(ws.user.id)) {
+                        const refusal = moderation.bannedRefusal();
+                        ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+                        return;
+                    }
+                    if (moderation.needsTerms(ws)) {
+                        const refusal = moderation.termsRefusal();
+                        ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+                        return;
+                    }
                     const createResult = schemas.CreateRoomPayload.safeParse(parsedMessage.payload);
                     if (!createResult.success) {
                         ws.send(JSON.stringify({ type: "error", message: "Invalid room data. Name is required (max 100 chars)." }));
                         return;
                     }
-                    const { name, description, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
+                    const { name, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
+                    // The name is shown in the lobby: a word on the list is
+                    // refused, so its author can pick another.
+                    if (isObjectionable(name)) {
+                        ws.send(JSON.stringify({ type: "error", code: "TEXT_NOT_ALLOWED", message: "This name contains a word that is not allowed on CueVote. Please choose another." }));
+                        return;
+                    }
+                    // The line under the name is the app's, built here from the
+                    // account's shown name; no client lets a person write one.
+                    const description = hostLine(ws.user);
                     // An Apple room cannot play anything without developer tokens.
                     if (provider === 'apple' && !appleMusicTokens.enabled) {
                         ws.send(JSON.stringify({ type: "error", code: "APPLE_MUSIC_UNAVAILABLE", message: "Apple Music is not available on this server." }));
@@ -758,7 +858,7 @@ wss.on("connection", (ws, req) => {
                             const roomData = {
                                 id,
                                 name,
-                                description: description || "Community Station",
+                                description,
                                 owner_id: ownerId,
                                 color: color || "from-gray-700 to-black",
                                 is_public: isPrivate ? 0 : 1,
@@ -827,6 +927,12 @@ wss.on("connection", (ws, req) => {
                     // 1. Get from Memory (Active)
                     for (const room of rooms.values()) {
                         if (room.deleted) continue;
+                        // Reported by several people, or its owner banned:
+                        // out of the lobby until the operator decides. The
+                        // owner still sees it among their own channels.
+                        if (!showMyChannels && moderation.isHiddenFromLobby(room.id)) continue;
+                        // Named before the word filter existed.
+                        if (!showMyChannels && isObjectionable(room.name)) continue;
                         if (showMyChannels) {
                             if (room.metadata.owner_id === ws.user.id) {
                                 roomList.push(room.getSummary());
@@ -857,6 +963,8 @@ wss.on("connection", (ws, req) => {
                         if (!showMyChannels && showPrivate && !dbr.password) {
                             return;
                         }
+                        if (!showMyChannels && moderation.isHiddenFromLobby(dbr.id)) return;
+                        if (!showMyChannels && isObjectionable(dbr.name)) return;
 
                         if (!activeIds.has(dbr.id)) {
                             let lobbyPreview = null;
@@ -884,11 +992,19 @@ wss.on("connection", (ws, req) => {
                     });
 
                     // Patch active rooms with protection status
+                    const dbOwners = new Map(dbRooms.map(r => [r.id, r.owner_id]));
                     for (const roomItem of roomList) {
                         const activeRoom = rooms.get(roomItem.id);
                         if (activeRoom && activeRoom.metadata.password) {
                             roomItem.is_protected = true;
                         }
+                        // Only a yes or no for the person asking, so the lobby
+                        // can leave "Report" off their own channels. The card
+                        // never names the owner.
+                        const ownerId = activeRoom ? activeRoom.metadata.owner_id : dbOwners.get(roomItem.id);
+                        roomItem.isMine = !!ws.user?.id && ownerId === ws.user.id;
+                        // "Hosted by <account name>" from before the filter.
+                        if (isObjectionable(roomItem.description)) roomItem.description = null;
                     }
 
                     // Sort: active rooms first (by listener count desc), then idle rooms (by name)
@@ -910,6 +1026,95 @@ wss.on("connection", (ws, req) => {
                         totalPages,
                         total
                     }));
+                    return;
+                }
+                case "REPORT": {
+                    const reportResult = schemas.ReportPayload.safeParse(parsedMessage.payload);
+                    if (!reportResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid report." }));
+                        return;
+                    }
+                    sendAck();
+                    const filed = moderation.fileReport(ws, reportResult.data);
+                    if (!filed.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate, reviewed: filed.reviewed } }));
+                    return;
+                }
+                case "BLOCK_USER": {
+                    // Names the person by an entry they suggested in this channel.
+                    const blockResult = schemas.TrackIdPayload.safeParse(parsedMessage.payload);
+                    if (!blockResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const blocked = moderation.block(ws, blockResult.data.trackId);
+                    if (!blocked.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: blocked.code, message: blocked.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "BLOCKED", payload: blocked.item }));
+                    return;
+                }
+                case "UNBLOCK_USER": {
+                    const unblockResult = schemas.UnblockPayload.safeParse(parsedMessage.payload);
+                    if (!unblockResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const unblocked = moderation.unblock(ws, unblockResult.data.token);
+                    if (!unblocked.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: unblocked.code, message: unblocked.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "UNBLOCKED", payload: { token: unblocked.token } }));
+                    return;
+                }
+                case "LIST_BLOCKS": {
+                    // An account's list; a guest's lives on its device (local).
+                    const items = moderation.listBlocks(ws);
+                    ws.send(JSON.stringify({ type: "BLOCK_LIST", payload: { items: items || [], local: items === null } }));
+                    return;
+                }
+                case "BLOCKS_SYNC": {
+                    const syncResult = schemas.BlocksSyncPayload.safeParse(parsedMessage.payload);
+                    if (!syncResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const synced = moderation.syncBlocks(ws, syncResult.data.items);
+                    if (!synced.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: synced.code, message: synced.message }));
+                        return;
+                    }
+                    // Signed in since: the list now belongs to the account, and
+                    // the device can forget its copy.
+                    if (synced.imported) {
+                        ws.send(JSON.stringify({ type: "BLOCK_LIST", payload: { items: synced.items, local: false, imported: true } }));
+                    }
+                    return;
+                }
+                case "ACCEPT_TERMS": {
+                    // Asked once, before someone first suggests or opens a
+                    // channel. An account keeps the answer here; a guest's
+                    // device keeps its own.
+                    const termsResult = schemas.AcceptTermsPayload.safeParse(parsedMessage.payload);
+                    if (!termsResult.success) {
+                        ws.send(JSON.stringify({ type: "error", message: "Invalid request." }));
+                        return;
+                    }
+                    sendAck();
+                    const accepted = moderation.acceptTerms(ws, termsResult.data.version);
+                    if (!accepted.ok) {
+                        ws.send(JSON.stringify({ type: "error", code: accepted.code, message: accepted.message }));
+                        return;
+                    }
+                    ws.send(JSON.stringify({ type: "TERMS_ACCEPTED", payload: { version: accepted.version, user: ws.user } }));
                     return;
                 }
                 case "DEBUG": {
@@ -1066,6 +1271,7 @@ setInterval(() => {
 setInterval(() => {
     logger.info("Running daily cleanup task...");
     dbAsync.runDailyCleanup();
+    clearWhatDeletedAccountsLeft();
 }, 24 * 60 * 60 * 1000);
 
 // Run all cleanups once on startup as well

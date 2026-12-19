@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 const logger = require('./logger');
+const moderation = require('./moderation');
 
 /**
  * GDPR Art. 17 — remove a deleted user's footprint from the IN-MEMORY rooms.
@@ -46,6 +47,10 @@ function purgeUserFromMemory(rooms, userId) {
             logger.error(`[GDPR] Failed to scrub user from room ${id}:`, err);
         }
     }
+
+    // 3. Bans and lobby state are re-read, and nobody keeps hiding an id that
+    // is gone (it would come back with the same Google account).
+    moderation.forgetUser(targetId);
 
     return { destroyedRooms, scrubbedRooms };
 }

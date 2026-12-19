@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { GoogleAuthButton } from "./GoogleAuthButton";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
@@ -14,6 +14,7 @@ import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
 import { Avatar } from "./Avatar";
+import { useSheetHistory } from "../hooks/useSheetHistory";
 
 
 export function Header({
@@ -46,11 +47,22 @@ export function Header({
   // besides the playlist and the library.
   channelName,
   hasPlayerView = false,
+  // The channel's "More": report it, blocked people, rules and contact.
+  onMore,
 }) {
   const headerRef = React.useRef(null);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
   const [showProfileModal, setShowProfileModal] = React.useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false); // Account Delete
+  // Back closes these before it leaves the page, as it does a sheet:
+  // the Android app answers its back button with the page's history
+  // (useSheetHistory). The account deletion is a step inside the profile dialog.
+  useSheetHistory(showExitConfirm, () => setShowExitConfirm(false));
+  useSheetHistory(showProfileModal, () => {
+    setShowProfileModal(false);
+    setShowDeleteConfirm(false);
+  });
+  useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
   // const [showDeleteChannelConfirm, setShowDeleteChannelConfirm] = React.useState(false); // Moved to SettingsView
   // const [deleteChannelText, setDeleteChannelText] = React.useState(""); // Moved to SettingsView
 
@@ -356,42 +368,69 @@ export function Header({
             {suggestButton}
           </div>
         )}
+        {onMore && (
+          <button
+            onClick={onMore}
+            title={t('safety.more')}
+            aria-label={t('safety.more')}
+            className="keep-open cv-hit flex h-9 w-9 flex-none items-center justify-center rounded-lg text-ink-2 transition-[background-color,color,transform] duration-150 ease-cv hover:bg-raised hover:text-ink active:scale-90"
+          >
+            <Ellipsis size={18} />
+          </button>
+        )}
         {showYouTubeAttribution && <YouTubeBrandSubtitle className="flex-shrink-0 whitespace-nowrap" />}
       </div>
 
       {/* Phones (< md): one slim row (leave, wordmark, the channel's name over
           its music source, share, settings, account) and the room's views as
           tabs below it. Suggesting lives at the bottom of the screen there,
-          see RoomBody. */}
-      <div className="md:hidden">
-        <div className="flex items-center gap-1 min-w-0">
+          see RoomBody.
+          A narrow row keeps the name and every button on the screen, from
+          280 px and at large text sizes (rem, so a larger root font counts
+          as a narrower row): under 21.5rem the wordmark makes way for the
+          name (screen readers still find it), and where the name would get
+          less than 3rem the buttons move to a second row of their own. */}
+      <div className="md:hidden [container-type:inline-size]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           {leaveButton}
-          {wordmark}
-          <div className="ml-2 min-w-0 flex-1 leading-tight">
+          <div className="flex-none [@container(max-width:21.49rem)]:sr-only">{wordmark}</div>
+          <div className="ml-2 min-w-[3rem] flex-1 leading-tight [@container(max-width:21.49rem)]:ml-0.5">
             <p id="room-channel-name" dir="auto" title={channelName} className="cv-bidi truncate text-sm font-semibold text-ink">{channelName}</p>
             {showYouTubeAttribution
               ? <YouTubeBrandSubtitle className="max-w-full truncate align-top" />
               : <span className="block truncate text-[11px] font-semibold leading-4 text-orange-400">Apple Music</span>}
           </div>
-          <button
-            onClick={onShare}
-            title={t('header.share')}
-            aria-label={t('header.share')}
-            className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
-          >
-            <QrCode size={18} />
-          </button>
-          {isOwner && (
+          <div className="ml-auto flex flex-none items-center gap-1">
             <button
-              onClick={onToggleSettings}
-              title={t('header.settings')}
-              aria-label={t('header.settings')}
-              className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+              onClick={onShare}
+              title={t('header.share')}
+              aria-label={t('header.share')}
+              className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
             >
-              <Settings size={18} />
+              <QrCode size={18} />
             </button>
-          )}
-          {userIdentity}
+            {onMore && (
+              <button
+                onClick={onMore}
+                title={t('safety.more')}
+                aria-label={t('safety.more')}
+                className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
+              >
+                <Ellipsis size={18} />
+              </button>
+            )}
+            {isOwner && (
+              <button
+                onClick={onToggleSettings}
+                title={t('header.settings')}
+                aria-label={t('header.settings')}
+                className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+              >
+                <Settings size={18} />
+              </button>
+            )}
+            {userIdentity}
+          </div>
         </div>
         <div className="mt-2 mb-0.5">
           <SegmentedControl
@@ -400,14 +439,18 @@ export function Header({
             value={mode || "default"}
             onChange={selectPhoneTab}
             size={phoneTabs.length > 2 ? "sm" : "md"}
+            wrap
           />
         </div>
       </div>
 
       {
         showExitConfirm && createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center">
+          // This dialog and the two below scroll on a short screen instead
+          // of reaching past the top and the bottom of the screen: my-auto
+          // centres the card only while it fits.
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+            <div className="my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center">
               <h3 className="text-xl font-semibold text-ink mb-2">{t('header.leaveChannel')}</h3>
               <p className="text-ink-2 mb-6">{t('header.leaveChannelConfirm')}</p>
 
@@ -457,11 +500,11 @@ export function Header({
       {
         showQRCode && createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
             onClick={() => onShowQRCode(false)}
           >
             <div
-              className="qr-code-modal bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center flex flex-col items-center"
+              className="qr-code-modal my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center flex flex-col items-center"
               onClick={(e) => e.stopPropagation()}
             >
               <h3 className="text-xl font-semibold text-accent mb-4">{t('header.share')}</h3>
@@ -518,11 +561,11 @@ export function Header({
       {
         showProfileModal && createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
             onClick={() => setShowProfileModal(false)}
           >
             <div
-              className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
+              className="my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
 
@@ -643,4 +686,5 @@ Header.propTypes = {
   onFullscreenOverlay: PropTypes.func,
   channelName: PropTypes.string,
   hasPlayerView: PropTypes.bool,
+  onMore: PropTypes.func,
 };

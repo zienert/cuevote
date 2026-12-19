@@ -9,8 +9,18 @@ const withEnglishContent = (enRef, overrides) => ({
 	...overrides,
 	terms: enRef.terms,
 	privacy: enRef.privacy,
-	imprint: enRef.imprint
+	imprint: enRef.imprint,
+	dates: enRef.dates
 });
+
+// When each tab's text last changed (ISO dates), per language, because a
+// translation can lag behind the English text. LegalPage formats them.
+const EN_DATES = {
+	terms: '2026-12-19',
+	privacy: '2026-12-19',
+	imprint: '2026-05-17',
+	attributions: '2026-11-13',
+};
 
 // English content defined first so LEGAL_CONTENT is built in one assignment (no mutation = no TDZ).
 const enContent = {
@@ -19,6 +29,7 @@ const enContent = {
 		back: "Back",
 		center: "Legal Center",
 		lastUpdated: "Last updated",
+		dates: EN_DATES,
 		tabs: {
 			terms: { label: 'Terms of Service', desc: "Agreements & Usage" },
 			privacy: { label: 'Privacy Policy', desc: "GDPR & Data" },
@@ -27,7 +38,7 @@ const enContent = {
 		},
 		// Removed "Note on Language:" prefix to avoid duplication if we want to include it in the string,
 		// or we will just use this string as the full alert content.
-		disclaimer: "Note on Language: Those terms are legally binding in their English version. Any translations provided are for convenience only. In the event of a discrepancy, the English original prevails.",
+		disclaimer: "Note on Language: These texts are legally binding in their English version. Any translations provided are for convenience only. In the event of a discrepancy, the English original prevails.",
 		terms: {
 			intro: "Welcome to CueVote. These terms govern your use of our platform. By accessing CueVote, you agree to these terms and the YouTube Terms of Service. Hosts of Apple Music channels also agree to Apple's Media Services Terms and Conditions.",
 			sections: [
@@ -52,15 +63,19 @@ const enContent = {
 					]
 				},
 				{
-					title: "5. Disclaimer & Liability",
+					title: "5. Content Rules, Reports & Blocking",
+					content: `CueVote has zero tolerance for objectionable content and abusive behaviour. Do not post, suggest or show anything hateful or discriminatory, sexual, violent or threatening, harassing, or spam and fraud. This covers channel names and descriptions, the name others see and the videos and songs you suggest. A word filter looks for some words. It refuses a new channel name with one of them, and the lobby does not list a channel whose name has one. A shown name or a channel description with one of them is not refused, but others do not see it. The filter cannot catch everything, so we also rely on your reports.<br /><br /><strong>Report:</strong> open a song in a channel and tap Report, or use Report channel in the lobby or in the channel's menu. You can report a channel, a queue entry or the person who suggested it. The person you report and the channel owner never learn who reported. We keep the sender only as a pseudonym that we can match to an account or guest ID (see Reports in the Privacy Policy).<br /><br /><strong>Block:</strong> open a song and tap Block. That person's songs and suggestions disappear from your queue. Songs of theirs that are playing or have played show without their name. The “Hosted by …” line of a channel in the lobby can still show their name. They are not told. Channel owners can also remove a person from their channel. The removal applies to that account or guest ID, which stays out until the owner lets it back in.<br /><br /><strong>Review:</strong> we review reports within 24 hours. We remove content that breaks these rules and may close the channel.<br /><br /><strong>Consequences:</strong> if you break these rules, we may remove your content, close your channels and ban your account or guest ID from creating channels, suggesting and voting. Before you first create a channel or suggest a song, CueVote asks you to accept these rules.<br /><br /><strong>Contact:</strong> write to <a href="mailto:${legalProfile.abuseEmail}">${legalProfile.abuseEmail}</a> about a channel or a person.`
+				},
+				{
+					title: "6. Disclaimer & Liability",
 					content: `The service is provided "as is". CueVote disclaims all warranties. To the fullest extent permitted by Dutch law, we shall not be liable for any indirect damages arising from your use of the service.`
 				},
 				{
-					title: "6. Google Privacy Policy",
+					title: "7. Google Privacy Policy",
 					content: `Since we utilize YouTube API Services, you acknowledge that by using those services, your data may be processed in accordance with the <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.`,
 				},
 				{
-					title: "7. Governing Law",
+					title: "8. Governing Law",
 					content: `These terms are governed by the laws of <strong>The Netherlands</strong>. Any disputes shall be subject to the exclusive jurisdiction of the courts in Amsterdam, unless mandatory consumer protection laws dictate otherwise.`
 				}
 			]
@@ -84,10 +99,14 @@ const enContent = {
 					intro: "We process data for specific, legitimate purposes:",
 					list: [
 						{ title: "Google Account Information", text: "When you login via Google, we verify your identity and store your email, name, and avatar URL to display your profile in rooms. Retention: data is kept until you delete your account; we do not perform automated deletion based on inactivity. Legal basis: Contract (Art. 6.1.b GDPR)." },
-						{ title: "Guest Participation", text: "You can vote and suggest songs without an account. Your browser then gets a random guest ID from our server and keeps it in local storage, so each vote counts once and stays yours after a reconnect. Others in the channel see your suggestions as “Guest” plus a four-character code derived from this ID. The ID is not linked to your name, email or Google account. If you sign in later, your guest votes and suggestions move to your account. To prevent abuse, the server counts in memory how many new guest IDs an IP address requests within 10 minutes. Retention: the ID stays in your browser until you clear the site data; on our server it is stored only with a channel's queue until the track has played or been removed, and in backups for up to 14 days. Legal basis: Contract (Art. 6.1.b GDPR); abuse prevention: Legitimate Interest (Art. 6.1.f GDPR)." },
+						{ title: "Guest Participation", text: "You can vote and suggest songs without an account. Your browser then gets a random guest ID from our server and keeps it in local storage, so each vote counts once and stays yours after a reconnect. Others in the channel see your suggestions as “Guest” plus a four-character code derived from this ID. The ID is not linked to your name, email or Google account. If you sign in later, your guest votes and suggestions move to your account. Our server also stores the ID when someone reports you or one of your suggestions, when a signed-in person blocks you, when a channel owner removes you from their channel and when we ban the ID for breaking our rules; when you send a report, it stores a keyed hash of the ID instead (see Reports, Blocks and Removals, and Bans below). To prevent abuse, the server counts in memory how many new guest IDs an IP address requests within 10 minutes. Retention: the ID stays in your browser until you clear the site data. On our server it is kept with a channel's queue until the track has played or been removed; in a report until 30 days after we decide it, and at most 90 days while it is open; in a person's block list until they unblock you or delete their account; in a removal until the owner lets you back in or the channel is deleted; in a ban for 90 days. Backups keep it for up to 14 days longer. Legal basis: Contract (Art. 6.1.b GDPR); abuse prevention: Legitimate Interest (Art. 6.1.f GDPR); reports, blocks, removals and bans: the legal basis named in those items." },
 						{ title: "Usage Statistics", text: "We log a history of which videos were played in which rooms to improve recommendations. Votes are saved with the channel's queue so that a server restart does not lose them, and are deleted once the track has played or been removed. This data is internal to CueVote. Retention: room history is retained for the lifetime of the associated room; empty rooms are deleted automatically after 7 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." },
 						{ title: "YouTube API Data", text: "When you search or play songs, we send requests to YouTube's API. YouTube may collect data on your viewing behavior via their embedded player. Retention: cached video metadata (titles, thumbnails, durations) is cleared after 28 days; search and related-video caches are deleted after 28 days. Video IDs may be retained as part of room history. Legal basis: Contract/Consent (via your use of YouTube)." },
 						{ title: "Apple Music Channels", text: "In Apple Music channels our server looks suggestions up in Apple's catalog: Apple receives the search term or link and the host's country, not your IP address. As a guest you load nothing from Apple until you turn on cover art and previews in the channel. From then on your browser loads cover art and, when you play a preview, Apple's MusicKit player and the preview directly from Apple's servers, so Apple receives your IP address and browser details. The host's browser loads cover art and Apple's MusicKit player without a separate consent, since playing Apple Music is what the host chose by creating the channel: the host signs in to Apple Music on Apple's own page, Apple keeps a sign-in token in the host's browser, and Apple processes what the host plays. We store the host's Apple Music country (a two-letter code) with the channel: the country of the host's Apple account once their player has connected, until then the country Cloudflare derives from the owner's connection. Participants' browsers receive this code, so that previews come from the same catalog as the host's music. We also store track IDs, titles and cover-art links in the queue and history like any other track. Retention: the country code until the channel is deleted; cached track metadata is cleared after 28 days, as for YouTube. Legal basis: Consent (Art. 6.1.a GDPR) for loading content from Apple as a guest; Contract (Art. 6.1.b GDPR) for the host's playback and for looking up suggestions." },
+						{ title: "Reports", text: "When you report a channel, a queue entry or a person, we store what the report is about: the channel and its name; for a channel, also its owner's account ID; for a queue entry or a person, also the video and its title and the account or guest ID of the person who suggested the song, with the name shown at that moment. We also store the reason, your optional note and the time. We store who sent it as a pseudonym: a keyed hash of your account or guest ID, together with whether you were a guest and whether your account was at least 7 days old. The hash is not anonymous: we hold the key and can match it to an account or guest ID. We use it so that repeated reports from one person count once, and so that a channel leaves the lobby, for up to 72 hours until we decide, only when three different accounts at least 7 days old report it. When we decide that a report needs no action, we keep a short entry for 30 days: your pseudonym, what the report was about (the channel ID, the video ID or the reported person's account or guest ID) and the reason. If you report the same thing for the same reason within these 30 days, we do not store the new report and tell you that we already reviewed it. A report with another reason goes through. The person you report and the channel owner never learn who reported. Our report limits count per account or guest ID and per IP address or network (for IPv6 the /64 network of your connection); these counters are kept in memory only and never written to disk. Purpose: reviewing reports, enforcing our rules and keeping reported channels out of the lobby until we decide. Retention: a decided report is deleted 30 days after the decision, an open report after 90 days at the latest, the entry for a report that needed no action 30 days after the decision. Legal basis: Legitimate Interest (Art. 6.1.f GDPR) in keeping CueVote safe for everyone." },
+						{ title: "Blocks and Removals", text: "When you block someone while signed in, we store that your account blocked that account or guest ID, with the name you saw, so the block works on all your devices. As a guest, the list stays in your browser's local storage (an encrypted reference and the name you saw) and moves to your account when you sign in. When a channel owner removes someone, we store the channel, the removed account or guest ID, the name shown and the time. If the blocked or removed person deletes their account, we keep the block or removal only as a keyed hash of their sign-in identity (the sign-in provider and the account ID there, never the name or email address), at most 2 years, so it applies again when the same identity signs in again. Retention: a block until you unblock or delete your account; a removal until the owner lets the person back in or the channel is deleted. Legal basis: Contract (Art. 6.1.b GDPR); for the hashes after a deletion, Legitimate Interest (Art. 6.1.f GDPR) in keeping a block or removal in force for the person who set it." },
+						{ title: "Bans and Acceptance of the Rules", text: "If we ban someone for breaking our rules, we store the banned account or guest ID, the reason, the time and the report it came from. When you accept our rules, we store the version and the time with your account; as a guest, your browser stores the version. If we turn on notifications for new reports, our server sends, for each new report, the event type, the report number, the kind of report, the reason, how many open reports the target has and whether the channel is now out of the lobby, as data and as a short text, to a notification service we choose (for example a chat service's webhook); it never sends names, email addresses, account or guest IDs, channel names or notes. Our operator tools write each operator action, such as a ban, a decision on a report or an account deletion, to an audit log that names accounts only as a keyed hash; we keep its entries for at most 1 year. If a banned account is deleted, we keep a keyed hash of its sign-in identity (the sign-in provider and the account ID there, never the name or email address) together with the reason, so the ban also applies to a new account of the same identity when it signs in. Retention: a ban on an account until we lift it or the account is deleted; after the deletion, the hashed ban until we lift it, at most 2 years; a ban on a guest ID for 90 days; the acceptance as long as the account exists. Legal basis: Legitimate Interest (Art. 6.1.f GDPR) for bans, the hashed ban after deletion (keeping banned people from coming back protects other users), notifications and the audit log; Contract (Art. 6.1.b GDPR) for the acceptance." },
+						{ title: "AI DJ (Connect your AI)", text: "You can let an AI assistant of your choice act for you on CueVote. It can list and join channels, suggest songs and vote, and in your own channels skip and pause. To connect it, you sign in on our “Connect your AI” page and approve the assistant. It then gets two keys for your account: an access key that works for 1 hour and a renewal key that works for 30 days. With the renewal key, the assistant gets a new access key and a new renewal key for another 30 days. The old renewal key then stops working. So the access has no fixed end: it lasts as long as the assistant renews it at least once every 30 days. Our server keeps both keys in memory only, never on disk, and a restart of our server ends them. The assistant can revoke each key on its own. After it revokes the renewal key, an access key it already holds still works until its hour is up. If it revokes only the access key, the renewal key stays valid. To act for you, our server opens CueVote sessions for your account, as if you had signed in. Each session works for 1 hour and is stored in our database like your own sign-ins; we delete expired sessions once a day. If your account is deleted or banned, our server gives the assistant no new session. We write each action the assistant takes for you to the same audit log as our operator actions (see Bans and Acceptance of the Rules): the time, the channel, your account as a keyed hash (never your name or email address), and for a suggestion the search text or link it sent, for a vote the entry and the vote. The log also records the steps of connecting: an assistant's registration (its name and return addresses), each request for your approval, your approval or a failed attempt, each time keys are issued and each request to revoke a key. Where these entries name your account, they show only the keyed hash. The hash is not anonymous: we hold the key and can match it to an account. What the assistant does with what it reads on CueVote is up to you and its provider. Purpose: carrying out what you ask your assistant to do, and finding and stopping misuse, such as an app that tricks people into approving it. Retention: keys and sessions as described above; log entries for at most 1 year. Legal basis: Contract (Art. 6.1.b GDPR) for the actions; Legitimate Interest (Art. 6.1.f GDPR) for the log." },
 						{ title: "Server Logs & Security", text: "To ensure the stability and security of our service (e.g., defense against DDoS attacks), we process technical connection data (IP address and timestamp). This connection data is initially processed by our CDN provider (Cloudflare) at the network edge for security and routing purposes before reaching our servers. Retention: server access logs (nginx) are rotated daily by standard Debian logrotate and retained for approximately 14 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." },
 						{ title: "Database Backups", text: "We perform automated daily snapshots of our database to protect against data loss. Backups are stored on the same EU server as the application, and once a week an encrypted copy of the server is stored with our hosting provider in a separate EU data center (France). Backups contain all data described above (including your Google account information and room history). Retention: daily snapshots are automatically pruned after 7 days; the weekly copy is replaced every week, so data deleted on the server is gone from all backups within 14 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." }
 					]
@@ -98,7 +117,7 @@ const enContent = {
 					listSimple: [
 						`<strong>Google/YouTube</strong> (Auth & Content API; Gmail inbox for emails to our domain) - USA. <br /><span class="text-sm">Emails sent to addresses on our domain are ultimately delivered to a Google (Gmail) inbox, where we read and reply to them. See <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>.</span>`,
 						`<strong>Apple</strong> (Apple Music catalog API, MusicKit player, cover art and previews; only in Apple Music channels) - Ireland (Apple Distribution International Ltd.) and USA (Apple Inc.). <br /><span class="text-sm">Apple provides Apple Music as an independent controller. See <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Apple Privacy Policy</a>.</span>`,
-						`<strong>Cloudflare, Inc.</strong> (CDN, Reverse Proxy, DDoS Protection, Web Analytics, Email Routing) - USA. <br /><span class="text-sm">All traffic to cuevote.com is routed through Cloudflare's global network for security, performance, and privacy-friendly analytics. Additionally, email sent to addresses on our domain (e.g. privacy@cuevote.com) is received and forwarded by Cloudflare Email Routing to our email provider (see below); email content is processed solely for delivery purposes and not permanently stored by Cloudflare. Cloudflare is certified under the EU-US Data Privacy Framework. See <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Privacy Policy</a>.</span>`,
+						`<strong>Cloudflare, Inc.</strong> (CDN, Reverse Proxy, DDoS Protection, Email Routing) - USA. <br /><span class="text-sm">All traffic to cuevote.com is routed through Cloudflare's global network for security and performance. Additionally, email sent to addresses on our domain (e.g. privacy@cuevote.com) is received and forwarded by Cloudflare Email Routing to our email provider (see below); email content is processed solely for delivery purposes and not permanently stored by Cloudflare. Cloudflare is certified under the EU-US Data Privacy Framework. See <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Privacy Policy</a>.</span>`,
 						`<strong>mailbox.org (Heinlein Hosting GmbH)</strong> (Email Provider) - Germany (EU). <br /><span class="text-sm">Email forwarded by Cloudflare Email Routing is received by our mailbox.org account, which in turn forwards it to the Google (Gmail) inbox noted above. mailbox.org processes the email content solely to receive, store, and forward your message. See <a href="https://mailbox.org/en/data-protection/" target="_blank" rel="noopener noreferrer">mailbox.org Data Protection Notice</a>.</span>`,
 						`<strong>Hosting Provider</strong> (Server Infrastructure & self-hosted SQLite database on the same server, encrypted weekly backup copy in a separate data center) - EU.`
 					]
@@ -120,11 +139,16 @@ const enContent = {
                     <strong>Right to lodge a complaint (Art. 77):</strong> You have the right to lodge a complaint with a supervisory authority. The competent authority for CueVote is the Dutch Data Protection Authority – <a href="https://autoriteitpersoonsgegevens.nl" target="_blank" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.`
 				},
 				{
-					title: "5. Cookies",
-					content: `We use only essential local storage to maintain your session (e.g. your login token, or your guest ID if you take part without an account) and to remember your consent choices, which are kept separately for YouTube and for Apple Music channels. Our CDN provider Cloudflare may set the essential <code>__cf_bm</code> cookie (30 minute lifetime) for bot mitigation purposes; this cookie does not store personal data and is classified as strictly necessary. We do not use third-party tracking cookies for advertising (marketing cookies) on our own domain, though third-party embeds (YouTube) may set their own cookies. In Apple Music channels, Apple's MusicKit keeps the host's Apple Music sign-in token in the host's browser storage, and a player ID in the browser storage of anyone who plays a preview.`
+					title: "5. Delete Your Account",
+					id: "delete-account",
+					content: `<strong>With an account:</strong> open the menu behind your profile picture (top right, in the app or at <a href="https://cuevote.com" target="_blank" rel="noopener noreferrer">cuevote.com</a>), choose Delete account and confirm. We delete your account, your sessions and your channels at once, remove your name from the queues of other channels, and delete the blocks you set, reports about you or sent by you and bans on your account. Blocks and channel removals that others set against you stay only as a keyed hash of your sign-in identity, at most 2 years (see Blocks and Removals). If your account is banned, only a keyed hash of your sign-in identity and the reason stay, at most 2 years (see Bans and Acceptance of the Rules). Copies in backups are gone within 14 days (see Database Backups).<br /><br /><strong>Without access to your account:</strong> write to <a href="mailto:${legalProfile.controllerEmail}">${legalProfile.controllerEmail}</a> from the email address of your Google account, and we delete the account within one month.<br /><br /><strong>As a guest:</strong> you have no account. Clear this site's data in your browser, or uninstall the app, to remove your guest ID. What our server keeps about a guest ID is deleted on the schedules above.`
 				},
 				{
-					title: "6. Security Measures",
+					title: "6. Cookies",
+					content: `We use only essential local storage to maintain your session (e.g. your login token, or your guest ID if you take part without an account) and to remember your consent choices, which are kept separately for YouTube and for Apple Music channels. It also keeps the version of our rules you accepted and, as a guest, the list of people you blocked. Our CDN provider Cloudflare may set the essential <code>__cf_bm</code> cookie (30 minute lifetime) for bot mitigation purposes; this cookie does not store personal data and is classified as strictly necessary. We do not use third-party tracking cookies for advertising (marketing cookies) on our own domain, though third-party embeds (YouTube) may set their own cookies. In Apple Music channels, Apple's MusicKit keeps the host's Apple Music sign-in token in the host's browser storage, and a player ID in the browser storage of anyone who plays a preview.`
+				},
+				{
+					title: "7. Security Measures",
 					content: `In accordance with Art. 32 GDPR, we implement appropriate technical and organizational measures to protect your personal data:
                     <br /><br />
                     <strong>Encryption in transit:</strong> All traffic is served over HTTPS (TLS) and terminated by Cloudflare.<br />
@@ -136,7 +160,7 @@ const enContent = {
                     <strong>Backups:</strong> Daily database backups stay on the same server and are pruned after 7 days; an encrypted weekly copy is kept in a separate EU data center and replaced every week.`
 				},
 				{
-					title: "7. Data Breach Notification",
+					title: "8. Data Breach Notification",
 					content: `In the event of a personal data breach that is likely to result in a risk to your rights and freedoms, we will notify the competent supervisory authority (Autoriteit Persoonsgegevens) within 72 hours of becoming aware of the breach, as required by Art. 33 GDPR. Where the breach is likely to result in a <strong>high risk</strong> to your rights and freedoms, we will also inform affected users directly without undue delay (Art. 34 GDPR).`
 				}
 			]
@@ -283,7 +307,7 @@ const nlContent = {
 					listSimple: [
 						`<strong>Google/YouTube</strong> (Auth & Content API; Gmail-postvak voor e-mail aan ons domein) - VS. <br /><span class="text-sm">E-mail die naar adressen op ons domein wordt verzonden, wordt uiteindelijk bezorgd in een Google (Gmail) postvak, waar wij deze lezen en beantwoorden. Zie <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacybeleid</a>.</span>`,
 						`<strong>Apple</strong> (Apple Music-catalogus-API, MusicKit-speler, albumhoezen en voorbeelden; alleen in Apple Music-kanalen) - Ierland (Apple Distribution International Ltd.) en VS (Apple Inc.). <br /><span class="text-sm">Apple levert Apple Music als zelfstandige verwerkingsverantwoordelijke. Zie <a href="https://www.apple.com/legal/privacy/" target="_blank" rel="noopener noreferrer">Apple Privacybeleid</a>.</span>`,
-						`<strong>Cloudflare, Inc.</strong> (CDN, Reverse Proxy, DDoS-bescherming, Web Analytics, Email Routing) - VS. <br /><span class="text-sm">Al het verkeer naar cuevote.com wordt via het wereldwijde netwerk van Cloudflare geleid voor beveiliging, prestaties en privacyvriendelijke analyses. Daarnaast wordt e-mail die naar adressen op ons domein wordt verzonden (bijv. privacy@cuevote.com) ontvangen en door Cloudflare Email Routing doorgestuurd naar onze e-mailprovider (zie hieronder); e-mailinhoud wordt uitsluitend voor bezorgingsdoeleinden verwerkt en niet permanent door Cloudflare opgeslagen. Cloudflare is gecertificeerd onder het EU-US Data Privacy Framework. Zie <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Privacybeleid</a>.</span>`,
+						`<strong>Cloudflare, Inc.</strong> (CDN, Reverse Proxy, DDoS-bescherming, Email Routing) - VS. <br /><span class="text-sm">Al het verkeer naar cuevote.com wordt via het wereldwijde netwerk van Cloudflare geleid voor beveiliging en prestaties. Daarnaast wordt e-mail die naar adressen op ons domein wordt verzonden (bijv. privacy@cuevote.com) ontvangen en door Cloudflare Email Routing doorgestuurd naar onze e-mailprovider (zie hieronder); e-mailinhoud wordt uitsluitend voor bezorgingsdoeleinden verwerkt en niet permanent door Cloudflare opgeslagen. Cloudflare is gecertificeerd onder het EU-US Data Privacy Framework. Zie <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">Cloudflare Privacybeleid</a>.</span>`,
 						`<strong>mailbox.org (Heinlein Hosting GmbH)</strong> (E-mailprovider) - Duitsland (EU). <br /><span class="text-sm">E-mail die door Cloudflare Email Routing wordt doorgestuurd, wordt ontvangen door ons mailbox.org-account, dat deze op zijn beurt doorstuurt naar het hierboven genoemde Google (Gmail) postvak. mailbox.org verwerkt de e-mailinhoud uitsluitend om uw bericht te ontvangen, op te slaan en door te sturen. Zie <a href="https://mailbox.org/en/data-protection/" target="_blank" rel="noopener noreferrer">mailbox.org Gegevensbeschermingsverklaring</a>.</span>`,
 						`<strong>Hosting Provider</strong> (Server Infrastructuur & zelf-gehoste SQLite-database op dezelfde server, versleutelde wekelijkse back-upkopie in een apart datacenter) - EU.`
 					]
@@ -399,14 +423,25 @@ const nlContent = {
 
 export const LEGAL_CONTENT = {
 	en: enContent,
-	nl: nlContent,
+	// The Dutch terms and privacy policy above lack the sections added for the
+	// app stores (reporting, blocking, bans, account deletion and its
+	// #delete-account anchor). Until a Dutch translation of them is approved,
+	// Dutch shows the English terms and privacy policy inside the Dutch page;
+	// the colophon stays Dutch.
+	nl: {
+		...nlContent,
+		terms: enContent.terms,
+		privacy: enContent.privacy,
+		disclaimer: "Let op: de Nederlandse vertaling van de voorwaarden en het privacybeleid wordt bijgewerkt. Tot die tijd tonen we hier de Engelse versie. Alleen de Engelse versie is juridisch bindend.",
+		dates: { ...EN_DATES, imprint: '2026-05-17' },
+	},
 	de: withEnglishContent(enContent, {
 		title: "Transparenz & Vertrauen",
 		subtitle: "Wir glauben an offene Kommunikation. Hier finden Sie alles, was Sie darüber wissen müssen, wie wir arbeiten, Ihre Daten schützen und Ihre Rechte respektieren.",
 		back: "Zurück",
 		center: "Rechtszentrum",
 		lastUpdated: "Zuletzt aktualisiert",
-		disclaimer: "Hinweis: Diese Bedingungen sind nur in englischer Sprache verfügbar. Die englische Version ist allein rechtlich bindend."
+		disclaimer: "Hinweis: Diese Texte sind nur in englischer Sprache verfügbar. Die englische Version ist allein rechtlich bindend."
 	}),
 	fr: withEnglishContent(enContent, {
 		title: "Transparence & Confiance",
@@ -414,7 +449,7 @@ export const LEGAL_CONTENT = {
 		back: "Retour",
 		center: "Centre Juridique",
 		lastUpdated: "Dernière mise à jour",
-		disclaimer: "Note : Ces conditions sont uniquement disponibles en anglais. La version anglaise est la seule juridiquement contraignante."
+		disclaimer: "Note : Ces textes sont uniquement disponibles en anglais. La version anglaise est la seule juridiquement contraignante."
 	}),
 	es: withEnglishContent(enContent, {
 		title: "Transparencia y Confianza",
@@ -422,7 +457,7 @@ export const LEGAL_CONTENT = {
 		back: "Atrás",
 		center: "Centro Legal",
 		lastUpdated: "Última actualización",
-		disclaimer: "Nota: Estos términos solo están disponibles en inglés. La versión en inglés es la única legalmente vinculante."
+		disclaimer: "Nota: Estos textos solo están disponibles en inglés. La versión en inglés es la única legalmente vinculante."
 	}),
 	it: withEnglishContent(enContent, {
 		title: "Trasparenza e Fiducia",
@@ -430,7 +465,7 @@ export const LEGAL_CONTENT = {
 		back: "Indietro",
 		center: "Centro Legale",
 		lastUpdated: "Ultimo aggiornamento",
-		disclaimer: "Nota: Questi termini sono disponibili solo in inglese. La versione inglese è l'unica giuridicamente vincolante."
+		disclaimer: "Nota: Questi testi sono disponibili solo in inglese. La versione inglese è l'unica giuridicamente vincolante."
 	}),
 	pt: withEnglishContent(enContent, {
 		title: "Transparência e Confiança",
@@ -438,7 +473,7 @@ export const LEGAL_CONTENT = {
 		back: "Voltar",
 		center: "Centro Legal",
 		lastUpdated: "Última atualização",
-		disclaimer: "Nota: Estes termos estão disponíveis apenas em inglês. A versão em inglês é a única legalmente vinculativa."
+		disclaimer: "Nota: Estes textos estão disponíveis apenas em inglês. A versão em inglês é a única legalmente vinculativa."
 	}),
 	'zh-CN': withEnglishContent(enContent, {
 		title: "透明度与信任",
@@ -446,7 +481,7 @@ export const LEGAL_CONTENT = {
 		back: "返回",
 		center: "法律中心",
 		lastUpdated: "最后更新",
-		disclaimer: "注意：这些条款仅提供英文版本。英文版本具有唯一法律约束力。"
+		disclaimer: "注意：这些文本仅提供英文版本。英文版本具有唯一法律约束力。"
 	}),
 	'zh-TW': withEnglishContent(enContent, {
 		title: "透明度與信任",
@@ -454,7 +489,7 @@ export const LEGAL_CONTENT = {
 		back: "返回",
 		center: "法律中心",
 		lastUpdated: "最後更新",
-		disclaimer: "注意：這些條款僅提供英文版本。英文版本具有唯一法律約束力。"
+		disclaimer: "注意：這些文本僅提供英文版本。英文版本具有唯一法律約束力。"
 	}),
 	ja: withEnglishContent(enContent, {
 		title: "透明性と信頼",
@@ -462,7 +497,7 @@ export const LEGAL_CONTENT = {
 		back: "戻る",
 		center: "法務センター",
 		lastUpdated: "最終更新",
-		disclaimer: "注：これらの条件は英語でのみ利用可能です。英語版のみが法的拘束力を持ちます。"
+		disclaimer: "注：これらの文書は英語でのみ利用可能です。英語版のみが法的拘束力を持ちます。"
 	}),
 	ko: withEnglishContent(enContent, {
 		title: "투명성 및 신뢰",
@@ -470,6 +505,6 @@ export const LEGAL_CONTENT = {
 		back: "뒤로",
 		center: "법률 센터",
 		lastUpdated: "마지막 업데이트",
-		disclaimer: "참고: 이 약관은 영어로만 제공됩니다. 영어 버전만이 법적 구속력이 있습니다."
+		disclaimer: "참고: 이 문서는 영어로만 제공됩니다. 영어 버전만이 법적 구속력이 있습니다."
 	})
 };

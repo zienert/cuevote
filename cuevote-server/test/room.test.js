@@ -14,6 +14,8 @@ function mockWs(user = null) {
     id: 'mock-' + Math.random().toString(36).slice(2),
     readyState: 1,
     user,
+    // Accepted the community rules (ACCEPT_TERMS), which suggesting needs.
+    termsVersion: 1,
     send(data) { messages.push(JSON.parse(data)); },
     close() { this.readyState = 3; },
     _messages: messages,
@@ -1052,7 +1054,11 @@ describe('Room', () => {
     const ownerWs = () => mockWs({ id: 'owner-1', name: 'Owner' });
     const guestWs = () => mockWs({ id: 'guest-1', name: 'Guest' });
     const lastOf = (ws, type) => ws._messages.filter(m => m.type === type).pop();
-    const suggest = (room, ws, query) => room.handleMessage(ws, { type: 'SUGGEST_SONG', payload: { query } });
+    // A suggestion comes from a socket in the channel (queueSuggestion checks).
+    const suggest = (room, ws, query) => {
+      if (!room.clients.has(ws)) room.addClient(ws);
+      return room.handleMessage(ws, { type: 'SUGGEST_SONG', payload: { query } });
+    };
 
     after(() => Room.setAppleCatalog(null));
 

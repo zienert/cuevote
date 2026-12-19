@@ -31,10 +31,12 @@ import { BannedVideosPage } from "./components/BannedVideos"; // Added this impo
 import { PlaybackControls } from "./components/PlaybackControls";
 import { Skeleton } from "./components/Skeleton";
 import { useWebSocketContext } from "./hooks/useWebSocketContext";
+import { useSafety } from "./hooks/useSafety";
 
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
+import { useSheetHistory } from "./hooks/useSheetHistory";
 
 
 
@@ -72,6 +74,7 @@ function RoomBody() {
   const navigate = useNavigate();
   const location = useLocation();
   const activeRoomId = roomId || "synthwave";
+  const safety = useSafety();
 
   const [localPlaylistView, setLocalPlaylistView] = useState(false);
   const [playlistActiveTab, setPlaylistActiveTab] = useState("playlist");
@@ -646,6 +649,13 @@ function RoomBody() {
   }, [lastMessage, activeSuggestionId]);
   const [showPendingPage, setShowPendingPage] = useState(false);
   const [showBannedPage, setShowBannedPage] = useState(false); // Added this
+  // Back closes the share dialog, the settings and the owner's lists before
+  // it leaves the channel, as it does a sheet: the Android app answers its
+  // back button with the page's history (useSheetHistory).
+  useSheetHistory(showQRModal, () => setShowQRModal(false));
+  useSheetHistory(showSettings, () => setShowSettings(false));
+  useSheetHistory(showPendingPage, () => setShowPendingPage(false));
+  useSheetHistory(showBannedPage, () => setShowBannedPage(false));
   // On mobile, the OS volume slider is the only loudness control that matters
   // (per-tab volume is rarely exposed); start at 100% so the OS can do its job
   // without our app slider artificially capping it.
@@ -668,6 +678,7 @@ function RoomBody() {
   const handledVideoStatusRef = useRef(null);
   const [ipBlockDetected, setIpBlockDetected] = useState(false);
   const [roomNotFound, setRoomNotFound] = useState(false);
+  const [removedFromRoom, setRemovedFromRoom] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true); // Track footer visibility
   const [isWindowTooSmall, setIsWindowTooSmall] = useState(false);
 
@@ -683,8 +694,10 @@ function RoomBody() {
         // Strict TOS Minimum in Cinema Mode (200x200)
         tooSmall = window.innerWidth < 200 || window.innerHeight < 200;
       } else {
-        // Standard UI Minimum (360x400)
-        tooSmall = window.innerWidth < 360 || window.innerHeight < 400;
+        // Standard UI minimum (280x400): the room's phone layout is built
+        // and checked down to this size (the header, the tabs, the rows and
+        // the bars wrap or shrink instead of leaving the screen).
+        tooSmall = window.innerWidth < 280 || window.innerHeight < 400;
       }
       setIsWindowTooSmall(tooSmall);
     };
@@ -1406,14 +1419,17 @@ function RoomBody() {
 
 
   // Returns false when nothing was sent, so the form does not wait for an answer.
+  // The first time, the terms come first; after "Agree" the entry goes out,
+  // and the server's answer reaches the form as usual.
   const handleSongSuggested = useCallback((query) => {
     if (!canParticipate(user, requireLogin)) {
       setToast({ message: t(user ? 'errors.loginRequired' : 'errors.sessionNotReady'), type: 'error' });
       return false;
     }
-    sendMessage({ type: "SUGGEST_SONG", payload: { query, userId: user?.id } });
-    return true;
-  }, [user, requireLogin, sendMessage, t]);
+    return safety.requireTerms(() => {
+      sendMessage({ type: "SUGGEST_SONG", payload: { query, userId: user?.id } });
+    });
+  }, [user, requireLogin, sendMessage, t, safety]);
 
   const handleLibraryAdd = useCallback((videoId) => {
     // Re-suggest by link, which the server resolves without a search. Apple
@@ -1498,16 +1514,21 @@ function RoomBody() {
     storefront: appleStorefront,
   });
 
-  // Watch for Room Not Found Error
+  // Watch for Room Not Found Error, and for the owner having removed this
+  // person: the server has already taken them out.
   useEffect(() => {
     if (lastMessage && lastMessage.type === "error" && lastMessage.code === "ROOM_NOT_FOUND") {
       setRoomNotFound(true);
+    }
+    if (lastMessage && lastMessage.type === "error" && lastMessage.code === "REMOVED_FROM_ROOM") {
+      setRemovedFromRoom(true);
     }
   }, [lastMessage]);
 
   // Reset error when changing rooms
   useEffect(() => {
     setRoomNotFound(false);
+    setRemovedFromRoom(false);
   }, [activeRoomId]);
 
   const trackShownAtRef = useRef(0);
@@ -1547,6 +1568,18 @@ function RoomBody() {
       playerRef.current.seekTo(seconds, true);
     }
   };
+
+  if (removedFromRoom) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-page px-6 text-center text-ink">
+        <h2 className="mb-2 text-2xl font-semibold">{t('safety.removedTitle')}</h2>
+        <p className="mb-8 max-w-sm text-sm leading-relaxed text-ink-2">{t('safety.removedBody')}</p>
+        <button onClick={() => navigate("/")} className="cv-btn cv-btn-quiet h-11">
+          <ArrowLeft size={18} /> {t('app.goToLobby')}
+        </button>
+      </div>
+    );
+  }
 
   if (roomNotFound) {
     return (
@@ -1733,9 +1766,12 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain bg-page" : (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
-      // parts share that height; elsewhere the playback controls float over
+      // parts share that height. Where the player view needs more than there
+      // is (the player's 200 px in a window 400 px tall), it scrolls between
+      // the header and the suggest bar, which stay, instead of cutting off
+      // the playback controls. Elsewhere the playback controls float over
       // the bottom edge and the room leaves them room.
       style={isPhoneLayout
         ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }
@@ -1841,6 +1877,7 @@ function RoomBody() {
             onFullscreenOverlay={setHeaderOverlay}
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
+            onMore={() => safety.openRoomMenu({ roomId: activeRoomId, name: activeChannel, isOwner })}
           />
           {connectionBar}
           {showThrottleBar && (
@@ -2093,6 +2130,7 @@ function RoomBody() {
             onPreview={prelistenEnabled ? handlePreviewTrack : null}
             votesEnabled={serverState?.votesEnabled ?? true}
             onDelete={isOwner ? handleDeleteSong : null}
+            isOwner={isOwner}
             onRecommend={isAppleRoom ? undefined : handleFetchSuggestions}
             onAdd={handleLibraryAdd}
             activeSuggestionId={activeSuggestionId}
@@ -2196,7 +2234,7 @@ function RoomBody() {
       {isPhoneLayout && (
         <div
           ref={setBottomBar}
-          className={`flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
+          className={`sticky bottom-0 flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
           style={{ paddingBottom: 'calc(0.5rem + var(--bar-safe-bottom, var(--sab)))' }}
         >
           {suggestForm(true)}
@@ -2213,6 +2251,7 @@ function RoomBody() {
         <div className="fixed inset-0 z-[200] w-full h-screen bg-[#1a1a1a] text-white overflow-hidden">
           <SettingsView
             onClose={() => setShowSettings(false)}
+            onShowRemoved={safety.openRemoved}
             isAppleRoom={isAppleRoom}
             pendingCount={pendingSuggestions.length}
             suggestionMode={suggestionMode}
