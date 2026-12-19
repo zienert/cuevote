@@ -106,7 +106,7 @@ const enContent = {
 						{ title: "Reports", text: "When you report a channel, a queue entry or a person, we store what the report is about: the channel and its name; for a channel, also its owner's account ID; for a queue entry or a person, also the video and its title and the account or guest ID of the person who suggested the song, with the name shown at that moment. We also store the reason, your optional note and the time. We store who sent it as a pseudonym: a keyed hash of your account or guest ID, together with whether you were a guest and whether your account was at least 7 days old. The hash is not anonymous: we hold the key and can match it to an account or guest ID. We use it so that repeated reports from one person count once, and so that a channel leaves the lobby, for up to 72 hours until we decide, only when three different accounts at least 7 days old report it. When we decide that a report needs no action, we keep a short entry for 30 days: your pseudonym, what the report was about (the channel ID, the video ID or the reported person's account or guest ID) and the reason. If you report the same thing for the same reason within these 30 days, we do not store the new report and tell you that we already reviewed it. A report with another reason goes through. The person you report and the channel owner never learn who reported. Our report limits count per account or guest ID and per IP address or network (for IPv6 the /64 network of your connection); these counters are kept in memory only and never written to disk. Purpose: reviewing reports, enforcing our rules and keeping reported channels out of the lobby until we decide. Retention: a decided report is deleted 30 days after the decision, an open report after 90 days at the latest, the entry for a report that needed no action 30 days after the decision. Legal basis: Legitimate Interest (Art. 6.1.f GDPR) in keeping CueVote safe for everyone." },
 						{ title: "Blocks and Removals", text: "When you block someone while signed in, we store that your account blocked that account or guest ID, with the name you saw, so the block works on all your devices. As a guest, the list stays in your browser's local storage (an encrypted reference and the name you saw) and moves to your account when you sign in. When a channel owner removes someone, we store the channel, the removed account or guest ID, the name shown and the time. If the blocked or removed person deletes their account, we keep the block or removal only as a keyed hash of their sign-in identity (the sign-in provider and the account ID there, never the name or email address), at most 2 years, so it applies again when the same identity signs in again. Retention: a block until you unblock or delete your account; a removal until the owner lets the person back in or the channel is deleted. Legal basis: Contract (Art. 6.1.b GDPR); for the hashes after a deletion, Legitimate Interest (Art. 6.1.f GDPR) in keeping a block or removal in force for the person who set it." },
 						{ title: "Bans and Acceptance of the Rules", text: "If we ban someone for breaking our rules, we store the banned account or guest ID, the reason, the time and the report it came from. When you accept our rules, we store the version and the time with your account; as a guest, your browser stores the version. If we turn on notifications for new reports, our server sends, for each new report, the event type, the report number, the kind of report, the reason, how many open reports the target has and whether the channel is now out of the lobby, as data and as a short text, to a notification service we choose (for example a chat service's webhook); it never sends names, email addresses, account or guest IDs, channel names or notes. Our operator tools write each operator action, such as a ban, a decision on a report or an account deletion, to an audit log that names accounts only as a keyed hash; we keep its entries for at most 1 year. If a banned account is deleted, we keep a keyed hash of its sign-in identity (the sign-in provider and the account ID there, never the name or email address) together with the reason, so the ban also applies to a new account of the same identity when it signs in. Retention: a ban on an account until we lift it or the account is deleted; after the deletion, the hashed ban until we lift it, at most 2 years; a ban on a guest ID for 90 days; the acceptance as long as the account exists. Legal basis: Legitimate Interest (Art. 6.1.f GDPR) for bans, the hashed ban after deletion (keeping banned people from coming back protects other users), notifications and the audit log; Contract (Art. 6.1.b GDPR) for the acceptance." },
-						{ title: "AI DJ (Connect your AI)", text: "You can let an AI assistant of your choice act for you on CueVote. It can list and join channels, suggest songs and vote, and in your own channels skip and pause. To connect it, you sign in on our “Connect your AI” page and approve the assistant. It then gets access for your account, which our server keeps in memory only: for 1 hour, renewable for up to 30 days, and gone at a server restart. We write each action the assistant takes for you to the same audit log as our operator actions (see Bans and Acceptance of the Rules): the time, the channel, your account as a keyed hash (never your name or email address), and for a suggestion the search text or link it sent, for a vote the entry and the vote. The log also records the steps of connecting: an assistant's registration (its name and return addresses), each request for your approval, your approval or a failed attempt, and each access granted or revoked, again with your account only as a keyed hash. The hash is not anonymous: we hold the key and can match it to an account. What the assistant does with what it reads on CueVote is up to you and its provider. Purpose: carrying out what you ask your assistant to do, and finding and stopping misuse, such as an app that tricks people into approving it. Retention: log entries for at most 1 year. Legal basis: Contract (Art. 6.1.b GDPR) for the actions; Legitimate Interest (Art. 6.1.f GDPR) for the log." },
+						{ title: "AI DJ (Connect your AI)", text: "You can let an AI assistant of your choice act for you on CueVote. It can list and join channels, suggest songs and vote, and in your own channels skip and pause. To connect it, you sign in on our “Connect your AI” page and approve the assistant. It then gets access for your account. The access works for 1 hour at a time; the assistant renews it with a renewal key that works for 30 days, and each renewal gives it a new renewal key for another 30 days. So the access has no fixed end: it lasts as long as the assistant renews it at least once every 30 days. Our server keeps the access and the renewal key in memory only, never on disk. The access ends when the assistant has not renewed it for 30 days, when the assistant revokes it, and when our server restarts. We write each action the assistant takes for you to the same audit log as our operator actions (see Bans and Acceptance of the Rules): the time, the channel, your account as a keyed hash (never your name or email address), and for a suggestion the search text or link it sent, for a vote the entry and the vote. The log also records the steps of connecting: an assistant's registration (its name and return addresses), each request for your approval, your approval or a failed attempt, and each access granted or revoked, again with your account only as a keyed hash. The hash is not anonymous: we hold the key and can match it to an account. What the assistant does with what it reads on CueVote is up to you and its provider. Purpose: carrying out what you ask your assistant to do, and finding and stopping misuse, such as an app that tricks people into approving it. Retention: log entries for at most 1 year. Legal basis: Contract (Art. 6.1.b GDPR) for the actions; Legitimate Interest (Art. 6.1.f GDPR) for the log." },
 						{ title: "Server Logs & Security", text: "To ensure the stability and security of our service (e.g., defense against DDoS attacks), we process technical connection data (IP address and timestamp). This connection data is initially processed by our CDN provider (Cloudflare) at the network edge for security and routing purposes before reaching our servers. Retention: server access logs (nginx) are rotated daily by standard Debian logrotate and retained for approximately 14 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." },
 						{ title: "Database Backups", text: "We perform automated daily snapshots of our database to protect against data loss. Backups are stored on the same EU server as the application, and once a week an encrypted copy of the server is stored with our hosting provider in a separate EU data center (France). Backups contain all data described above (including your Google account information and room history). Retention: daily snapshots are automatically pruned after 7 days; the weekly copy is replaced every week, so data deleted on the server is gone from all backups within 14 days. Legal basis: Legitimate Interest (Art. 6.1.f GDPR)." }
 					]
@@ -449,7 +449,7 @@ export const LEGAL_CONTENT = {
 		back: "Retour",
 		center: "Centre Juridique",
 		lastUpdated: "Dernière mise à jour",
-		disclaimer: "Note : Ces conditions sont uniquement disponibles en anglais. La version anglaise est la seule juridiquement contraignante."
+		disclaimer: "Note : Ces textes sont uniquement disponibles en anglais. La version anglaise est la seule juridiquement contraignante."
 	}),
 	es: withEnglishContent(enContent, {
 		title: "Transparencia y Confianza",
@@ -457,7 +457,7 @@ export const LEGAL_CONTENT = {
 		back: "Atrás",
 		center: "Centro Legal",
 		lastUpdated: "Última actualización",
-		disclaimer: "Nota: Estos términos solo están disponibles en inglés. La versión en inglés es la única legalmente vinculante."
+		disclaimer: "Nota: Estos textos solo están disponibles en inglés. La versión en inglés es la única legalmente vinculante."
 	}),
 	it: withEnglishContent(enContent, {
 		title: "Trasparenza e Fiducia",
@@ -465,7 +465,7 @@ export const LEGAL_CONTENT = {
 		back: "Indietro",
 		center: "Centro Legale",
 		lastUpdated: "Ultimo aggiornamento",
-		disclaimer: "Nota: Questi termini sono disponibili solo in inglese. La versione inglese è l'unica giuridicamente vincolante."
+		disclaimer: "Nota: Questi testi sono disponibili solo in inglese. La versione inglese è l'unica giuridicamente vincolante."
 	}),
 	pt: withEnglishContent(enContent, {
 		title: "Transparência e Confiança",
@@ -473,7 +473,7 @@ export const LEGAL_CONTENT = {
 		back: "Voltar",
 		center: "Centro Legal",
 		lastUpdated: "Última atualização",
-		disclaimer: "Nota: Estes termos estão disponíveis apenas em inglês. A versão em inglês é a única legalmente vinculativa."
+		disclaimer: "Nota: Estes textos estão disponíveis apenas em inglês. A versão em inglês é a única legalmente vinculativa."
 	}),
 	'zh-CN': withEnglishContent(enContent, {
 		title: "透明度与信任",
@@ -481,7 +481,7 @@ export const LEGAL_CONTENT = {
 		back: "返回",
 		center: "法律中心",
 		lastUpdated: "最后更新",
-		disclaimer: "注意：这些条款仅提供英文版本。英文版本具有唯一法律约束力。"
+		disclaimer: "注意：这些文本仅提供英文版本。英文版本具有唯一法律约束力。"
 	}),
 	'zh-TW': withEnglishContent(enContent, {
 		title: "透明度與信任",
@@ -489,7 +489,7 @@ export const LEGAL_CONTENT = {
 		back: "返回",
 		center: "法律中心",
 		lastUpdated: "最後更新",
-		disclaimer: "注意：這些條款僅提供英文版本。英文版本具有唯一法律約束力。"
+		disclaimer: "注意：這些文本僅提供英文版本。英文版本具有唯一法律約束力。"
 	}),
 	ja: withEnglishContent(enContent, {
 		title: "透明性と信頼",
@@ -497,7 +497,7 @@ export const LEGAL_CONTENT = {
 		back: "戻る",
 		center: "法務センター",
 		lastUpdated: "最終更新",
-		disclaimer: "注：これらの条件は英語でのみ利用可能です。英語版のみが法的拘束力を持ちます。"
+		disclaimer: "注：これらの文書は英語でのみ利用可能です。英語版のみが法的拘束力を持ちます。"
 	}),
 	ko: withEnglishContent(enContent, {
 		title: "투명성 및 신뢰",
@@ -505,6 +505,6 @@ export const LEGAL_CONTENT = {
 		back: "뒤로",
 		center: "법률 센터",
 		lastUpdated: "마지막 업데이트",
-		disclaimer: "참고: 이 약관은 영어로만 제공됩니다. 영어 버전만이 법적 구속력이 있습니다."
+		disclaimer: "참고: 이 문서는 영어로만 제공됩니다. 영어 버전만이 법적 구속력이 있습니다."
 	})
 };

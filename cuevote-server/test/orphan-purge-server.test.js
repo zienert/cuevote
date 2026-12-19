@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { makeWorkDir, startServer } = require('./helpers/server');
+const { makeWorkDir, startServer, waitFor } = require('./helpers/server');
 
 describe('start after a rollback', () => {
   let dir;
@@ -38,7 +38,7 @@ describe('start after a rollback', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('clears the deleted account\'s rows and keeps markers, logging counts only', () => {
+  it('clears the deleted account\'s rows and keeps markers, logging counts only', async () => {
     const raw = new Database(path.join(dir, 'cuevote.db'), { readonly: true });
     try {
       const rows = JSON.stringify([
@@ -53,7 +53,10 @@ describe('start after a rollback', () => {
     } finally {
       raw.close();
     }
-    const line = server.logLines().find((l) => typeof l.msg === 'string' && l.msg.includes('deleted account(s) left behind'));
+    // The log line comes through the server's output, which can arrive after the health check.
+    const leftBehind = (l) => typeof l.msg === 'string' && l.msg.includes('deleted account(s) left behind');
+    await waitFor(() => server.logLines().some(leftBehind), { what: 'the log line of the start cleanup' });
+    const line = server.logLines().find(leftBehind);
     assert.ok(line, 'the start logged what it cleared');
     assert.ok(!line.msg.includes('deleted-sub'), 'counts only');
   });
