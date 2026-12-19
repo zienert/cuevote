@@ -170,12 +170,16 @@ export function Track({
   const voteDisc = "flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-cv group-active/vote:scale-90";
   const voteGiven = "scale-110 text-white shadow-[0_4px_10px_-2px_rgb(0_0_0/0.55)]";
   const actionButton = "cv-btn h-11 w-full";
+  // A narrow row gives the cover's room to the title and the artist: with
+  // less than 19.5rem inside the row (a phone narrower than 360 px, or large
+  // text) the cover goes.
+  const coverBox = "h-12 w-12 flex-shrink-0 rounded-lg [@container(max-width:19.49rem)]:hidden";
 
   return (
     <div
       ref={rowRef}
       onClick={() => onToggleExpand(track.id)}
-      className={`cursor-pointer overflow-hidden rounded-xl px-3 py-2 transition-colors duration-150 ${isExpanded
+      className={`cursor-pointer overflow-hidden rounded-xl px-3 py-2 transition-colors duration-150 [container-type:inline-size] ${isExpanded
         ? "bg-raised"
         : isActive
           ? "bg-card"
@@ -190,7 +194,10 @@ export function Track({
               : ""
         }`}
     >
-      <div className="flex items-center gap-3">
+      {/* With less than 13.75rem inside the row (very large text) the
+          title would get a few letters next to the votes: the votes move to
+          a line of their own below it. */}
+      <div className="flex items-center gap-x-3 gap-y-1 [@container(max-width:13.74rem)]:flex-wrap">
         {/* The cover and the title are the button that opens the row: a
             keyboard, a screen reader and a TV remote reach it. A click
             anywhere else in the row does the same. */}
@@ -202,22 +209,22 @@ export function Track({
             event.stopPropagation();
             onToggleExpand(track.id);
           }}
-          className="-my-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left focus-visible:-outline-offset-2"
+          className="-my-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left focus-visible:-outline-offset-2 [@container(max-width:13.74rem)]:basis-full"
         >
         {!track.title ? (
           // Metadata still loading — cleared by the 28-day cleanup, refilled on
           // join. Don't show YouTube imagery until we have fresh metadata.
-          <div className="skeleton h-12 w-12 flex-shrink-0 rounded-lg bg-raised" aria-hidden="true" />
+          <div className={`skeleton bg-raised ${coverBox}`} aria-hidden="true" />
         ) : (isApple ? hasAppleConsent : hasConsent) && thumbnailSrc ? (
           <CoverImage
             src={thumbnailSrc}
             fallbackSrc={isApple ? undefined : buildThumbnailUrl(track.videoId)}
             alt={track.title}
-            className="h-12 w-12 flex-shrink-0 rounded-lg"
+            className={coverBox}
             loading="lazy"
           />
         ) : (
-          <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg bg-raised">
+          <div className={`flex items-center justify-center bg-raised ${coverBox}`}>
             <Headphones size={20} className="text-ink-3" />
           </div>
         )}
@@ -237,10 +244,12 @@ export function Track({
             <span className={`mt-0.5 flex min-w-0 items-center gap-x-2 text-[13px] leading-5 text-ink-2 ${isExpanded ? "flex-wrap" : ""}`}>
               <span dir="auto" className={`cv-bidi min-w-0 ${isExpanded ? "break-words" : "truncate"}`}>{track.artist}</span>
               {/* Phones: who suggested it sits here, where a row with votes
-                  has no room for it on the right. When both are long, the
-                  artist keeps its room and this name gives way first. */}
-              {suggester && showVotes && (
-                <span className="flex min-w-[3rem] max-w-[6.5rem] shrink-[100] items-center gap-1 text-xs text-ink-3 sm:hidden">
+                  has no room for it on the right; so does every row with
+                  less than 13.75rem inside (very large text). When both are
+                  long, the artist keeps its room and this name gives way
+                  first. */}
+              {suggester && (
+                <span className={`min-w-[3rem] max-w-[6.5rem] shrink-[100] items-center gap-1 text-xs text-ink-3 [@container(max-width:13.74rem)]:flex ${showVotes ? "flex sm:hidden" : "hidden"}`}>
                   <UserRound size={12} className="flex-none" aria-hidden="true" />
                   <span dir="auto" className="cv-bidi truncate">{suggesterShort}</span>
                 </span>
@@ -252,14 +261,14 @@ export function Track({
         </span>
 
         {suggester && (
-          <span dir="auto" className={`cv-bidi max-w-[6.5rem] flex-shrink-0 truncate text-xs text-ink-3 ${showVotes ? "max-sm:hidden" : ""}`}>
+          <span dir="auto" className={`cv-bidi max-w-[6.5rem] flex-shrink-0 truncate text-xs text-ink-3 [@container(max-width:13.74rem)]:hidden ${showVotes ? "max-sm:hidden" : ""}`}>
             {suggester}
           </span>
         )}
         </button>
 
         {showVotes && (
-          <div className="flex flex-shrink-0 items-center">
+          <div className="flex flex-shrink-0 items-center [@container(max-width:13.74rem)]:ml-auto">
             <button
               onClick={(event) => {
                 event.stopPropagation();
