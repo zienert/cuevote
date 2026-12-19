@@ -71,6 +71,12 @@ describe('user-content safety over the wire', () => {
       db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
       db.createSession(token(id), id, expires);
     }
+    // Accounts whose name the lobby cannot show: one on the word list, one
+    // without a name (Apple can sign in without one).
+    for (const [id, name] of [['rude', 'Cunt Face'], ['nameless', null]]) {
+      db.upsertUser({ id, email: `${id}@example.test`, name, picture: '' });
+      db.createSession(token(id), id, expires);
+    }
     // Accounts older than a week, whose channel reports count toward the lobby.
     {
       const Database = require('better-sqlite3');
@@ -237,10 +243,25 @@ describe('user-content safety over the wire', () => {
       assert.equal(reply.code, 'TEXT_NOT_ALLOWED');
     });
 
-    it('opens the channel, without the description, when only the account name trips it', async () => {
-      const reply = await create(await signIn('alice'), { name: 'Sunday Brunch', description: 'Hosted by Cunt Face' });
+    it('writes the host line from the account\'s name, never from the client', async () => {
+      // Sockets from addresses of their own: each address may hold 20.
+      const reply = await create(await signIn('alice', '192.0.2.81'), { name: 'Sunday Brunch', description: 'Hosted by Cunt Face' });
       assert.equal(reply.type, 'ROOM_CREATED');
-      assert.equal(reply.payload.description, 'Community Station');
+      assert.equal(reply.payload.description, 'Hosted by Person alice');
+      const row = (await request(await open('192.0.2.81'), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST'))
+        .payload.find((r) => r.id === reply.payload.id);
+      assert.equal(row.description, 'Hosted by Person alice');
+    });
+
+    it('opens the channel without a host line when the account shows no name', async () => {
+      for (const id of ['rude', 'nameless']) {
+        const reply = await create(await signIn(id, '192.0.2.82'), { name: `Night of ${id}`, description: 'Hosted by null' });
+        assert.equal(reply.type, 'ROOM_CREATED', id);
+        assert.equal(reply.payload.description, null, id);
+        const card = (await request(await open('192.0.2.82'), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST'))
+          .payload.find((r) => r.id === reply.payload.id);
+        assert.ok(!card.description, `${id}: no host line in the lobby`);
+      }
     });
 
     it('keeps channels named before the filter out of the lobby, and their bad descriptions too', async () => {

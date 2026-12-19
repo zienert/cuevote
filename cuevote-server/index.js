@@ -226,6 +226,17 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
+// The line under a channel's name in the lobby: "Hosted by <name>", from the
+// name the account shows to others (content-filter.publicName). None when it
+// shows none: no name, or one the word filter keeps out. The client puts it in
+// the reader's language.
+function hostLine(user) {
+    const name = [...(publicName(user) || '').trim()].slice(0, 100).join('');
+    if (!name) return null;
+    const line = `Hosted by ${name}`;
+    return isObjectionable(line) ? null : line;
+}
+
 // Someone a channel's owner removed can get in before their identity arrives:
 // a guest's socket joins first and says who it is next, and a sign-in can turn
 // a socket into a removed account. Checked whenever the identity changes.
@@ -781,15 +792,14 @@ wss.on("connection", (ws, req) => {
                     }
                     const { name, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
                     // The name is shown in the lobby: a word on the list is
-                    // refused, so its author can pick another. The description
-                    // is written by the app ("Hosted by <account name>"), so a
-                    // hit there is most likely the Google name: replaced, not
-                    // refused, which would leave the person unable to host.
+                    // refused, so its author can pick another.
                     if (isObjectionable(name)) {
                         ws.send(JSON.stringify({ type: "error", code: "TEXT_NOT_ALLOWED", message: "This name contains a word that is not allowed on CueVote. Please choose another." }));
                         return;
                     }
-                    const description = isObjectionable(createResult.data.description) ? undefined : createResult.data.description;
+                    // The line under the name is the app's, built here from the
+                    // account's shown name; no client lets a person write one.
+                    const description = hostLine(ws.user);
                     // An Apple room cannot play anything without developer tokens.
                     if (provider === 'apple' && !appleMusicTokens.enabled) {
                         ws.send(JSON.stringify({ type: "error", code: "APPLE_MUSIC_UNAVAILABLE", message: "Apple Music is not available on this server." }));
@@ -830,7 +840,7 @@ wss.on("connection", (ws, req) => {
                             const roomData = {
                                 id,
                                 name,
-                                description: description || "Community Station",
+                                description,
                                 owner_id: ownerId,
                                 color: color || "from-gray-700 to-black",
                                 is_public: isPrivate ? 0 : 1,
