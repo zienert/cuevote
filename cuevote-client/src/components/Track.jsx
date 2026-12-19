@@ -59,6 +59,9 @@ export function Track({
   // reported, and the person behind it blocked or, by the owner, removed.
   safetyActions = false,
   isOwner = false,
+  // Told when the row starts or stops asking to confirm a block or a
+  // removal (PlaylistView hides its floating button meanwhile).
+  onConfirmingChange,
 }) {
   // Check prioritized status
   const isPriority = track.isOwnerPriority;
@@ -66,6 +69,12 @@ export function Track({
   // 'block' or 'remove' while the row asks to confirm it.
   const [confirming, setConfirming] = useState(null);
   if (!isExpanded && confirming) setConfirming(null);
+  const asking = !!confirming;
+  useEffect(() => {
+    if (!asking || !onConfirmingChange) return undefined;
+    onConfirmingChange(true);
+    return () => onConfirmingChange(false);
+  }, [asking, onConfirmingChange]);
   const safety = useSafety();
   // The question takes the place of the button that asked it, so focus moves
   // into it (Cancel, the safe answer) and back to that button when it closes.
@@ -538,4 +547,5 @@ Track.propTypes = {
   queueVideoIds: PropTypes.object, // Set
   safetyActions: PropTypes.bool,
   isOwner: PropTypes.bool,
+  onConfirmingChange: PropTypes.func,
 };

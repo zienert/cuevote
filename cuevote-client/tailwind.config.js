@@ -1,5 +1,6 @@
 import tailwindcssAnimate from "tailwindcss-animate";
 import typography from "@tailwindcss/typography";
+import plugin from "tailwindcss/plugin";
 
 /** @type {import('tailwindcss').Config} */
 export default {
@@ -45,5 +46,11 @@ export default {
   plugins: [
     tailwindcssAnimate,
     typography,
+    // compact: a small screen, where a bar along the bottom would cover much
+    // of the page. Short (a small phone, a phone held sideways) or very
+    // narrow (a cover display); below md only, where such bars span the width.
+    plugin(({ addVariant }) => {
+      addVariant("compact", "@media (max-width: 767px) and (max-height: 640px), (max-width: 320px)");
+    }),
   ],
 }

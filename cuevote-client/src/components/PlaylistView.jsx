@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useRef, useEffect, useState } from "react";
+import React, { useCallback, useRef, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -34,6 +34,11 @@ export function PlaylistView({
     const [expandedTrackId, setExpandedTrackId] = useState(null);
     const [showJumpToNow, setShowJumpToNow] = useState(false);
     const [jumpDirection, setJumpDirection] = useState("down");
+    // Rows that ask to confirm a block or a removal right now. Their answers
+    // sit at the row's right edge, under the floating "Back to Now" button,
+    // so the button gives way while one is open.
+    const [confirmingRows, setConfirmingRows] = useState(0);
+    const noteConfirming = useCallback((open) => setConfirmingRows((count) => count + (open ? 1 : -1)), []);
     const { t } = Language.useLanguage();
 
     const handleToggleExpand = (trackId) => {
@@ -172,6 +177,7 @@ export function PlaylistView({
                                         queueVideoIds={queueVideoIds}
                                         safetyActions
                                         isOwner={isOwner}
+                                        onConfirmingChange={noteConfirming}
                                     />
                                 ))}
                             </div>
@@ -201,6 +207,7 @@ export function PlaylistView({
                                     queueVideoIds={queueVideoIds}
                                     safetyActions
                                     isOwner={isOwner}
+                                    onConfirmingChange={noteConfirming}
                                 />
                             </div>
                         )}
@@ -233,6 +240,7 @@ export function PlaylistView({
                                         queueVideoIds={queueVideoIds}
                                         safetyActions
                                         isOwner={isOwner}
+                                        onConfirmingChange={noteConfirming}
                                     />
                                     </div>
                                 ))}
@@ -252,7 +260,7 @@ export function PlaylistView({
                 When the Android app footer is present, bottom-20 lifts this clear of
                 AppPromoFooter (~52px tall) — keep in sync if that footer's height changes.
                 The margin keeps it clear of the room's bar at the bottom of a phone. */}
-            {!isLibrary && showJumpToNow && currentTrack && !disableFloatingUI && createPortal(
+            {!isLibrary && showJumpToNow && currentTrack && !disableFloatingUI && confirmingRows === 0 && createPortal(
                 <div
                     className={`fixed ${appFooterPresent ? 'bottom-20' : 'bottom-6'} right-4 z-[100] animate-fadeIn sm:right-8`}
                     style={{ marginBottom: 'var(--bottom-bar-h, 0px)' }}
