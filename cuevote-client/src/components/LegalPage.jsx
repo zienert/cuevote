@@ -147,15 +147,18 @@ export function LegalPage() {
 
                             <article className="prose prose-invert prose-neutral max-w-none prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
 
+                                {/* Which language is binding, on every tab: a link straight to
+                                    the privacy tab (the stores' account-deletion link) shows it
+                                    too. */}
+                                <div className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-8 italic">
+                                    {content.disclaimer}
+                                </div>
+
                                 {activeTab === 'terms' && (
                                     <>
                                         <p className="lead text-lg text-neutral-300">
                                             {content.terms.intro}
                                         </p>
-
-                                        <div className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-8 italic">
-                                            {content.disclaimer}
-                                        </div>
 
                                         {content.terms.sections.map((section, idx) => (
                                             <div key={idx} className="mb-6">
