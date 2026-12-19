@@ -4,7 +4,7 @@
 // Reports, blocks, an owner's removals and the one-time terms, for the lobby
 // and the room alike. The server decides everything (moderation.js); this
 // keeps the sheets, the answers, and what a device has to remember itself:
-// a guest's block list and that the terms were accepted here.
+// a guest's block list and that a guest accepted the terms here.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { SafetyContext } from "./SafetyContext";
@@ -108,14 +108,10 @@ export function SafetyProvider({ children }) {
 				// account (the server answers with BLOCK_LIST, imported).
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
-				// What this device agreed to never counts for an account: another
-				// person may have agreed here. An account answers for itself.
-				const local = Number(readLocal(TERMS_KEY, 0)) || 0;
-				const account = Number(payload.user?.terms_version) || 0;
-				if (account >= TERMS_VERSION && local < TERMS_VERSION) {
-					writeLocal(TERMS_KEY, TERMS_VERSION);
-					setLocalTerms(TERMS_VERSION);
-				}
+				// Nothing about the rules goes either way: the device's answer
+				// is a guest's and never counts for an account, and the
+				// account's own answer (on the server, in payload.user) never
+				// lands on the device, which the next person may use as a guest.
 				setAccountBlocks(null);
 				break;
 			}
@@ -124,7 +120,9 @@ export function SafetyProvider({ children }) {
 				const list = storedBlocks();
 				if (list.length) sendMessage({ type: "BLOCKS_SYNC", payload: syncPayload(list) });
 				// So does a guest's acceptance of the rules, which the server
-				// needs before a suggestion.
+				// needs before a suggestion. The server forgets it at every
+				// sign-in and sign-out, so a guest after a sign-out sends it
+				// again; the device holds only what a guest agreed to here.
 				if ((Number(readLocal(TERMS_KEY, 0)) || 0) >= TERMS_VERSION) {
 					sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
 				}
@@ -215,12 +213,16 @@ export function SafetyProvider({ children }) {
 	}, [termsAccepted]);
 
 	const acceptTerms = useCallback(() => {
-		writeLocal(TERMS_KEY, TERMS_VERSION);
-		setLocalTerms(TERMS_VERSION);
-		// An account keeps it on the server; a guest's socket needs it too.
 		const current = userRef.current;
+		// An account keeps its answer on the server only. A guest's stays on
+		// this device too, and goes to the server with every new guest identity.
+		if (current && !current.isGuest) {
+			setAgreedAccount(current.id);
+		} else {
+			writeLocal(TERMS_KEY, TERMS_VERSION);
+			setLocalTerms(TERMS_VERSION);
+		}
 		if (current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
-		if (current && !current.isGuest) setAgreedAccount(current.id);
 		const next = termsNextRef.current;
 		termsNextRef.current = null;
 		setSheet(null);
