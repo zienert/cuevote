@@ -374,46 +374,53 @@ export function Header({
       {/* Phones (< md): one slim row (leave, wordmark, the channel's name over
           its music source, share, settings, account) and the room's views as
           tabs below it. Suggesting lives at the bottom of the screen there,
-          see RoomBody. */}
-      <div className="md:hidden">
-        <div className="flex items-center gap-1 min-w-0">
+          see RoomBody.
+          A narrow row keeps the name and every button on the screen, from
+          280 px and at large text sizes (rem, so a larger root font counts
+          as a narrower row): under 21.5rem the wordmark makes way for the
+          name (screen readers still find it), and where the name would get
+          less than 3rem the buttons move to a second row of their own. */}
+      <div className="md:hidden [container-type:inline-size]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           {leaveButton}
-          {wordmark}
-          <div className="ml-2 min-w-0 flex-1 leading-tight">
+          <div className="flex-none [@container(max-width:21.49rem)]:sr-only">{wordmark}</div>
+          <div className="ml-2 min-w-[3rem] flex-1 leading-tight [@container(max-width:21.49rem)]:ml-0.5">
             <p id="room-channel-name" dir="auto" title={channelName} className="cv-bidi truncate text-sm font-semibold text-ink">{channelName}</p>
             {showYouTubeAttribution
               ? <YouTubeBrandSubtitle className="max-w-full truncate align-top" />
               : <span className="block truncate text-[11px] font-semibold leading-4 text-orange-400">Apple Music</span>}
           </div>
-          <button
-            onClick={onShare}
-            title={t('header.share')}
-            aria-label={t('header.share')}
-            className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
-          >
-            <QrCode size={18} />
-          </button>
-          {onMore && (
+          <div className="ml-auto flex flex-none items-center gap-1">
             <button
-              onClick={onMore}
-              title={t('safety.more')}
-              aria-label={t('safety.more')}
+              onClick={onShare}
+              title={t('header.share')}
+              aria-label={t('header.share')}
               className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
             >
-              <Ellipsis size={18} />
+              <QrCode size={18} />
             </button>
-          )}
-          {isOwner && (
-            <button
-              onClick={onToggleSettings}
-              title={t('header.settings')}
-              aria-label={t('header.settings')}
-              className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
-            >
-              <Settings size={18} />
-            </button>
-          )}
-          {userIdentity}
+            {onMore && (
+              <button
+                onClick={onMore}
+                title={t('safety.more')}
+                aria-label={t('safety.more')}
+                className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
+              >
+                <Ellipsis size={18} />
+              </button>
+            )}
+            {isOwner && (
+              <button
+                onClick={onToggleSettings}
+                title={t('header.settings')}
+                aria-label={t('header.settings')}
+                className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+              >
+                <Settings size={18} />
+              </button>
+            )}
+            {userIdentity}
+          </div>
         </div>
         <div className="mt-2 mb-0.5">
           <SegmentedControl
