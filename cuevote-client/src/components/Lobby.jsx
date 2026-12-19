@@ -215,6 +215,19 @@ export function Lobby() {
         setShowDeleteConfirm(false);
     });
     useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
+    // The lists that drop down here count as sheets too: Back closes them
+    // first, and the apps' QR button gives way while one is open, because it
+    // would lie over their rows. The country list belongs to the new-channel
+    // dialog and shows only for a public channel.
+    useSheetHistory(isCreatingRoom && !isPrivate && languageFlagOpen, () => {
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
+    });
+    useSheetHistory(filterFlagOpen, () => {
+        setFilterFlagOpen(false);
+        setFilterFlagSearch("");
+    });
+    useSheetHistory(languageMenuOpen, () => setLanguageMenuOpen(false));
 
     // Pagination State
     const [currentPage, setCurrentPage] = useState(1);
