@@ -429,6 +429,7 @@ export function Header({
             value={mode || "default"}
             onChange={selectPhoneTab}
             size={phoneTabs.length > 2 ? "sm" : "md"}
+            wrap
           />
         </div>
       </div>
