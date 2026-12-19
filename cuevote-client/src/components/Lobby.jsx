@@ -21,7 +21,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
 import { TextWithName } from './TextWithName';
-import { useSheetHistory } from '../hooks/useSheetHistory';
+import { useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 
@@ -88,9 +88,12 @@ export function Lobby() {
     }, [isConnected, hasList]);
 
     // Native Bridge: Sync QR Button State (LOBBY ONLY)
+    // The apps draw the QR button above the page, so it would cover the
+    // buttons of a sheet or dialog: it hides while one is open.
+    const sheetOpen = useAnySheetOpen();
     useEffect(() => {
         // Show QR only if user has consented AND no banner is shown (implicit Lobby because this component IS valid)
-        const showQR = !!(hasConsent && !showBanner);
+        const showQR = !!(hasConsent && !showBanner && !sheetOpen);
 
         const sendBridgeMessage = () => {
             // iOS Bridge
@@ -120,7 +123,7 @@ export function Lobby() {
             clearTimeout(t2);
             clearTimeout(t3);
         };
-    }, [hasConsent, showBanner]);
+    }, [hasConsent, showBanner, sheetOpen]);
 
 
 
