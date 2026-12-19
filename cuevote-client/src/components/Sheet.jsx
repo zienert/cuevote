@@ -125,7 +125,7 @@ export function Sheet({ open, onClose, onReopen, title, children, footer }) {
 					{children}
 				</div>
 				{footer && (
-					<div className="flex flex-none gap-3 border-t border-line px-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 sm:pb-4">
+					<div className="flex flex-none flex-wrap-reverse gap-3 border-t border-line px-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 sm:pb-4">
 						{footer}
 					</div>
 				)}

@@ -14,6 +14,12 @@ import { isAppleKey } from "../utils/trackKeys";
 import { useSafety } from "../hooks/useSafety";
 
 const buildWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
+
+// Report, block, remove and the confirmation: in one row while the labels
+// fit, else on more rows (the confirmation stacks with Cancel at the
+// bottom). Long labels and large text wrap instead of being cut off.
+const safetyButton = "cv-btn cv-btn-quiet h-auto min-h-11 min-w-0 flex-auto px-2 py-2";
+const confirmButton = "cv-btn cv-btn-quiet h-auto min-h-11 min-w-0 flex-auto py-2 text-center leading-snug [overflow-wrap:anywhere]";
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
 // One row of a list: the cover, the title over the artist, who suggested it,
@@ -327,14 +333,14 @@ export function Track({
                   <p id={confirmTextId} dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
                     {t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm", { name: suggester || t("safety.thisPerson") })}
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap-reverse gap-2">
                     <button
                       ref={confirmCancelRef}
                       onClick={(e) => {
                         e.stopPropagation();
                         setConfirming(null);
                       }}
-                      className="cv-btn cv-btn-quiet h-11 flex-1"
+                      className={confirmButton}
                     >
                       {t("track.cancel")}
                     </button>
@@ -345,23 +351,23 @@ export function Track({
                         else safety.removeParticipant(track);
                         setConfirming(null);
                       }}
-                      className="cv-btn cv-btn-quiet h-11 flex-1 font-semibold"
+                      className={`${confirmButton} font-semibold`}
                     >
                       {t(confirming === "block" ? "safety.blockAction" : "safety.removeAction")}
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className={`grid gap-2 ${track.byPerson ? (isOwner ? "grid-cols-3" : "grid-cols-2") : "grid-cols-1"}`}>
+                <div className="flex flex-wrap gap-2">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       safety.openReport({ kind: "entry", track });
                     }}
-                    className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                    className={safetyButton}
                   >
                     <Flag size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                    <span className="truncate">{t("safety.report")}</span>
+                    <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">{t("safety.report")}</span>
                   </button>
                   {track.byPerson && (
                     <button
@@ -371,10 +377,10 @@ export function Track({
                         setConfirming("block");
                       }}
                       aria-label={t("safety.blockLabel")}
-                      className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                      className={safetyButton}
                     >
                       <UserX size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                      <span className="truncate">{t("safety.block")}</span>
+                      <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">{t("safety.block")}</span>
                     </button>
                   )}
                   {track.byPerson && isOwner && (
@@ -385,10 +391,10 @@ export function Track({
                         setConfirming("remove");
                       }}
                       aria-label={t("safety.removeLabel")}
-                      className="cv-btn cv-btn-quiet h-11 min-w-0 px-2"
+                      className={safetyButton}
                     >
                       <UserMinus size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                      <span className="truncate">{t("safety.remove")}</span>
+                      <span className="min-w-0 text-center leading-snug [overflow-wrap:anywhere]">{t("safety.remove")}</span>
                     </button>
                   )}
                 </div>
