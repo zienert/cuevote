@@ -16,8 +16,8 @@ const withEnglishContent = (enRef, overrides) => ({
 // When each tab's text last changed (ISO dates), per language, because a
 // translation can lag behind the English text. LegalPage formats them.
 const EN_DATES = {
-	terms: '2026-12-13',
-	privacy: '2026-12-13',
+	terms: '2026-12-19',
+	privacy: '2026-12-19',
 	imprint: '2026-05-17',
 	attributions: '2026-11-13',
 };
