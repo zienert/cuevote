@@ -131,6 +131,19 @@ is gated on the YouTube quota review. Users then add
   and the client/token stores are in-memory, so without this log a restart
   leaves no way to tell which clients were ever registered. Tokens themselves
   are never logged — only a 12-char SHA-256 prefix, enough to tie an issue to
-  its revocation. It rotates at `CUEVOTE_AUDIT_MAX_BYTES`, keeping
-  `CUEVOTE_AUDIT_KEEP` files.
+  its revocation.
+- The audit log names accounts only by a keyed reference (`acct:` and 16 hex
+  characters), never by id; an `email` field is written as `[removed]`.
+  `audit()` does this for every entry, and at start it rewrites entries an
+  older version wrote with plain ids. The key is `CUEVOTE_AUDIT_KEY`, or else
+  `<log>.key` next to the log, made once with mode 0600. It is never logged.
+  Keep it with the log: without it the references still hide the account, but
+  you can no longer find a known account's entries. To find them, print its
+  reference from `cuevote-mcp/` with the same environment:
+  `node --input-type=module -e "const m = await import('./dist/audit.js'); console.log(m.accountRef(process.argv[1]))" '<account id>'`.
+- The audit log keeps entries for at most a year. It starts a new file each
+  month and at `CUEVOTE_AUDIT_MAX_BYTES` (default 10 MB), keeps at most
+  `CUEVOTE_AUDIT_KEEP` old files (default 13), and deletes an old file once its
+  first entry is a year old, whatever these are set to. A daily check covers a
+  server that writes nothing for months.
 - All code is PolyForm Noncommercial licensed, like the rest of CueVote.

@@ -188,10 +188,15 @@ From the next rotation onwards, log files are bounded automatically.
 
 > **The MCP audit log is separate.** `cuevote-mcp` writes `mcp-audit.log`
 > directly rather than through PM2, so `pm2-logrotate` does not touch it. It
-> rotates itself (`CUEVOTE_AUDIT_MAX_BYTES`, default 10 MB × `CUEVOTE_AUDIT_KEEP`,
-> default 5). Raise the retention if you want a longer window on OAuth client
-> registrations — that log is the only record of which DJ clients were ever
-> registered, since the registry itself is in-memory and empty after a restart.
+> rotates itself each month and at `CUEVOTE_AUDIT_MAX_BYTES` (default 10 MB),
+> keeps at most `CUEVOTE_AUDIT_KEEP` old files (default 13), and deletes an old
+> file once its first entry is a year old: no entry is kept longer than a year,
+> as the privacy policy says. That year is also the longest record of which DJ
+> clients were ever registered, since the registry itself is in-memory and
+> empty after a restart. Accounts appear in it only as a keyed reference; the
+> key is `CUEVOTE_AUDIT_KEY` or `mcp-audit.log.key` next to the log (mode 0600,
+> made on first use). Keep that file where the log is; never copy it into the
+> repo or a ticket. See `cuevote-mcp/README.md` (Security notes).
 
 Nginx access logs are rotated automatically by the Debian default `logrotate` config (`/etc/logrotate.d/nginx`, daily, 14 days kept) — no extra setup needed.
 
