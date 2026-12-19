@@ -41,8 +41,10 @@ final class WebViewStore: NSObject, ObservableObject {
     #endif
 
     override init() {
-        webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
+        let view = SizeReportingWebView(frame: .zero, configuration: Self.makeConfiguration())
+        webView = view
         super.init()
+        view.sizeChanged = { [weak self] in self?.followTextSize() }
 
         let controller = webView.configuration.userContentController
         let proxy = ScriptMessageProxy(store: self)
@@ -145,10 +147,12 @@ final class WebViewStore: NSObject, ObservableObject {
 
     // MARK: Text size
 
-    /// The page takes the system's text size, also when it changes while the
-    /// app is open.
+    /// The page takes the system's text size as far as the web view leaves
+    /// it room, also when either changes while the app is open (Larger Text,
+    /// rotation, Split View, Stage Manager).
     private func followTextSize() {
-        webView.pageZoom = TextZoom.pageZoom(for: UIApplication.shared.preferredContentSizeCategory)
+        let zoom = TextZoom.pageZoom(for: UIApplication.shared.preferredContentSizeCategory, in: webView.bounds.size)
+        if webView.pageZoom != zoom { webView.pageZoom = zoom }
     }
 
     @objc private func textSizeChanged() {
@@ -323,10 +327,10 @@ enum NetworkRecovery {
 /// How large the page shows for the system's text size. The web client sets
 /// its text in pixels, so the Larger Text setting alone changes nothing in
 /// it; the page zooms instead, by as much as body text grows against the
-/// default size (Large), the way the app's own screens do.
+/// default size (Large), the way the app's own screens do, as far as the web
+/// view leaves the page the room a channel needs.
 enum TextZoom {
-    /// 200 percent, the enlargement Apple asks apps to offer. Beyond it a
-    /// phone's page is too narrow to use.
+    /// 200 percent, the enlargement Apple asks apps to offer.
     static let maximum: CGFloat = 2
 
     /// Smaller sizes keep the page at 100 percent: below it WebKit shrinks
@@ -334,10 +338,21 @@ enum TextZoom {
     /// right and bottom.
     static let minimum: CGFloat = 1
 
-    static func pageZoom(for category: UIContentSizeCategory) -> CGFloat {
+    /// The smallest page a channel works in, in CSS pixels: below it the web
+    /// client asks for a larger window (RoomBody.jsx). The zoom never takes
+    /// the page below it; a web view too small even at 100 percent stays
+    /// at 100 percent.
+    static let smallestPage = CGSize(width: 280, height: 400)
+
+    /// The zoom for a text size in a web view of `size` points. A web view
+    /// that has no size yet gets 100 percent.
+    static func pageZoom(for category: UIContentSizeCategory, in size: CGSize) -> CGFloat {
         let standard = bodySize(.large)
         guard standard > 0 else { return minimum }
-        return min(max(bodySize(category) / standard, minimum), maximum)
+        // One point to spare, so that WebKit's rounding cannot take the page
+        // a pixel below the smallest.
+        let room = min((size.width - 1) / smallestPage.width, (size.height - 1) / smallestPage.height)
+        return max(min(bodySize(category) / standard, maximum, room), minimum)
     }
 
     private static func bodySize(_ category: UIContentSizeCategory) -> CGFloat {
@@ -551,6 +566,20 @@ private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler, WKScri
             return
         }
         store.receive(message, reply: replyHandler)
+    }
+}
+
+/// The store's web view. It says when its size changes, because the page
+/// zoom depends on it (TextZoom).
+final class SizeReportingWebView: WKWebView {
+    var sizeChanged: (@MainActor () -> Void)?
+    private var reportedSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != reportedSize else { return }
+        reportedSize = bounds.size
+        sizeChanged?()
     }
 }
 

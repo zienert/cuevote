@@ -50,9 +50,11 @@ final class CueVoteUITests: XCTestCase {
         expectResult("prompt: null", in: app)
     }
 
-    /// The largest text size zooms the page to 200 percent: a box of 100 CSS
-    /// pixels is 200 points wide, and the page's buttons still answer. The
-    /// default and the smallest size show the page at 100 percent.
+    /// The largest text size zooms the page, as far as the page keeps the
+    /// 280 by 400 CSS pixels a channel needs: a box of 100 CSS pixels grows
+    /// past 100 points, and the page's buttons still answer. On its side the
+    /// page zooms again for the new size. The default and the smallest size
+    /// show the page at 100 percent.
     @MainActor
     func testTextSizeZoomsThePage() async throws {
         let page = try FixturePage(html: Self.alertPage)
@@ -66,11 +68,25 @@ final class CueVoteUITests: XCTestCase {
         }
 
         let app = launch(url, textSize: Self.largestTextSize)
-        XCTAssertEqual(probeWidth(in: app), 200, accuracy: 1)
+        let zoomed = probeWidth(in: app)
+        XCTAssertGreaterThan(zoomed, 101, "The page does not zoom")
+        XCTAssertLessThanOrEqual(zoomed, 201)
+        let cssSize = pageSize(in: app)
+        XCTAssertGreaterThanOrEqual(cssSize.width, 280)
+        XCTAssertGreaterThanOrEqual(cssSize.height, 400)
         save(app, as: "fixture-largest-text")
         app.buttons["Confirm"].tap()
         answerAlert(in: app, saying: "Leave the channel?", tap: "OK")
         expectResult("confirm: true", in: app)
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        try await Task.sleep(for: .seconds(2))
+        let screen = app.windows.firstMatch.frame
+        let landscape = pageSize(in: app)
+        // 400 CSS pixels of height, or all there is at 100 percent.
+        XCTAssertGreaterThanOrEqual(landscape.height, min(400, min(screen.width, screen.height)) - 1, "The zoom did not follow the rotation")
+        save(app, as: "fixture-largest-text-landscape")
     }
 
     /// A page whose process stops twice in a row waits for Try again, also
@@ -211,6 +227,19 @@ final class CueVoteUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: Self.timeout), "The page did not get \(text)", file: file, line: line)
     }
 
+    /// The page's own size in CSS pixels, as the page shows it.
+    @MainActor
+    private func pageSize(in app: XCUIApplication) -> CGSize {
+        let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'page '")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: Self.timeout))
+        let numbers = line.label.split { !$0.isNumber }.compactMap { Double($0) }
+        guard numbers.count == 2 else {
+            XCTFail("No page size in \(line.label)")
+            return .zero
+        }
+        return CGSize(width: numbers[0], height: numbers[1])
+    }
+
     @MainActor
     private func probeWidth(in app: XCUIApplication) -> CGFloat {
         let probe = app.images["Zoom probe"]
@@ -251,8 +280,8 @@ final class CueVoteUITests: XCTestCase {
 
     // MARK: Page
 
-    /// Buttons for the three page alerts, a line for the answer, and a box of
-    /// 100 CSS pixels to measure the zoom by.
+    /// Buttons for the three page alerts, a line for the answer, the page's
+    /// size, and a box of 100 CSS pixels to measure the zoom by.
     private static let alertPage = """
     <!doctype html>
     <html lang="en">
@@ -271,8 +300,14 @@ final class CueVoteUITests: XCTestCase {
     <button onclick="show('confirm: ' + confirm('Leave the channel?'))">Confirm</button>
     <button onclick="show('prompt: ' + prompt('Channel name', 'Late Night'))">Prompt</button>
     <p id="result">ready</p>
+    <p id="size"></p>
     <div id="probe" role="img" aria-label="Zoom probe"></div>
-    <script>function show(text) { document.getElementById('result').textContent = text; }</script>
+    <script>
+    function show(text) { document.getElementById('result').textContent = text; }
+    function size() { document.getElementById('size').textContent = 'page ' + innerWidth + ' x ' + innerHeight; }
+    size();
+    addEventListener('resize', size);
+    </script>
     </body>
     </html>
     """
