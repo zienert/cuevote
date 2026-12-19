@@ -148,6 +148,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // The Apple Music sign-in currently on screen, if any.
     internal var appleSignIn: AppleSignInWindow? = null
 
+    // Popups whose first page has not yet decided what they become (see
+    // onCreateWindow), so they go with the activity too.
+    private val openingPopups = mutableSetOf<WebView>()
+
     // Back walks the page's history first. The callback is enabled only while
     // there is history to walk, so on the first page the system's predictive
     // back gesture shows its back-to-home preview and leaves the app.
@@ -361,6 +365,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 // Apple's sign-in goes to the system browser and the WebView is
                 // destroyed. It never gets the CueVoteAndroid bridge.
                 val popup = WebView(this@MainActivity)
+                openingPopups += popup
                 popup.settings.apply {
                     // Apple's sign-in is a script-driven page. It gets the
                     // WebView's own user agent.
@@ -368,17 +373,23 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     domStorageEnabled = true
                 }
                 var signIn: AppleSignInWindow? = null
+                // Gone before it became anything.
+                fun discard() {
+                    openingPopups -= popup
+                    popup.destroy()
+                }
                 popup.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val url = request?.url
                         val window = signIn
                         if (window == null) {
                             if (isAppleSignInUrl(url) && isCueVoteUrl(webView.url)) {
+                                openingPopups -= popup
                                 signIn = AppleSignInWindow(this@MainActivity, popup).also { it.show() }
                                 return false
                             }
                             this@MainActivity.openExternally(url)
-                            popup.destroy()
+                            discard()
                             return true
                         }
                         // Inside the sign-in, Apple's own pages only.
@@ -401,7 +412,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     // restarts the screen; the popup just goes away.
                     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                         val open = signIn
-                        if (open != null) open.close() else popup.destroy()
+                        if (open != null) open.close() else discard()
                         return true
                     }
                 }
@@ -409,7 +420,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     // Apple's page closes itself once MusicKit has the result.
                     override fun onCloseWindow(window: WebView?) {
                         val open = signIn
-                        if (open != null) open.close() else popup.destroy()
+                        if (open != null) open.close() else discard()
                     }
                 }
                 transport.webView = popup
@@ -547,13 +558,36 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     override fun onDestroy() {
         appleSignIn?.close()
+        openingPopups.forEach { it.destroy() }
+        openingPopups.clear()
         reconnectRunnable?.let { reconnectHandler?.removeCallbacks(it) }
         reconnectHandler = null
         networkCallback?.let {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             cm.unregisterNetworkCallback(it)
         }
+        releaseWebView()
         super.onDestroy()
+    }
+
+    // The WebView goes with its activity. A change of font size, language or
+    // display size recreates the activity with a new WebView; until destroy()
+    // the old page went on running unseen, stayed in the channel as a second
+    // listener and could play the music twice. Leaving the page closes its
+    // WebSocket.
+    private fun releaseWebView() {
+        // After a lost renderer it is destroyed already.
+        if (!::webView.isInitialized || rendererGone) return
+        // Without the app's clients, about:blank is no foreign page to send
+        // to the browser, and nothing answers the page any more.
+        webView.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?) = true
+        }
+        webView.webChromeClient = null
+        webView.stopLoading()
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.loadUrl("about:blank")
+        webView.destroy()
     }
 
     private fun installBridge() {
@@ -738,8 +772,11 @@ internal class AppleSignInWindow(
         pageBack.isEnabled = popup.canGoBack()
     }
 
+    // The popup goes at once, not only when the dismiss listener runs later:
+    // the activity may be on its way out.
     fun close() {
-        if (dialog.isShowing) dialog.dismiss() else destroyPopup()
+        if (dialog.isShowing) dialog.dismiss()
+        destroyPopup()
     }
 
     private fun destroyPopup() {
