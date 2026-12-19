@@ -378,4 +378,52 @@ describe('moderation storage', () => {
       assert.deepEqual(db.keepMarkersOf('guest:someone'), { blockMarkers: 0, removalMarkers: 0 });
     });
   });
+
+  describe('after a rollback', () => {
+    // What an account deletion by a version without migration 013's code left:
+    // the users row is gone, the moderation rows about the account are not.
+    before(() => {
+      raw.exec('DELETE FROM reports; DELETE FROM user_bans; DELETE FROM user_blocks; DELETE FROM room_removals; DELETE FROM ban_markers; DELETE FROM block_markers; DELETE FROM removal_markers; DELETE FROM report_dismissals;');
+      for (const id of ['gone-sub', 'gone-blocker']) db.upsertUser({ id, email: `${id}@example.test`, name: id, picture: '' });
+      db.insertReport(report({ kind: 'person', target_key: 'person:gone-sub', target_user: 'gone-sub', reporter: db.reporterKey('owner-a') }));
+      db.insertReport(report({ kind: 'person', target_key: 'person:user-c', target_user: 'user-c', reporter: db.reporterKey('gone-sub'), note: 'their words' }));
+      db.insertReport(report({ kind: 'person', target_key: 'person:system', target_user: 'system', reporter: db.reporterKey('owner-a') }));
+      db.insertReport(report({ kind: 'person', target_key: 'person:guest:g1', target_user: 'guest:g1', reporter: db.reporterKey('owner-a') }));
+      db.addBan('gone-sub', { reason: 'slurs' });
+      db.addBan('guest:g2', { reason: 'spam' });
+      db.addBlock('owner-a', 'gone-sub', 'Gone');
+      db.addBlock('gone-blocker', 'user-c', 'User C');
+      db.addBlock('owner-a', 'guest:g3', null);
+      db.addRoomRemoval('r1', 'gone-sub', 'Gone');
+      db.addRoomRemoval('r1', 'guest:g4', null);
+      // The old code: the users rows go, with no thought for the rows above.
+      raw.pragma('foreign_keys = OFF');
+      raw.prepare("DELETE FROM users WHERE id IN ('gone-sub', 'gone-blocker')").run();
+      raw.pragma('foreign_keys = ON');
+    });
+
+    it('clears what deleted accounts left at the next start, and keeps markers like a deletion', () => {
+      const counts = db.purgeOrphanedModeration();
+      assert.deepEqual(counts, {
+        accounts: 2, reports: 2, dismissals: 0, bans: 1, banMarkers: 1,
+        blocks: 2, blockMarkers: 1, removals: 1, removalMarkers: 1,
+      });
+      assert.equal(db.listBanMarkers()[0].identity_hash, db.banMarkerKey('google', 'gone-sub'));
+      assert.deepEqual(raw.prepare('SELECT blocker_id FROM block_markers').all(), [{ blocker_id: 'owner-a' }]);
+      assert.deepEqual(raw.prepare('SELECT room_id FROM removal_markers').all(), [{ room_id: 'r1' }]);
+      const left = JSON.stringify([
+        raw.prepare('SELECT target_user, note FROM reports').all(),
+        raw.prepare('SELECT * FROM user_bans').all(),
+        raw.prepare('SELECT blocker_id, blocked_id FROM user_blocks').all(),
+        raw.prepare('SELECT user_id FROM room_removals').all(),
+      ]);
+      assert.ok(!left.includes('gone-'), 'nothing names the deleted accounts');
+      assert.ok(!left.includes('their words'));
+      for (const kept of ['system', 'guest:g1', 'guest:g2', 'guest:g3', 'guest:g4']) assert.ok(left.includes(kept), kept);
+    });
+
+    it('finds nothing the second time', () => {
+      assert.equal(db.purgeOrphanedModeration().accounts, 0);
+    });
+  });
 });

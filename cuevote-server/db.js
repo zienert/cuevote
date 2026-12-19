@@ -868,8 +868,13 @@ module.exports = {
     const kept = { blockMarkers: 0, removalMarkers: 0 };
     const identities = module.exports.identitiesOf(userId);
     if (!identities.length) return kept;
-    const blockers = db.prepare('SELECT blocker_id FROM user_blocks WHERE blocked_id = ?').all(userId);
-    const rooms = db.prepare('SELECT room_id FROM room_removals WHERE user_id = ?').all(userId);
+    // Only blockers and channels that still exist: a marker goes with them.
+    const blockers = db.prepare(
+      'SELECT b.blocker_id FROM user_blocks b JOIN users u ON u.id = b.blocker_id WHERE b.blocked_id = ?',
+    ).all(userId);
+    const rooms = db.prepare(
+      'SELECT m.room_id FROM room_removals m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = ?',
+    ).all(userId);
     const ttl = BAN_MARKER_DAYS * 24 * 60 * 60;
     const addBlock = db.prepare(`
       INSERT INTO block_markers (identity_hash, blocker_id, expires_at) VALUES (?, ?, unixepoch() + ?)
@@ -885,6 +890,55 @@ module.exports = {
       for (const { room_id: room } of rooms) kept.removalMarkers += addRemoval.run(hash, room, ttl).changes;
     }
     return kept;
+  },
+
+  // Moderation rows about accounts that no longer exist: what an account
+  // deletion by a version without this code left behind (a rollback past
+  // migration 013, see DEPLOYMENT.md). Run at start. Guest ids and the Auto-DJ
+  // never have a users row and are left alone. As at deletion, a ban, and
+  // blocks and removals against the account, stay as markers first; reports
+  // about it or filed by it, its blocks both ways, its removals and quiet
+  // times go. Returns counts; logs counts only.
+  purgeOrphanedModeration: () => {
+    const tx = db.transaction(() => {
+      const ids = db.prepare(`
+        SELECT id FROM (
+          SELECT target_user AS id FROM reports WHERE target_user IS NOT NULL
+          UNION SELECT user_id FROM user_bans
+          UNION SELECT blocked_id FROM user_blocks
+          UNION SELECT blocker_id FROM user_blocks
+          UNION SELECT user_id FROM room_removals
+        )
+        WHERE substr(id, 1, 6) != 'guest:' AND id != 'system' AND id NOT IN (SELECT id FROM users)
+      `).all().map((r) => r.id);
+      const counts = {
+        accounts: ids.length, reports: 0, dismissals: 0, bans: 0, banMarkers: 0,
+        blocks: 0, blockMarkers: 0, removals: 0, removalMarkers: 0,
+      };
+      for (const id of ids) {
+        const ban = module.exports.getBan(id);
+        if (ban) {
+          for (const { provider, subject } of module.exports.identitiesOf(id)) {
+            counts.banMarkers += module.exports.addBanMarker(provider, subject, ban.reason);
+          }
+        }
+        const kept = module.exports.keepMarkersOf(id);
+        counts.blockMarkers += kept.blockMarkers;
+        counts.removalMarkers += kept.removalMarkers;
+        const key = module.exports.reporterKey(id);
+        counts.reports += db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(id, key).changes;
+        counts.dismissals += db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(key, `person:${id}`).changes;
+        counts.bans += db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(id).changes;
+        counts.blocks += db.prepare('DELETE FROM user_blocks WHERE blocked_id = ? OR blocker_id = ?').run(id, id).changes;
+        counts.removals += db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(id).changes;
+      }
+      return counts;
+    });
+    const counts = tx();
+    if (counts.accounts) {
+      logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind - reports: ${counts.reports}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
+    }
+    return counts;
   },
 
   // At sign-in: the blocks and removals the identity's earlier account was

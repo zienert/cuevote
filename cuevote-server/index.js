@@ -173,6 +173,15 @@ function loadRooms() {
 
 loadRooms();
 
+// Moderation rows about accounts deleted by a version that did not know them
+// (a rollback past migration 013, see DEPLOYMENT.md): cleared, or kept as
+// markers like a deletion now does, before anything reads them.
+try {
+    db.purgeOrphanedModeration();
+} catch (e) {
+    logger.error({ err: e }, '[Moderation] Clearing what deleted accounts left failed');
+}
+
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
 // needs it before letting anyone in. Ids match in any case, for typed links.
 function findRoom(roomId) {
