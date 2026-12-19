@@ -686,8 +686,10 @@ function RoomBody() {
         // Strict TOS Minimum in Cinema Mode (200x200)
         tooSmall = window.innerWidth < 200 || window.innerHeight < 200;
       } else {
-        // Standard UI Minimum (360x400)
-        tooSmall = window.innerWidth < 360 || window.innerHeight < 400;
+        // Standard UI minimum (280x400): below 280 px the room's header
+        // pushes its last buttons off the screen. The iOS app at twice the
+        // text size shows 195 px on an iPhone 15.
+        tooSmall = window.innerWidth < 280 || window.innerHeight < 400;
       }
       setIsWindowTooSmall(tooSmall);
     };

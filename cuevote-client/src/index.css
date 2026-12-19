@@ -33,7 +33,21 @@ html {
   /* No grey flash over a tapped element; every control has its own pressed
      look instead. */
   -webkit-tap-highlight-color: transparent;
-  -webkit-text-size-adjust: 100%;
+  /* Text follows the zoom: the iOS app scales the page (WKWebView pageZoom)
+     to the system text size, and WebKit sizes text with a percentage or
+     "none" here without that zoom, so text stayed small while boxes grew.
+     "auto" keeps the zoom. It does not inflate text in landscape either:
+     iOS Safari enlarges text only on a page shown zoomed out, and
+     width=device-width with initial-scale=1 (index.html) never is. */
+  -webkit-text-size-adjust: auto;
+}
+
+/* iOS zooms into a field whose text is smaller than 16px when it gets the
+   focus, and stays zoomed. On touch screens every field has at least 16px. */
+@media (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) {
+    font-size: max(16px, 1em);
+  }
 }
 
 button,
