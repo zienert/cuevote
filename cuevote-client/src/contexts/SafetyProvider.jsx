@@ -77,6 +77,11 @@ export function SafetyProvider({ children }) {
 	// What the next answer from the server belongs to.
 	const pendingRef = useRef(null);
 	const termsNextRef = useRef(null);
+	// The last sheet of each kind, for Forward after Back (see Sheet).
+	const lastSheetRef = useRef({});
+	useEffect(() => {
+		if (sheet) lastSheetRef.current[sheet.type] = sheet;
+	}, [sheet]);
 
 	const saveLocalBlocks = useCallback((list) => {
 		setLocalBlocks(list);
@@ -132,6 +137,8 @@ export function SafetyProvider({ children }) {
 			case "REPORT_RECEIVED":
 				stopReportTimer();
 				setReportFailed(false);
+				// Sent: Forward does not bring the form back to send it twice.
+				delete lastSheetRef.current.report;
 				if (pendingRef.current === "report") {
 					pendingRef.current = null;
 					setBusy(false);
@@ -294,6 +301,30 @@ export function SafetyProvider({ children }) {
 
 	const openRoomMenu = useCallback((room) => setSheet({ type: "room", room }), []);
 
+	// Forward to a sheet that Back closed: the same sheet with what it showed,
+	// lists asked for again. The terms are not shown again: what waited for
+	// them was cancelled.
+	const reopenReport = useCallback(() => {
+		const last = lastSheetRef.current.report;
+		if (!last) return false;
+		openReport(last.target);
+		return true;
+	}, [openReport]);
+	const reopenBlocked = useCallback(() => {
+		openBlocked();
+		return true;
+	}, [openBlocked]);
+	const reopenRemoved = useCallback(() => {
+		openRemoved();
+		return true;
+	}, [openRemoved]);
+	const reopenRoomMenu = useCallback(() => {
+		const last = lastSheetRef.current.room;
+		if (!last) return false;
+		setSheet(last);
+		return true;
+	}, []);
+
 	const isAccount = !!user && !user.isGuest;
 	const value = useMemo(() => ({
 		termsAccepted,
@@ -321,6 +352,7 @@ export function SafetyProvider({ children }) {
 				failed={reportFailed}
 				onSend={sendReport}
 				onClose={closeSheet}
+				onReopen={reopenReport}
 			/>
 			<BlockedSheet
 				open={sheet?.type === "blocked"}
@@ -328,6 +360,7 @@ export function SafetyProvider({ children }) {
 				local={!isAccount}
 				onUnblock={unblock}
 				onClose={closeSheet}
+				onReopen={reopenBlocked}
 			/>
 			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} />
 			<RoomMenuSheet
@@ -336,12 +369,14 @@ export function SafetyProvider({ children }) {
 				onReport={() => openReport({ kind: "room", roomId: room?.roomId, name: room?.name })}
 				onBlocked={openBlocked}
 				onClose={closeSheet}
+				onReopen={reopenRoomMenu}
 			/>
 			<RemovedSheet
 				open={sheet?.type === "removed"}
 				items={removed}
 				onLetBackIn={(removalId) => sendMessage({ type: "UNREMOVE_PARTICIPANT", payload: { removalId } })}
 				onClose={closeSheet}
+				onReopen={reopenRemoved}
 			/>
 			{toast && <Toast key={toast.message} message={toast.message} type={toast.type} onClose={dismissToast} duration={4000} />}
 		</SafetyContext.Provider>

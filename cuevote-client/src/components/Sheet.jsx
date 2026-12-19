@@ -6,6 +6,7 @@ import PropTypes from "prop-types";
 import { X } from "lucide-react";
 import { Language } from "../contexts/LanguageContext";
 import { useLatestRef } from "../hooks/useLatestRef";
+import { useSheetHistory } from "../hooks/useSheetHistory";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -14,15 +15,17 @@ const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), in
 const EXIT_MS = 260;
 
 // A sheet: from the bottom edge on a phone, a card in the middle on a wider
-// screen. Escape, a tap on the dimmed page and the close button all cancel.
-// Focus moves into the sheet and back to where it came from; Tab stays
-// inside while it is open.
-export function Sheet({ open, onClose, title, children, footer }) {
+// screen. Escape, a tap on the dimmed page, the close button and Back (the
+// Android back button, the iOS back swipe, a browser's Back) all cancel; see
+// useSheetHistory. Focus moves into the sheet and back to where it came
+// from; Tab stays inside while it is open.
+export function Sheet({ open, onClose, onReopen, title, children, footer }) {
 	const { t } = Language.useLanguage();
 	const titleId = useId();
 	const panelRef = useRef(null);
 	const returnFocusRef = useRef(null);
 	const onCloseRef = useLatestRef(onClose);
+	const leavesAtOnce = useSheetHistory(open, onClose, onReopen);
 
 	// In the page from the moment it opens until its way out has ended.
 	const [mounted, setMounted] = useState(open);
@@ -40,9 +43,14 @@ export function Sheet({ open, onClose, title, children, footer }) {
 			return undefined;
 		}
 		setVisible(false);
+		// The iOS back swipe has already slid the page in: no second way out.
+		if (leavesAtOnce()) {
+			setMounted(false);
+			return undefined;
+		}
 		const timer = setTimeout(() => setMounted(false), EXIT_MS);
 		return () => clearTimeout(timer);
-	}, [open, mounted]);
+	}, [open, mounted, leavesAtOnce]);
 
 	// Focus in on open, back out once it has left. The sheet itself takes the
 	// focus, never one of its buttons: the Enter that opened it (a field's
@@ -130,6 +138,9 @@ export function Sheet({ open, onClose, title, children, footer }) {
 Sheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	onClose: PropTypes.func.isRequired,
+	// Forward to this sheet's entry after it closed: open it again with what
+	// it showed. Returns false when it cannot.
+	onReopen: PropTypes.func,
 	title: PropTypes.string.isRequired,
 	children: PropTypes.node,
 	footer: PropTypes.node,

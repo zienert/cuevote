@@ -17,7 +17,7 @@ const footerButton = "cv-btn h-11 flex-1";
 
 // ---- Report
 
-export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
+export function ReportSheet({ open, target, busy, failed, onSend, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	const choiceId = useId();
 	const reasonId = useId();
@@ -49,6 +49,7 @@ export function ReportSheet({ open, target, busy, failed, onSend, onClose }) {
 		<Sheet
 			open={open}
 			onClose={onClose}
+			onReopen={onReopen}
 			title={isEntry ? t("safety.reportTitle") : t("safety.reportChannel")}
 			footer={
 				<div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -135,14 +136,15 @@ ReportSheet.propTypes = {
 	failed: PropTypes.bool,
 	onSend: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
 
 // ---- Blocked people
 
-export function BlockedSheet({ open, items, local, onUnblock, onClose }) {
+export function BlockedSheet({ open, items, local, onUnblock, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	return (
-		<Sheet open={open} onClose={onClose} title={t("safety.blockedPeople")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.blockedPeople")}>
 			{items === null ? (
 				<div className="space-y-2" aria-busy="true">
 					<div className="skeleton h-12 rounded-xl bg-raised" />
@@ -173,6 +175,7 @@ BlockedSheet.propTypes = {
 	local: PropTypes.bool,
 	onUnblock: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
 
 // ---- Terms
@@ -239,11 +242,11 @@ MenuRow.propTypes = {
 	href: PropTypes.string,
 };
 
-export function RoomMenuSheet({ open, isOwner, onReport, onBlocked, onClose }) {
+export function RoomMenuSheet({ open, isOwner, onReport, onBlocked, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	const email = legalProfile.abuseEmail;
 	return (
-		<Sheet open={open} onClose={onClose} title={t("safety.moreTitle")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.moreTitle")}>
 			<div className="-mx-2 flex flex-col">
 				{!isOwner && <MenuRow icon={Flag} label={t("safety.reportChannel")} onClick={onReport} />}
 				<MenuRow icon={UserX} label={t("safety.blockedPeople")} onClick={onBlocked} />
@@ -266,11 +269,12 @@ RoomMenuSheet.propTypes = {
 	onReport: PropTypes.func.isRequired,
 	onBlocked: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
 
 // ---- Removed people (the owner's list)
 
-export function RemovedSheet({ open, items, onLetBackIn, onClose }) {
+export function RemovedSheet({ open, items, onLetBackIn, onClose, onReopen }) {
 	const { t, language } = Language.useLanguage();
 	const date = (seconds) => {
 		try {
@@ -280,7 +284,7 @@ export function RemovedSheet({ open, items, onLetBackIn, onClose }) {
 		}
 	};
 	return (
-		<Sheet open={open} onClose={onClose} title={t("safety.removedPeople")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.removedPeople")}>
 			{items === null ? (
 				<div className="space-y-2" aria-busy="true">
 					<div className="skeleton h-12 rounded-xl bg-raised" />
@@ -311,4 +315,5 @@ RemovedSheet.propTypes = {
 	items: PropTypes.array,
 	onLetBackIn: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	onReopen: PropTypes.func,
 };
