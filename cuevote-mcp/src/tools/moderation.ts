@@ -6,8 +6,11 @@
 //
 // Reports carry text other people wrote (channel names, video titles, display
 // names, notes). It reaches the model that runs these tools, so every such
-// field is printed as a JSON string under a notice that it is data. Who sent a
-// report is never part of the answer: the server does not hand it out.
+// field is printed as a JSON string under a notice that it is data, with
+// anything shaped like an email address taken out. People appear by name and
+// a pseudonym the server derives: a reporter as R-…, the person a report or
+// ban is about as P-…, the same on every report. Neither a reporter's identity
+// nor an account id is printed; a note only by get_report.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { adminClient } from "../adminClient.js";
@@ -30,6 +33,8 @@ interface Report {
   video_title: string | null;
   target_user: string | null;
   target_name: string | null;
+  target_tag: string | null;
+  reporter_tag: string;
   reporter_is_guest: number;
   status: string;
   resolution: string | null;
@@ -39,16 +44,30 @@ interface Report {
 
 interface Ban {
   user_id: string;
+  user_tag: string;
   reason: string | null;
   report_id: number | null;
   created_at: number;
 }
 
-// User text as a JSON string, cut to keep a table readable.
+// Anything shaped like an email address, in text people wrote.
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+export const withoutEmails = (s: string): string => s.replace(EMAIL, "[email removed]");
+
+// User text as a JSON string, without email addresses, cut to keep a table
+// readable. Cut after the removal, so half an address cannot slip through.
 const quoted = (s: string | null | undefined, max = 60): string => {
   if (s === null || s === undefined || s === "") return "—";
-  return JSON.stringify(s.length > max ? `${s.slice(0, max)}…` : s);
+  const clean = withoutEmails(s);
+  return JSON.stringify(clean.length > max ? `${clean.slice(0, max)}…` : clean);
 };
+
+// A pseudonym from the server (R-… or P-…), or a dash. Checked, so nothing
+// else can pass for one.
+const pseudonym = (s: string | null | undefined): string =>
+  typeof s === "string" && /^[RP]-[0-9a-f]{8}$/.test(s) ? s : "—";
+
+const PSEUDONYM = /^P-[0-9a-f]{8}$/;
 
 const when = (seconds: number | null): string =>
   seconds ? new Date(seconds * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "—";
@@ -64,6 +83,13 @@ function target(r: Report): string {
   if (r.kind === "room") return `channel ${quoted(r.room_name)}`;
   if (r.kind === "track") return `entry ${quoted(r.video_title)}`;
   return `person ${r.target_name ? quoted(r.target_name) : "(guest)"}`;
+}
+
+// The person a report is about: name and pseudonym, never the id.
+function person(r: Report, max = 60): string {
+  if (!r.target_user) return "nobody (Auto-DJ or deleted account)";
+  const name = r.target_name ? quoted(r.target_name, max) : r.target_user.startsWith("guest:") ? "a guest" : "no name";
+  return `${name} · ${pseudonym(r.target_tag)}`;
 }
 
 export function registerModerationTools(server: McpServer): void {
@@ -93,11 +119,15 @@ export function registerModerationTools(server: McpServer): void {
           x.kind,
           x.reason,
           x.status,
+          pseudonym(x.reporter_tag),
           target(x),
+          x.target_user ? pseudonym(x.target_tag) : "—",
         ]);
         return ok(
-          `${reports.length} report(s), ${status}. ${UNTRUSTED}\n\n` +
-            table(["id", "age", "kind", "reason", "status", "about"], rows),
+          `${reports.length} report(s), ${status}. ${UNTRUSTED} ` +
+            "from = who reported (R-…), person = whom it is about (P-…): " +
+            "pseudonyms, the same on every report.\n\n" +
+            table(["id", "age", "kind", "reason", "status", "from", "about", "person"], rows),
         );
       })(),
   );
@@ -107,9 +137,11 @@ export function registerModerationTools(server: McpServer): void {
     {
       title: "Get one user report",
       description:
-        "One report with its note, the channel and entry it points at, the person's id " +
-        "(for ban_user), how many open reports from how many people concern the same " +
-        "target, whether that person is banned and whether the channel is out of the lobby.",
+        "One report with its note, the channel and entry it points at, the person it is " +
+        "about by name and pseudonym (P-…; ban them with ban_user and this reportId), " +
+        "who sent it as a pseudonym (R-…), how many open reports from how many people " +
+        "concern the same target, whether that person is banned and whether the channel " +
+        "is out of the lobby.",
       inputSchema: { reportId: z.number().int().positive() },
     },
     ({ reportId }) =>
@@ -119,21 +151,22 @@ export function registerModerationTools(server: McpServer): void {
         if (e) return e;
         const x = r.json.report as Report;
         const open = r.json.openOnTarget as { reports: number; reporters: number };
+        const reporters = (Array.isArray(r.json.openReporters) ? r.json.openReporters : []).map(pseudonym);
         const lines = [
           UNTRUSTED,
           "",
           `Report #${x.id} · ${x.kind} · ${x.reason} · ${x.status}`,
-          `Sent:        ${when(x.created_at)} by ${x.reporter_is_guest ? "a guest" : "a signed-in person"}`,
-          `Channel:     ${quoted(x.room_name, 200)}${x.room_id ? ` (${x.room_id})` : ""}`,
+          `Sent:        ${when(x.created_at)} by ${x.reporter_is_guest ? "a guest" : "a signed-in person"} (${pseudonym(x.reporter_tag)})`,
+          `Channel:     ${quoted(x.room_name, 200)}${x.room_id ? ` (${withoutEmails(x.room_id)})` : ""}`,
         ];
         if (x.kind !== "room") {
-          lines.push(`Entry:       ${quoted(x.video_title, 200)}${x.video_id ? ` (videoId ${x.video_id})` : ""}`);
+          lines.push(`Entry:       ${quoted(x.video_title, 200)}${x.video_id ? ` (videoId ${withoutEmails(x.video_id)})` : ""}`);
         }
         lines.push(
-          `Person:      ${x.target_user ? `${quoted(x.target_name, 200)} · id ${x.target_user}` : "nobody (Auto-DJ or deleted account)"}` +
-            (x.kind === "room" ? " (the channel's owner)" : ""),
+          `Person:      ${person(x, 200)}` + (x.target_user && x.kind === "room" ? " (the channel's owner)" : ""),
           `Note:        ${quoted(x.note, 1000)}`,
-          `On target:   ${open.reports} open report(s) from ${open.reporters} people`,
+          `On target:   ${open.reports} open report(s) from ${open.reporters} people` +
+            (reporters.length ? ` (${reporters.join(", ")})` : ""),
           `Banned:      ${r.json.targetBanned ? "yes" : "no"}`,
           `In lobby:    ${x.room_id ? (r.json.hiddenFromLobby ? "hidden until you decide" : "shown") : "—"}`,
         );
@@ -199,7 +232,7 @@ export function registerModerationTools(server: McpServer): void {
           if (e) return e;
           audit("ban_user", { userId: r.json.userId, reportId, removedEntries: r.json.removedEntries });
           return ok(
-            `✓ Banned the person behind report #${reportId} (id ${r.json.userId}). ` +
+            `✓ Banned the person behind report #${reportId} (${pseudonym(r.json.person)}). ` +
               `Entries removed: ${r.json.removedEntries}; reports closed: ${r.json.resolved}.`,
           );
         }
@@ -207,7 +240,7 @@ export function registerModerationTools(server: McpServer): void {
         const e = mapErr(r);
         if (e) return e;
         audit("ban_user", { userId, removedEntries: r.json.removedEntries });
-        return ok(`✓ Banned ${userId}. Entries removed: ${r.json.removedEntries}.`);
+        return ok(`✓ Banned ${pseudonym(r.json.person)}. Entries removed: ${r.json.removedEntries}.`);
       })(),
   );
 
@@ -215,16 +248,32 @@ export function registerModerationTools(server: McpServer): void {
     "unban_user",
     {
       title: "Lift a ban",
-      description: "Let a banned person take part again. Removed entries do not come back.",
-      inputSchema: { userId: z.string().min(1).max(200) },
+      description:
+        "Let a banned person take part again, by the pseudonym list_bans shows (person, " +
+        "P-…) or by userId. Removed entries do not come back.",
+      inputSchema: {
+        person: z.string().regex(PSEUDONYM, "a pseudonym like P-1a2b3c4d").optional(),
+        userId: z.string().min(1).max(200).optional(),
+      },
     },
-    ({ userId }) =>
+    ({ person, userId }) =>
       guard(async () => {
-        const r = await adminClient.unbanUser(userId);
+        if (!person === !userId) return fail("Pass exactly one of person or userId.");
+        let id = userId as string;
+        if (person) {
+          const bans = await adminClient.listBans();
+          const e = mapErr(bans);
+          if (e) return e;
+          const ban = (bans.json.bans as Ban[]).find((b) => b.user_tag === person);
+          if (!ban) return fail(`Nobody banned carries ${person}. See list_bans.`);
+          id = ban.user_id;
+        }
+        const r = await adminClient.unbanUser(id);
         const e = mapErr(r);
         if (e) return e;
-        audit("unban_user", { userId, lifted: r.json.lifted });
-        return ok(r.json.lifted ? `✓ Ban on ${userId} lifted.` : `${userId} was not banned.`);
+        audit("unban_user", { userId: id, lifted: r.json.lifted });
+        const who = person ?? userId;
+        return ok(r.json.lifted ? `✓ Ban on ${who} lifted.` : `${who} was not banned.`);
       })(),
   );
 
@@ -245,15 +294,16 @@ export function registerModerationTools(server: McpServer): void {
         const bans = r.json.bans as Ban[];
         if (bans.length === 0) return ok("Nobody is banned.");
         const rows = bans.map((b) => [
-          b.user_id,
+          pseudonym(b.user_tag),
           b.user_id.startsWith("guest:") ? "guest" : "account",
           when(b.created_at),
           b.report_id ?? "—",
           quoted(b.reason),
         ]);
         return ok(
-          `${bans.length} ban(s). Reasons are your own notes.\n\n` +
-            table(["id", "type", "since", "report", "reason"], rows),
+          `${bans.length} ban(s). person is the pseudonym reports show (P-…); ` +
+            "unban_user takes it. Reasons are your own notes.\n\n" +
+            table(["person", "type", "since", "report", "reason"], rows),
         );
       })(),
   );

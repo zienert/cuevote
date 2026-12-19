@@ -113,6 +113,13 @@ is gated on the YouTube quota review. Users then add
   data, but a model that reads it can still be steered by it. Keep a human
   decision in front of `ban_user`: an `ask` permission rule for it in the
   client is the simplest way. Who sent a report never leaves the server.
+- The report and ban tools name people by pseudonyms the server derives with
+  a key of its own: a reporter as `R-…`, the person a report or ban is about as
+  `P-…` (with their shown name). Each stays the same across reports, so you see
+  who keeps reporting or being reported without an account id. A note is
+  printed only by `get_report`; anything shaped like an email address is taken
+  out of all user text. `ban_user` takes a `reportId` (or a `userId`);
+  `unban_user` takes the `P-…` that `list_bans` shows (or a `userId`).
 - The audit log also records the OAuth lifecycle of the public DJ server:
   `oauth_client_registered`, `oauth_consent_requested`, `oauth_consent_granted`,
   `oauth_consent_failed`, `oauth_token_issued`, `oauth_token_revoked`,
