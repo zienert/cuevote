@@ -60,6 +60,10 @@ private val BRIDGE_ORIGINS = setOf("https://cuevote.com", "https://www.cuevote.c
 private const val START_URL = "https://cuevote.com"
 // The CueVote page on screen, kept across a recreated activity.
 private const val STATE_URL = "cuevote.url"
+// The WebView's history, kept the same way, so Back still walks it. A long
+// one is dropped instead: the saved state has to fit in one binder call.
+private const val STATE_HISTORY = "cuevote.history"
+private const val MAX_HISTORY_BYTES = 100_000
 
 // Debug builds only: the origin of a web client on the development machine
 // that this run loads instead of cuevote.com, from the intent extra below
@@ -89,6 +93,13 @@ private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
 private fun isCueVoteUrl(url: String?): Boolean =
     if (url.isNullOrBlank()) false
     else try { isCueVoteUrl(android.net.Uri.parse(url)) } catch (_: Exception) { false }
+
+// CueVote's lobby, the start page.
+private fun isLobbyUrl(url: String?): Boolean {
+    if (!isCueVoteUrl(url)) return false
+    val path = try { android.net.Uri.parse(url).path } catch (_: Exception) { null }
+    return path.isNullOrEmpty() || path == "/"
+}
 
 // Apple Music's sign-in. MusicKit JS opens it with window.open and waits for the
 // popup to post the result back to window.opener, so it has to run as a real
@@ -152,14 +163,30 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // onCreateWindow), so they go with the activity too.
     private val openingPopups = mutableSetOf<WebView>()
 
-    // Back walks the page's history first. The callback is enabled only while
-    // there is history to walk, so on the first page the system's predictive
-    // back gesture shows its back-to-home preview and leaves the app.
+    // Back walks the page's history first. On a page without history other
+    // than the lobby, such as a channel after a lost renderer, it opens the
+    // lobby. The callback is enabled only while Back has one of these to do,
+    // so in the lobby the system's predictive back gesture shows its
+    // back-to-home preview and leaves the app.
     private val historyBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            if (webView.canGoBack()) webView.goBack() else isEnabled = false
+            when {
+                webView.canGoBack() -> webView.goBack()
+                isCueVoteUrl(webView.url) && !isLobbyUrl(webView.url) -> {
+                    lobbyReplacesHistory = true
+                    webView.loadUrl(startUrl())
+                }
+                else -> isEnabled = false
+            }
         }
     }
+
+    // The lobby that Back opened replaces the history once it is shown, so
+    // the next Back leaves the app instead of returning to the channel.
+    private var lobbyReplacesHistory = false
+
+    private fun canGoBackInApp(): Boolean =
+        webView.canGoBack() || (isCueVoteUrl(webView.url) && !isLobbyUrl(webView.url))
 
     private val googleSignIn = GoogleSignIn(this)
 
@@ -296,14 +323,18 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 if (isCueVoteUrl(url)) currentUrl = url
                 // Hide Loader when done
                 loadingView.visibility = android.view.View.GONE
-                historyBack.isEnabled = webView.canGoBack()
+                if (lobbyReplacesHistory && isLobbyUrl(url)) {
+                    lobbyReplacesHistory = false
+                    webView.clearHistory()
+                }
+                historyBack.isEnabled = canGoBackInApp()
             }
 
             // Also called for the page's own pushState navigations.
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (isCueVoteUrl(url)) currentUrl = url
-                historyBack.isEnabled = webView.canGoBack()
+                historyBack.isEnabled = canGoBackInApp()
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
@@ -445,11 +476,18 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // The bridge applies to documents loaded after this call.
         installBridge()
 
-        // The page that was open before the activity was recreated, else the
-        // lobby. Only a CueVote page qualifies.
+        // A recreated activity gets the WebView's history back, which opens
+        // the page that was on screen. Without a usable history it opens that
+        // page alone, else the lobby. Only a CueVote page qualifies.
         val restored = savedInstanceState?.getString(STATE_URL)?.takeIf { isCueVoteUrl(it) }
         currentUrl = restored
-        webView.loadUrl(restored ?: startUrl())
+        val history = savedInstanceState?.getBundle(STATE_HISTORY)
+        if (history == null || webView.restoreState(history) == null ||
+            !isCueVoteUrl(webView.copyBackForwardList().currentItem?.url)
+        ) {
+            webView.loadUrl(restored ?: startUrl())
+        }
+        historyBack.isEnabled = canGoBackInApp()
 
         // The WebView goes underneath the offline and loading views, so they
         // cover the page when they are shown.
@@ -541,6 +579,23 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         currentUrl?.let { outState.putString(STATE_URL, it) }
+        // After a lost renderer the WebView is gone, and its history with it.
+        if (::webView.isInitialized && !rendererGone) {
+            val history = Bundle()
+            if (webView.saveState(history) != null && bundleBytes(history) <= MAX_HISTORY_BYTES) {
+                outState.putBundle(STATE_HISTORY, history)
+            }
+        }
+    }
+
+    private fun bundleBytes(bundle: Bundle): Int {
+        val parcel = android.os.Parcel.obtain()
+        return try {
+            parcel.writeBundle(bundle)
+            parcel.dataSize()
+        } finally {
+            parcel.recycle()
+        }
     }
 
     override fun onResume() {
