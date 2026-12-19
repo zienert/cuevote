@@ -138,6 +138,7 @@ export function ConnectAI() {
         <p className="mb-6 text-neutral-400">{t('connectAi.signInDesc')}</p>
         <SignInButton
           onLoginSuccess={handleLoginSuccess}
+          renderNote={() => <p className="text-sm text-neutral-400">{t('auth.unavailableInApp')}</p>}
           render={(login, disabled, kind) => (
             <button
               onClick={() => login()}

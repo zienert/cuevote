@@ -118,6 +118,15 @@ export function iosAppCan(feature) {
 	return !!(app && iosHandler() && Array.isArray(app.features) && app.features.includes(feature));
 }
 
+/**
+ * Whether the page runs in the iOS app from 1.0 on, the App Store app
+ * (window.CueVoteIOS). Not in a browser, the Android app or an earlier test
+ * build of the iOS app.
+ */
+export function isIOSAppFrom1() {
+	return !!iosApp();
+}
+
 /** Whether the page runs in the iOS app (any version). */
 export function isIOSApp() {
 	return !!(iosApp() || (typeof window !== 'undefined' && window.webkit?.messageHandlers?.nativeGoogleLogin));

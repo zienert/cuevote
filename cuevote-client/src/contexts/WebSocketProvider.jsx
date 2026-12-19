@@ -82,8 +82,9 @@ export function WebSocketProvider({ children }) {
   // (false), or not told yet (null). Kept here, not in lastMessage, which a
   // following message can overwrite before anyone reads it.
   const [applePlayerLease, setApplePlayerLease] = useState(null);
-  // What the server offers beyond the basics (its FEATURES message).
-  const [serverFeatures, setServerFeatures] = useState({});
+  // What the server offers beyond the basics (its FEATURES message, the
+  // first one on every connection); null until it has come.
+  const [serverFeatures, setServerFeatures] = useState(null);
   const leaseRoomRef = useRef(null);
 
   // Code that must see a message even when another one follows at once (the

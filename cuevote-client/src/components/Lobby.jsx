@@ -48,7 +48,13 @@ function useLocalizedCountries(uiLanguage) {
 export function Lobby() {
     const navigate = useNavigate();
     const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, lastErrorTimestamp, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
-    const { offersApple, openSignIn } = useSignIn();
+    const { mode: signInMode, openSignIn } = useSignIn();
+    // The iOS app without Sign in with Apple offers no sign-in (SignInProvider.jsx).
+    const appOffersNoSignIn = signInMode === 'none' || signInMode === 'pending';
+    // Then a note stands in the header where the sign-in button would be. When
+    // the text is large, it moves onto a line of its own instead of being
+    // squeezed next to the wordmark.
+    const signInNote = signInMode === 'none' && !isSignedIn(user);
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language);
@@ -328,8 +334,10 @@ export function Lobby() {
     const handleCreateRoomClick = () => {
         if (!isSignedIn(user)) {
             // In the iOS app Sign in with Apple needs no cookie consent.
-            if (offersApple) {
+            if (signInMode === 'choice') {
                 openSignIn();
+            } else if (appOffersNoSignIn) {
+                alert(`${t('auth.unavailableInApp')} ${t('auth.guestsCanJoin')}`);
             } else if (!hasConsent) {
                 alert(t('lobby.acceptCookies'));
             } else {
@@ -675,7 +683,11 @@ export function Lobby() {
         if (keyboardFocus) setKeyboardFocus(false);
         if (focusedIndex !== index) setFocusedIndex(index);
     };
-    const createLabel = isSignedIn(user) ? t('lobby.createChannel') : (!hasConsent && !offersApple ? t('lobby.acceptCookies') : t('lobby.loginToCreate'));
+    const createLabel = isSignedIn(user)
+        ? t('lobby.createChannel')
+        : appOffersNoSignIn
+            ? t('auth.unavailableInApp')
+            : (!hasConsent && signInMode !== 'choice' ? t('lobby.acceptCookies') : t('lobby.loginToCreate'));
     // "Everywhere": on a phone a quiet line icon, so that the cards keep the
     // eye; from a tablet up the blue globe, a little light on the black page.
     const worldMark = (size, className = '') => (
@@ -703,7 +715,7 @@ export function Lobby() {
         <div className="min-h-screen bg-page text-ink flex flex-col items-center px-4 sm:px-8 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pt-[calc(2rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
 
 
-            <header className="relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4">
+            <header className={`relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4 ${signInNote ? 'flex-wrap gap-y-3' : ''}`}>
                 <div className="flex items-center gap-2 sm:gap-4">
                     <div className="flex flex-col">
                         <h1 className="text-[1.75rem] font-bold leading-8 tracking-tight text-accent">
@@ -729,7 +741,7 @@ export function Lobby() {
                     sign-in button gives way when its words are long (Polish,
                     Hungarian, Arabic): it shortens instead of pushing the page
                     wider than the screen. */}
-                <div className={`sm:hidden ${isSignedIn(user) ? 'flex-none' : 'min-w-0'}`}>
+                <div className={`sm:hidden ${isSignedIn(user) ? 'flex-none' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'min-w-0'}`}>
                     {isSignedIn(user) ? (
                         <button
                             onClick={() => setShowProfileModal(true)}
@@ -741,6 +753,9 @@ export function Lobby() {
                     ) : (
                         <SignInButton
                             onLoginSuccess={handleLoginSuccess}
+                            renderNote={() => (
+                                <p className="ms-auto max-w-[10.5rem] text-end text-xs leading-4 text-ink-3">{t('auth.unavailableInApp')}</p>
+                            )}
                             render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button-mobile"
@@ -762,7 +777,7 @@ export function Lobby() {
                 </div>
 
                 {/* Desktop User Profile */}
-                <div className="hidden min-w-0 sm:block" id="lobby-profile-section">
+                <div className={`hidden sm:block ${signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'min-w-0'}`} id="lobby-profile-section">
                     {isSignedIn(user) ? (
                         <button
                             id="lobby-auth-button"
@@ -776,6 +791,11 @@ export function Lobby() {
                     ) : (
                         <SignInButton
                             onLoginSuccess={handleLoginSuccess}
+                            renderNote={() => (
+                                <p className="ms-auto max-w-[18rem] text-end text-sm leading-5 text-ink-3">
+                                    {t('auth.unavailableInApp')} {t('auth.guestsCanJoin')}
+                                </p>
+                            )}
                             render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button"

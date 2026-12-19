@@ -406,6 +406,8 @@ export default {
 		"why": "An account lets you create channels of your own. You can take part in most channels without one.",
 		"apple": "Sign in with Apple",
 		"googleNeedsConsent": "Signing in with Google loads Google's sign-in and needs your consent to cookies.",
-		"yourAccount": "Your account"
+		"yourAccount": "Your account",
+		"unavailableInApp": "Sign-in is not available in the app right now.",
+		"guestsCanJoin": "You can still join channels and vote as a guest."
 	}
 };

@@ -322,6 +322,11 @@ export function Header({
   ) : (
     <SignInButton
       onLoginSuccess={onLoginSuccess}
+      // The iOS app without Sign in with Apple: a note in the row of a tablet
+      // or a computer. A phone's row has no room for it; the lobby says it.
+      renderNote={() => (
+        <p className="hidden max-w-[9rem] flex-shrink-0 text-xs leading-4 text-ink-3 md:block">{t('auth.unavailableInApp')}</p>
+      )}
       render={(performLogin, disabled, kind) => (
         // Without the cookie consent performLogin asks for it. In the iOS app
         // with Sign in with Apple it opens the choice of Apple and Google.
