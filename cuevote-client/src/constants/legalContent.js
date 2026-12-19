@@ -38,7 +38,7 @@ const enContent = {
 		},
 		// Removed "Note on Language:" prefix to avoid duplication if we want to include it in the string,
 		// or we will just use this string as the full alert content.
-		disclaimer: "Note on Language: Those terms are legally binding in their English version. Any translations provided are for convenience only. In the event of a discrepancy, the English original prevails.",
+		disclaimer: "Note on Language: These texts are legally binding in their English version. Any translations provided are for convenience only. In the event of a discrepancy, the English original prevails.",
 		terms: {
 			intro: "Welcome to CueVote. These terms govern your use of our platform. By accessing CueVote, you agree to these terms and the YouTube Terms of Service. Hosts of Apple Music channels also agree to Apple's Media Services Terms and Conditions.",
 			sections: [
@@ -440,7 +440,7 @@ export const LEGAL_CONTENT = {
 		back: "Zurück",
 		center: "Rechtszentrum",
 		lastUpdated: "Zuletzt aktualisiert",
-		disclaimer: "Hinweis: Diese Bedingungen sind nur in englischer Sprache verfügbar. Die englische Version ist allein rechtlich bindend."
+		disclaimer: "Hinweis: Diese Texte sind nur in englischer Sprache verfügbar. Die englische Version ist allein rechtlich bindend."
 	}),
 	fr: withEnglishContent(enContent, {
 		title: "Transparence & Confiance",
