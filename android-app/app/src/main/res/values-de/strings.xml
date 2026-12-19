@@ -1,0 +1,19 @@
+<resources>
+    <string name="sign_in_unavailable_title">Google-Anmeldung nicht verfügbar</string>
+    <string name="sign_in_unavailable_message">Die Anmeldung mit Google braucht die Google Play-Dienste. Auf diesem Gerät fehlen sie, sind ausgeschaltet oder veraltet. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
+    <string name="sign_in_no_account_title">Kein Google-Konto auf diesem Gerät</string>
+    <string name="sign_in_no_account_message">Füge in den Geräteeinstellungen ein Google-Konto hinzu und versuche es dann noch einmal. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
+    <string name="sign_in_failed_title">Die Google-Anmeldung hat nicht geklappt</string>
+    <string name="sign_in_failed_message">Bitte versuche es später noch einmal. Als Gast kannst du trotzdem Kanälen beitreten und abstimmen.</string>
+
+    <string name="offline_title">Keine Internetverbindung</string>
+    <string name="page_stopped">Die Seite wurde unerwartet beendet</string>
+    <string name="offline_retry">Erneut versuchen</string>
+    <string name="loading">Wird geladen…</string>
+    <string name="qr_not_cuevote">Dieser QR-Code ist kein CueVote-Link.</string>
+    <string name="qr_camera_permission">Erlaube den Kamerazugriff, um QR-Codes zu scannen.</string>
+    <string name="qr_scan">QR-Code scannen</string>
+    <string name="qr_camera_blocked_title">Kamerazugriff ist aus</string>
+    <string name="qr_camera_blocked_message">Um QR-Codes zu scannen, erlaube CueVote in den App-Einstellungen, die Kamera zu nutzen.</string>
+    <string name="qr_open_settings">Einstellungen öffnen</string>
+</resources>

@@ -6,37 +6,39 @@ The Software bundles or links to the open-source components listed below, each g
 
 This file is generated from `npx license-checker --production` by [`scripts/build-notices.mjs`](scripts/build-notices.mjs). Do not edit by hand — re-run the script after dependency changes.
 
-_Last generated: 2026-05-24_
+_Last generated: 2026-12-13_
 
 ---
 
 ## Frontend (`cuevote-client`)
 
-### Direct dependencies (8)
+### Direct dependencies (9)
 
 | Package | Version | License | Copyright | Source |
 | --- | --- | --- | --- | --- |
 | @react-oauth/google | 0.12.2 | MIT | Mo'men Sherif | [source](https://github.com/MomenSherif/react-oauth) |
+| dompurify | 3.4.12 | (MPL-2.0 OR Apache-2.0) | Dr.-Ing. Mario Heiderich, Cure53 | [source](https://github.com/cure53/DOMPurify) |
 | jwt-decode | 4.0.0 | MIT | Jose F. Romaniello | [source](https://github.com/auth0/jwt-decode) |
 | lucide-react | 0.545.0 | ISC | Eric Fennis | [source](https://github.com/lucide-icons/lucide) |
 | prop-types | 15.8.1 | MIT | — | [source](https://github.com/facebook/prop-types) |
 | qrcode.react | 4.2.0 | ISC | Paul O’Shannessy | [source](https://github.com/zpao/qrcode.react) |
 | react | 19.2.0 | MIT | — | [source](https://github.com/facebook/react) |
 | react-dom | 19.2.0 | MIT | — | [source](https://github.com/facebook/react) |
-| react-router-dom | 7.10.1 | MIT | Remix Software | [source](https://github.com/remix-run/react-router) |
+| react-router-dom | 7.18.2 | MIT | Remix Software | [source](https://github.com/remix-run/react-router) |
 
-### Transitive dependencies (8)
+### Transitive dependencies (9)
 
 <details><summary>Show transitive packages</summary>
 
 | Package | Version | License | Copyright | Source |
 | --- | --- | --- | --- | --- |
+| @types/trusted-types | 2.0.7 | MIT | — | [source](https://github.com/DefinitelyTyped/DefinitelyTyped) |
 | cookie | 1.1.1 | MIT | Roman Shtylman | [source](https://github.com/jshttp/cookie) |
 | js-tokens | 4.0.0 | MIT | Simon Lydell | [source](https://github.com/lydell/js-tokens) |
 | loose-envify | 1.4.0 | MIT | Andres Suarez | [source](https://github.com/zertosh/loose-envify) |
 | object-assign | 4.1.1 | MIT | Sindre Sorhus | [source](https://github.com/sindresorhus/object-assign) |
 | react-is | 16.13.1 | MIT | — | [source](https://github.com/facebook/react) |
-| react-router | 7.10.1 | MIT | Remix Software | [source](https://github.com/remix-run/react-router) |
+| react-router | 7.18.2 | MIT | Remix Software | [source](https://github.com/remix-run/react-router) |
 | scheduler | 0.27.0 | MIT | — | [source](https://github.com/facebook/react) |
 | set-cookie-parser | 2.7.2 | MIT | Nathan Friedly | [source](https://github.com/nfriedly/set-cookie-parser) |
 
@@ -46,16 +48,17 @@ _Last generated: 2026-05-24_
 
 ## Backend (`cuevote-server`)
 
-### Direct dependencies (7)
+### Direct dependencies (8)
 
 | Package | Version | License | Copyright | Source |
 | --- | --- | --- | --- | --- |
 | bcryptjs | 3.0.3 | BSD-3-Clause | Daniel Wirtz | [source](https://github.com/dcodeIO/bcrypt.js) |
 | better-sqlite3 | 12.6.2 | MIT | Joshua Wise | [source](https://github.com/WiseLibs/better-sqlite3) |
 | dotenv | 17.2.3 | BSD-2-Clause | — | [source](https://github.com/motdotla/dotenv) |
+| jose | 6.3.1 | MIT | Filip Skokan | [source](https://github.com/panva/jose) |
 | pino | 10.3.1 | MIT | Matteo Collina | [source](https://github.com/pinojs/pino) |
 | transliteration | 2.6.1 | MIT | — | [source](https://github.com/yf-hk/transliteration) |
-| ws | 8.18.3 | MIT | Einar Otto Stangvik | [source](https://github.com/websockets/ws) |
+| ws | 8.21.0 | MIT | Einar Otto Stangvik | [source](https://github.com/websockets/ws) |
 | zod | 4.3.6 | MIT | Colin McDonnell | [source](https://github.com/colinhacks/zod) |
 
 ### Transitive dependencies (49)
@@ -127,6 +130,10 @@ The following packages offer a choice of licenses. CueVote elects the indicated 
 ## License Texts
 
 The following license texts apply to the components listed above. Each component remains under its own copyright; see the per-package source link for the original `LICENSE` file.
+
+### (MPL-2.0 OR Apache-2.0)
+
+_(license text not bundled — see the source link of the affected packages above)_
 
 ### Apache-2.0
 

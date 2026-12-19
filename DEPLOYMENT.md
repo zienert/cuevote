@@ -63,6 +63,12 @@ NODE_ENV=production
 ACTIVE_CHANNEL_DAYS=60
 # LOG_LEVEL=info
 #
+# Google ID tokens from the apps must carry a one-time nonce from this server.
+# Set a date only if pages that sign in with the web client's own ID tokens
+# without a nonce are still open somewhere: until that date such tokens are
+# accepted, after it they are refused. Unset: refused from now on.
+# GOOGLE_WEB_NONCE_REQUIRED_FROM=2027-02-01
+#
 # Which peers may speak for a client. The per-IP socket cap identifies clients
 # by X-Real-IP / X-Forwarded-For, but only when the connection arrives from one
 # of these addresses — otherwise by the socket address. The default covers the
