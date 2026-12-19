@@ -222,6 +222,9 @@ final class CueVoteUITests: XCTestCase {
         app.launchEnvironment["CUEVOTE_BASE_URL"] = url.absoluteString
         app.launchEnvironment.merge(environment) { $1 }
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        // The tests look for English words, and a new simulator takes its
+        // language from the Mac.
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         return app
     }
