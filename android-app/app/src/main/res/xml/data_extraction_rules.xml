@@ -5,12 +5,16 @@
   token is not carried over via Google-Cloud-Backup or device-to-device
   transfer. WebView preferences for accent colors etc. are negligible UX
   loss; the user re-detects language from browser locale on first launch.
+  Whether the camera was refused stays on the device too: permissions are
+  asked for again on a new one.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="app_webview" />
+        <exclude domain="sharedpref" path="cuevote_camera.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="app_webview" />
+        <exclude domain="sharedpref" path="cuevote_camera.xml" />
     </device-transfer>
 </data-extraction-rules>

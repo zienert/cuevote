@@ -3,6 +3,7 @@ package com.cuevote.wrapper
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -15,6 +16,7 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -34,6 +36,10 @@ class QRScannerBottomSheet : BottomSheetDialogFragment() {
 
         // How long the not-a-CueVote-link hint stays after the code leaves the frame.
         private const val NOT_CUEVOTE_HINT_MS = 3000L
+
+        // Whether the person has once said no to the camera (cameraBlockedForGood).
+        private const val PREFS = "cuevote_camera"
+        private const val KEY_REFUSED_BEFORE = "refused_before"
     }
 
     interface QRScanListener {
@@ -57,19 +63,23 @@ class QRScannerBottomSheet : BottomSheetDialogFragment() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
-        when {
-            isGranted -> barcodeView.resume()
-            // The system no longer asks: the user said no for good, or a
-            // policy blocks it. Only the app settings can turn it back on.
-            !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) -> {
-                showCameraBlocked()
-                dismiss()
-            }
-            else -> {
-                Toast.makeText(context, R.string.qr_camera_permission, Toast.LENGTH_LONG).show()
-                dismiss()
-            }
+        if (isGranted) {
+            rememberCameraRefused(false)
+            barcodeView.resume()
+            return@registerForActivityResult
         }
+        val systemWouldAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+        val refusedBefore = cameraRefusedBefore()
+        if (systemWouldAskAgain) rememberCameraRefused(true)
+        if (cameraBlockedForGood(systemWouldAskAgain, refusedBefore)) {
+            // The system no longer asks: only the app settings can turn it back on.
+            showCameraBlocked()
+        } else {
+            // A first "Don't allow", or the prompt closed with Back: the
+            // next tap asks again.
+            Toast.makeText(context, R.string.qr_camera_permission, Toast.LENGTH_LONG).show()
+        }
+        dismiss()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,10 +141,21 @@ class QRScannerBottomSheet : BottomSheetDialogFragment() {
         if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
         ) {
+            if (cameraRefusedBefore()) rememberCameraRefused(false)
             barcodeView.resume()
         } else {
+            // A "Don't allow" from before the app kept track of it counts too.
+            if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) rememberCameraRefused(true)
             requestPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    private fun cameraPrefs() = requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun cameraRefusedBefore() = cameraPrefs().getBoolean(KEY_REFUSED_BEFORE, false)
+
+    private fun rememberCameraRefused(refused: Boolean) {
+        cameraPrefs().edit { putBoolean(KEY_REFUSED_BEFORE, refused) }
     }
 
     // The hint replaces the status line's prompt while the code is in view and
