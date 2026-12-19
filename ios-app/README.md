@@ -12,7 +12,7 @@ universal links).
    `project.yml`. The project is not versioned; change `project.yml`, not
    Xcode's settings.
 3. Open `CueVote.xcodeproj`, pick a simulator, Run. Tests: Product > Test
-   (`CueVoteTests`, Swift Testing).
+   (`CueVoteTests` with Swift Testing; `CueVoteUITests`, see UI tests).
 
 Settings that matter for the store live in `project.yml` (bundle ID in
 `CUEVOTE_BUNDLE_ID`, version, team, signing), `CueVote/Info.plist` (no
@@ -27,6 +27,25 @@ Debug builds load `CUEVOTE_BASE_URL` instead of https://cuevote.com when the
 environment variable is set (Xcode: Scheme > Run > Arguments; simulator:
 `SIMCTL_CHILD_CUEVOTE_BASE_URL=http://localhost:5173 xcrun simctl launch …`).
 That origin then counts as trusted. Release builds ignore it.
+
+## UI tests
+
+`CueVoteUITests` drives the app on a simulator set to English. The page
+alert, text size and Try again tests serve their own page; Try again is
+reached through `CUEVOTE_DEBUG_STOP_PAGE`, a debug-only hook that stops
+WebKit's page process. The lobby, share sheet and channel tests need a local
+CueVote with a public channel `uitest`:
+
+1. Start the server in a scratch folder (it keeps `cuevote.db` there), then
+   add the channel:
+   `node -e "require('<repo>/cuevote-server/node_modules/better-sqlite3')('cuevote.db').prepare(\"INSERT OR IGNORE INTO rooms (id, name, owner_id) VALUES ('uitest', 'Late Night Lounge', 'system')\").run()"`
+2. Start the web client with `VITE_WS_URL` pointing at that server.
+3. `TEST_RUNNER_CUEVOTE_BASE_URL=http://localhost:5173 xcodebuild test -scheme CueVote -destination …`.
+   Without the variable those tests are skipped. `TEST_RUNNER_CUEVOTE_UI_SHOTS=<folder>`
+   also writes the screenshots there.
+
+`testChannelAtLargestTextSize` expects to fail until the web client handles a
+zoomed page (see the note in the test).
 
 ## Rules the shell keeps
 

@@ -1,0 +1,288 @@
+import XCTest
+
+/// Click-throughs of the running app, on a simulator set to English.
+///
+/// The page alert, text size and Try again tests serve their own page
+/// (FixturePage). The lobby, share sheet and channel tests need a local
+/// CueVote with a public channel `uitest`; pass its address with
+/// `TEST_RUNNER_CUEVOTE_BASE_URL=http://localhost:5173 xcodebuild test …`
+/// (README, "UI tests"). Without it they are skipped.
+final class CueVoteUITests: XCTestCase {
+    private static let timeout: TimeInterval = 20
+    private static let largestTextSize = "UICTContentSizeCategoryAccessibilityXXXL"
+
+    // MARK: Pages the test serves itself
+
+    /// alert(), confirm() and prompt() show as system alerts with the page's
+    /// text, and the page gets what the person chose.
+    @MainActor
+    func testPageAlertsShowAsSystemAlerts() async throws {
+        let page = try FixturePage(html: Self.alertPage)
+        let app = launch(try await page.start())
+        defer { page.stop() }
+
+        app.buttons["Alert"].tap()
+        XCTAssertEqual(alertButtons(in: app), ["OK"])
+        save(app, as: "page-alert")
+        answerAlert(in: app, saying: "Accept cookies first", tap: "OK")
+        expectResult("alert: closed", in: app)
+
+        app.buttons["Confirm"].tap()
+        XCTAssertEqual(alertButtons(in: app), ["Cancel", "OK"])
+        save(app, as: "page-confirm")
+        answerAlert(in: app, saying: "Leave the channel?", tap: "OK")
+        expectResult("confirm: true", in: app)
+        app.buttons["Confirm"].tap()
+        answerAlert(in: app, saying: "Leave the channel?", tap: "Cancel")
+        expectResult("confirm: false", in: app)
+
+        app.buttons["Prompt"].tap()
+        let prompt = app.alerts.firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: Self.timeout))
+        let field = prompt.textFields.firstMatch
+        XCTAssertEqual(field.value as? String, "Late Night")
+        save(app, as: "page-prompt")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "Rooftop")
+        prompt.buttons["OK"].tap()
+        expectResult("prompt: Rooftop", in: app)
+        app.buttons["Prompt"].tap()
+        answerAlert(in: app, saying: "Channel name", tap: "Cancel")
+        expectResult("prompt: null", in: app)
+    }
+
+    /// The largest text size zooms the page to 200 percent: a box of 100 CSS
+    /// pixels is 200 points wide, and the page's buttons still answer.
+    @MainActor
+    func testLargestTextSizeZoomsThePage() async throws {
+        let page = try FixturePage(html: Self.alertPage)
+        let url = try await page.start()
+        defer { page.stop() }
+
+        var app = launch(url)
+        XCTAssertEqual(probeWidth(in: app), 100, accuracy: 1)
+        app.terminate()
+
+        app = launch(url, textSize: Self.largestTextSize)
+        XCTAssertEqual(probeWidth(in: app), 200, accuracy: 1)
+        save(app, as: "fixture-largest-text")
+        app.buttons["Confirm"].tap()
+        answerAlert(in: app, saying: "Leave the channel?", tap: "OK")
+        expectResult("confirm: true", in: app)
+    }
+
+    /// A page whose process stops twice in a row waits for Try again, also
+    /// at the largest text size and in landscape. The stops come from a
+    /// debug-only hook (CUEVOTE_DEBUG_STOP_PAGE): WebKit has no public way.
+    @MainActor
+    func testPageThatKeepsStoppingShowsTryAgain() async throws {
+        let page = try FixturePage(html: Self.alertPage)
+        let url = try await page.start()
+        defer {
+            page.stop()
+            XCUIDevice.shared.orientation = .portrait
+        }
+
+        for textSize in [nil, Self.largestTextSize] {
+            let app = launch(url, textSize: textSize, environment: ["CUEVOTE_DEBUG_STOP_PAGE": "2"])
+            XCTAssertTrue(app.staticTexts["The page stopped"].waitForExistence(timeout: Self.timeout))
+            let retry = app.buttons["Try again"]
+            XCTAssertTrue(retry.isHittable)
+            save(app, as: textSize == nil ? "page-stopped" : "page-stopped-largest-text")
+            if textSize != nil {
+                // Landscape has no room for the whole message: it scrolls.
+                XCUIDevice.shared.orientation = .landscapeLeft
+                try await Task.sleep(for: .seconds(1))
+                save(app, as: "page-stopped-largest-text-landscape")
+                if !retry.waitForHittable(timeout: 3) {
+                    app.swipeUp()
+                    save(app, as: "page-stopped-largest-text-landscape-scrolled")
+                }
+                XCTAssertTrue(retry.waitForHittable(timeout: Self.timeout), "Try again is out of reach in landscape")
+                XCUIDevice.shared.orientation = .portrait
+            }
+            retry.tap()
+            XCTAssertTrue(app.buttons["Alert"].waitForExistence(timeout: Self.timeout))
+            XCTAssertFalse(app.staticTexts["The page stopped"].exists)
+            app.terminate()
+        }
+    }
+
+    // MARK: The web client, from a local CueVote
+
+    /// The lobby's create card calls alert() while nobody is signed in: the
+    /// page's own trigger for a system alert.
+    @MainActor
+    func testLobbyAlertFromTheWebClient() throws {
+        let app = launch(try localCueVote())
+        let card = app.buttons.matching(NSPredicate(format: "label IN %@", ["Accept cookies", "Log in to create"])).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: Self.timeout))
+        let text = card.label
+        card.tap()
+        answerAlert(in: app, saying: text, tap: "OK")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// The share sheet carries the channel's QR code; Save Image asks for
+    /// Photos with the app's purpose string and saves without stopping the
+    /// app.
+    @MainActor
+    func testShareSheetSavesTheQRCode() throws {
+        let app = launch(try localCueVote().appending(path: "room/uitest"))
+        joinChannel(app)
+        openShareSheet(app)
+
+        let saveImage = app.descendants(matching: .any).matching(identifier: "Save Image").firstMatch
+        XCTAssertTrue(saveImage.waitForExistence(timeout: Self.timeout), "The share sheet offers no Save Image")
+        save(app, as: "share-sheet")
+        saveImage.tap()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let permission = springboard.alerts.firstMatch
+        if permission.waitForExistence(timeout: 5) {
+            save(app, as: "photos-permission")
+            let text = permission.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+            XCTAssertTrue(text.contains("CueVote saves the channel's QR code to your photos"), text)
+            permission.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch.tap()
+        }
+        XCTAssertTrue(app.buttons["Share link"].waitForExistence(timeout: Self.timeout))
+        XCTAssertEqual(app.state, .runningForeground)
+        save(app, as: "after-save-image")
+    }
+
+    /// The channel at the largest text size: the page is zoomed, and the
+    /// channel stays in use instead of asking for a larger window.
+    @MainActor
+    func testChannelAtLargestTextSize() throws {
+        let app = launch(try localCueVote().appending(path: "room/uitest"), textSize: Self.largestTextSize)
+        joinChannel(app)
+        // Known issue, in the web client: the zoom narrows the page below
+        // 360 CSS pixels from the text size Extra Large on, where RoomBody.jsx
+        // shows Window too small, and html { -webkit-text-size-adjust: 100% }
+        // (index.css) keeps text at 100 percent while boxes zoom. Remove the
+        // expectation once the web client handles the zoom.
+        XCTExpectFailure("The web client does not handle a zoomed page yet")
+        let share = app.buttons["Share channel"]
+        XCTAssertTrue(share.waitForExistence(timeout: Self.timeout) && share.isHittable, "The channel's controls are out of reach")
+        save(app, as: "channel-largest-text")
+        XCTAssertFalse(app.staticTexts["Window too small"].exists, "The channel asks for a larger window")
+    }
+
+    // MARK: Helpers
+
+    @MainActor
+    private func launch(_ url: URL, textSize: String? = nil, environment: [String: String] = [:]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["CUEVOTE_BASE_URL"] = url.absoluteString
+        app.launchEnvironment.merge(environment) { $1 }
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launch()
+        return app
+    }
+
+    /// The local CueVote's address, or a skip.
+    private func localCueVote() throws -> URL {
+        guard let raw = ProcessInfo.processInfo.environment["CUEVOTE_BASE_URL"], let url = URL(string: raw) else {
+            throw XCTSkip("Set TEST_RUNNER_CUEVOTE_BASE_URL to a local CueVote (README, UI tests).")
+        }
+        return url
+    }
+
+    @MainActor
+    private func alertButtons(in app: XCUIApplication) -> [String] {
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: Self.timeout), "No alert")
+        return alert.buttons.allElementsBoundByIndex.map(\.label)
+    }
+
+    @MainActor
+    private func answerAlert(in app: XCUIApplication, saying message: String, tap button: String, file: StaticString = #filePath, line: UInt = #line) {
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: Self.timeout), "No alert", file: file, line: line)
+        XCTAssertTrue(alert.staticTexts[message].exists, "The alert does not say \(message)", file: file, line: line)
+        alert.buttons[button].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: Self.timeout), file: file, line: line)
+    }
+
+    @MainActor
+    private func expectResult(_ text: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: Self.timeout), "The page did not get \(text)", file: file, line: line)
+    }
+
+    @MainActor
+    private func probeWidth(in app: XCUIApplication) -> CGFloat {
+        let probe = app.images["Zoom probe"]
+        XCTAssertTrue(probe.waitForExistence(timeout: Self.timeout))
+        return probe.frame.width
+    }
+
+    /// Past the consent screen of a channel, as a guest.
+    @MainActor
+    private func joinChannel(_ app: XCUIApplication) {
+        let join = app.buttons["Enable & Join Party"]
+        if join.waitForExistence(timeout: Self.timeout) { join.tap() }
+    }
+
+    @MainActor
+    private func openShareSheet(_ app: XCUIApplication) {
+        let share = app.buttons["Share channel"]
+        XCTAssertTrue(share.waitForExistence(timeout: Self.timeout))
+        share.tap()
+        let shareLink = app.buttons["Share link"]
+        XCTAssertTrue(shareLink.waitForExistence(timeout: Self.timeout))
+        shareLink.tap()
+    }
+
+    /// Keeps a screenshot with the test result, and in CUEVOTE_UI_SHOTS
+    /// (a folder on the Mac) when the run sets it.
+    @MainActor
+    private func save(_ app: XCUIApplication, as name: String) {
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let folder = ProcessInfo.processInfo.environment["CUEVOTE_UI_SHOTS"] {
+            try? shot.pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("ios-\(name).png"))
+        }
+    }
+
+    // MARK: Page
+
+    /// Buttons for the three page alerts, a line for the answer, and a box of
+    /// 100 CSS pixels to measure the zoom by.
+    private static let alertPage = """
+    <!doctype html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Page alerts</title>
+    <style>
+      body { margin: 0; padding: 72px 20px; background: #0a0a09; color: #f5f5f4; font: 17px -apple-system, sans-serif; }
+      button { display: block; margin: 0 0 12px; padding: 12px 18px; font: inherit; }
+      #probe { width: 100px; height: 100px; background: #f97316; }
+    </style>
+    </head>
+    <body>
+    <button onclick="alert('Accept cookies first'); show('alert: closed')">Alert</button>
+    <button onclick="show('confirm: ' + confirm('Leave the channel?'))">Confirm</button>
+    <button onclick="show('prompt: ' + prompt('Channel name', 'Late Night'))">Prompt</button>
+    <p id="result">ready</p>
+    <div id="probe" role="img" aria-label="Zoom probe"></div>
+    <script>function show(text) { document.getElementById('result').textContent = text; }</script>
+    </body>
+    </html>
+    """
+}
+
+private extension XCUIElement {
+    @MainActor
+    func waitForHittable(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if exists && isHittable { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        return false
+    }
+}

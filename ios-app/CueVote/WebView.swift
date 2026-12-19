@@ -32,6 +32,13 @@ final class WebViewStore: NSObject, ObservableObject {
     /// What to load on Retry when a page did not load.
     private var failedURL: URL?
     private var crashes = CrashRecovery()
+    #if DEBUG
+    /// UI tests only (CUEVOTE_DEBUG_STOP_PAGE=n): stop WebKit's page process
+    /// after each of the first n loads; n = 2 reaches the Try again screen.
+    /// WebKit offers no public way to stop it, so this uses a private
+    /// selector, which a release build never contains.
+    private var debugPageStops = Int(ProcessInfo.processInfo.environment["CUEVOTE_DEBUG_STOP_PAGE"] ?? "") ?? 0
+    #endif
 
     override init() {
         webView = WKWebView(frame: .zero, configuration: Self.makeConfiguration())
@@ -395,6 +402,13 @@ extension WebViewStore: WKNavigationDelegate {
         isLoading = false
         isOffline = false
         pageStopped = false
+        #if DEBUG
+        let stop = NSSelectorFromString("_killWebContentProcess")
+        if debugPageStops > 0, webView.responds(to: stop) {
+            debugPageStops -= 1
+            webView.perform(stop)
+        }
+        #endif
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

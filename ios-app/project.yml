@@ -56,17 +56,33 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(CUEVOTE_BUNDLE_ID).tests
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1,2"
+  # Click-throughs of the running app. Most need a local CueVote, see README.
+  CueVoteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: CueVoteUITests
+    dependencies:
+      - target: CueVote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CUEVOTE_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        TEST_TARGET_NAME: CueVote
 schemes:
   CueVote:
     build:
       targets:
         CueVote: all
         CueVoteTests: [test]
+        CueVoteUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - CueVoteTests
+        - CueVoteUITests
     archive:
       config: Release
