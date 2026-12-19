@@ -611,10 +611,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         }
     }
 
-    // The server's one-time nonce for the Google sign-in: URL-safe base64 of
-    // fixed length (cuevote-server/login-nonce.js). Anything else is dropped.
-    private fun loginNonce(json: JSONObject): String? =
-        json.optString("nonce").takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,128}$")) }
+    // The server's one-time nonce for the Google sign-in, if the page passed
+    // one in its format (LoginNonce.kt). Without one the sign-in does not start.
+    private fun loginNonce(json: JSONObject): String? = loginNonceOrNull(json.opt("nonce"))
 
     private fun showQrButton(show: Boolean) {
         // Only where a camera exists. The page asks without knowing the

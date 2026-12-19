@@ -30,7 +30,8 @@ import org.json.JSONObject
 // Credential Manager, and the page gets back an ID token issued to CueVote's
 // web client ID. The server checks that token (google-id-token.js). The page
 // passes a one-time nonce from the server, which Google puts into the token,
-// so the server accepts the token once only.
+// so the server accepts the token once only. A token without one the server
+// refuses, so without a nonce Google's sign-in does not open at all.
 //
 // When the sign-in fails, the app says why in a dialog and the page gets an
 // error code; a guest can still join channels and vote.
@@ -46,6 +47,11 @@ internal class GoogleSignIn(private val activity: AppCompatActivity) {
         waiting = reply
         if (running?.isActive == true) return
 
+        if (nonce == null) {
+            Log.w(TAG, "Google sign-in asked for without a valid nonce; not starting it")
+            fail("nonce_required", R.string.sign_in_failed_title, R.string.sign_in_failed_message)
+            return
+        }
         val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
         if (clientId.isEmpty()) {
             Log.w(TAG, "Built without CUEVOTE_GOOGLE_WEB_CLIENT_ID; Google sign-in is off")
@@ -60,7 +66,7 @@ internal class GoogleSignIn(private val activity: AppCompatActivity) {
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(
                 GetSignInWithGoogleOption.Builder(clientId)
-                    .apply { if (nonce != null) setNonce(nonce) }
+                    .setNonce(nonce)
                     .build()
             )
             .build()
