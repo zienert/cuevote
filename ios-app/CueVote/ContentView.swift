@@ -96,33 +96,43 @@ private struct OfflineView: View {
     var body: some View {
         ZStack {
             Color("LaunchBackground").ignoresSafeArea()
-            VStack(spacing: 12) {
-                Image(systemName: pageStopped ? "exclamationmark.triangle" : "wifi.slash")
-                    .font(.system(size: 34, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 4)
-                    .accessibilityHidden(true)
-                Text(pageStopped ? "The page stopped" : "You're offline")
-                    .font(.title3.weight(.semibold))
-                Text(pageStopped
-                     ? "CueVote couldn't keep the page open. Try again to load it."
-                     : "CueVote picks up where you left off once the connection is back.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 300)
-                Button(action: retry) {
-                    Text("Try again")
-                        .font(.body.weight(.semibold))
-                        .frame(minWidth: 160, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255))
-                .foregroundStyle(Color(red: 26 / 255, green: 13 / 255, blue: 3 / 255))
-                .padding(.top, 12)
+            // At the largest text sizes in landscape the message does not
+            // fit; it scrolls then instead of being cut short.
+            ViewThatFits(in: .vertical) {
+                message
+                ScrollView { message }
             }
-            .padding(24)
         }
+    }
+
+    private var message: some View {
+        VStack(spacing: 12) {
+            Image(systemName: pageStopped ? "exclamationmark.triangle" : "wifi.slash")
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 4)
+                .accessibilityHidden(true)
+            Text(pageStopped ? "The page stopped" : "You're offline")
+                .font(.title3.weight(.semibold))
+            Text(pageStopped
+                 ? "CueVote couldn't keep the page open. Try again to load it."
+                 : "CueVote picks up where you left off once the connection is back.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+            Button(action: retry) {
+                Text("Try again")
+                    .font(.body.weight(.semibold))
+                    .frame(minWidth: 160, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(red: 249 / 255, green: 115 / 255, blue: 22 / 255))
+            .foregroundStyle(Color(red: 26 / 255, green: 13 / 255, blue: 3 / 255))
+            .padding(.top, 12)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
     }
 }
 
