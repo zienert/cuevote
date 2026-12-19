@@ -320,8 +320,10 @@ module.exports = {
   ).run(state, subject).changes,
 
   // A keyed hash of an address, trimmed and in lower case (migration 014,
-  // user_identities.email_hash). Keyed like the reporter keys, so a copy of the
-  // database alone cannot test addresses against it.
+  // user_identities.email_hash). Keyed like the reporter keys. The key sits in
+  // the same database (server_config), so whoever has a full copy of the
+  // database can still test addresses against it; the hash only keeps the
+  // address itself out of this table.
   emailHash: (email) => module.exports.reporterKey(`email:${String(email).trim().toLowerCase()}`),
 
   // At start: identities without an address hash get the one of their
