@@ -90,6 +90,9 @@ describe('Apple server notifications', () => {
     return (await request(ws, { type: 'RESUME_SESSION', payload: { token: sessionToken } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'SESSION_INVALID')).type;
   };
   const logged = (text) => server.logLines().some((line) => String(line.msg).includes(text));
+  // Log lines come through the server's output, which can arrive after a reply:
+  // wait for them instead of reading them at once.
+  const waitForLog = (text) => waitFor(() => logged(text), { what: `the log line "${text}"` });
 
   before(async () => {
     dir = makeWorkDir();
@@ -126,15 +129,14 @@ describe('Apple server notifications', () => {
     assert.equal((await post({})).status, 400);
     assert.equal((await post({ payload: 42 })).status, 400);
     assert.equal(await notify('account-delete', '200.apple', { key: otherKey }), 400);
-    assert.ok(logged('A server notification was refused (400)'));
+    await waitForLog('A server notification was refused (400)');
   });
 
   it('answers 200 for an Apple ID no account here signs in with, and for types it does not handle', async () => {
     assert.equal(await notify('account-delete', '201.apple'), 200);
     assert.equal(await notify('something-new', '201.apple'), 200);
-    // The log lines come through the server's output, which can arrive after the replies.
-    await waitFor(() => logged('Server notification account-delete: no account here signs in with that Apple ID.'), { what: 'the account-delete log line' });
-    await waitFor(() => logged('Server notification of another type: not handled here.'), { what: 'the log line for the other type' });
+    await waitForLog('Server notification account-delete: no account here signs in with that Apple ID.');
+    await waitForLog('Server notification of another type: not handled here.');
   });
 
   it('erases the account of an Apple ID deleted at Apple, as DELETE_ACCOUNT does, and revokes nothing', async () => {
@@ -154,7 +156,7 @@ describe('Apple server notifications', () => {
     await waitFor(() => received(first.ws, 'SESSION_INVALID') && received(second.ws, 'SESSION_INVALID'), { what: 'both sockets signed out' });
     assert.ok(!calls().some((line) => line.startsWith('revoke:')));
     assert.equal(await resume(first.sessionToken), 'SESSION_INVALID');
-    assert.ok(logged('Server notification account-delete: account erased (channels destroyed: 1, sockets signed out: 2).'));
+    await waitForLog('Server notification account-delete: account erased (channels destroyed: 1, sockets signed out: 2).');
     assert.ok(!logged('had no stored refresh token'));
   });
 
@@ -166,7 +168,7 @@ describe('Apple server notifications', () => {
     // A revocation from before this sign-in is ignored.
     assert.equal(await notify('consent-revoked', '203.apple', { at: before }), 200);
     assert.equal(await resume(sessionToken), 'LOGIN_SUCCESS');
-    assert.ok(logged('Server notification consent-revoked: older than the last sign-in, ignored.'));
+    await waitForLog('Server notification consent-revoked: older than the last sign-in, ignored.');
 
     assert.equal(await notify('consent-revoked', '203.apple'), 200);
     await waitFor(() => received(ws, 'SESSION_INVALID'), { what: 'the socket signed out' });
@@ -202,7 +204,7 @@ describe('Apple server notifications', () => {
     assert.equal((await post({ payload: signed })).status, 200);
     assert.equal(await resume(sessionToken), 'SESSION_INVALID');
     assert.equal(await resume(again.sessionToken), 'LOGIN_SUCCESS');
-    assert.ok(logged('Server notification consent-revoked: received before, nothing more to do.'));
+    await waitForLog('Server notification consent-revoked: received before, nothing more to do.');
   });
 
   it('writes no Apple ID and no address to the log', () => {

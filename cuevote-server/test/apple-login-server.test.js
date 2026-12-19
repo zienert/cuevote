@@ -17,6 +17,12 @@ const { sha256Hex } = require('../apple-sign-in');
 const BUNDLE_ID = 'com.cuevote.app';
 const ADMIN_TOKEN = 'a'.repeat(32);
 
+// Log lines come through the server's output, which can arrive after a reply
+// or a database change: wait for them instead of reading them at once.
+function waitForLog(srv, text) {
+  return waitFor(() => srv.logLines().some((line) => String(line.msg).includes(text)), { what: `the log line "${text}"` });
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer();
@@ -212,8 +218,8 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal((await admin('GET', '/admin/accounts/find-by-email')).status, 404);
     const unauthorized = await fetch(`http://127.0.0.1:${adminPort}/admin/accounts/find-by-email`, { method: 'POST', body: JSON.stringify({ email: 'shared@example.test' }) });
     assert.equal(unauthorized.status, 401);
+    await waitForLog(server, 'Address search: 2 account(s) found.');
     assert.ok(!/shared@example\.test/i.test(server.output()), 'the address is in no log line');
-    assert.ok(server.logLines().some((line) => String(line.msg).includes('Address search: 2 account(s) found.')));
   });
 });
 
@@ -288,14 +294,13 @@ describe('Revoking at Apple when Apple does not answer', () => {
     server = await start();
     await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-10`), { what: 'the revocation after the restart' });
     await waitFor(() => read('SELECT id FROM apple_revocations').length === 0, { what: 'an empty queue' });
-    // The log line comes through the server's output, which can arrive after the queue is empty.
-    await waitFor(() => server.logLines().some((line) => String(line.msg).includes('Revoked 1 Sign in with Apple token(s) of deleted accounts')), { what: 'the revocation log line' });
+    await waitForLog(server, 'Revoked 1 Sign in with Apple token(s) of deleted accounts');
   });
 
   it('warns, without any id, when a deleted Apple account had no token to revoke', async () => {
     const ws = await signIn('011.apple', 'u'.repeat(43), null);
     await deleteAccount(ws);
-    await waitFor(() => server.logLines().some((line) => String(line.msg).includes('had no stored refresh token')), { what: 'the warning' });
+    await waitForLog(server, 'had no stored refresh token');
     assert.ok(!server.output().includes('011.apple'), 'the Apple id is in no log line');
   });
 
@@ -311,8 +316,7 @@ describe('Revoking at Apple when Apple does not answer', () => {
 
     server = await start({ APPLE_SIWA_PRIVATE_KEY_PATH: path.join(dir, 'AuthKey2.p8'), APPLE_SIWA_PREVIOUS_KEY_PATH: path.join(dir, 'AuthKey.p8') });
     await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-12`), { what: 'the revocation after the key change' });
-    const lines = server.logLines().map((line) => String(line.msg));
-    assert.ok(lines.some((line) => line.includes('Encrypted 1 stored Sign in with Apple token(s) again under the current key')));
+    await waitForLog(server, 'Encrypted 1 stored Sign in with Apple token(s) again under the current key');
     assert.ok(!server.output().includes(before.token), 'no token in the log');
   });
 
@@ -342,8 +346,7 @@ describe('Revoking at Apple when Apple does not answer', () => {
     await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-13`) && calls().includes(`revoke:${BUNDLE_ID}:refresh-code-14`), { what: 'both revocations' });
     assert.equal(read("SELECT 1 FROM user_identities WHERE subject IN ('013.apple', '014.apple')").length, 0);
     await waitFor(() => read('SELECT id FROM apple_revocations').length === 0, { what: 'an empty queue' });
-    const lines = server.logLines().map((line) => String(line.msg));
-    assert.ok(lines.some((line) => line.includes('Removed 1 sign-in identity of deleted accounts; Apple tokens queued for revocation: 1.')));
+    await waitForLog(server, 'Removed 1 sign-in identity of deleted accounts; Apple tokens queued for revocation: 1.');
     assert.ok(!server.output().includes('013.apple') && !server.output().includes('014.apple'), 'no Apple id in the log');
   });
 });
