@@ -171,6 +171,28 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal(reply.payload.user.email, null);
   });
 
+  it('lets an Apple account without a name open a channel that shows no host line and no "null"', async () => {
+    const ws = await open(server.port);
+    sockets.push(ws);
+    const nonce = 'h'.repeat(43);
+    const reply = await request(ws, { type: 'LOGIN', payload: { apple: { identityToken: await identityToken('006.apple', undefined, nonce), nonce } } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'LOGIN_SUCCESS');
+    assert.equal(reply.payload.user.name, null);
+    const created = await request(ws, { type: 'CREATE_ROOM', payload: { name: 'Nameless Night' } }, (m) => m.type === 'ROOM_CREATED' || m.type === 'error');
+    assert.equal(created.type, 'ROOM_CREATED');
+    assert.equal(created.payload.description, null);
+    const shown = (value) => JSON.stringify(value);
+    assert.ok(!/"null"|Hosted by|undefined/.test(shown(created.payload)), shown(created.payload));
+
+    const lobby = await request(ws, { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST');
+    const listed = lobby.payload.find((room) => room.id === created.payload.id);
+    assert.ok(listed, 'the channel is in the lobby');
+    assert.ok(!/"null"|Hosted by|undefined/.test(shown(listed)), shown(listed));
+    const state = await request(ws, { type: 'JOIN_ROOM', payload: { roomId: created.payload.id } }, (m) => m.type === 'state' || m.type === 'error');
+    assert.equal(state.type, 'state');
+    assert.ok(!/"null"|Hosted by|undefined/.test(shown(state.payload)), 'the channel state shows no "null"');
+  });
+
   it('finds every account of an address for the operator, with the address only in the request body', async () => {
     // The Apple account above holds a placeholder; its sign-in kept a keyed
     // hash of the address. The Google account holds the address itself.

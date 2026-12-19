@@ -401,6 +401,36 @@ describe('moderation storage', () => {
       db.addBlock('owner-a', 'guest:someone', null);
       assert.deepEqual(db.keepMarkersOf('guest:someone'), { blockMarkers: 0, removalMarkers: 0 });
     });
+
+    it('keeps them for an account signed in with Apple, and applies them to the next account of that Apple ID', () => {
+      raw.exec('DELETE FROM user_blocks; DELETE FROM room_removals; DELETE FROM block_markers; DELETE FROM removal_markers;');
+      db.upsertUser({ id: 'owner-ap', email: 'owner-ap@example.test', name: 'AP', picture: '' });
+      db.createRoom({ id: 'r-ap', name: 'Room AP', description: '', owner_id: 'owner-ap', color: 'x', is_public: 1, password: null });
+      const token = () => require('node:crypto').randomBytes(16).toString('hex');
+      const apple = { provider: 'apple', subject: '002.blocked', email: null, emailVerified: false, name: 'Old Name', picture: '', newUserId: 'apple:002.blocked' };
+      const first = db.signInWithIdentity(apple, token(), now() + 3600).user;
+      db.addBlock('owner-ap', first.id, 'Old Name');
+      db.addRoomRemoval('r-ap', first.id, 'Old Name');
+      const deleted = db.deleteUser(first.id);
+      assert.equal(deleted.blockMarkers, 1);
+      assert.equal(deleted.removalMarkers, 1);
+      const kept = markers();
+      const appleHash = db.banMarkerKey('apple', '002.blocked');
+      assert.deepEqual(kept.blocks.map((m) => [m.identity_hash, m.blocker_id]), [[appleHash, 'owner-ap']]);
+      assert.deepEqual(kept.removals.map((m) => [m.identity_hash, m.room_id]), [[appleHash, 'r-ap']]);
+      assert.ok(!/002\.blocked|Old Name/.test(JSON.stringify(kept)), 'neither the Apple ID nor the name');
+
+      // A Google account with the same subject is someone else.
+      assert.deepEqual(db.applyIdentityMarkers('google', '002.blocked', '002.blocked', null), { blockers: [], rooms: [] });
+      // The same Apple ID signs in again, now without a name.
+      const again = db.signInWithIdentity({ ...apple, name: null }, token(), now() + 3600).user;
+      assert.deepEqual(db.applyIdentityMarkers('apple', '002.blocked', again.id, null), { blockers: ['owner-ap'], rooms: ['r-ap'] });
+      assert.deepEqual(db.listBlocks('owner-ap').map((b) => b.blocked_id), [again.id]);
+      assert.equal(db.isRemovedFromRoom('r-ap', again.id), true);
+      assert.deepEqual(markers(), { blocks: [], removals: [] }, 'the markers turned back into rows');
+      db.deleteUser(again.id);
+      db.deleteUser('owner-ap');
+    });
   });
 
   describe('after a rollback', () => {
