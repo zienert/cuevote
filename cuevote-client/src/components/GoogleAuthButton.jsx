@@ -13,6 +13,10 @@ import { Language } from '../contexts/LanguageContext';
 // Google's sign-in, a sign-in is open already, or the app has shown its own
 // message (WebView.swift).
 const QUIET_IOS_ERRORS = new Set(['canceled', 'busy', 'failed']);
+// Answers after which no sign-in has used the nonce: the app did not take
+// the request, did not open Google's sign-in, or the person closed it before
+// Google gave a token. The next try reuses that nonce.
+const UNUSED_NONCE_ERRORS = new Set(['canceled', 'busy', 'no-user-activation', 'unreachable']);
 
 // Logic-only component that uses the hook (must be inside GoogleOAuthProvider)
 function RealAuthButton({ onLoginSuccess, onError, className, render }) {
@@ -25,7 +29,7 @@ function RealAuthButton({ onLoginSuccess, onError, className, render }) {
 	const { t } = Language.useLanguage();
 	const signsInInIOSApp = iosAppCan('googleIdToken');
 	// The iOS app's nonce, fetched while this button is on screen.
-	const { takeNonce, refill } = useLoginNonce(signsInInIOSApp);
+	const { takeNonce, giveBack, refill } = useLoginNonce(signsInInIOSApp);
 	const iosSignInOpen = useRef(false);
 
 	// The sign-in cannot start: said next to the button when the caller shows
@@ -78,7 +82,8 @@ function RealAuthButton({ onLoginSuccess, onError, className, render }) {
 						return;
 					}
 					if (!QUIET_IOS_ERRORS.has(result.error)) reportUnavailable();
-					// That nonce is spent: the next try gets a new one.
+					// Otherwise that nonce may be spent: the next try gets a new one.
+					if (UNUSED_NONCE_ERRORS.has(result.error)) giveBack(nonce);
 					refill();
 				} finally {
 					iosSignInOpen.current = false;

@@ -24,6 +24,7 @@ const TAP_TIMEOUT_MS = 1500;
 // few minutes reuses the nonce instead of spending another one.
 let ready = null; // { nonce, at }
 let loading = null; // the request in flight
+let taken = null; // { nonce, at }: the last one handed out, until it comes back
 
 function readyNonce() {
 	if (ready && Date.now() - ready.at < USABLE_MS) return ready;
@@ -48,8 +49,10 @@ function within(promise, ms) {
  * Keeps a nonce ready while `active` (the iOS app's Google button is on
  * screen). `takeNonce()` resolves with the ready nonce and uses it up; when
  * none is ready, it asks once more and waits a short time, then resolves
- * with null. `refill()` fetches a new nonce after a sign-in that did not
- * finish, for the next try.
+ * with null. `giveBack(nonce)` returns a nonce that no sign-in has used (the
+ * app did not open Google's sign-in, or the person closed it), so the next
+ * try does not spend another one. `refill()` gets the next try ready after a
+ * sign-in that did not finish.
  */
 export function useLoginNonce(active) {
 	const { requestLoginNonce, isConnected } = useWebSocketContext() ?? {};
@@ -95,16 +98,25 @@ export function useLoginNonce(active) {
 	const takeNonce = useCallback(async () => {
 		const current = readyNonce();
 		if (current) {
+			taken = current;
 			ready = null;
 			return current.nonce;
 		}
 		if (!requestLoginNonce) return null;
 		const nonce = await within(load(requestLoginNonce, TAP_TIMEOUT_MS), TAP_TIMEOUT_MS);
-		if (nonce && ready?.nonce === nonce) ready = null;
+		if (nonce && ready?.nonce === nonce) {
+			taken = ready;
+			ready = null;
+		}
 		return nonce;
 	}, [requestLoginNonce]);
 
+	const giveBack = useCallback((nonce) => {
+		if (taken?.nonce === nonce && !readyNonce()) ready = taken;
+		taken = null;
+	}, []);
+
 	const refill = useCallback(() => setRound((n) => n + 1), []);
 
-	return { takeNonce, refill };
+	return { takeNonce, giveBack, refill };
 }
