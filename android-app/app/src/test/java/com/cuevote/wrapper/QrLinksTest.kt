@@ -38,4 +38,17 @@ class QrLinksTest {
             "",
         ).forEach { assertNull(it, cueVoteLinkFromQr(it)) }
     }
+
+    // Codes that are no link at all: the scanner stays open with its hint.
+    @Test
+    fun rejectsCodesThatAreNoLink() {
+        listOf(
+            "Hello from a poster",
+            "WIFI:S:Cafe;T:WPA;P:example;;",
+            "BEGIN:VCARD\nFN:Jo\nEND:VCARD",
+            "tel:+31200000000",
+            "4006381333931",
+            "   ",
+        ).forEach { assertNull(it, cueVoteLinkFromQr(it)) }
+    }
 }

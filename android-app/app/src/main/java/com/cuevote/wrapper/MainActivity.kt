@@ -719,15 +719,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
     // QRScanListener Implementation
     override fun onScanComplete(url: String) {
         if (rendererGone) return
-        // Loads the app starts bypass shouldOverrideUrlLoading, so the scanned
-        // text is checked strictly here (see cueVoteLinkFromQr).
-        val link = cueVoteLinkFromQr(url)
-        if (link == null) {
-            if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
-                android.widget.Toast.makeText(this, R.string.qr_not_cuevote, android.widget.Toast.LENGTH_LONG).show()
-            }
-            return
-        }
+        // The scanner passes CueVote links only and shows its own hint for any
+        // other code. Loads the app starts bypass shouldOverrideUrlLoading, so
+        // the link is checked strictly here as well (see cueVoteLinkFromQr).
+        val link = cueVoteLinkFromQr(url) ?: return
         // webView.loadUrl triggers a full page reload, which tears down the JS
         // context before the Lobby useEffect cleanup can call toggleQRButton(false).
         // Hide the FAB from Kotlin so it doesn't linger over the room view.
