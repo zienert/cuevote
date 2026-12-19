@@ -11,8 +11,10 @@ import WebKit
 /// promise's value. Old app builds lack this handler; the page then falls back
 /// to `nativeGoogleLogin` and `toggleQRButton` (see nativeBridge.js).
 enum BridgeRequest: Equatable, Sendable {
-    /// `nonce` comes from the server; Google puts it into the ID token.
-    case googleSignIn(nonce: String?)
+    /// `nonce` is the server's one-time value (GET_LOGIN_NONCE). Google puts
+    /// it into the ID token, and the server takes the token only with a nonce
+    /// it issued and nobody has used yet.
+    case googleSignIn(nonce: String)
     case appleSignIn
     case qrButton(show: Bool)
     case share(url: URL, title: String?, anchor: CGRect?)
@@ -31,20 +33,29 @@ enum BridgeRequest: Equatable, Sendable {
         }
     }
 
-    init?(body: Any) {
-        guard let message = body as? [String: Any], let type = message["type"] as? String else { return nil }
+    /// Why the app does not carry out a message.
+    enum Refusal: Error, Equatable {
+        /// Not a request this app knows, or not in the form it takes.
+        case unknown
+        /// A Google sign-in without a nonce from the server, or with one the
+        /// server would not have issued. Google's sign-in does not open: the
+        /// server refuses an ID token from the app without its nonce.
+        case nonceRequired
+    }
+
+    init(body: Any) throws(Refusal) {
+        guard let message = body as? [String: Any], let type = message["type"] as? String else { throw .unknown }
         switch type {
         case "googleSignIn":
-            // A nonce that is not one the server issues is dropped, not sent
-            // to Google: the sign-in then goes ahead without one.
-            self = .googleSignIn(nonce: (message["nonce"] as? String).flatMap(BridgeRequest.serverNonce))
+            guard let nonce = (message["nonce"] as? String).flatMap(BridgeRequest.serverNonce) else { throw .nonceRequired }
+            self = .googleSignIn(nonce: nonce)
         case "appleSignIn":
             self = .appleSignIn
         case "qrButton":
             self = .qrButton(show: (message["show"] as? Bool) ?? false)
         case "share":
             // Only CueVote links: the sheet shows them as an invitation.
-            guard let raw = message["url"] as? String, let url = URL(string: raw), TrustedOrigin.isTrusted(url) else { return nil }
+            guard let raw = message["url"] as? String, let url = URL(string: raw), TrustedOrigin.isTrusted(url) else { throw .unknown }
             let title = (message["title"] as? String).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120)) }
             self = .share(url: url, title: title?.isEmpty == false ? title : nil, anchor: BridgeRequest.rect(message["anchor"]))
         case "haptic":
@@ -52,7 +63,7 @@ enum BridgeRequest: Equatable, Sendable {
         case "keepAwake":
             self = .keepAwake((message["on"] as? Bool) ?? false)
         default:
-            return nil
+            throw .unknown
         }
     }
 

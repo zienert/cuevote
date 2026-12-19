@@ -166,7 +166,14 @@ final class WebViewStore: NSObject, ObservableObject {
             reply(nil, "refused")
             return
         }
-        guard let request = BridgeRequest(body: message.body) else {
+        let request: BridgeRequest
+        do {
+            request = try BridgeRequest(body: message.body)
+        } catch BridgeRequest.Refusal.nonceRequired {
+            // Google's sign-in stays closed; the page says why.
+            reply(["error": "nonce_required"], nil)
+            return
+        } catch {
             reply(nil, "unknown request")
             return
         }
@@ -242,10 +249,12 @@ final class WebViewStore: NSObject, ObservableObject {
         case "toggleQRButton":
             setScanButton((message.body as? Bool) ?? ((message.body as? NSNumber)?.boolValue ?? false))
         case "nativeGoogleLogin":
+            // The old web client gets an access token, never the ID token,
+            // and has no nonce to send.
             let frame = message.frameInfo
             Task {
                 guard await activation.isActive(in: webView, frame: frame),
-                      let tokens = try? await googleSignIn.signIn() else { return }
+                      let tokens = try? await googleSignIn.signIn(nonce: nil) else { return }
                 deliverLegacyToken(tokens.accessToken)
             }
         default:

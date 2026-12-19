@@ -12,10 +12,10 @@ enum SignInFailure: Error, Equatable {
 
 /// Sign in with Google in the system browser (ASWebAuthenticationSession)
 /// with PKCE, for the iOS OAuth client. Google does not allow its sign-in in
-/// a WebView. The page gets an ID token for the server (LOGIN with idToken),
-/// carrying the server's one-time nonce when the page sent one; the access
-/// token is only for the page of an older web client, which sends that
-/// instead.
+/// a WebView. The page gets an ID token for the server (LOGIN with idToken)
+/// that carries the server's one-time nonce; without a nonce the bridge does
+/// not start the sign-in (BridgeRequest). The access token is only for the
+/// page of an older web client, which sends that instead.
 @MainActor
 final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
     /// Public by design: an iOS client has no secret.
@@ -28,7 +28,7 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
 
     private var session: ASWebAuthenticationSession?
 
-    func signIn(nonce: String? = nil) async throws -> Tokens {
+    func signIn(nonce: String?) async throws -> Tokens {
         guard session == nil else { throw SignInFailure.busy }
         defer { session = nil }
 
@@ -64,7 +64,8 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
     }
 
     /// Google's sign-in page for this client: the authorization code flow
-    /// with PKCE, and the server's nonce when there is one. The sign-in shares
+    /// with PKCE, and the server's nonce (none for the access token of an
+    /// older web client). The sign-in shares
     /// Safari's cookies, so Google always asks which account to use: without
     /// that, it would sign in with the last one and no other could be chosen.
     nonisolated static func authorizationURL(clientID: String, redirect: String, challenge: String, nonce: String?) -> URL? {

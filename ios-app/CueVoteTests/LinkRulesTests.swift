@@ -102,35 +102,48 @@ struct LinkParsingTests {
 
 @Suite("Bridge requests")
 struct BridgeRequestTests {
+    private static let nonce = "AbCdEfGhIjKlMnOpQrStUvWxYz012-_4"
+
     @Test("Requests are read from the page's message")
-    func parsing() {
-        #expect(BridgeRequest(body: ["type": "googleSignIn"]) == .googleSignIn(nonce: nil))
-        #expect(BridgeRequest(body: ["type": "qrButton", "show": true]) == .qrButton(show: true))
-        #expect(BridgeRequest(body: ["type": "keepAwake", "on": true]) == .keepAwake(true))
-        #expect(BridgeRequest(body: ["type": "nope"]) == nil)
-        #expect(BridgeRequest(body: "googleSignIn") == nil)
+    func parsing() throws {
+        #expect(try BridgeRequest(body: ["type": "googleSignIn", "nonce": Self.nonce]) == .googleSignIn(nonce: Self.nonce))
+        #expect(try BridgeRequest(body: ["type": "qrButton", "show": true]) == .qrButton(show: true))
+        #expect(try BridgeRequest(body: ["type": "keepAwake", "on": true]) == .keepAwake(true))
+        #expect(throws: BridgeRequest.Refusal.unknown) { try BridgeRequest(body: ["type": "nope"]) }
+        #expect(throws: BridgeRequest.Refusal.unknown) { try BridgeRequest(body: "googleSignIn") }
     }
 
-    @Test("Google sign-in takes the server's nonce and drops anything else")
-    func googleNonce() {
-        let nonce = "AbCdEfGhIjKlMnOpQrStUvWxYz012-_4"
-        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": nonce]) == .googleSignIn(nonce: nonce))
-        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": "short"]) == .googleSignIn(nonce: nil))
-        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": "a&prompt=none&x=" + String(repeating: "y", count: 20)]) == .googleSignIn(nonce: nil))
-        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": String(repeating: "z", count: 129)]) == .googleSignIn(nonce: nil))
-        #expect(BridgeRequest(body: ["type": "googleSignIn", "nonce": 42]) == .googleSignIn(nonce: nil))
+    @Test("Google sign-in takes nonces of the server's form, 16 to 128 base64url characters", arguments: [16, 32, 128])
+    func googleNonce(length: Int) throws {
+        let nonce = String(repeating: "aB3-_", count: 26).prefix(length)
+        #expect(try BridgeRequest(body: ["type": "googleSignIn", "nonce": String(nonce)]) == .googleSignIn(nonce: String(nonce)))
+    }
+
+    /// The server refuses an ID token from the app without its nonce, so the
+    /// app does not open Google's sign-in at all; the page says why.
+    @Test("Google sign-in without a valid nonce is refused before it opens", arguments: [
+        ["type": "googleSignIn"],
+        ["type": "googleSignIn", "nonce": ""],
+        ["type": "googleSignIn", "nonce": String(repeating: "y", count: 15)],
+        ["type": "googleSignIn", "nonce": String(repeating: "z", count: 129)],
+        ["type": "googleSignIn", "nonce": "a&prompt=none&x=" + String(repeating: "y", count: 20)],
+        ["type": "googleSignIn", "nonce": "Ab+dEfGhIjKlMnOpQrStUvWxYz012/=4"],
+        ["type": "googleSignIn", "nonce": 42],
+    ] as [[String: any Sendable]])
+    func missingNonce(message: [String: any Sendable]) {
+        #expect(throws: BridgeRequest.Refusal.nonceRequired) { try BridgeRequest(body: message) }
     }
 
     @Test("Only CueVote links can be shared")
     func share() throws {
-        #expect(BridgeRequest(body: ["type": "share", "url": "https://example.com/"]) == nil)
-        let request = BridgeRequest(body: ["type": "share", "url": "https://cuevote.com/room/a", "title": " Late Night ", "anchor": ["x": 10, "y": 20, "width": 30, "height": 40]])
+        #expect(throws: BridgeRequest.Refusal.unknown) { try BridgeRequest(body: ["type": "share", "url": "https://example.com/"]) }
+        let request = try BridgeRequest(body: ["type": "share", "url": "https://cuevote.com/room/a", "title": " Late Night ", "anchor": ["x": 10, "y": 20, "width": 30, "height": 40]])
         #expect(request == .share(url: try url("https://cuevote.com/room/a"), title: "Late Night", anchor: CGRect(x: 10, y: 20, width: 30, height: 40)))
     }
 
     @Test("Sheets need a tap, the rest does not")
     func activation() {
-        #expect(BridgeRequest.googleSignIn(nonce: nil).needsUserActivation)
+        #expect(BridgeRequest.googleSignIn(nonce: Self.nonce).needsUserActivation)
         #expect(BridgeRequest.appleSignIn.needsUserActivation)
         #expect(!BridgeRequest.haptic.needsUserActivation)
         #expect(!BridgeRequest.keepAwake(true).needsUserActivation)
@@ -159,7 +172,7 @@ struct GoogleSignInURLTests {
         #expect(fields["prompt"] == "select_account")
     }
 
-    @Test("Without a nonce the request carries none")
+    @Test("The access token for an older web client is asked for without a nonce")
     func withoutNonce() throws {
         let fields = try query(GoogleSignInFlow.authorizationURL(clientID: "client", redirect: "scheme:/oauth2callback", challenge: "challenge", nonce: nil))
         #expect(fields["nonce"] == nil)
