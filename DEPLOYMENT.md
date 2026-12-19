@@ -130,8 +130,9 @@ ACTIVE_CHANNEL_DAYS=60
 # APPLE_MUSIC_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_FGHIJ67890.p8
 #
 # Sign in with Apple (iOS app). Required for every iOS release: without it the
-# iOS app offers only Google, and App Review refuses that (Guideline 4.8). Off
-# unless the first four are set; while off, the app shows no Apple button and
+# iOS app shows no sign-in at all, since App Review refuses an app whose only
+# sign-in is Google (Guideline 4.8); people can still take part as guests. Off
+# unless the first four are set; while off, the app shows no sign-in button and
 # the server refuses Apple sign-ins. The web and Android clients do not use
 # it. The key
 # is a separate key with "Sign in with Apple" enabled (Keys), stored like the
@@ -420,9 +421,10 @@ the player is back. After deploying a new client, reload the host's tab.
 ### Sign in with Apple and universal links (required for the iOS app)
 
 Set this up before any iOS release. The iOS app offers Sign in with Apple next
-to Google only while the server has the `APPLE_*` values; without them it
-shows Google alone, and App Review refuses an app whose only sign-in is
-another company's (App Store Review Guideline 4.8). Universal links let the
+to Google only while the server has the `APPLE_*` values. Without them it
+shows no sign-in at all, because App Review refuses an app whose only sign-in
+is another company's (App Store Review Guideline 4.8); people can still take
+part as guests. Universal links let the
 app open channel links (`/room/<id>`) directly. The web and Android clients
 work without any of this.
 
