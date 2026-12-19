@@ -67,3 +67,12 @@ private const val START_URL = "https://cuevote.com"
 ```
 Change this if you need to point to a different environment. Pages outside
 cuevote.com open in the system browser.
+
+A debug build can open a web client on the development machine instead
+(`DevServer.kt`; release builds ignore this). On the emulator, with the
+client's `VITE_WS_URL=ws://10.0.2.2:8080` and `http://10.0.2.2:5173` in the
+server's `ALLOWED_ORIGINS`:
+
+```sh
+adb shell am start -n com.cuevote.wrapper/.MainActivity --es devUrl http://10.0.2.2:5173
+```

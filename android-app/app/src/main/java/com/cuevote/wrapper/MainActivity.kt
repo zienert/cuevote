@@ -61,6 +61,16 @@ private const val START_URL = "https://cuevote.com"
 // The CueVote page on screen, kept across a recreated activity.
 private const val STATE_URL = "cuevote.url"
 
+// Debug builds only: the origin of a web client on the development machine
+// that this run loads instead of cuevote.com, from the intent extra below
+// (DevServer.kt). Its pages count as CueVote's, for navigation and the
+// bridge. Release builds never set it.
+private const val EXTRA_DEV_URL = "devUrl"
+private var devOrigin: String? = null
+
+// Where the app starts: CueVote's lobby, or the development web client.
+private fun startUrl(): String = devOrigin?.let { "$it/" } ?: START_URL
+
 // When the WebView's renderer was last lost, for the whole app process, so a
 // recreated activity still knows. A loss within this window of the previous
 // one shows the offline view instead of starting the page once more, which
@@ -70,7 +80,10 @@ private var lastRendererLoss = 0L
 
 private fun isCueVoteUrl(uri: android.net.Uri?): Boolean {
     if (uri == null) return false
-    return uri.scheme?.lowercase() == "https" && uri.host?.lowercase() in CUEVOTE_HOSTS
+    if (uri.scheme?.lowercase() == "https" && uri.host?.lowercase() in CUEVOTE_HOSTS) return true
+    val dev = devOrigin ?: return false
+    val port = if (uri.port == -1) "" else ":${uri.port}"
+    return "${uri.scheme?.lowercase()}://${uri.host?.lowercase()}$port" == dev
 }
 
 private fun isCueVoteUrl(url: String?): Boolean =
@@ -164,6 +177,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         super.onCreate(savedInstanceState)
         // Keep Screen On
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // A debug run against the development machine (DevServer.kt).
+        devOrigin = if (BuildConfig.DEBUG) devOriginOf(intent?.getStringExtra(EXTRA_DEV_URL)) else null
 
         // 1. Setup Layout Container (FrameLayout)
         val container = FrameLayout(this)
@@ -268,7 +284,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 this@MainActivity.openExternally(
                     try { android.net.Uri.parse(url) } catch (_: Exception) { null }
                 )
-                if (webView.canGoBack()) webView.goBack() else webView.loadUrl(START_URL)
+                if (webView.canGoBack()) webView.goBack() else webView.loadUrl(startUrl())
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -422,7 +438,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         // lobby. Only a CueVote page qualifies.
         val restored = savedInstanceState?.getString(STATE_URL)?.takeIf { isCueVoteUrl(it) }
         currentUrl = restored
-        webView.loadUrl(restored ?: START_URL)
+        webView.loadUrl(restored ?: startUrl())
 
         // The WebView goes underneath the offline and loading views, so they
         // cover the page when they are shown.
@@ -542,7 +558,8 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     private fun installBridge() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", BRIDGE_ORIGINS) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            val origins = devOrigin?.let { BRIDGE_ORIGINS + it } ?: BRIDGE_ORIGINS
+            WebViewCompat.addWebMessageListener(webView, "CueVoteAndroid", origins) { _, message, sourceOrigin, isMainFrame, replyProxy ->
                 // Called on the main thread. WebView already limits the origins.
                 if (!isMainFrame || !isCueVoteUrl(sourceOrigin)) return@addWebMessageListener
                 val data = message.data ?: return@addWebMessageListener
