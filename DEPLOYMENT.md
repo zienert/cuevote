@@ -614,6 +614,34 @@ A rollback restores the server, not the branch: `origin/main` still points at th
 bad commit, and the next run of this script will deploy it again. Revert or fix
 main before re-running.
 
+**Migrations do not roll back.** The new server applies its migrations when it
+starts (step 5), and a rollback runs the previous code on the database as the
+new version left it. Migrations only add tables and columns, so the previous
+code keeps working on it. For migration 013 (reports, bans, blocks, channel
+removals, rules acceptance), a rollback to an earlier version leaves:
+
+* its tables and rows in place: the old code neither shows nor applies them,
+  so reports wait, bans and blocks have no effect, and nobody is asked to
+  accept the rules until the next forward deploy;
+* after an account deletion under the old code, the moderation rows about that
+  person: reports about them (with their shown name and the reporter's note),
+  a ban under their plain account id, blocks others set on them and their
+  removals from other people's channels. The users row, sessions and own
+  channels go as before; their own blocks and the removals from their own
+  channels go with them (foreign keys).
+
+The next start of a version with 013 clears those rows before it serves
+anything: it deletes reports about such an account and, where it finds the
+account, the reports it filed; a ban, a block or a removal against it stays only
+as a keyed-hash marker, as an account deletion does. It logs counts only.
+Reports a deleted person filed that no other row ties to them, and channel
+names in reports from their own channels, wait for the normal retention (30
+days once decided, 90 days open). So keep a rollback past 013 short: until the
+next forward deploy, those rows stay.
+
+Once 013 has run on the server, never edit it again: a change goes into a new
+migration.
+
 Consequences worth knowing:
 
 * **A failing test blocks the deploy.** That is the point — but it means a red
