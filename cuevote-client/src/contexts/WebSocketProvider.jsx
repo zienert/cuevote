@@ -180,6 +180,10 @@ export function WebSocketProvider({ children }) {
 
       const wsUrl = new URL(WEBSOCKET_URL);
       wsUrl.searchParams.append("clientId", clientId);
+      // This client can show the rules sheet, so the server may ask it to
+      // accept the rules before a suggestion or a new channel. Clients from
+      // before the sheet do not send it and are not asked until they reload.
+      wsUrl.searchParams.append("caps", "rules");
 
       const socket = new WebSocket(wsUrl.toString());
       ws.current = socket;
