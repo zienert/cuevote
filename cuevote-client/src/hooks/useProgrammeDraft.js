@@ -90,8 +90,11 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const onItsWayRef = useLatestRef(onItsWay);
 	const replacedRef = useLatestRef(replaced);
 	const [sentKey, setSentKey] = useState(opening.key);
-	// Whether this editor has sent a plan since it opened.
-	const [sentHere, setSentHere] = useState(false);
+	// Whether the host changed or sent the plan in this editor since it
+	// opened, also a change that could not go out (`draftProblem`). The ref
+	// says so at once, also to an effect that runs before the next render.
+	const [editedHere, setEditedHere] = useState(false);
+	const editedRef = useRef(false);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
 	// that plan is on its way and replaces whatever the server shows
@@ -120,13 +123,16 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		sentKeyRef.current = key;
 		answeredRef.current = false;
 		setSentKey(key);
-		setSentHere(true);
+		editedRef.current = true;
+		setEditedHere(true);
 		saveRef.current(plan);
 		setPending(false);
 	}, [saveRef]);
 
 	const change = useCallback((update) => {
 		if (!editable) return;
+		editedRef.current = true;
+		setEditedHere(true);
 		setDraft(previous => {
 			const next = update(previous);
 			latestRef.current = next;
@@ -194,15 +200,16 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// The save this editor opened on, once the room answered it as replaced:
 	// a room woken after an unload never showed it to this tab, took it
 	// before and runs a later plan now (Room.js). Unless a change was made
-	// here since, the editor goes on from the room's plan, as if it had
-	// opened after the answer. Until then the line says the plan is on its
-	// way (`following`), not that it was lost.
-	const following = !!opening.plan && !sentHere && !pending && sentKey === opening.key
+	// here since, also one that could not go out, the editor goes on from
+	// the room's plan, as if it had opened after the answer. Until then the
+	// line says the plan is on its way (`following`), not that it was lost.
+	// A change made after this render and before the effect runs wins too.
+	const following = !!opening.plan && !editedHere && !pending && sentKey === opening.key
 		&& !!onItsWay && !onItsWay()
 		&& (!programme || (programme.phase === 'upcoming' && editable))
 		&& !!replaced && replaced(opening.plan);
 	useEffect(() => {
-		if (!following) return;
+		if (!following || timerRef.current || editedRef.current) return;
 		answeredRef.current = true;
 		const next = draftFrom(programme);
 		latestRef.current = next;
