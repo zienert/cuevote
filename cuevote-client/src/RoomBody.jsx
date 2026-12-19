@@ -686,9 +686,9 @@ function RoomBody() {
         // Strict TOS Minimum in Cinema Mode (200x200)
         tooSmall = window.innerWidth < 200 || window.innerHeight < 200;
       } else {
-        // Standard UI minimum (280x400): below 280 px the room's header
-        // pushes its last buttons off the screen. The iOS app at twice the
-        // text size shows 195 px on an iPhone 15.
+        // Standard UI minimum (280x400): the room's phone layout is built
+        // and checked down to this size (the header, the tabs, the rows and
+        // the bars wrap or shrink instead of leaving the screen).
         tooSmall = window.innerWidth < 280 || window.innerHeight < 400;
       }
       setIsWindowTooSmall(tooSmall);
@@ -1758,9 +1758,12 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain bg-page" : (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
-      // parts share that height; elsewhere the playback controls float over
+      // parts share that height. Where the player view needs more than there
+      // is (the player's 200 px in a window 400 px tall), it scrolls between
+      // the header and the suggest bar, which stay, instead of cutting off
+      // the playback controls. Elsewhere the playback controls float over
       // the bottom edge and the room leaves them room.
       style={isPhoneLayout
         ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }
@@ -2223,7 +2226,7 @@ function RoomBody() {
       {isPhoneLayout && (
         <div
           ref={setBottomBar}
-          className={`flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
+          className={`sticky bottom-0 flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
           style={{ paddingBottom: 'calc(0.5rem + var(--bar-safe-bottom, var(--sab)))' }}
         >
           {suggestForm(true)}

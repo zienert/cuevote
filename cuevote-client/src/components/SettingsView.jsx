@@ -338,8 +338,11 @@ export function SettingsView({
 			{/* Delete Channel Confirmation Modal - Rendered locally within SettingsView is fine, or Portal */}
 			{
 				showDeleteChannelConfirm && (
-					<div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-						<div className="w-full max-w-sm rounded-2xl border border-line bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+					// On a short screen the dialog scrolls instead of reaching
+					// past the top and the bottom of the screen: my-auto
+					// centres it only while it fits.
+					<div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+						<div className="my-auto w-full max-w-sm rounded-2xl border border-line bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200">
 							<h3 className="mb-2 text-center text-xl font-semibold text-red-400">{t('header.deleteChannelTitle')}</h3>
 							<p className="mb-6 text-center text-sm leading-relaxed text-ink-2">
 								{t('header.deleteChannelWarning')} <br />
