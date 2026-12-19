@@ -21,6 +21,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
 import { TextWithName } from './TextWithName';
+import { useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 
@@ -201,6 +202,16 @@ export function Lobby() {
     const INDEX_PROFILE = -11;
     const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
     const [languageMenuIndex, setLanguageMenuIndex] = useState(0);
+    // Back closes these before it leaves the page, as it does a sheet:
+    // the Android app answers its back button with the page's history
+    // (useSheetHistory). The account deletion is a step inside the profile dialog.
+    useSheetHistory(isCreatingRoom, () => setIsCreatingRoom(false));
+    useSheetHistory(showPasswordModal, () => setShowPasswordModal(false));
+    useSheetHistory(showProfileModal, () => {
+        setShowProfileModal(false);
+        setShowDeleteConfirm(false);
+    });
+    useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
 
     // Pagination State
     const [currentPage, setCurrentPage] = useState(1);
