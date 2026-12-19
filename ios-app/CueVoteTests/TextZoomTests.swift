@@ -21,16 +21,17 @@ struct TextZoomTests {
         #expect(abs(TextZoom.pageZoom(for: .extraExtraExtraLarge) - 23.0 / 17.0) < 0.001)
     }
 
-    @Test("Smaller text shrinks the page")
-    func smaller() {
-        #expect(TextZoom.pageZoom(for: .extraSmall) < 1)
+    @Test("Smaller text keeps the page at 100 percent", arguments: [UIContentSizeCategory.extraSmall, .small, .medium])
+    func smaller(category: UIContentSizeCategory) {
+        #expect(TextZoom.pageZoom(for: category) == 1)
     }
 
-    @Test("Every step is at least as large as the one before, up to 200 percent")
+    @Test("Every step is at least as large as the one before, from 100 up to 200 percent")
     func steps() {
         let zooms = Self.sizes.map(TextZoom.pageZoom(for:))
         #expect(zooms == zooms.sorted())
-        #expect(zooms.allSatisfy { $0 > 0 && $0 <= TextZoom.maximum })
+        #expect(zooms.allSatisfy { $0 >= TextZoom.minimum && $0 <= TextZoom.maximum })
+        #expect(TextZoom.pageZoom(for: .extraLarge) > 1)
         #expect(TextZoom.pageZoom(for: .accessibilityExtraExtraExtraLarge) == TextZoom.maximum)
     }
 }

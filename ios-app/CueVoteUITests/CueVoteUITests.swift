@@ -51,18 +51,21 @@ final class CueVoteUITests: XCTestCase {
     }
 
     /// The largest text size zooms the page to 200 percent: a box of 100 CSS
-    /// pixels is 200 points wide, and the page's buttons still answer.
+    /// pixels is 200 points wide, and the page's buttons still answer. The
+    /// default and the smallest size show the page at 100 percent.
     @MainActor
-    func testLargestTextSizeZoomsThePage() async throws {
+    func testTextSizeZoomsThePage() async throws {
         let page = try FixturePage(html: Self.alertPage)
         let url = try await page.start()
         defer { page.stop() }
 
-        var app = launch(url)
-        XCTAssertEqual(probeWidth(in: app), 100, accuracy: 1)
-        app.terminate()
+        for textSize in [nil, "UICTContentSizeCategoryXS"] {
+            let app = launch(url, textSize: textSize)
+            XCTAssertEqual(probeWidth(in: app), 100, accuracy: 1)
+            app.terminate()
+        }
 
-        app = launch(url, textSize: Self.largestTextSize)
+        let app = launch(url, textSize: Self.largestTextSize)
         XCTAssertEqual(probeWidth(in: app), 200, accuracy: 1)
         save(app, as: "fixture-largest-text")
         app.buttons["Confirm"].tap()

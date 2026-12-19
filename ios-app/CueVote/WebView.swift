@@ -322,17 +322,22 @@ enum NetworkRecovery {
 
 /// How large the page shows for the system's text size. The web client sets
 /// its text in pixels, so the Larger Text setting alone changes nothing in
-/// it; the page zooms instead, by as much as body text grows or shrinks
-/// against the default size (Large), the way the app's own screens do.
+/// it; the page zooms instead, by as much as body text grows against the
+/// default size (Large), the way the app's own screens do.
 enum TextZoom {
     /// 200 percent, the enlargement Apple asks apps to offer. Beyond it a
     /// phone's page is too narrow to use.
     static let maximum: CGFloat = 2
 
+    /// Smaller sizes keep the page at 100 percent: below it WebKit shrinks
+    /// the page without making it wider, and leaves an empty band at the
+    /// right and bottom.
+    static let minimum: CGFloat = 1
+
     static func pageZoom(for category: UIContentSizeCategory) -> CGFloat {
         let standard = bodySize(.large)
-        guard standard > 0 else { return 1 }
-        return min(bodySize(category) / standard, maximum)
+        guard standard > 0 else { return minimum }
+        return min(max(bodySize(category) / standard, minimum), maximum)
     }
 
     private static func bodySize(_ category: UIContentSizeCategory) -> CGFloat {
