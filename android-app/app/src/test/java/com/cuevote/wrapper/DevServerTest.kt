@@ -10,8 +10,7 @@ class DevServerTest {
     fun acceptsTheDevelopmentMachine() {
         assertEquals("http://10.0.2.2:5173", devOriginOf("http://10.0.2.2:5173"))
         assertEquals("http://10.0.2.2:5173", devOriginOf(" http://10.0.2.2:5173/room/abc?x=1 "))
-        assertEquals("http://localhost:5173", devOriginOf("HTTP://LocalHost:5173/"))
-        assertEquals("https://127.0.0.1", devOriginOf("https://127.0.0.1/"))
+        assertEquals("https://10.0.2.2", devOriginOf("HTTPS://10.0.2.2/"))
     }
 
     @Test
@@ -25,6 +24,10 @@ class DevServerTest {
             "http://10.0.2.2.evil.example:5173",
             "http://10.0.2.20:5173",
             "http://192.168.1.10:5173",
+            // Any app on the device can serve pages on localhost.
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://[::1]:5173",
             "http://user@10.0.2.2:5173",
             "http://evil.example\\@10.0.2.2:5173",
             "http://evil.example#@10.0.2.2:5173",
