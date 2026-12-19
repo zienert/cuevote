@@ -130,8 +130,8 @@ describe('moderation', () => {
     it('files a report about a channel and counts a repeat once', () => {
       openRoom('lobby-one', 'owner');
       const ws = socket(account('alice'));
-      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'spam' }), { ok: true, duplicate: false });
-      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'hateful' }), { ok: true, duplicate: true });
+      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'spam' }), { ok: true, duplicate: false, reviewed: false });
+      assert.deepEqual(moderation.fileReport(ws, { kind: 'room', roomId: 'lobby-one', reason: 'hateful' }), { ok: true, duplicate: true, reviewed: false });
       assert.deepEqual(db.openReportCount('room:lobby-one'), { reports: 1, reporters: 1 });
       const row = lastReport();
       assert.equal(row.room_name, 'Room lobby-one');
@@ -719,7 +719,7 @@ describe('moderation', () => {
       try {
         openRoom('hook-on', 'owner', [track('hn0', 'owner'), track('hn1', 'ivan')]);
         const filed = moderation.fileReport(socket(account('henry'), { roomId: 'hook-on' }), { kind: 'person', trackId: 'hn1', reason: 'harassment', note: 'Ivan keeps insulting people' });
-        assert.deepEqual(filed, { ok: true, duplicate: false });
+        assert.deepEqual(filed, { ok: true, duplicate: false, reviewed: false });
         await waitFor(() => hook.received.length > 0);
         const [{ body, headers }] = hook.received;
         assert.equal(headers['content-type'], 'application/json');
@@ -787,13 +787,16 @@ describe('moderation', () => {
       assert.equal(reportRow(open.id).status, 'dismissed');
     });
 
-    it('does not let the same people hide it again right after a dismissal', () => {
-      const report = (id) => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason: 'hateful' });
-      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true }, id);
+    it('does not let the same people hide it again for the same reason right after a dismissal', () => {
+      const report = (id, reason = 'hateful') => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason });
+      // They hear that it was looked at, so they can name what else is wrong.
+      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
       assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
-      // Others still can.
-      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false }, id);
+      // Others still can, and so can they for another reason.
+      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false, reviewed: false }, id);
+      assert.deepEqual(report('alice', 'spam'), { ok: true, duplicate: false, reviewed: false });
+      assert.deepEqual(db.openReportCount('room:hide-me'), { reports: 3, reporters: 3 });
     });
 
     it('does not count the reports of a banned person toward hiding a channel', () => {

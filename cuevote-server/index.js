@@ -1040,7 +1040,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate } }));
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate, reviewed: filed.reviewed } }));
                     return;
                 }
                 case "BLOCK_USER": {
