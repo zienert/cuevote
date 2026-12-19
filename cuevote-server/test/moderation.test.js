@@ -62,6 +62,39 @@ function openRoom(id, ownerId, queue = []) {
   return room;
 }
 
+// A YouTube channel with an API key, whose lookups answer through `during`
+// first: what happens while a suggestion waits for YouTube.
+function openYouTubeRoom(id, ownerId) {
+  db.createRoom({ id, name: `Room ${id}`, description: '', owner_id: ownerId, color: 'x', is_public: 1, password: null });
+  const room = new Room(id, `Room ${id}`, 'test-key', db.getRoom(id));
+  rooms.set(id, room);
+  return room;
+}
+
+async function whileYouTubeAnswers(during, run) {
+  const realFetch = global.fetch;
+  global.fetch = async () => {
+    await during();
+    return {
+      status: 200,
+      json: async () => ({
+        items: [{
+          status: { embeddable: true },
+          contentDetails: { duration: 'PT3M' },
+          snippet: { title: 'A song', channelTitle: 'Artist', thumbnails: { default: { url: 'https://i.ytimg.com/vi/x/default.jpg' } }, categoryId: '10', liveBroadcastContent: 'none' },
+        }],
+      }),
+    };
+  };
+  try {
+    return await run();
+  } finally {
+    global.fetch = realFetch;
+  }
+}
+
+const inQueue = (room, videoId) => [...room.state.queue, ...room.state.pendingSuggestions].some((t) => t.videoId === videoId);
+
 function reportRow(id) {
   return db.getReport(id);
 }
@@ -218,6 +251,53 @@ describe('moderation', () => {
       assert.equal(ws._messages.at(-1).code, 'BANNED');
       moderation.unbanUser('dave');
       assert.equal(room.canParticipate(ws).ok, true);
+    });
+
+    it('queues a suggestion once YouTube has answered', async () => {
+      const room = openYouTubeRoom('wait-ok', 'owner');
+      const ws = socket(account('quinn'), { roomId: 'wait-ok' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(async () => {}, () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitok00001' }));
+      assert.ok(inQueue(room, 'waitok00001'));
+    });
+
+    it('drops a suggestion that was still waiting for YouTube when the ban came', async () => {
+      const room = openYouTubeRoom('wait-ban', 'owner');
+      const ws = socket(account('rosa'), { roomId: 'wait-ban' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(
+        async () => { moderation.banUser('rosa', { reason: 'spam' }); },
+        () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitban0001' }),
+      );
+      assert.equal(inQueue(room, 'waitban0001'), false);
+      assert.equal(ws._messages.at(-1).code, 'BANNED');
+      moderation.unbanUser('rosa');
+    });
+
+    it('drops a suggestion that was still waiting for YouTube when the host removed the person', async () => {
+      const room = openYouTubeRoom('wait-removed', 'owner');
+      const ws = socket(account('sven'), { roomId: 'wait-removed' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(
+        async () => {
+          db.addRoomRemoval('wait-removed', 'sven', 'Person sven');
+          room.purgeParticipant('sven');
+          room.ejectUser('sven');
+        },
+        () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitrem0001' }),
+      );
+      assert.equal(inQueue(room, 'waitrem0001'), false);
+    });
+
+    it('drops a suggestion when the socket signed in as someone else meanwhile', async () => {
+      const room = openYouTubeRoom('wait-switch', 'owner');
+      const ws = socket(account('tess'), { roomId: 'wait-switch' });
+      room.addClient(ws);
+      await whileYouTubeAnswers(
+        async () => { ws.user = account('ulla'); },
+        () => room.handleSuggestSong(ws, { query: 'https://youtu.be/waitswi0001' }),
+      );
+      assert.equal(inQueue(room, 'waitswi0001'), false);
     });
 
     it('takes their upcoming entries, pending suggestions and votes out, and lets the current one play', () => {

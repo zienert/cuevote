@@ -1472,6 +1472,8 @@ class Room {
 
         const isUserOwner = isOwner(this, ws);
         const canBypass = isUserOwner && this.state.ownerBypass;
+        // Who suggests, before the lookups below await (queueSuggestion).
+        const userId = ws.user.id; // Trust server-side user object
 
         if (!this.state.suggestionsEnabled && !canBypass) {
             ws.send(JSON.stringify({ type: "error", message: "Suggestions are currently disabled by the room owner." }));
@@ -1532,12 +1534,11 @@ class Room {
         // Apple Music rooms resolve suggestions in Apple's catalog, never on YouTube.
         if (this.metadata.provider === 'apple') {
             const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass);
-            if (appleTrack) this.queueSuggestion(ws, appleTrack, { canBypass, isUserOwner, trackToReplaceId });
+            if (appleTrack) this.queueSuggestion(ws, appleTrack, { canBypass, isUserOwner, trackToReplaceId, userId });
             return;
         }
 
         // const { query } = payload; // Already destructured above
-        const userId = ws.user.id; // Trust server-side user object
         let videoId = null;
 
         // 1. Resolve Video ID (URL or Search)
@@ -1735,7 +1736,7 @@ class Room {
             return;
         }
 
-        this.queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId });
+        this.queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId, userId });
     }
 
     // Finds what a suggestion in an Apple Music room means: a music.apple.com
@@ -1803,7 +1804,17 @@ class Room {
 
     // What every suggestion goes through once it is resolved, whatever the
     // provider: the duplicate check, smart replacement, manual review, the queue.
-    queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId }) {
+    queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId, userId }) {
+        // The lookup before this waited for YouTube or Apple. Meanwhile the
+        // person may have been banned or taken out of this channel, after
+        // their entries were cleared, or this socket may have signed in as
+        // someone else. Then nothing joins the queue.
+        if (!this.clients.has(ws) || !ws.user || ws.user.id !== userId) return;
+        const access = this.canParticipate(ws);
+        if (!access.ok) {
+            ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
+            return;
+        }
         // Duplicate Title Check (After we have track details)
         if (track.title && this.state.duplicateCooldown > 0 && !canBypass) {
             const cooldown = this.state.duplicateCooldown;
