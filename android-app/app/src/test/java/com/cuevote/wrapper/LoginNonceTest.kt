@@ -8,8 +8,9 @@ class LoginNonceTest {
 
     @Test
     fun acceptsTheServersNonce() {
-        // 24 random bytes in base64url, as cuevote-server/login-nonce.js issues them.
-        val nonce = "q3Zx-9_aB0cDeFgHiJkLmNoPqRsTuVwX"
+        // 42 bytes (random part, expiry, HMAC) in base64url, as
+        // cuevote-server/login-nonce.js issues them.
+        val nonce = "BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8w"
         assertEquals(nonce, loginNonceOrNull(nonce))
         assertEquals("a".repeat(16), loginNonceOrNull("a".repeat(16)))
         assertEquals("a".repeat(128), loginNonceOrNull("a".repeat(128)))
