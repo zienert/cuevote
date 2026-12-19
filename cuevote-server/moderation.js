@@ -491,13 +491,25 @@ function notifyOperator(event) {
 
 /**
  * Whether this socket's person accepted the current terms: an account by its
- * stored version, a guest by the ACCEPT_TERMS its device sent on this socket.
+ * stored version only, a guest by the ACCEPT_TERMS its device sent on this
+ * socket for this guest id. What a socket accepted never counts for an
+ * account that signs in on it.
  */
 function hasAcceptedTerms(ws) {
     if (!ws || !ws.user) return false;
-    if (ws.termsVersion === TERMS_VERSION) return true;
-    if (ws.user.isGuest) return false;
+    if (ws.user.isGuest) return ws.termsVersion === TERMS_VERSION && ws.termsFor === ws.user.id;
     return ws.user.terms_version === TERMS_VERSION;
+}
+
+/**
+ * The socket's identity changes (LOGIN, LOGOUT, a resumed session of someone
+ * else, a deleted account): what it accepted belonged to the identity before.
+ * The client sends ACCEPT_TERMS again for a guest whose device agreed.
+ */
+function forgetTerms(ws) {
+    if (!ws) return;
+    ws.termsVersion = undefined;
+    ws.termsFor = undefined;
 }
 
 // What a client can do, from the `caps` query parameter of its WebSocket URL
@@ -530,11 +542,13 @@ function termsRefusal() {
     return fail('TERMS_REQUIRED', 'Please accept the community rules first.');
 }
 
-/** Records that a signed-in person accepted the terms. A guest's device keeps it. */
+/**
+ * Records that a signed-in person accepted the terms, on the account. A
+ * guest's device keeps its answer and sends it on every new socket; the
+ * socket holds it for that guest id only.
+ */
 function acceptTerms(ws, version) {
     if (version !== TERMS_VERSION) return fail('TERMS_OUTDATED', 'Please reload the page to see the current terms.');
-    // A guest's device keeps its answer and sends it on every new socket.
-    ws.termsVersion = version;
     if (ws.user && !ws.user.isGuest) {
         const user = db.acceptTerms(ws.user.id, version);
         if (user) {
@@ -543,7 +557,10 @@ function acceptTerms(ws, version) {
             }
             ws.user = user;
         }
+        return { ok: true, version };
     }
+    ws.termsVersion = version;
+    ws.termsFor = ws.user ? ws.user.id : null;
     return { ok: true, version };
 }
 
@@ -576,6 +593,7 @@ module.exports = {
     resolveReport,
     acceptTerms,
     hasAcceptedTerms,
+    forgetTerms,
     parseCaps,
     needsTerms,
     termsRefusal,

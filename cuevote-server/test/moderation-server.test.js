@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -112,6 +112,28 @@ describe('user-content safety over the wire', () => {
       assert.equal((await create(older, 'Legacy Night')).type, 'ROOM_CREATED');
       const newer = await signIn('legacy', '192.0.2.78', 'radio, rules');
       assert.equal((await create(newer, 'Legacy Two')).code, 'TERMS_REQUIRED');
+    });
+
+    it('does not let a guest\'s acceptance on a socket count for the account that signs in there', async () => {
+      const ws = await open('192.0.2.79', 'rules');
+      await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      const login = await request(ws, { type: 'RESUME_SESSION', payload: { token: token('legacy') } }, (m) => m.type === 'LOGIN_SUCCESS');
+      assert.equal(login.payload.user.terms_version, null);
+      const reply = await request(ws, { type: 'CREATE_ROOM', payload: { name: 'Borrowed Rules' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+      assert.equal(reply.code, 'TERMS_REQUIRED');
+    });
+
+    it('forgets the acceptance at sign-out, until the guest\'s device sends its own', async () => {
+      // Signs out for good: its session is gone after this.
+      const ws = await signIn('switcher', '192.0.2.80', 'rules');
+      await request(ws, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      await request(ws, { type: 'LOGOUT', payload: { token: token('switcher') } }, (m) => m.type === 'state');
+      await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      const suggest = () => request(ws, { type: 'SUGGEST_SONG', payload: { query: 'some song' } }, (m) => m.type === 'error');
+      assert.equal((await suggest()).code, 'TERMS_REQUIRED');
+      await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      assert.notEqual((await suggest()).code, 'TERMS_REQUIRED');
     });
   });
 

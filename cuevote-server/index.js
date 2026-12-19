@@ -455,6 +455,9 @@ wss.on("connection", (ws, req) => {
                         let bannedAgain = false;
                         try {
                             ws.user = db.loginUser(userData, sessionToken, expiresAt);
+                            // Rules accepted on this socket were a guest's; the
+                            // account counts with its own.
+                            moderation.forgetTerms(ws);
                             // A ban the identity carried before deleting an
                             // earlier account applies to this one too.
                             bannedAgain = db.applyBanMarker('google', payload.sub, ws.user.id);
@@ -571,6 +574,7 @@ wss.on("connection", (ws, req) => {
                         if (user) {
                             const previousIdentity = ws.user;
                             ws.user = user;
+                            if (!previousIdentity || previousIdentity.id !== user.id) moderation.forgetTerms(ws);
                             adoptGuestIdentity(ws, previousIdentity);
                             moderation.loadBlocks(ws);
                             keepOutIfRemoved(ws);
@@ -607,6 +611,9 @@ wss.on("connection", (ws, req) => {
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
                     ws.user = null;
+                    // The guest that follows answers for itself: its device sends
+                    // ACCEPT_TERMS again when it agreed.
+                    moderation.forgetTerms(ws);
                     moderation.setSocketBlocks(ws, []);
                     // Same reason as on login: the state this socket holds still
                     // shows the previous identity's votes.
@@ -665,6 +672,7 @@ wss.on("connection", (ws, req) => {
                     logger.info("[GDPR TRACE] Sending DELETE_ACCOUNT_SUCCESS");
                     ws.send(JSON.stringify({ type: "DELETE_ACCOUNT_SUCCESS" }));
                     ws.user = null;
+                    moderation.forgetTerms(ws);
                     return;
                 }
                 case "STATE_ACK": {

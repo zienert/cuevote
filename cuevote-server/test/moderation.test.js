@@ -523,8 +523,7 @@ describe('moderation', () => {
 
     it('refuses a suggestion until the rules are accepted', async () => {
       const room = openRoom('terms-room', 'owner');
-      const ws = socket(account('heidi'), { roomId: 'terms-room', caps: 'rules' });
-      ws.termsVersion = undefined;
+      const ws = socket(oldAccount('heidi'), { roomId: 'terms-room', caps: 'rules' });
       await room.handleSuggestSong(ws, { query: 'anything' });
       assert.equal(ws._messages.at(-1).code, 'TERMS_REQUIRED');
       assert.equal(moderation.hasAcceptedTerms(ws), false);
@@ -544,6 +543,32 @@ describe('moderation', () => {
       db.upsertUser({ id: 'ivan', email: 'ivan@example.test', name: 'Ivan', picture: '' });
       db.acceptTerms('ivan', moderation.TERMS_VERSION);
       assert.equal(moderation.hasAcceptedTerms(socket(db.getUser('ivan'))), true);
+    });
+
+    it('never counts what a guest accepted on the socket for the account that signs in there', () => {
+      const ws = socket(guest.userFromId('terms-guest-3'), { caps: 'rules' });
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.equal(moderation.needsTerms(ws), false);
+      // As LOGIN leaves the socket, but without its forgetTerms: the account
+      // answers with its own record anyway.
+      ws.user = db.getUser(oldAccount('judy').id);
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      assert.equal(moderation.needsTerms(ws), true);
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      assert.equal(db.getUser('judy').terms_version, moderation.TERMS_VERSION, 'the account keeps a record');
+      assert.equal(moderation.hasAcceptedTerms(ws), true);
+    });
+
+    it('forgets the socket\'s acceptance when its identity changes', () => {
+      const ws = socket(guest.userFromId('terms-guest-4'), { caps: 'rules' });
+      moderation.acceptTerms(ws, moderation.TERMS_VERSION);
+      moderation.forgetTerms(ws);
+      assert.equal(moderation.hasAcceptedTerms(ws), false);
+      // An acceptance sent before the socket had an identity counts for nobody.
+      const early = socket(null, { caps: 'rules' });
+      moderation.acceptTerms(early, moderation.TERMS_VERSION);
+      early.user = guest.userFromId('terms-guest-5');
+      assert.equal(moderation.hasAcceptedTerms(early), false);
     });
   });
 
