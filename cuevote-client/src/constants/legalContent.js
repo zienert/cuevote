@@ -449,7 +449,7 @@ export const LEGAL_CONTENT = {
 		back: "Retour",
 		center: "Centre Juridique",
 		lastUpdated: "Dernière mise à jour",
-		disclaimer: "Note : Ces conditions sont uniquement disponibles en anglais. La version anglaise est la seule juridiquement contraignante."
+		disclaimer: "Note : Ces textes sont uniquement disponibles en anglais. La version anglaise est la seule juridiquement contraignante."
 	}),
 	es: withEnglishContent(enContent, {
 		title: "Transparencia y Confianza",
@@ -457,7 +457,7 @@ export const LEGAL_CONTENT = {
 		back: "Atrás",
 		center: "Centro Legal",
 		lastUpdated: "Última actualización",
-		disclaimer: "Nota: Estos términos solo están disponibles en inglés. La versión en inglés es la única legalmente vinculante."
+		disclaimer: "Nota: Estos textos solo están disponibles en inglés. La versión en inglés es la única legalmente vinculante."
 	}),
 	it: withEnglishContent(enContent, {
 		title: "Trasparenza e Fiducia",
@@ -465,7 +465,7 @@ export const LEGAL_CONTENT = {
 		back: "Indietro",
 		center: "Centro Legale",
 		lastUpdated: "Ultimo aggiornamento",
-		disclaimer: "Nota: Questi termini sono disponibili solo in inglese. La versione inglese è l'unica giuridicamente vincolante."
+		disclaimer: "Nota: Questi testi sono disponibili solo in inglese. La versione inglese è l'unica giuridicamente vincolante."
 	}),
 	pt: withEnglishContent(enContent, {
 		title: "Transparência e Confiança",
@@ -473,7 +473,7 @@ export const LEGAL_CONTENT = {
 		back: "Voltar",
 		center: "Centro Legal",
 		lastUpdated: "Última atualização",
-		disclaimer: "Nota: Estes termos estão disponíveis apenas em inglês. A versão em inglês é a única legalmente vinculativa."
+		disclaimer: "Nota: Estes textos estão disponíveis apenas em inglês. A versão em inglês é a única legalmente vinculativa."
 	}),
 	'zh-CN': withEnglishContent(enContent, {
 		title: "透明度与信任",
@@ -481,7 +481,7 @@ export const LEGAL_CONTENT = {
 		back: "返回",
 		center: "法律中心",
 		lastUpdated: "最后更新",
-		disclaimer: "注意：这些条款仅提供英文版本。英文版本具有唯一法律约束力。"
+		disclaimer: "注意：这些文本仅提供英文版本。英文版本具有唯一法律约束力。"
 	}),
 	'zh-TW': withEnglishContent(enContent, {
 		title: "透明度與信任",
@@ -489,7 +489,7 @@ export const LEGAL_CONTENT = {
 		back: "返回",
 		center: "法律中心",
 		lastUpdated: "最後更新",
-		disclaimer: "注意：這些條款僅提供英文版本。英文版本具有唯一法律約束力。"
+		disclaimer: "注意：這些文本僅提供英文版本。英文版本具有唯一法律約束力。"
 	}),
 	ja: withEnglishContent(enContent, {
 		title: "透明性と信頼",
@@ -497,7 +497,7 @@ export const LEGAL_CONTENT = {
 		back: "戻る",
 		center: "法務センター",
 		lastUpdated: "最終更新",
-		disclaimer: "注：これらの条件は英語でのみ利用可能です。英語版のみが法的拘束力を持ちます。"
+		disclaimer: "注：これらの文書は英語でのみ利用可能です。英語版のみが法的拘束力を持ちます。"
 	}),
 	ko: withEnglishContent(enContent, {
 		title: "투명성 및 신뢰",
@@ -505,6 +505,6 @@ export const LEGAL_CONTENT = {
 		back: "뒤로",
 		center: "법률 센터",
 		lastUpdated: "마지막 업데이트",
-		disclaimer: "참고: 이 약관은 영어로만 제공됩니다. 영어 버전만이 법적 구속력이 있습니다."
+		disclaimer: "참고: 이 문서는 영어로만 제공됩니다. 영어 버전만이 법적 구속력이 있습니다."
 	})
 };
