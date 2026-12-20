@@ -12,6 +12,7 @@ const { makeWorkDir, startServer, connect, request, joinRoom } = require('./help
 
 const VENUE_IP = '198.51.100.7';
 const ROOM = 'search-room';
+const OTHER_ROOM = 'other-room';
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const OWNER_TOKEN = 'search-owner-session-token';
 const ENV = { YOUTUBE_API_KEY: 'test-key', YOUTUBE_DAILY_QUOTA: '1000' };
@@ -65,9 +66,11 @@ describe('YouTube searches and the day\'s quota', () => {
     process.chdir(cwd);
     db.upsertUser(OWNER);
     db.createSession(OWNER_TOKEN, OWNER.id, Math.floor(Date.now() / 1000) + 3600);
-    db.createRoom({
-      id: ROOM, name: 'Search', description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null,
-    });
+    for (const id of [ROOM, OTHER_ROOM]) {
+      db.createRoom({
+        id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null,
+      });
+    }
     server = await startServer({ cwd: dir, env: ENV });
   });
 
@@ -119,9 +122,14 @@ describe('YouTube searches and the day\'s quota', () => {
     assert.equal((await suggest(owner, 'the owner\'s song'))[0].code, 'SEARCH_PAUSED');
     assert.equal(server.youtubeCalls().search, search, 'no search reached YouTube');
 
-    // A link still works, right away for the guest just turned away.
+    // A link still works, right away for the guest just turned away, and so
+    // does a search somebody made before, from the cache (in another room,
+    // where the song is not a repeat).
     const linked = await suggest(paused.ws, 'https://www.youtube.com/watch?v=linkedVid01');
     assert.equal(linked[0].type, 'success', JSON.stringify(linked));
+    assert.equal((await joinRoom(another.ws, OTHER_ROOM)).type, 'state');
+    const cached = await suggest(another.ws, 'new guest song 0');
+    assert.equal(cached[0].type, 'success', JSON.stringify(cached));
     assert.equal(server.youtubeCalls().search, search);
     const vote = await request(
       another.ws,

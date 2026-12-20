@@ -1528,6 +1528,9 @@ class Room {
         // const { query } = payload; // Already destructured above
         const userId = ws.user.id; // Trust server-side user object
         let videoId = null;
+        // A search term can only be cached once its video is in the videos
+        // table (foreign key): for a new video, after the lookup below.
+        let searchedTerm = null;
 
         // 1. Resolve Video ID (URL or Search)
         const urlMatch = query.match(/(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/);
@@ -1573,6 +1576,7 @@ class Room {
                         // Cache the result
                         if (videoId) {
                             db.cacheSearchTerm(query, videoId);
+                            searchedTerm = query;
                         }
                     }
                 } catch (err) {
@@ -1718,6 +1722,7 @@ class Room {
                         category_id: videoData.snippet.categoryId,
                         language: track.language
                     });
+                    if (searchedTerm) db.cacheSearchTerm(searchedTerm, videoId);
                 } else {
                     logger.info(`[DEBUG API] Video Details Response Missing Items. Status: ${response.status}. Error: ${data.error?.message || 'no items'}.`);
                 }
