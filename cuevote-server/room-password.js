@@ -5,9 +5,11 @@
 // guess at somebody's party.
 //
 // Each password is first turned into an HMAC of the room, the room's password
-// hash and the password, under a key that exists only in this process's
-// memory. Nothing of it is ever written anywhere. A new password hash for the
-// room changes every HMAC, so nothing learnt about the old one carries over.
+// hash and the bytes bcrypt reads of the password, under a key that exists
+// only in this process's memory. Nothing of it is ever written anywhere.
+// Passwords bcrypt cannot tell apart get one HMAC, and only those, so an answer
+// from memory is always bcrypt's. A new password hash for the room changes
+// every HMAC, so nothing learnt about the old one carries over.
 //
 // - A network without a token for the room (limits.js) gets the same refusal
 //   for every password, before anything about the password is looked up.
@@ -102,6 +104,34 @@ function createAttemptBudget({ perNetAndRoom = BUDGETS.roomPasswordPerNetAndRoom
     };
 }
 
+/**
+ * The 72 bytes bcrypt reads of a password, built as bcryptjs builds them: its
+ * UTF-8, with a lone surrogate as three bytes of its own, then a zero byte for
+ * $2a$, $2b$ and $2y$ hashes, repeated and cut at 72. Passwords that give the
+ * same bytes are one password to bcrypt (the same first 72 bytes; 'ab' and
+ * 'ab\0ab'), and passwords that give different bytes are not.
+ */
+function bcryptInput(password, passwordHash) {
+    const bytes = [];
+    for (let i = 0; i < password.length; i++) {
+        let c = password.charCodeAt(i);
+        if (c < 0x80) {
+            bytes.push(c);
+        } else if (c < 0x800) {
+            bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+        } else if ((c & 0xfc00) === 0xd800 && (password.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+            c = 0x10000 + ((c & 0x3ff) << 10) + (password.charCodeAt(++i) & 0x3ff);
+            bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        } else {
+            bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+        }
+    }
+    if (passwordHash.charAt(2) >= 'a') bytes.push(0);
+    const key = Buffer.alloc(72);
+    for (let i = 0; i < key.length && bytes.length > 0; i++) key[i] = bytes[i % bytes.length];
+    return key;
+}
+
 /** Runs at most `limit` tasks at a time; the others wait their turn in order. */
 function createSemaphore(limit) {
     let running = 0;
@@ -163,7 +193,8 @@ function createRoomPasswordGuard({
 
     const macOf = (roomId, passwordHash, password) => crypto
         .createHmac('sha256', macKey)
-        .update(`${roomId}\0${passwordHash}\0${password}`)
+        .update(`${roomId}\0${passwordHash}\0`)
+        .update(bcryptInput(password, passwordHash))
         .digest();
 
     // The room's right password, once a guest got in with it or the owner set it.

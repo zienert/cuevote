@@ -392,6 +392,34 @@ describe('room password guard', () => {
     assert.equal(compares, 4);
   });
 
+  it('answers from memory as bcrypt would: one answer for passwords it cannot tell apart, and only for those', async () => {
+    const bcryptjs = require('bcryptjs');
+    let compares = 0;
+    const guard = createRoomPasswordGuard({
+      compare: (password, passwordHash) => {
+        compares++;
+        return bcryptjs.compare(password, passwordHash);
+      },
+    });
+    // The right password, another one, and whether bcrypt lets the other in.
+    const cases = [
+      ['ab', 'ab\0ab', true], // bcrypt reads the password and a zero byte, over and over
+      ['ab', 'ab\0', false],
+      ['ä'.repeat(36) + 'x', 'ä'.repeat(36) + 'y', true], // past 72 bytes
+      ['a'.repeat(71) + 'ä', 'a'.repeat(71) + 'ö', true], // cut inside a character
+      ['😀'.repeat(18) + 'a', '😀'.repeat(18) + 'b', true],
+      ['x\uD800', 'x\uD801', false], // lone surrogates, which UTF-8 would make one character
+    ];
+    for (const [i, [right, other, same]] of cases.entries()) {
+      const room = { ...ROOM, roomId: `room-${i}`, passwordHash: bcryptjs.hashSync(right, 4) };
+      assert.equal(bcryptjs.compareSync(other, room.passwordHash), same, `bcrypt itself, case ${i}`);
+      assert.deepEqual(await guard.verify({ ...room, password: right }), { ok: true });
+      const before = compares;
+      assert.equal((await guard.verify({ ...room, password: other })).ok, same, `case ${i}`);
+      assert.equal(compares - before, same ? 0 : 1, `case ${i}: ${same ? 'from memory' : 'checked'}`);
+    }
+  });
+
   it('forgets a network\'s answers ten minutes after their last use', async () => {
     const now = clock();
     const bcrypt = fakeBcrypt('secret');
