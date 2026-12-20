@@ -241,11 +241,12 @@ function adoptGuestIdentity(ws, previousIdentity) {
 // edge server's or a header a direct client made up. See client-ip.js.
 const getClientIp = clientIp.resolverFromEnv();
 
-// Room passwords: guesses per network and per room are paid for before bcrypt
-// runs, and bcrypt runs asynchronously, at most two at a time
-// (room-password.js). Budgets that have refilled are dropped every minute.
+// Room passwords: only wrong guesses count, per network and per room, and
+// bcrypt runs asynchronously, at most two at a time (room-password.js).
+// Budgets that have refilled are dropped every minute.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
 setInterval(() => roomPasswords.prune(), 60 * 1000).unref();
+let passwordBusyLoggedAt = 0;
 
 // Logs a refused room password attempt, never the password: every wrong one,
 // and a run of attempts over the budget once, so a script hammering the limit
@@ -258,11 +259,22 @@ function logPasswordRefusal(ws, roomId, check) {
             { event: 'room_password_limited', roomId, netKey: ws.netKey, scope: check.scope, retryAfter: check.retryAfter },
             '[JoinRoom] Room password attempts over budget'
         );
+    } else if (check.reason === 'busy' && Date.now() - passwordBusyLoggedAt > 60 * 1000) {
+        passwordBusyLoggedAt = Date.now();
+        logger.warn({ event: 'room_password_busy' }, '[JoinRoom] Too many room password checks waiting');
     }
 }
 
 // What the client is told when its password attempt was refused.
 function passwordRefusal(check) {
+    if (check.reason === 'busy') {
+        return {
+            type: "error",
+            code: "SERVER_BUSY",
+            retryAfter: check.retryAfter,
+            message: `The server is busy checking passwords. Please try again in ${check.retryAfter} seconds.`
+        };
+    }
     if (check.reason !== 'limited') {
         return { type: "error", code: "PASSWORD_REQUIRED", message: "Password required" };
     }
@@ -626,11 +638,20 @@ wss.on("connection", (ws, req) => {
                             ws.send(JSON.stringify({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" }));
                             return;
                         }
-                        // The guess is paid for before bcrypt runs: past the
-                        // budget an attempt costs nothing and reveals nothing.
+                        // Past the budget, which only wrong guesses use, an
+                        // attempt is refused before bcrypt runs: it costs
+                        // nothing and reveals nothing.
                         let check;
                         try {
-                            check = await roomPasswords.verify({ password, passwordHash: target.passwordHash, netKey: ws.netKey, roomId: target.id });
+                            check = await roomPasswords.verify({
+                                password,
+                                passwordHash: target.passwordHash,
+                                netKey: ws.netKey,
+                                roomId: target.id,
+                                client: ws,
+                                // Still waiting for this answer: open, and no other room asked for since.
+                                wanted: () => ws.readyState === WebSocket.OPEN && ws.joinSeq === joinSeq,
+                            });
                         } catch (err) {
                             logger.error({ err, roomId: target.id }, '[JoinRoom] Room password check failed');
                             if (ws.readyState === WebSocket.OPEN) {
@@ -643,7 +664,7 @@ wss.on("connection", (ws, req) => {
                         // closed or asked for another room since is past this
                         // join: an answer would land in the wrong screen, and a
                         // closed socket added to a room would keep it loaded.
-                        if (ws.readyState !== WebSocket.OPEN || ws.joinSeq !== joinSeq) return;
+                        if (ws.readyState !== WebSocket.OPEN || ws.joinSeq !== joinSeq || check.reason === 'dropped') return;
                         if (!check.ok) {
                             ws.send(JSON.stringify(passwordRefusal(check)));
                             return;

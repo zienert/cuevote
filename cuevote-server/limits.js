@@ -9,9 +9,11 @@
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
-    // Wrong room passwords. Each one costs a bcrypt comparison on the event
-    // loop (~70 ms) and is a guess at somebody's party.
-    roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
+    // Wrong room passwords; a right one costs nothing (room-password.js).
+    // Each wrong one cost a bcrypt comparison on the event loop (~70 ms) and
+    // is a guess at somebody's party. The guests of a venue share its
+    // network, so its budget has room for their typos.
+    roomPasswordPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
     // YouTube searches no cache could answer, per identity (an account or a
     // guest id, over all its sockets): 3 at once, then one every 4 s. A search
@@ -55,10 +57,13 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
             return true;
         },
 
-        /** Gives a token back, e.g. when the attempt turned out to be fine. */
-        refund(key) {
-            if (!buckets.has(key)) return;
-            store(key, Math.min(capacity, tokensOf(key) + 1), buckets.get(key).denied);
+        /**
+         * Spends a token even when there is none, for a cost that is only
+         * known afterwards (a wrong password). The bucket goes into debt and
+         * refills from there.
+         */
+        charge(key) {
+            store(key, tokensOf(key) - 1, 0);
         },
 
         /**

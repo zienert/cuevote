@@ -21,6 +21,7 @@ const ROOM = 'pw-room-main';
 const ROOM_V6 = 'pw-room-v6';
 const ROOM_BURST = 'pw-room-burst';
 const ROOM_SLOW = 'pw-room-slow';
+const ROOM_CROWD = 'pw-room-crowd';
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -69,8 +70,10 @@ describe('JOIN_ROOM with a room password', () => {
     room(ROOM, cheap);
     room(ROOM_V6, cheap);
     room(ROOM_BURST, cheap);
-    // Full cost: the check takes long enough for the client to move on.
+    // Full cost: the check takes long enough for the client to move on, and
+    // for a crowd to arrive while it runs.
     room(ROOM_SLOW, bcrypt.hashSync(RIGHT, 10));
+    room(ROOM_CROWD, bcrypt.hashSync(RIGHT, 10));
     room(OPEN_ROOM, null, 1);
     // As a room is left when everybody walked out mid-song: saved as playing,
     // so waking it would play the queue to nobody.
@@ -87,30 +90,30 @@ describe('JOIN_ROOM with a room password', () => {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('refuses the sixth wrong password from one network without running bcrypt', async () => {
+  it('refuses the 21st wrong password from one network without running bcrypt', async () => {
     const attacker = await open('203.0.113.10');
     const checksBefore = server.passwordChecks();
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 20; i++) {
       const reply = await joinRoom(attacker, ROOM, wrong(i));
       assert.equal(reply.code, 'PASSWORD_REQUIRED', `attempt ${i}`);
     }
-    assert.equal(server.passwordChecks() - checksBefore, 5);
+    assert.equal(server.passwordChecks() - checksBefore, 20);
 
-    const sixth = await joinRoom(attacker, ROOM, wrong(6));
-    assert.equal(sixth.type, 'error');
-    assert.equal(sixth.code, 'RATE_LIMITED');
-    assert.ok(Number.isInteger(sixth.retryAfter) && sixth.retryAfter >= 1 && sixth.retryAfter <= 12, `retryAfter ${sixth.retryAfter}`);
-    assert.equal(server.passwordChecks() - checksBefore, 5, 'the sixth attempt never reached bcrypt');
+    const next = await joinRoom(attacker, ROOM, wrong(21));
+    assert.equal(next.type, 'error');
+    assert.equal(next.code, 'RATE_LIMITED');
+    assert.ok(Number.isInteger(next.retryAfter) && next.retryAfter >= 1 && next.retryAfter <= 3, `retryAfter ${next.retryAfter}`);
+    assert.equal(server.passwordChecks() - checksBefore, 20, 'the 21st attempt never reached bcrypt');
 
     const right = await joinRoom(attacker, ROOM, RIGHT);
     assert.equal(right.code, 'RATE_LIMITED', 'over budget, the answer says nothing about the password');
-    assert.equal(server.passwordChecks() - checksBefore, 5);
+    assert.equal(server.passwordChecks() - checksBefore, 20);
   });
 
   it('does not wake the room for a wrong password, or for none', async () => {
     const stranger = await open('203.0.113.11');
     assert.equal((await joinRoom(stranger, ROOM)).code, 'PASSWORD_REQUIRED');
-    assert.equal((await joinRoom(stranger, ROOM.toUpperCase(), wrong(7))).code, 'PASSWORD_REQUIRED');
+    assert.equal((await joinRoom(stranger, ROOM.toUpperCase(), wrong(22))).code, 'PASSWORD_REQUIRED');
 
     assert.equal((await lobbyEntry(ROOM, 'private')).isActive, false, 'the room is still asleep');
     assert.equal(woken(ROOM), false);
@@ -141,30 +144,50 @@ describe('JOIN_ROOM with a room password', () => {
   });
 
   it('counts all addresses of one IPv6 /64 as one network', async () => {
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 20; i++) {
       const ws = await open(`2001:db8:5:6::${i}`);
       assert.equal((await joinRoom(ws, ROOM_V6, wrong(i))).code, 'PASSWORD_REQUIRED', `attempt ${i}`);
     }
     const sameNetwork = await open('2001:db8:5:6:ffff::99');
-    assert.equal((await joinRoom(sameNetwork, ROOM_V6, wrong(6))).code, 'RATE_LIMITED');
+    assert.equal((await joinRoom(sameNetwork, ROOM_V6, wrong(21))).code, 'RATE_LIMITED');
 
     const nextNetwork = await open('2001:db8:5:7::1');
     assert.equal((await joinRoom(nextNetwork, ROOM_V6, RIGHT)).type, 'state');
   });
 
-  it('runs bcrypt only five times for ten wrong passwords arriving at once', async () => {
-    const crowd = await Promise.all(Array.from({ length: 10 }, () => open('203.0.113.30')));
+  it('runs bcrypt at most 21 times for 30 wrong passwords arriving at once', async () => {
+    const crowd = await Promise.all(Array.from({ length: 30 }, () => open('203.0.113.30')));
     const checksBefore = server.passwordChecks();
     const replies = await Promise.all(crowd.map((ws, i) => joinRoom(ws, ROOM_BURST, wrong(i))));
-    assert.deepEqual(codes(replies), { PASSWORD_REQUIRED: 5, RATE_LIMITED: 5 });
-    assert.equal(server.passwordChecks() - checksBefore, 5);
+    const checked = server.passwordChecks() - checksBefore;
+    assert.ok(checked >= 20 && checked <= 21, `${checked} checks: the budget, and one more under way when it ran out`);
+    assert.deepEqual(codes(replies), { PASSWORD_REQUIRED: checked, RATE_LIMITED: 30 - checked });
+  });
+
+  it('lets 30 guests behind one router in at once, typos and all', async () => {
+    const VENUE = '198.51.100.70';
+    const guests = await Promise.all(Array.from({ length: 30 }, () => open(VENUE)));
+    const typos = await Promise.all(Array.from({ length: 5 }, () => open(VENUE)));
+    const checksBefore = server.passwordChecks();
+    const replies = await Promise.all([
+      ...guests.map((ws) => joinRoom(ws, ROOM_CROWD, RIGHT)),
+      ...typos.map((ws, i) => joinRoom(ws, ROOM_CROWD, `${RIGHT}${i}`)),
+    ]);
+    assert.deepEqual(replies.slice(0, 30).map((r) => r.type), Array(30).fill('state'), 'everybody who knows the password gets in');
+    assert.deepEqual(codes(replies.slice(30)), { PASSWORD_REQUIRED: 5 });
+    const checked = server.passwordChecks() - checksBefore;
+    assert.ok(checked < 30 + 5, `${checked} checks: guests with the same password share one`);
+
+    // They all come back at once, as after a restart: nobody is turned away.
+    const again = await Promise.all(guests.map(async () => joinRoom(await open(VENUE), ROOM_CROWD, RIGHT)));
+    assert.deepEqual(again.map((r) => r.type), Array(30).fill('state'));
   });
 
   it('drops a join the client moved on from while its password was being checked', async () => {
     const ws = await open('198.51.100.40');
     const received = [];
     ws.on('message', (data) => received.push(JSON.parse(data)));
-    const done = server.bcryptCalls()['compare:done'];
+    const { compare: compares, 'compare:done': done } = server.bcryptCalls();
 
     // Both in one write, so the server reads them together: the first is
     // still being checked when the second arrives.
@@ -176,7 +199,9 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(reply.type, 'state');
     assert.equal(reply.payload.roomId, OPEN_ROOM);
 
-    await waitFor(() => server.bcryptCalls()['compare:done'] > done, { what: 'the first check to finish' });
+    // The first check never runs when the second join comes in before its
+    // turn; otherwise it finishes, and its answer is dropped.
+    await waitFor(() => server.bcryptCalls()['compare:done'] - done === server.bcryptCalls().compare - compares, { what: 'no check under way' });
     // Whatever that check caused has reached this socket before its PONG.
     await request(ws, { type: 'PING' }, (m) => m.type === 'PONG');
 
