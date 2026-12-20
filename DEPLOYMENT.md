@@ -63,14 +63,14 @@ NODE_ENV=production
 ACTIVE_CHANNEL_DAYS=60
 # LOG_LEVEL=info
 #
-# Which peers may speak for a client. The per-IP socket cap identifies clients
-# by X-Real-IP / X-Forwarded-For, but only when the connection arrives from one
-# of these addresses — otherwise by the socket address. The default covers the
-# usual "nginx on the same host" layout; set this only if nginx (or another
-# reverse proxy) runs elsewhere. Never list an address you do not control: a
-# peer on this list can name itself anything and the cap stops counting.
+# Which peers may speak for a client. The per-address budgets (new guest
+# identities, room password attempts) identify clients by X-Real-IP /
+# X-Forwarded-For, but only when the connection arrives from one of these
+# addresses — otherwise by the socket address. The default covers the usual
+# "nginx on the same host" layout; set this only if nginx (or another reverse
+# proxy) runs elsewhere. Never list an address you do not control: a peer on
+# this list can name itself anything and the budgets stop counting.
 # TRUSTED_PROXY_IPS=127.0.0.1,::1,::ffff:127.0.0.1
-# MAX_SOCKETS_PER_IP=20
 #
 # How many NEW guest identities one address may obtain per 10 minutes. A guest
 # identity is what stops one person voting a track up repeatedly, so minting

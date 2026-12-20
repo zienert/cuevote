@@ -223,15 +223,6 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
-// Per-IP socket cap. The existing per-socket message rate limit
-// (60 msg / 10s) is trivially bypassed by opening many sockets;
-// this caps the concurrent footprint. Generous default (20) covers
-// a normal user with several tabs and the mobile app open at once,
-// while a single misbehaving client maxes out at 20× the per-socket
-// quota instead of unlimited.
-const MAX_SOCKETS_PER_IP = parseInt(process.env.MAX_SOCKETS_PER_IP || '20', 10);
-const ipSocketCount = new Map(); // ip -> active socket count
-
 // A guest identity is what keeps one person from voting a track up repeatedly,
 // so minting them has to cost something. A socket gets exactly one (see
 // GUEST_SESSION); this caps how many a single address can obtain by churning
@@ -303,19 +294,10 @@ function passwordRefusal(check) {
 logger.info("WebSocket server started on port", process.env.PORT || 8080);
 
 wss.on("connection", (ws, req) => {
-    // Per-IP socket cap (before any other work — fail fast).
+    // No cap on sockets per address: the guests of one venue share its
+    // network and its public address, and every one of them needs a socket.
     const ip = getClientIp(req);
-    const ipCount = ipSocketCount.get(ip) || 0;
-    if (ipCount >= MAX_SOCKETS_PER_IP) {
-        logger.warn(`[RateLimit] IP ${ip} exceeded socket cap (${ipCount}/${MAX_SOCKETS_PER_IP}). Rejecting connection.`);
-        try {
-            ws.send(JSON.stringify({ type: "error", code: "IP_RATE_LIMIT", message: "Too many connections from this network. Please try again later." }));
-            ws.close(1013, 'Too many connections from this IP');
-        } catch { /* socket already dead */ }
-        return;
-    }
-    ipSocketCount.set(ip, ipCount + 1);
-    ws.ip = ip; // marker that this socket is counted
+    ws.ip = ip; // what the guest identity budget counts under
     ws.netKey = clientIp.netKey(ip); // what per-network budgets count under
     ws.joinSeq = 0; // numbers this socket's JOIN_ROOMs; the latest one wins
 
@@ -989,21 +971,12 @@ wss.on("connection", (ws, req) => {
         }
     });
 
-    const releaseIpSlot = () => {
-        if (!ws.ip) return;
-        const count = ipSocketCount.get(ws.ip);
-        if (!count || count <= 1) ipSocketCount.delete(ws.ip);
-        else ipSocketCount.set(ws.ip, count - 1);
-        ws.ip = null; // idempotent: don't double-decrement on close+error
-    };
-
     ws.on("error", (err) => {
         logger.error(`[WS Error] Client ${ws.id}:`, err.message);
         clients.delete(ws);
         if (ws.roomId && rooms.has(ws.roomId)) {
             rooms.get(ws.roomId).removeClient(ws);
         }
-        releaseIpSlot();
     });
 
     ws.on("close", (code, reason) => {
@@ -1013,7 +986,6 @@ wss.on("connection", (ws, req) => {
         if (ws.roomId && rooms.has(ws.roomId)) {
             rooms.get(ws.roomId).removeClient(ws);
         }
-        releaseIpSlot();
     });
 });
 
