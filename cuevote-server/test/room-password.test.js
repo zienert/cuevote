@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { createAttemptBudget, createSemaphore, createRoomPasswordGuard } = require('../room-password');
+const { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_PAID_WRONG } = require('../room-password');
 
 function clock(start = 1_000_000) {
   let t = start;
@@ -358,6 +358,28 @@ describe('room password guard', () => {
     guard.prune();
     assert.equal((await typo()).reason, 'wrong');
     assert.equal(bcrypt.compares, 2);
+  });
+
+  it('keeps at most a set number of wrong answers, and forgets the one unused longest first', async () => {
+    assert.equal(MAX_PAID_WRONG, 200_000);
+    const bcrypt = fakeBcrypt('secret');
+    const guard = guardWith(bcrypt, { maxPaidWrong: 3 });
+    const typo = (password, netKey = VENUE) => guard.verify({ ...ROOM, netKey, password });
+    for (const password of ['a', 'b', 'c']) assert.equal((await typo(password)).reason, 'wrong');
+    assert.equal(bcrypt.compares, 3);
+    await typo('a'); // used again: now the newest
+    await typo('d'); // a fourth: 'b' goes
+    assert.equal(bcrypt.compares, 4);
+    for (const password of ['a', 'c', 'd']) assert.equal((await typo(password)).reason, 'wrong');
+    assert.equal(bcrypt.compares, 4, 'kept: answered from memory');
+    assert.equal((await typo('b')).reason, 'wrong');
+    assert.equal(bcrypt.compares, 5, 'forgotten: checked again, for a token');
+
+    // The cap is server-wide: another network's answers push these out too.
+    for (const password of ['e', 'f', 'g']) await typo(password, STRANGER);
+    assert.equal(bcrypt.compares, 8);
+    await typo('d');
+    assert.equal(bcrypt.compares, 9);
   });
 
   it('drops what it knows about rooms that are gone or have another password', async () => {

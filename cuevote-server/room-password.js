@@ -11,7 +11,9 @@
 //
 // - A wrong password a network has already paid for in a room is answered
 //   from memory at no cost, for ten minutes after its last use: the same typo
-//   again costs nothing. A password whose check the network has paid for and
+//   again costs nothing. At most MAX_PAID_WRONG such answers are kept,
+//   server-wide; past that the one unused longest goes first, and repeating
+//   it only costs a token again. A password whose check the network has paid for and
 //   that is still under way waits for that check, also at no cost.
 // - Any other password, the right one too, first takes one of the tokens the
 //   network has for this room (limits.js); guessing at one room leaves its
@@ -45,8 +47,10 @@ const MAX_CONCURRENT_BCRYPT = 2;
 const MAX_WAITING_CHECKS = 1000;
 const BUSY_RETRY_AFTER_S = 5;
 // How long a network's paid-for wrong passwords are answered from memory after
-// their last use.
+// their last use, and how many are kept at most (about 280 bytes each, so
+// about 56 MB when full).
 const PAID_FOR_MS = 10 * 60 * 1000;
+const MAX_PAID_WRONG = 200_000;
 
 const RIGHT = Object.freeze({ ok: true });
 const WRONG = Object.freeze({ ok: false, reason: 'wrong' });
@@ -143,13 +147,14 @@ function createRoomPasswordGuard({
     hash = (password) => bcrypt.hash(password, BCRYPT_COST),
     concurrency = MAX_CONCURRENT_BCRYPT,
     maxWaiting = MAX_WAITING_CHECKS,
+    maxPaidWrong = MAX_PAID_WRONG,
     now = Date.now,
 } = {}) {
     const gate = createSemaphore(concurrency);
     const macKey = crypto.randomBytes(32); // made at start, never stored
     const knownRight = new Map(); // room -> { passwordHash, mac } of its right password
     // `${netKey} ${candidate}` -> until: the wrong passwords each network has
-    // paid for, in the order of their last use.
+    // paid for, in the order of their last use, the one unused longest first.
     const paidWrong = new Map();
     // candidate -> its check while it waits or runs.
     const underWay = new Map();
@@ -182,6 +187,7 @@ function createRoomPasswordGuard({
         const key = `${netKey} ${candidate}`;
         paidWrong.delete(key);
         paidWrong.set(key, now() + PAID_FOR_MS);
+        while (paidWrong.size > maxPaidWrong) paidWrong.delete(paidWrong.keys().next().value);
     }
 
     // The client's answer from a check; its next attempt waits for it.
@@ -314,4 +320,4 @@ function createRoomPasswordGuard({
     };
 }
 
-module.exports = { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_WAITING_CHECKS };
+module.exports = { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_WAITING_CHECKS, MAX_PAID_WRONG };
