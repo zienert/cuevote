@@ -414,12 +414,12 @@ wss.on("connection", (ws, req) => {
                     // A guest identity is what lets someone who scanned the QR
                     // code vote without an account.
                     //
-                    // A socket gets exactly ONE, for the whole reason the
-                    // identity exists: it keys `track.voters`, so a socket able
-                    // to mint a second one can vote on the same track twice.
-                    // Sending this again is answered with the identity the
-                    // socket already has, never a new one — a signed-in user is
-                    // likewise never downgraded to a guest.
+                    // A socket holds one identity at a time, because the
+                    // identity keys `track.voters`. Sending this again is
+                    // answered with the identity the socket already has, never
+                    // a new one, and a signed-in user is never downgraded to a
+                    // guest. After LOGOUT the next GUEST_SESSION mints a new
+                    // identity, as a new socket would.
                     if (guest.hasAccount(ws)) {
                         sendAck();
                         return;
@@ -448,8 +448,8 @@ wss.on("connection", (ws, req) => {
                     let guestToken = presented;
 
                     if (!guestId) {
-                        // A socket gets exactly one new identity. New guests are
-                        // not counted per address: a venue's guests share one.
+                        // A new identity for this socket. New guests are not
+                        // counted per address: a venue's guests share one.
                         guestToken = guest.issueToken();
                         guestId = guest.verifyToken(guestToken);
                     }

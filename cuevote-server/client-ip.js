@@ -23,7 +23,7 @@ const net = require('net');
 // Peers whose forwarding headers we believe. Everything else is treated as a
 // direct client and identified by its socket address. The server binds
 // 0.0.0.0, so it can be reached without going through nginx: a client that does
-// so could otherwise name itself via a header and the caps would count each
+// so could otherwise name itself via a header and the budget would count each
 // connection under a different key.
 const DEFAULT_TRUSTED_PROXIES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 
