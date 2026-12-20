@@ -149,14 +149,11 @@ function canonicalIpv6(address) {
     }
 }
 
-/**
- * The key a per-network limit counts under: an IPv4 address as it is, an IPv6
- * address by its /64 ('2001:db8:abcd:12::/64'). A single IPv6 connection
- * usually owns a whole /64, so counted by the full address one visitor could
- * be somebody new on every connection. Anything that is not an address (the
- * resolver's 'unknown') is a key of its own.
- */
-function netKey(address) {
+// An address as the key of its network: an IPv4 address (also in its
+// IPv6-mapped form) as it is, an IPv6 address by its first `groups` 16-bit
+// groups ('2001:db8:abcd::/48' for 3). Anything that is not an address (the
+// resolver's 'unknown') is a key of its own.
+function prefixKey(address, groups) {
     if (typeof address !== 'string' || !address) return 'unknown';
     const plain = unmap(address.toLowerCase());
     if (!net.isIPv6(plain)) return plain;
@@ -167,10 +164,33 @@ function netKey(address) {
     const [head, tail] = canonical.split('::');
     const left = head ? head.split(':') : [];
     const right = tail ? tail.split(':') : [];
-    const groups = tail === undefined
+    const all = tail === undefined
         ? left
         : [...left, ...new Array(8 - left.length - right.length).fill('0'), ...right];
-    return `${canonicalIpv6(`${groups.slice(0, 4).join(':')}::`)}/64`;
+    return `${canonicalIpv6(`${all.slice(0, groups).join(':')}::`)}/${groups * 16}`;
 }
 
-module.exports = { createClientIpResolver, resolverFromEnv, netKey, DEFAULT_TRUSTED_PROXIES, DEFAULT_CLOUDFLARE_RANGES };
+/**
+ * A connection's network as the logs name it: an IPv4 address as it is, an
+ * IPv6 address by its /64 ('2001:db8:abcd:12::/64'). A single IPv6 connection
+ * usually owns a whole /64, so by the full address one visitor could be
+ * somebody new on every connection.
+ */
+function netKey(address) {
+    return prefixKey(address, 4);
+}
+
+/**
+ * The network the room password guard (room-password.js) counts under: an
+ * IPv4 address as it is, an IPv6 address by its /48 ('2001:db8:abcd::/48').
+ * One customer often holds many /64s: by the /64, a /56 would be 256 networks
+ * with 20 new passwords a minute each per room. Guests hardly notice the
+ * wider key, as a right password gives its token back and the same typo again
+ * is free. Strangers in one /48 share it, as they share an address behind a
+ * carrier NAT.
+ */
+function passwordNetKey(address) {
+    return prefixKey(address, 3);
+}
+
+module.exports = { createClientIpResolver, resolverFromEnv, netKey, passwordNetKey, DEFAULT_TRUSTED_PROXIES, DEFAULT_CLOUDFLARE_RANGES };

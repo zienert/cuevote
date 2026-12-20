@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey) in a room, an identity. Each budget is a token bucket held
-// in memory: `capacity` attempts at once, refilled evenly over `windowMs`. A
-// budget of 5 per minute therefore allows a burst of 5, then one more every 12
-// seconds.
+// (client-ip.js passwordNetKey) in a room, an identity. Each budget is a token
+// bucket held in memory: `capacity` attempts at once, refilled evenly over
+// `windowMs`. A budget of 5 per minute therefore allows a burst of 5, then one
+// more every 12 seconds.
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({

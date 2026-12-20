@@ -11,6 +11,11 @@
 // from memory is always bcrypt's. A new password hash for the room changes
 // every HMAC, so nothing learnt about the old one carries over.
 //
+// A network is what client-ip.js passwordNetKey makes of the guest's address:
+// the address itself for IPv4, the /48 for IPv6. Its tokens, the wrong
+// passwords and the checks under way it paid for, and its count of waiting
+// checks are all kept under that key.
+//
 // - A network without a token for the room (limits.js) gets the same refusal
 //   for every password, before anything about the password is looked up.
 //   Guessing at one room leaves its tokens for other rooms alone.

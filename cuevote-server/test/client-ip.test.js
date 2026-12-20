@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { createClientIpResolver, resolverFromEnv, netKey } = require('../client-ip');
+const { createClientIpResolver, resolverFromEnv, netKey, passwordNetKey } = require('../client-ip');
 
 function req(peer, headers = {}) {
   return { socket: { remoteAddress: peer }, headers };
@@ -95,5 +95,39 @@ describe('network key', () => {
     assert.equal(netKey('unknown'), 'unknown');
     assert.equal(netKey(''), 'unknown');
     assert.equal(netKey(undefined), 'unknown');
+  });
+});
+
+describe('room password network key', () => {
+  it('is the address itself for IPv4, also in its IPv6-mapped form', () => {
+    assert.equal(passwordNetKey('203.0.113.7'), '203.0.113.7');
+    assert.equal(passwordNetKey('::ffff:203.0.113.7'), '203.0.113.7');
+    assert.equal(passwordNetKey('::FFFF:203.0.113.7'), '203.0.113.7');
+    assert.notEqual(passwordNetKey('203.0.113.8'), passwordNetKey('203.0.113.7'), 'the next address is another network');
+  });
+
+  it('puts IPv6 addresses of one /48 under one key, over all its /64s', () => {
+    const a = passwordNetKey('2001:db8:abcd:12::1');
+    assert.equal(a, '2001:db8:abcd::/48');
+    assert.equal(passwordNetKey('2001:db8:abcd:13::1'), a, 'another /64 of the same /48');
+    assert.equal(passwordNetKey('2001:db8:abcd:ffff:ffff:ffff:ffff:fffe'), a);
+    assert.equal(passwordNetKey('2001:0DB8:ABCD:0012:0000:0000:0000:0042'), a, 'spelling does not matter');
+    assert.notEqual(passwordNetKey('2001:db8:abce::1'), a, 'the next /48 is another network');
+    // The logs still tell the /64s apart.
+    assert.notEqual(netKey('2001:db8:abcd:13::1'), netKey('2001:db8:abcd:12::1'));
+  });
+
+  it('handles compressed, full and edge-case IPv6 spellings', () => {
+    assert.equal(passwordNetKey('::1'), '::/48');
+    assert.equal(passwordNetKey('1:2:3:4:5:6:7:8'), '1:2:3::/48');
+    assert.equal(passwordNetKey('2001:db8::'), '2001:db8::/48');
+    assert.equal(passwordNetKey('2001:db8:0:1::'), '2001:db8::/48');
+    assert.equal(passwordNetKey('fe80::1%en0'), 'fe80::/48');
+  });
+
+  it('keeps anything that is not an address as its own key', () => {
+    assert.equal(passwordNetKey('unknown'), 'unknown');
+    assert.equal(passwordNetKey(''), 'unknown');
+    assert.equal(passwordNetKey(undefined), 'unknown');
   });
 });

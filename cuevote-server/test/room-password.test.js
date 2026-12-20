@@ -319,7 +319,7 @@ describe('room password guard', () => {
   it('lets 200 guests on 200 networks in at once', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt);
-    const results = await Promise.all(Array.from({ length: 200 }, (_, i) => guard.verify({ ...ROOM, netKey: `2001:db8:${i.toString(16)}::/64`, password: 'secret', client: {} })));
+    const results = await Promise.all(Array.from({ length: 200 }, (_, i) => guard.verify({ ...ROOM, netKey: `2001:db8:${i.toString(16)}::/48`, password: 'secret', client: {} })));
     assert.ok(results.every((r) => r.ok));
     assert.equal(bcrypt.compares, 1, 'one check for all of them');
   });

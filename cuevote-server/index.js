@@ -307,7 +307,10 @@ wss.on("connection", (ws, req) => {
     // No cap on sockets per address: the guests of one venue share its
     // network and its public address, and every one of them needs a socket.
     const ip = getClientIp(req);
-    ws.netKey = clientIp.netKey(ip); // what per-network budgets count under
+    ws.netKey = clientIp.netKey(ip); // the network the logs name (IPv6: the /64)
+    // What the room password guard counts under: the address for IPv4, the
+    // /48 for IPv6 (client-ip.js passwordNetKey).
+    ws.passwordNetKey = clientIp.passwordNetKey(ip);
     ws.joinSeq = 0; // numbers this socket's JOIN_ROOMs; the latest one wins
 
     // Country of the connection as Cloudflare sees it ("XX" unknown, "T1" Tor).
@@ -662,7 +665,7 @@ wss.on("connection", (ws, req) => {
                             check = await roomPasswords.verify({
                                 password,
                                 passwordHash: target.passwordHash,
-                                netKey: ws.netKey,
+                                netKey: ws.passwordNetKey,
                                 roomId: target.id,
                                 client: ws,
                                 // Still waiting for this answer: open, and no other room asked for since.

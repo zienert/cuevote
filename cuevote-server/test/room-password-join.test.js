@@ -159,16 +159,19 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(server.passwordChecks() - checksBefore, 0);
   });
 
-  it('counts all addresses of one IPv6 /64 as one network', async () => {
+  it('counts all addresses of one IPv6 /48 as one network, over its /64s', async () => {
+    // Two /64s of one /48 take turns and share its 20 new passwords.
     for (let i = 1; i <= 20; i++) {
-      const ws = await open(`2001:db8:5:6::${i}`);
+      const ws = await open(`2001:db8:5:${i % 2 ? 6 : 7}::${i}`);
       assert.equal((await joinRoom(ws, ROOM_V6, wrong(i))).code, 'PASSWORD_REQUIRED', `attempt ${i}`);
     }
-    const sameNetwork = await open('2001:db8:5:6:ffff::99');
-    assert.equal((await joinRoom(sameNetwork, ROOM_V6, wrong(21))).code, 'RATE_LIMITED');
+    for (const address of ['2001:db8:5:6:ffff::99', '2001:db8:5:7::99', '2001:db8:5:ffff::1']) {
+      const sameNetwork = await open(address);
+      assert.equal((await joinRoom(sameNetwork, ROOM_V6, wrong(21))).code, 'RATE_LIMITED', address);
+    }
 
-    const nextNetwork = await open('2001:db8:5:7::1');
-    assert.equal((await joinRoom(nextNetwork, ROOM_V6, RIGHT)).type, 'state');
+    const nextNetwork = await open('2001:db8:6::1');
+    assert.equal((await joinRoom(nextNetwork, ROOM_V6, RIGHT)).type, 'state', 'the next /48 has a budget of its own');
   });
 
   it('runs bcrypt 20 times for 30 new wrong passwords arriving at once from one network', async () => {
@@ -211,7 +214,8 @@ describe('JOIN_ROOM with a room password', () => {
   });
 
   it('lets 200 guests on 200 networks in at once', async () => {
-    const guests = await openAll(Array.from({ length: 200 }, (_, i) => `2001:db8:200:${i.toString(16)}::1`));
+    // One IPv6 /48 each: the room password guard counts IPv6 by its /48.
+    const guests = await openAll(Array.from({ length: 200 }, (_, i) => `2001:db8:${(0x200 + i).toString(16)}::1`));
     const checksBefore = server.passwordChecks();
     const replies = await Promise.all(guests.map((ws) => joinRoom(ws, ROOM_MANY, RIGHT)));
     assert.deepEqual(codes(replies), { state: 200 });
@@ -330,7 +334,9 @@ describe('JOIN_ROOM with a room password', () => {
     const lines = server.logLines();
     const wrongs = lines.filter((line) => line.event === 'room_password_wrong');
     assert.ok(wrongs.some((line) => line.roomId === ROOM && line.netKey === '203.0.113.10'));
+    // The logs name the /64, also where the budget counts the /48.
     assert.ok(wrongs.some((line) => line.roomId === ROOM_V6 && line.netKey === '2001:db8:5:6::/64'));
+    assert.ok(wrongs.some((line) => line.roomId === ROOM_V6 && line.netKey === '2001:db8:5:7::/64'));
     assert.ok(wrongs.every((line) => line.level === 'warn'));
 
     const refusals = lines.filter((line) => line.event === 'room_password_limited');
