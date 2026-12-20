@@ -43,6 +43,14 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// A room sends its state to all its sockets at most once in this window. Every
+// vote changed the state of every socket in the room, so a burst of votes cost
+// sockets × votes sends: one guest on 300 sockets, 60 votes each, held the
+// server for 17 s (20.12.2026). The first change after a quiet window goes out
+// at once; the changes inside the window go out together at its end, with the
+// state as it is then. Messages to one socket are never held back.
+const BROADCAST_WINDOW_MS = 100;
+
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -138,6 +146,11 @@ class Room {
             apple_storefront: isStorefront(metadata.apple_storefront) ? metadata.apple_storefront : null
         };
         this.clients = new Set();
+        // State changes not yet broadcast (BROADCAST_WINDOW_MS): the keys that
+        // changed, or the whole state. The timer sends them at the window's end.
+        this.pendingBroadcast = null;
+        this.broadcastTimer = null;
+        this.lastBroadcastAt = 0;
         this.knownVideos = new Set(); // Stores videoIds of approved videos
         this.ipBlockedVideos = new Map(); // videoId -> { failCount, lastFailedAt } for IP-blocked cooldown
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
@@ -438,6 +451,8 @@ class Room {
 
     removeClient(ws) {
         this.clients.delete(ws);
+        // Nobody left to tell; whoever joins gets the whole state (addClient).
+        if (this.clients.size === 0) this.cancelBroadcast();
         // The player left: another owner device on standby takes over.
         if (this.applePlayer && this.applePlayer.ws === ws) {
             this.applePlayer = null;
@@ -587,7 +602,7 @@ class Room {
     }
 
     broadcastState() {
-        this.broadcastProjected("state", this.state);
+        this.queueBroadcast(null);
     }
 
     broadcast(message) {
@@ -652,7 +667,49 @@ class Room {
     }
 
     broadcastDelta(delta) {
+        this.queueBroadcast(Object.keys(delta));
+    }
+
+    // Broadcasts a state change: the keys that changed, or null for the whole
+    // state. At once after a quiet window, else merged into the broadcast at
+    // the window's end (BROADCAST_WINDOW_MS).
+    queueBroadcast(keys) {
+        if (this.destroyed || this.deleted || this.clients.size === 0) {
+            this.cancelBroadcast();
+            return;
+        }
+        if (!this.pendingBroadcast) this.pendingBroadcast = { whole: false, keys: new Set() };
+        if (keys === null) this.pendingBroadcast.whole = true;
+        else for (const key of keys) this.pendingBroadcast.keys.add(key);
+        if (this.broadcastTimer) return;
+        // At most one window: a clock that steps back must not hold it longer.
+        const wait = Math.min(BROADCAST_WINDOW_MS, this.lastBroadcastAt + BROADCAST_WINDOW_MS - Date.now());
+        if (wait <= 0) this.flushBroadcast();
+        else this.broadcastTimer = setTimeout(() => this.flushBroadcast(), wait);
+    }
+
+    // Sends what is pending, with the values the state holds now: what the
+    // clients end up with is the same as if every change had gone out.
+    flushBroadcast() {
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastTimer = null;
+        const pending = this.pendingBroadcast;
+        this.pendingBroadcast = null;
+        if (!pending || this.destroyed || this.deleted) return;
+        this.lastBroadcastAt = Date.now();
+        if (pending.whole) {
+            this.broadcastProjected("state", this.state);
+            return;
+        }
+        const delta = {};
+        for (const key of pending.keys) delta[key] = this.state[key];
         this.broadcastProjected("state_delta", delta);
+    }
+
+    cancelBroadcast() {
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastTimer = null;
+        this.pendingBroadcast = null;
     }
 
     persistLobbyPreview() {
@@ -2442,6 +2499,9 @@ class Room {
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);
+        // No state broadcast waits or starts from here on.
+        this.destroyed = true;
+        this.cancelBroadcast();
         try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
     }
 }
