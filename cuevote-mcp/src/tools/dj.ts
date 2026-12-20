@@ -12,9 +12,9 @@ import { ok, fail, guard, table, duration } from "../util.js";
 
 // Accept a YouTube watch URL or a bare 11-char video id and return the
 // canonical watch URL, so the server resolves it via the cheap videos.list
-// (~1 quota unit) instead of a Search-API call (~100). Returns null for
-// anything else (free text), which the caller then gates behind an explicit
-// opt-in + rate cap.
+// (1 of 10,000 units a day) instead of a search, of which YouTube allows the
+// whole service 100 a day. Returns null for anything else (free text), which
+// the caller then gates behind an explicit opt-in + rate cap.
 const YT_URL_RE =
   /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/;
 function toCanonicalUrl(input: string): string | null {
@@ -127,8 +127,8 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
         "search) and pass it in `query`: a real https://www.youtube.com/watch?v=… link or an " +
         "11-character video id. Do NOT pass a song title or free text — bare titles are rejected " +
         "by default, because the server-side title search (a) returns only the single top result, " +
-        "which is often the wrong version (live/cover/lyric/sped-up), and (b) costs CueVote ~100× " +
-        "the YouTube API quota of a direct URL lookup. Only if you truly cannot find a URL, retry " +
+        "which is often the wrong version (live/cover/lyric/sped-up), and (b) uses up one of the 100 " +
+        "title searches YouTube allows all of CueVote per day. Only if you truly cannot find a URL, retry " +
         "with allowServerSearch=true (a rate-limited last resort).",
       inputSchema: {
         query: z

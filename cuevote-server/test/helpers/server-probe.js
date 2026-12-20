@@ -10,7 +10,9 @@
 //
 // With CUEVOTE_TEST_YOUTUBE_LOG set, a made-up YouTube Data API answers instead
 // of no network at all, and each call adds a line to that file: 'search' or
-// 'videos'. A search for "x" finds one video, whose id is made from "x".
+// 'videos'. A search for "x" finds one video, whose id is made from "x". With
+// CUEVOTE_TEST_YOUTUBE_SEARCH_POT set, searches past that many in this process
+// are answered with quotaExceeded, as YouTube does once its pot is spent.
 
 const fs = require('node:fs');
 const net = require('node:net');
@@ -45,6 +47,8 @@ for (const name of ['compare', 'compareSync', 'hash', 'hashSync']) {
 }
 
 const youtubeLog = process.env.CUEVOTE_TEST_YOUTUBE_LOG;
+const searchPot = process.env.CUEVOTE_TEST_YOUTUBE_SEARCH_POT === undefined ? Infinity : Number(process.env.CUEVOTE_TEST_YOUTUBE_SEARCH_POT);
+let searchesAnswered = 0;
 
 // An 11-character video id for a search term, the same every time.
 const videoIdFor = (term) => require('node:crypto').createHash('sha256').update(term).digest('base64url').slice(0, 11);
@@ -55,6 +59,10 @@ function fakeYouTube(url) {
   const { pathname, searchParams } = new URL(url);
   if (pathname === '/youtube/v3/search') {
     fs.appendFileSync(youtubeLog, 'search\n');
+    if (++searchesAnswered > searchPot) {
+      const body = { error: { code: 403, message: 'quota', errors: [{ domain: 'youtube.quota', reason: 'quotaExceeded' }] } };
+      return { ok: false, status: 403, json: async () => body, text: async () => JSON.stringify(body) };
+    }
     const q = searchParams.get('q');
     return answer({
       items: [{ id: { videoId: videoIdFor(q) }, snippet: { title: q, channelTitle: 'Artist', liveBroadcastContent: 'none', thumbnails: {} } }],

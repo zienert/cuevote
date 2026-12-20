@@ -9,7 +9,7 @@ const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
-const { createYouTubeQuota } = require("./youtube-quota");
+const { createYouTubeQuota, isQuotaExceeded } = require("./youtube-quota");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -18,6 +18,30 @@ let appleCatalog = null;
 // The day's YouTube quota, shared by all rooms (youtube-quota.js). index.js
 // sets one that keeps its count in the database (Room.setYouTubeQuota).
 let youtubeQuota = createYouTubeQuota();
+
+// What the sender of a search hears when the quota turns it away: 'paused'
+// (the day's searches are spent) or 'identity' (too fast, with retryAfter).
+// Only the sender; the room goes on. The suggest field takes YouTube links,
+// which need no search.
+function searchRefusal({ reason, retryAfter }, { forSuggestion }) {
+    if (reason === 'paused') {
+        return {
+            type: "error",
+            code: "SEARCH_PAUSED",
+            message: forSuggestion
+                ? "Search is paused until YouTube's daily limit resets. Paste a YouTube link instead, links still work."
+                : "Suggestions are paused until YouTube's daily limit resets. You can still add songs by YouTube link.",
+        };
+    }
+    return {
+        type: "error",
+        code: "SEARCH_RATE_LIMITED",
+        retryAfter,
+        message: forSuggestion
+            ? `You are searching too fast. Please try again in ${retryAfter} seconds, or paste a YouTube link.`
+            : `Please wait ${retryAfter} seconds before fetching more suggestions.`,
+    };
+}
 
 // MusicKit errors that concern only the item being played. Every other error
 // (sign-in, subscription, DRM, another device streaming, blocked autoplay, a
@@ -1358,10 +1382,11 @@ class Room {
         // "More from this artist" is a YouTube search; Apple rooms do not offer it.
         if (this.metadata.provider === 'apple') return;
 
-        // The most expensive call in the room: a cache miss is a Search at ~100
-        // of the 10.000 daily quota units. Suggesting and voting were opened to
-        // guests deliberately; this was not, and `!ws.user` stopped meaning
-        // "signed in" the moment guests got an identity.
+        // The scarcest call in the room: a cache miss is a Search, out of a pot
+        // of 100 a day for the whole service (youtube-quota.js). Suggesting and
+        // voting were opened to guests deliberately; this was not, and
+        // `!ws.user` stopped meaning "signed in" the moment guests got an
+        // identity.
         if (!guest.hasAccount(ws)) {
             ws.send(JSON.stringify({ type: "error", code: "ACCOUNT_REQUIRED", message: "You must be logged in to fetch suggestions." }));
             return;
@@ -1399,9 +1424,7 @@ class Room {
 
             const quota = youtubeQuota.startSearch(ws.user.id);
             if (!quota.ok) {
-                ws.send(JSON.stringify(quota.reason === 'paused'
-                    ? { type: "error", code: "SEARCH_PAUSED", message: "Suggestions are paused for now, to keep the music playing." }
-                    : { type: "error", code: "SEARCH_RATE_LIMITED", retryAfter: quota.retryAfter, message: `Please wait ${quota.retryAfter} seconds before fetching more suggestions.` }));
+                ws.send(JSON.stringify(searchRefusal(quota, { forSuggestion: false })));
                 return;
             }
 
@@ -1423,6 +1446,11 @@ class Room {
             });
             const data = await response.json();
             logger.info("[Suggestions] YouTube Response: items:", data.items?.length ?? 0);
+            if (isQuotaExceeded(data)) {
+                youtubeQuota.searchesRanOut();
+                ws.send(JSON.stringify(searchRefusal({ reason: 'paused' }, { forSuggestion: false })));
+                return;
+            }
 
             if (data.items) {
                 const suggestions = data.items
@@ -1547,9 +1575,7 @@ class Room {
                 const quota = youtubeQuota.startSearch(userId);
                 if (!quota.ok) {
                     ws.lastSuggestionTime = previousSuggestionTime;
-                    ws.send(JSON.stringify(quota.reason === 'paused'
-                        ? { type: "error", code: "SEARCH_PAUSED", message: "Search is paused for now, to keep the music playing. Paste a YouTube link instead." }
-                        : { type: "error", code: "SEARCH_RATE_LIMITED", retryAfter: quota.retryAfter, message: `You are searching too fast. Please try again in ${quota.retryAfter} seconds, or paste a YouTube link.` }));
+                    ws.send(JSON.stringify(searchRefusal(quota, { forSuggestion: true })));
                     return;
                 }
                 // Search via API
@@ -1562,6 +1588,12 @@ class Room {
                         }
                     });
                     const searchData = await searchRes.json();
+                    if (isQuotaExceeded(searchData)) {
+                        youtubeQuota.searchesRanOut();
+                        ws.lastSuggestionTime = previousSuggestionTime;
+                        ws.send(JSON.stringify(searchRefusal({ reason: 'paused' }, { forSuggestion: true })));
+                        return;
+                    }
 
                     if (searchData.items && searchData.items.length > 0) {
                         // Find first non-livestream

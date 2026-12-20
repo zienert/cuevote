@@ -148,15 +148,19 @@ const schemas = require('./schemas');
 const { createAppleCatalog } = require('./apple-catalog');
 const { createYouTubeQuota } = require('./youtube-quota');
 
-// The day's YouTube quota, kept in the database so a restart does not start
-// the day's count from zero. YOUTUBE_DAILY_QUOTA only if Google granted more
-// than the default 10,000 units.
-const youtubeDailyUnits = Number(process.env.YOUTUBE_DAILY_QUOTA);
+// The day's YouTube searches and units, kept in the database so a restart
+// does not start the day's count from zero. Set the two only if Google granted
+// more than the defaults (100 searches, 10,000 units a day).
+const positiveInt = (value) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+};
 const youtubeQuota = createYouTubeQuota({
-    ...(Number.isInteger(youtubeDailyUnits) && youtubeDailyUnits > 0 ? { dailyUnits: youtubeDailyUnits } : {}),
+    searchCalls: positiveInt(process.env.YOUTUBE_SEARCH_DAILY_CALLS),
+    dailyUnits: positiveInt(process.env.YOUTUBE_DAILY_UNITS),
     load: () => JSON.parse(db.getConfig('youtube_quota_day') || 'null'),
     save: (day) => db.setConfig('youtube_quota_day', JSON.stringify(day)),
-    onPause: (spent) => logger.warn({ event: 'youtube_search_paused', spent }, '[YouTube] Searches paused for the rest of the quota day'),
+    onLimit: (kind, used) => logger.warn({ event: 'youtube_quota_reached', kind, used }, '[YouTube] Daily quota reached until midnight Pacific Time'),
 });
 Room.setYouTubeQuota(youtubeQuota);
 setInterval(() => youtubeQuota.prune(), 60 * 1000).unref();

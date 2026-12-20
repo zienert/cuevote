@@ -736,8 +736,8 @@ describe('Room', () => {
 
     it('fetches no suggestions from YouTube once the day\'s searches are spent', async () => {
       const { createYouTubeQuota } = require('../youtube-quota');
-      // 100 units a day: a search (100) would pass the 90 % kept for lookups.
-      Room.setYouTubeQuota(createYouTubeQuota({ dailyUnits: 100 }));
+      // A pot of no searches at all: the day's searches are spent.
+      Room.setYouTubeQuota(createYouTubeQuota({ searchCalls: 0 }));
       const originalFetch = global.fetch;
       let calls = 0;
       global.fetch = async () => { calls++; throw new Error('no network'); };

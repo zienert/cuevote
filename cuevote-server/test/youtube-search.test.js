@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // YouTube searches against the day's quota (youtube-quota.js), on the real
-// server with a made-up YouTube (helpers/server.js). A quota of 1,000 units
-// lets searches run up to 900: eight or nine of them.
+// server with a made-up YouTube (helpers/server.js). The day's searches are
+// set to 8 here; YouTube's own default is 100.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -15,7 +15,7 @@ const ROOM = 'search-room';
 const OTHER_ROOM = 'other-room';
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const OWNER_TOKEN = 'search-owner-session-token';
-const ENV = { YOUTUBE_API_KEY: 'test-key', YOUTUBE_DAILY_QUOTA: '1000' };
+const ENV = { YOUTUBE_API_KEY: 'test-key', YOUTUBE_SEARCH_DAILY_CALLS: '8' };
 
 let msgIds = 0;
 
@@ -107,9 +107,8 @@ describe('YouTube searches and the day\'s quota', () => {
     assert.ok(paused, 'searches stop');
     assert.equal(paused.reply.code, 'SEARCH_PAUSED');
     assert.match(paused.reply.message, /YouTube link/);
-    const { search, videos } = server.youtubeCalls();
-    assert.ok(search >= 8, `${search} searches`);
-    assert.ok(search * 100 + videos <= 900, `${search} searches and ${videos} lookups stay within 900 units`);
+    const { search } = server.youtubeCalls();
+    assert.equal(search, 8, 'the day\'s 8 searches, lookups take none of them');
 
     // A fresh identity does not bring them back.
     const another = await guestIn();
@@ -148,5 +147,61 @@ describe('YouTube searches and the day\'s quota', () => {
     const { ws } = await guestIn();
     assert.equal((await suggest(ws, 'after the restart'))[0].code, 'SEARCH_PAUSED');
     assert.equal(server.youtubeCalls().search, before);
+  });
+});
+
+describe('YouTube says its search pot is spent', () => {
+  // YouTube's pot runs out before the server's own count says so, e.g. when
+  // another program uses the same API key.
+  const env = { YOUTUBE_API_KEY: 'test-key', CUEVOTE_TEST_YOUTUBE_SEARCH_POT: '2' };
+  let dir;
+  let server;
+  const sockets = [];
+
+  const guestIn = async () => {
+    const ws = await connect(server.port, { ip: VENUE_IP });
+    sockets.push(ws);
+    await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+    assert.equal((await joinRoom(ws, ROOM)).type, 'state');
+    return ws;
+  };
+
+  before(async () => {
+    dir = makeWorkDir();
+    const cwd = process.cwd();
+    process.chdir(dir);
+    // A second database in this test process: db.js is a module of its own.
+    delete require.cache[require.resolve('../db')];
+    const db = require('../db');
+    process.chdir(cwd);
+    db.upsertUser(OWNER);
+    db.createRoom({
+      id: ROOM, name: ROOM, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null,
+    });
+    server = await startServer({ cwd: dir, env });
+  });
+
+  after(async () => {
+    for (const ws of sockets) ws.terminate();
+    if (server) await server.stop();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('pauses searches until the reset, over a restart too', async () => {
+    assert.equal((await suggest(await guestIn(), 'first song'))[0].type, 'success');
+    assert.equal((await suggest(await guestIn(), 'second song'))[0].type, 'success');
+    const refused = await suggest(await guestIn(), 'third song');
+    assert.equal(refused[0].code, 'SEARCH_PAUSED', JSON.stringify(refused));
+    assert.match(refused[0].message, /YouTube link/);
+    assert.equal(server.youtubeCalls().search, 3);
+
+    assert.equal((await suggest(await guestIn(), 'fourth song'))[0].code, 'SEARCH_PAUSED');
+    assert.equal(server.youtubeCalls().search, 3, 'no more searches reach YouTube');
+
+    for (const ws of sockets.splice(0)) ws.terminate();
+    await server.stop();
+    server = await startServer({ cwd: dir, env });
+    assert.equal((await suggest(await guestIn(), 'after the restart'))[0].code, 'SEARCH_PAUSED');
+    assert.equal(server.youtubeCalls().search, 3);
   });
 });

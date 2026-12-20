@@ -16,9 +16,9 @@ const BUDGETS = Object.freeze({
     roomPasswordPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
     // YouTube searches no cache could answer, per identity (an account or a
-    // guest id, over all its sockets): 3 at once, then one every 4 s. A search
-    // costs 100 of the day's YouTube quota (youtube-quota.js), which caps the
-    // total for everybody.
+    // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
+    // service has a pot of 100 searches a day (youtube-quota.js), which caps
+    // the total for everybody.
     youtubeSearchPerIdentity: Object.freeze({ capacity: 3, windowMs: 12 * 1000 }),
 });
 

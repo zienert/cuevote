@@ -281,7 +281,7 @@ module.exports = {
   },
 
   // Insert or replace, for a value that changes while the server runs (the
-  // day's YouTube quota count, see youtube-quota.js).
+  // day's YouTube searches and units, see youtube-quota.js).
   setConfig: (key, value) => {
     db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   },
