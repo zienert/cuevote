@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_PAID_WRONG } = require('../room-password');
+const { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_WAITING_PER_NET, MAX_PAID_WRONG } = require('../room-password');
 
 function clock(start = 1_000_000) {
   let t = start;
@@ -134,6 +134,9 @@ describe('room password guard', () => {
   const STRANGER = '203.0.113.66';
   const guardWith = (bcrypt, options = {}) => createRoomPasswordGuard({ compare: bcrypt.compare, hash: bcrypt.hash, ...options });
   const refusal = ({ reason, retryAfter }) => ({ reason, retryAfter });
+  // An attempt's answer if it comes at once, else 'in line': a check held
+  // back never makes a test hang.
+  const soon = (attempt) => Promise.race([attempt, new Promise((resolve) => setTimeout(() => resolve({ reason: 'in line' }), 50))]);
 
   it('tells right from wrong passwords', async () => {
     const guard = guardWith(fakeBcrypt('secret'));
@@ -277,7 +280,6 @@ describe('room password guard', () => {
     const guest = guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' });
     for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: `pin-${i}` })).reason, 'wrong', `pin ${i}`);
 
-    const soon = (attempt) => Promise.race([attempt, new Promise((resolve) => setTimeout(() => resolve({ reason: 'still waiting' }), 50))]);
     const newOne = await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'pin-19' }));
     const triedOne = await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'pin-0' }));
     const rightOne = await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' }));
@@ -575,22 +577,47 @@ describe('room password guard', () => {
     // Guesses at another room fill the line: one under way, three waiting.
     const roomB = { ...ROOM, roomId: 'room-b' };
     const guesses = Array.from({ length: 4 }, (_, i) => guard.verify({ ...roomB, netKey: `203.0.113.${i}`, password: `guess-${i}` }));
-    assert.equal((await guard.verify({ ...roomB, netKey: STRANGER, password: 'guess-x' })).reason, 'busy');
+    assert.equal((await soon(guard.verify({ ...roomB, netKey: STRANGER, password: 'guess-x' }))).reason, 'busy');
 
     guard.remember(ROOM.roomId, ROOM.passwordHash, 'secret');
-    assert.deepEqual(await guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' }), { ok: true }, 'the right password is not busy');
-    assert.deepEqual(await guard.verify({ ...ROOM, netKey: STRANGER, password: 'guess' }), { ok: false, reason: 'wrong' }, 'nor is a wrong one');
-    assert.deepEqual(await guard.verify({ ...ROOM, netKey: STRANGER, password: 'guess' }), { ok: false, reason: 'wrong' });
+    assert.deepEqual(await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' })), { ok: true }, 'the right password is not busy');
+    assert.deepEqual(await soon(guard.verify({ ...ROOM, netKey: STRANGER, password: 'guess' })), { ok: false, reason: 'wrong' }, 'nor is a wrong one');
+    assert.deepEqual(await soon(guard.verify({ ...ROOM, netKey: STRANGER, password: 'guess' })), { ok: false, reason: 'wrong' });
 
     // The right one gave its token back. The wrong one kept its token, and
     // its repeat cost none.
-    for (let i = 0; i < 20; i++) assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: `typo-${i}` })).reason, 'wrong');
-    for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey: STRANGER, password: `more-${i}` })).reason, 'wrong');
-    assert.equal((await guard.verify({ ...ROOM, netKey: STRANGER, password: 'more-19' })).reason, 'limited');
+    for (let i = 0; i < 20; i++) assert.equal((await soon(guard.verify({ ...ROOM, netKey: VENUE, password: `typo-${i}` }))).reason, 'wrong');
+    for (let i = 0; i < 19; i++) assert.equal((await soon(guard.verify({ ...ROOM, netKey: STRANGER, password: `more-${i}` }))).reason, 'wrong');
+    assert.equal((await soon(guard.verify({ ...ROOM, netKey: STRANGER, password: 'more-19' }))).reason, 'limited');
     assert.equal(compares, 1, 'none of them waited for bcrypt');
 
     release();
     assert.ok((await Promise.all(guesses)).every((r) => r.reason === 'wrong'));
+  });
+
+  it('holds at most 20 checks of one network at a time, over all rooms', async () => {
+    assert.equal(MAX_WAITING_PER_NET, 20);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let compares = 0;
+    const guard = createRoomPasswordGuard({
+      compare: async () => {
+        compares++;
+        await held;
+        return false;
+      },
+    });
+    // One new password for each of 25 rooms: no room's budget stops them.
+    const guess = (netKey, n, password = `guess-${n}`) => guard.verify({ ...ROOM, netKey, roomId: `room-${n}`, password });
+    const inLine = Array.from({ length: 20 }, (_, n) => guess(STRANGER, n));
+    const more = await Promise.all(Array.from({ length: 5 }, (_, n) => soon(guess(STRANGER, 20 + n))));
+    assert.deepEqual(more.map(({ reason }) => reason), Array(5).fill('busy'), 'past 20 waiting, the network is busy');
+    assert.equal((await soon(guess(VENUE, 0, 'venue-guess'))).reason, 'in line', 'another network still gets in line');
+    assert.equal(compares, 2, 'two under way, the others waiting');
+
+    release();
+    assert.ok((await Promise.all(inLine)).every((r) => r.reason === 'wrong'));
+    assert.equal((await guess(STRANGER, 30)).reason, 'wrong', 'with its checks done, the network gets in line again');
   });
 
   it('does not charge a guess when bcrypt itself fails', async () => {

@@ -28,7 +28,8 @@
 // - Then, once a guest got in with the room's right password since the start
 //   or the owner set it, that decides at once: right or wrong, without bcrypt
 //   and whatever the line. Otherwise bcrypt checks it, in line; with the line
-//   full the answer is 'busy', the same for every password.
+//   full, or with MAX_WAITING_PER_NET checks of this network waiting over all
+//   rooms, the answer is 'busy', the same for every password.
 // - A right password gives its token back at once. A wrong one or a busy
 //   answer keeps it spent, and a wrong one is remembered as paid for.
 //
@@ -51,6 +52,10 @@ const MAX_CONCURRENT_BCRYPT = 2;
 // password bcrypt has to check is 'busy'. About 15 checks a second get done,
 // so the last one waits about a minute.
 const MAX_WAITING_CHECKS = 1000;
+// Checks one network may have waiting for their answer, in line or under way,
+// over all rooms; past this many its next password for bcrypt is 'busy' too.
+// A network guessing at many rooms cannot fill the line on its own.
+const MAX_WAITING_PER_NET = 20;
 const BUSY_RETRY_AFTER_S = 5;
 // How long a network's paid-for wrong passwords are answered from memory after
 // their last use, and how many are kept at most (about 280 bytes each, so
@@ -181,6 +186,7 @@ function createRoomPasswordGuard({
     hash = (password) => bcrypt.hash(password, BCRYPT_COST),
     concurrency = MAX_CONCURRENT_BCRYPT,
     maxWaiting = MAX_WAITING_CHECKS,
+    maxWaitingPerNet = MAX_WAITING_PER_NET,
     maxPaidWrong = MAX_PAID_WRONG,
     now = Date.now,
 } = {}) {
@@ -192,6 +198,7 @@ function createRoomPasswordGuard({
     const paidWrong = new Map();
     // candidate -> its check while it waits or runs.
     const underWay = new Map();
+    const waitingOf = new Map(); // netKey -> its checks waiting for their answer
     const perClient = new WeakMap(); // client -> its attempt under way
 
     const macOf = (roomId, passwordHash, password) => crypto
@@ -243,13 +250,28 @@ function createRoomPasswordGuard({
         return answer;
     }
 
+    // The network paid a token for this check and waits for it until it ends.
+    function addNet(check, netKey) {
+        if (check.nets.has(netKey)) return;
+        check.nets.add(netKey);
+        waitingOf.set(netKey, (waitingOf.get(netKey) || 0) + 1);
+    }
+
     // One check for everybody who sends this password for this room while it
     // waits or runs. `check.nets` are the networks that paid a token for it.
     function start(candidate, { password, passwordHash, roomId, mac }) {
         const check = { nets: new Set(), requesters: [] };
         underWay.set(candidate, check);
+        let ended = false;
         const settled = () => {
+            if (ended) return;
+            ended = true;
             if (underWay.get(candidate) === check) underWay.delete(candidate);
+            for (const netKey of check.nets) {
+                const left = waitingOf.get(netKey) - 1;
+                if (left > 0) waitingOf.set(netKey, left);
+                else waitingOf.delete(netKey);
+            }
         };
         const answerAll = (outcome) => {
             settled();
@@ -288,8 +310,9 @@ function createRoomPasswordGuard({
          * attempt under way at a time; `wanted()` says whether it still waits
          * for this answer. Resolves with { ok: true }, or { ok: false, reason }
          * for reason 'wrong', 'dropped' (nobody waits for the answer), 'busy'
-         * (too many checks waiting, with retryAfter), or 'limited' (a budget's
-         * refusal, the same for every password).
+         * (too many checks waiting, server-wide or of this network, with
+         * retryAfter), or 'limited' (a budget's refusal, the same for every
+         * password).
          */
         async verify({ password, passwordHash, netKey, roomId, client = null, wanted = () => true }) {
             for (let previous = client && perClient.get(client); previous; previous = perClient.get(client)) {
@@ -328,11 +351,12 @@ function createRoomPasswordGuard({
             }
 
             // Only a password for bcrypt waits in line. With the line full,
-            // every such password gets the same answer, and the token stays
-            // spent.
+            // or with this network's share of it taken, every such password
+            // gets the same answer, and the token stays spent.
             if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
+            if ((waitingOf.get(netKey) || 0) >= maxWaitingPerNet) return BUSY;
             const check = pending || start(candidate, { password, passwordHash, roomId, mac });
-            check.nets.add(netKey);
+            addNet(check, netKey);
             return waitFor(check, client, wanted);
         },
 
@@ -372,4 +396,4 @@ function createRoomPasswordGuard({
     };
 }
 
-module.exports = { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_WAITING_CHECKS, MAX_PAID_WRONG };
+module.exports = { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_WAITING_CHECKS, MAX_WAITING_PER_NET, MAX_PAID_WRONG };
