@@ -667,7 +667,7 @@ wss.on("connection", (ws, req) => {
                         } catch (err) {
                             logger.error({ err, roomId: target.id }, '[JoinRoom] Room password check failed');
                             if (ws.readyState === WebSocket.OPEN) {
-                                ws.send(JSON.stringify({ type: "error", message: "Could not check the password. Please try again." }));
+                                ws.send(JSON.stringify({ type: "error", code: "PASSWORD_CHECK_FAILED", message: "Could not check the password. Please try again." }));
                             }
                             return;
                         }

@@ -36,6 +36,10 @@ import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
 
+// The server's answers that turn a JOIN_ROOM with a password away
+// (cuevote-server/index.js). 'SERVER_BUSY' comes with retryAfter in seconds.
+const JOIN_REFUSALS = ["PASSWORD_REQUIRED", "RATE_LIMITED", "SERVER_BUSY", "PASSWORD_CHECK_FAILED"];
+const MAX_BUSY_RETRIES = 3;
 
 
 const YouTubeState = {
@@ -381,13 +385,19 @@ function RoomBody() {
   const lastPasswordAttemptRef = useRef(null); // Track the last password we sent
   const knownPasswordRef = useRef(null); // Password that successfully joined this room (reused on rejoin)
   const prevIsConnectedRef = useRef(false);
+  const handledRefusalRef = useRef(null);
+  const busyRetriesRef = useRef(0);
+  const busyRetryTimerRef = useRef(null);
 
   // Password retention is per-room: switching rooms must not leak the
   // previous room's password into the next join attempt.
   useEffect(() => {
     lastPasswordAttemptRef.current = null;
     knownPasswordRef.current = null;
+    busyRetriesRef.current = 0;
+    clearTimeout(busyRetryTimerRef.current);
   }, [activeRoomId]);
+  useEffect(() => () => clearTimeout(busyRetryTimerRef.current), []);
 
   useEffect(() => {
     if (isConnected) {
@@ -427,17 +437,32 @@ function RoomBody() {
     }
   }, [isConnected, activeRoomId, sendMessage, location.state, serverRoomId]);
 
-  // Handle Password Required Error
+  // A refused join ends in the password prompt, also the automatic rejoin
+  // with the stored password after a reconnect: the old room must not stay on
+  // screen, frozen. 'Busy' is tried again a few times first.
   useEffect(() => {
-    if (lastErrorCode === "PASSWORD_REQUIRED") {
-      setShowPasswordModal(true);
-      if (lastPasswordAttemptRef.current) {
-        setPasswordError("wrong");
-      } else {
-        setPasswordError("");
-      }
+    if (lastMessage?.type !== "error" || !JOIN_REFUSALS.includes(lastMessage.code)) return;
+    if (handledRefusalRef.current === lastMessage) return;
+    handledRefusalRef.current = lastMessage;
+
+    if (lastMessage.code === "SERVER_BUSY" && busyRetriesRef.current < MAX_BUSY_RETRIES) {
+      busyRetriesRef.current += 1;
+      const password = lastPasswordAttemptRef.current || knownPasswordRef.current || location.state?.password;
+      clearTimeout(busyRetryTimerRef.current);
+      busyRetryTimerRef.current = setTimeout(() => {
+        lastPasswordAttemptRef.current = password;
+        sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
+      }, Math.max(1, Number(lastMessage.retryAfter) || 5) * 1000);
+      return;
     }
-  }, [lastErrorCode, lastErrorTimestamp]);
+    setShowPasswordModal(true);
+    if (lastMessage.code === "PASSWORD_REQUIRED") {
+      setPasswordError(lastPasswordAttemptRef.current ? "wrong" : "");
+    } else {
+      // The server's own words: the toast is hidden behind the prompt.
+      setPasswordError(lastMessage.message || "");
+    }
+  }, [lastMessage, sendMessage, activeRoomId, location.state]);
 
   const [showQRModal, setShowQRModal] = useState(false);
   const [headerOverlay, setHeaderOverlay] = useState(false);
@@ -448,6 +473,8 @@ function RoomBody() {
     if (serverState && serverRoomId && activeRoomId && serverRoomId.toLowerCase() === activeRoomId.toLowerCase()) {
       setShowPasswordModal(false);
       setPasswordError("");
+      busyRetriesRef.current = 0;
+      clearTimeout(busyRetryTimerRef.current);
       if (lastPasswordAttemptRef.current) {
         // Remember the password that worked so reconnect rejoins (which the
         // server re-validates) don't bounce the user back to the modal.
@@ -468,6 +495,7 @@ function RoomBody() {
   const submitPasswordJoin = (e) => {
     e.preventDefault();
     setPasswordError(""); // Clear previous errors
+    busyRetriesRef.current = 0;
     lastPasswordAttemptRef.current = passwordInput; // Track it
     sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: passwordInput } });
     // Do NOT close modal here. Wait for success or error.
@@ -1650,7 +1678,7 @@ function RoomBody() {
             />
             {passwordError && (
               <div className="text-red-500 text-sm mt-2 font-medium animate-in slide-in-from-top-1">
-                {t('lobby.wrongPassword')}
+                {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError}
               </div>
             )}
           </div>
@@ -2209,6 +2237,8 @@ function RoomBody() {
           onClose={() => setToast(null)}
         />
       )}
+      {/* A rejoin turned away after a reconnect: the room on screen is old. */}
+      {passwordModalContent}
       {showSettings && (
         <div className="fixed inset-0 z-[200] w-full h-screen bg-[#1a1a1a] text-white overflow-hidden">
           <SettingsView
