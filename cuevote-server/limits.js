@@ -10,11 +10,12 @@
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
     // Room passwords (room-password.js). Each password a network has not
-    // tried yet takes one of its tokens before it is checked; a right one
-    // gives it back. A password the network has tried is answered from memory
-    // at no cost, so the guests of a venue, who share its network, spend
-    // tokens on new typos only. Each check costs a bcrypt comparison on the
-    // event loop (~70 ms), and a wrong one is a guess at somebody's party.
+    // tried yet, the right one too, takes one of its tokens before it is
+    // checked; a right one gives it back at once. A wrong password the network
+    // has tried is answered from memory at no cost, so the guests of a venue,
+    // who share its network, spend tokens on new typos only. Each check costs
+    // a bcrypt comparison on the event loop (~70 ms), and a wrong one is a
+    // guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
     // Wrong passwords per room, from all networks together. To use it up
     // within a minute a stranger needs five networks, and that keeps only
