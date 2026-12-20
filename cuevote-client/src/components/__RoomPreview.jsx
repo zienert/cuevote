@@ -326,6 +326,11 @@ export default function RoomPreview() {
 	const progressRef = useRef(room.queue.length > 0 ? 47 : 0);
 	const progressAtRef = useRef(Date.now());
 	const added = useRef(0);
+	const listeners = useRef(new Set());
+	const subscribe = useCallback((listener) => {
+		listeners.current.add(listener);
+		return () => listeners.current.delete(listener);
+	}, []);
 
 	const sendMessage = useCallback((message) => {
 		const payload = message.payload;
@@ -411,6 +416,10 @@ export default function RoomPreview() {
 						setLastError(null);
 						setLocked(false);
 					}, 400);
+				} else if (CONNECTION === 'password') {
+					// As the server does: a protected room refuses a join without its password.
+					const refusal = { type: 'error', code: 'PASSWORD_REQUIRED', message: 'Password required' };
+					setTimeout(() => listeners.current.forEach((listener) => listener(refusal)), 0);
 				}
 				break;
 			default:
@@ -423,6 +432,7 @@ export default function RoomPreview() {
 		state: locked || (!connected && CONNECTION.startsWith('opening')) ? null : room,
 		isConnected: connected,
 		sendMessage,
+		subscribe,
 		lastError: lastError?.message || null,
 		lastErrorCode: lastError?.code || null,
 		lastErrorTimestamp: lastError?.at || 0,
@@ -438,7 +448,7 @@ export default function RoomPreview() {
 		progressRef,
 		progressAtRef,
 		applePlayerLease: provider === 'apple' && isOwner ? lease : null,
-	}), [room, sendMessage, lastMessage, lastError, isOwner, provider, lease, connected, locked]);
+	}), [room, sendMessage, subscribe, lastMessage, lastError, isOwner, provider, lease, connected, locked]);
 
 	// The cookie banner belongs to the real page around this one: keep it
 	// closed. The room below gets its own consent value.

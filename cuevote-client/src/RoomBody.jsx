@@ -119,6 +119,7 @@ function RoomBody() {
     state: serverState,
     isConnected,
     sendMessage,
+    subscribe,
     lastError,
     lastErrorCode,
     lastErrorTimestamp,
@@ -385,7 +386,6 @@ function RoomBody() {
   const lastPasswordAttemptRef = useRef(null); // Track the last password we sent
   const knownPasswordRef = useRef(null); // Password that successfully joined this room (reused on rejoin)
   const prevIsConnectedRef = useRef(false);
-  const handledRefusalRef = useRef(null);
   const busyRetriesRef = useRef(0);
   const busyRetryTimerRef = useRef(null);
 
@@ -439,30 +439,31 @@ function RoomBody() {
 
   // A refused join ends in the password prompt, also the automatic rejoin
   // with the stored password after a reconnect: the old room must not stay on
-  // screen, frozen. 'Busy' is tried again a few times first.
-  useEffect(() => {
-    if (lastMessage?.type !== "error" || !JOIN_REFUSALS.includes(lastMessage.code)) return;
-    if (handledRefusalRef.current === lastMessage) return;
-    handledRefusalRef.current = lastMessage;
-
-    if (lastMessage.code === "SERVER_BUSY" && busyRetriesRef.current < MAX_BUSY_RETRIES) {
+  // screen, frozen. 'Busy' is tried again a few times first. The refusal comes
+  // through a listener, not `lastMessage`, which can lose it to the next
+  // message or hand an old one to a room view that opens later.
+  const handleJoinRefusalRef = useLatestRef((refusal) => {
+    if (refusal.code === "SERVER_BUSY" && busyRetriesRef.current < MAX_BUSY_RETRIES) {
       busyRetriesRef.current += 1;
       const password = lastPasswordAttemptRef.current || knownPasswordRef.current || location.state?.password;
       clearTimeout(busyRetryTimerRef.current);
       busyRetryTimerRef.current = setTimeout(() => {
         lastPasswordAttemptRef.current = password;
         sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
-      }, Math.max(1, Number(lastMessage.retryAfter) || 5) * 1000);
+      }, Math.max(1, Number(refusal.retryAfter) || 5) * 1000);
       return;
     }
     setShowPasswordModal(true);
-    if (lastMessage.code === "PASSWORD_REQUIRED") {
+    if (refusal.code === "PASSWORD_REQUIRED") {
       setPasswordError(lastPasswordAttemptRef.current ? "wrong" : "");
     } else {
       // The server's own words: the toast is hidden behind the prompt.
-      setPasswordError(lastMessage.message || "");
+      setPasswordError(refusal.message || "");
     }
-  }, [lastMessage, sendMessage, activeRoomId, location.state]);
+  });
+  useEffect(() => subscribe((message) => {
+    if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
+  }), [subscribe, handleJoinRefusalRef]);
 
   const [showQRModal, setShowQRModal] = useState(false);
   const [headerOverlay, setHeaderOverlay] = useState(false);
