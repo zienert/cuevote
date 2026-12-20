@@ -141,7 +141,8 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
           .optional()
           .describe(
             "Last resort. Set true ONLY if you genuinely cannot find a YouTube URL. Triggers a server " +
-              "title search: lower quality (top result only) and ~100× the API quota. Prefer passing a URL.",
+              "title search: lower quality (top result only), and it uses up one of the 100 searches YouTube " +
+              "allows all of CueVote per day. Prefer passing a URL.",
           ),
       },
     },
@@ -155,7 +156,8 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
           return fail(
             `"${query}" isn't a YouTube URL. Find the real watch URL yourself (e.g. via web search) and ` +
               "pass it. A bare title is rejected because the server search returns only the single top result " +
-              "(often the wrong version) and costs ~100× the API quota. If you truly cannot find a URL, call " +
+              "(often the wrong version) and uses up one of the 100 searches YouTube allows all of CueVote per " +
+              "day. If you truly cannot find a URL, call " +
               "again with allowServerSearch=true.",
           );
         }
