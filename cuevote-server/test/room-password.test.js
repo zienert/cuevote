@@ -260,17 +260,36 @@ describe('room password guard', () => {
     assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: 'secert' })).reason, 'wrong', 'paid for, so still answered');
   });
 
-  it('lets a crowd behind one router in at once, typos and all', async () => {
+  it('lets 200 guests behind one router in at once, from an empty table, typos and all', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt);
+    const join = (password) => guard.verify({ ...ROOM, netKey: VENUE, password, client: {} });
     const results = await Promise.all([
-      ...Array.from({ length: 30 }, () => guard.verify({ ...ROOM, password: 'secret', client: {} })),
-      ...Array.from({ length: 5 }, (_, i) => guard.verify({ ...ROOM, password: `typo-${i}`, client: {} })),
+      ...Array.from({ length: 200 }, () => join('secret')),
+      ...Array.from({ length: 10 }, () => join('secert')),
+      ...Array.from({ length: 4 }, (_, i) => join(`typo-${i}`)),
     ]);
-    assert.ok(results.slice(0, 30).every((r) => r.ok), 'everybody who knows the password gets in');
-    assert.ok(results.slice(30).every((r) => r.reason === 'wrong'));
+    assert.ok(results.slice(0, 200).every((r) => r.ok), 'everybody who knows the password gets in');
+    assert.ok(results.slice(200).every((r) => r.reason === 'wrong'));
     assert.equal(bcrypt.compares, 6, 'the same password for a room is checked once');
     assert.ok(bcrypt.maxInFlight <= 2);
+
+    // They come back at once, as after a Wi-Fi drop: in, without bcrypt.
+    const again = await Promise.all(Array.from({ length: 200 }, () => join('secret')));
+    assert.ok(again.every((r) => r.ok));
+    assert.equal(bcrypt.compares, 6);
+
+    // Five different typos took five tokens, the ten identical ones one.
+    for (let i = 0; i < 15; i++) assert.equal((await join(`other-${i}`)).reason, 'wrong');
+    assert.equal((await join('other-15')).reason, 'limited');
+  });
+
+  it('lets 200 guests on 200 networks in at once', async () => {
+    const bcrypt = fakeBcrypt('secret');
+    const guard = guardWith(bcrypt);
+    const results = await Promise.all(Array.from({ length: 200 }, (_, i) => guard.verify({ ...ROOM, netKey: `2001:db8:${i.toString(16)}::/64`, password: 'secret', client: {} })));
+    assert.ok(results.every((r) => r.ok));
+    assert.equal(bcrypt.compares, 1, 'one check for all of them');
   });
 
   it('charges a network whose socket left before its check ran', async () => {
