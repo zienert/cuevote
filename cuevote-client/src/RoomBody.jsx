@@ -497,6 +497,8 @@ function RoomBody() {
     e.preventDefault();
     setPasswordError(""); // Clear previous errors
     busyRetriesRef.current = 0;
+    // A retry after 'busy' still pending would send a second join.
+    clearTimeout(busyRetryTimerRef.current);
     lastPasswordAttemptRef.current = passwordInput; // Track it
     sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: passwordInput } });
     // Do NOT close modal here. Wait for success or error.
