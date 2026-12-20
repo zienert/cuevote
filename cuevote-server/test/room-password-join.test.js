@@ -22,6 +22,7 @@ const ROOM_V6 = 'pw-room-v6';
 const ROOM_BURST = 'pw-room-burst';
 const ROOM_SLOW = 'pw-room-slow';
 const ROOM_CROWD = 'pw-room-crowd';
+const ROOM_KNOWN = 'pw-room-known';
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -70,6 +71,7 @@ describe('JOIN_ROOM with a room password', () => {
     room(ROOM, cheap);
     room(ROOM_V6, cheap);
     room(ROOM_BURST, cheap);
+    room(ROOM_KNOWN, cheap);
     // Full cost: the check takes long enough for the client to move on, and
     // for a crowd to arrive while it runs.
     room(ROOM_SLOW, bcrypt.hashSync(RIGHT, 10));
@@ -175,12 +177,37 @@ describe('JOIN_ROOM with a room password', () => {
     ]);
     assert.deepEqual(replies.slice(0, 30).map((r) => r.type), Array(30).fill('state'), 'everybody who knows the password gets in');
     assert.deepEqual(codes(replies.slice(30)), { PASSWORD_REQUIRED: 5 });
-    const checked = server.passwordChecks() - checksBefore;
-    assert.ok(checked < 30 + 5, `${checked} checks: guests with the same password share one`);
+    assert.equal(server.passwordChecks() - checksBefore, 6, 'one check for the right password, one per typo');
 
-    // They all come back at once, as after a restart: nobody is turned away.
+    // They all come back at once, as after a Wi-Fi drop: nobody is turned
+    // away, and nobody waits for bcrypt.
+    const checksAfter = server.passwordChecks();
     const again = await Promise.all(guests.map(async () => joinRoom(await open(VENUE), ROOM_CROWD, RIGHT)));
     assert.deepEqual(again.map((r) => r.type), Array(30).fill('state'));
+    assert.equal(server.passwordChecks(), checksAfter);
+  });
+
+  it('lets the right password in at once after one right entry, with the budgets spent', async () => {
+    const first = await open('198.51.100.80');
+    const checksBefore = server.passwordChecks();
+    assert.equal((await joinRoom(first, ROOM_KNOWN, RIGHT)).type, 'state');
+    assert.equal(server.passwordChecks() - checksBefore, 1);
+
+    // 30 wrong guesses from two networks spend the room's budget, and the
+    // first network's own.
+    const netA = await open('203.0.113.80');
+    const netB = await open('203.0.113.81');
+    for (let i = 1; i <= 30; i++) {
+      assert.equal((await joinRoom(i <= 20 ? netA : netB, ROOM_KNOWN, wrong(100 + i))).code, 'PASSWORD_REQUIRED', `guess ${i}`);
+    }
+    const stranger = await open('203.0.113.82');
+    assert.equal((await joinRoom(stranger, ROOM_KNOWN, wrong(131))).code, 'RATE_LIMITED');
+
+    const checks = server.passwordChecks();
+    for (const ws of [netA, stranger, await open('198.51.100.81')]) {
+      assert.equal((await joinRoom(ws, ROOM_KNOWN, RIGHT)).type, 'state');
+    }
+    assert.equal(server.passwordChecks(), checks, 'no bcrypt and no budget for the known password');
   });
 
   it('drops a join the client moved on from while its password was being checked', async () => {
@@ -226,8 +253,10 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(server.bcryptCalls().hashSync, 0);
 
     const guest = await open('198.51.100.60');
+    const checksBefore = server.passwordChecks();
     assert.equal((await joinRoom(guest, created.payload.id, 'not-it')).code, 'PASSWORD_REQUIRED');
     assert.equal((await joinRoom(guest, created.payload.id, 'fresh-pw-123')).type, 'state');
+    assert.equal(server.passwordChecks() - checksBefore, 1, 'the password the owner set needs no check');
   });
 
   it('logs wrong passwords and refusals with room and network, never a password', async () => {

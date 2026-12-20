@@ -245,11 +245,18 @@ function adoptGuestIdentity(ws, previousIdentity) {
 // edge server's or a header a direct client made up. See client-ip.js.
 const getClientIp = clientIp.resolverFromEnv();
 
-// Room passwords: only wrong guesses count, per network and per room, and
-// bcrypt runs asynchronously, at most two at a time (room-password.js).
-// Budgets that have refilled are dropped every minute.
+// Room passwords (room-password.js): a password that guests got in with since
+// the start, or that the owner set, passes at once. Otherwise only wrong
+// guesses count, per network and per room, and bcrypt runs asynchronously, at
+// most two at a time. Every minute, budgets that have refilled are dropped,
+// and so are the remembered passwords of rooms that are gone or have another
+// password now.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
-setInterval(() => roomPasswords.prune(), 60 * 1000).unref();
+const currentPasswordHash = (roomId) => {
+    const target = findRoom(roomId);
+    return target ? target.passwordHash : null;
+};
+setInterval(() => roomPasswords.prune(currentPasswordHash), 60 * 1000).unref();
 let passwordBusyLoggedAt = 0;
 
 // Logs a refused room password attempt, never the password: every wrong one,
@@ -642,9 +649,10 @@ wss.on("connection", (ws, req) => {
                             ws.send(JSON.stringify({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" }));
                             return;
                         }
-                        // Past the budget, which only wrong guesses use, an
-                        // attempt is refused before bcrypt runs: it costs
-                        // nothing and reveals nothing.
+                        // A password that guests already got in with passes at
+                        // once. Otherwise, past the budget, which only wrong
+                        // guesses use, an attempt is refused before bcrypt
+                        // runs: it costs nothing and reveals nothing.
                         let check;
                         try {
                             check = await roomPasswords.verify({
@@ -753,6 +761,8 @@ wss.on("connection", (ws, req) => {
 
                             db.createRoom(roomData);
                             rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
+                            // The owner's guests pass at once with it.
+                            if (passwordHash) roomPasswords.remember(id, passwordHash, password);
 
                             const { password: _hash, ...safeRoomData } = roomData;
                             ws.send(JSON.stringify({ type: "ROOM_CREATED", payload: safeRoomData }));

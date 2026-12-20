@@ -154,12 +154,87 @@ describe('room password guard', () => {
     assert.deepEqual(await guard.verify({ ...ROOM, password: 'nope' }), { ok: false, reason: 'wrong' });
   });
 
-  it('never charges a right password', async () => {
+  it('never charges a right password, and checks it with bcrypt once', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt);
     for (let i = 0; i < 100; i++) assert.deepEqual(await guard.verify({ ...ROOM, password: 'secret' }), { ok: true }, `join ${i + 1}`);
     for (let i = 0; i < 20; i++) assert.equal((await guard.verify({ ...ROOM, password: `nope-${i}` })).reason, 'wrong', `guess ${i + 1}`);
-    assert.equal(bcrypt.compares, 120);
+    assert.equal(bcrypt.compares, 21);
+  });
+
+  it('lets a right password in at once after one right entry, whatever the budgets say', async () => {
+    const bcrypt = fakeBcrypt('secret');
+    const guard = guardWith(bcrypt);
+    assert.deepEqual(await guard.verify({ ...ROOM, password: 'secret' }), { ok: true });
+
+    // 30 wrong guesses spend the room's budget; the first network is out too.
+    for (let i = 0; i < 30; i++) {
+      const netKey = i < 20 ? '198.51.100.1' : '198.51.100.2';
+      assert.equal((await guard.verify({ ...ROOM, netKey, password: `nope-${i}` })).reason, 'wrong', `guess ${i + 1}`);
+    }
+    assert.equal((await guard.verify({ ...ROOM, netKey: '198.51.100.3', password: 'nope-30' })).scope, 'room');
+    assert.equal(bcrypt.compares, 31);
+
+    for (const netKey of ['198.51.100.1', '198.51.100.2', '198.51.100.3', ROOM.netKey]) {
+      assert.deepEqual(await guard.verify({ ...ROOM, netKey, password: 'secret' }), { ok: true }, netKey);
+    }
+    assert.equal(bcrypt.compares, 31, 'no bcrypt and no budget for the known password');
+  });
+
+  it('remembers the password the owner set', async () => {
+    const bcrypt = fakeBcrypt('secret');
+    const guard = guardWith(bcrypt);
+    guard.remember(ROOM.roomId, ROOM.passwordHash, 'secret');
+    assert.deepEqual(await guard.verify({ ...ROOM, password: 'secret' }), { ok: true });
+    assert.equal(bcrypt.compares, 0);
+    assert.deepEqual(await guard.verify({ ...ROOM, password: 'secret!' }), { ok: false, reason: 'wrong' });
+    assert.equal(bcrypt.compares, 1, 'any other password still goes to bcrypt');
+  });
+
+  it('forgets a known password when the room\'s password changes', async () => {
+    let compares = 0;
+    const guard = createRoomPasswordGuard({
+      compare: async (password, passwordHash) => {
+        compares++;
+        return passwordHash === `hash:${password}`;
+      },
+    });
+    const join = (passwordHash, password) => guard.verify({ ...ROOM, passwordHash, password });
+    assert.deepEqual(await join('hash:old', 'old'), { ok: true });
+    assert.deepEqual(await join('hash:old', 'old'), { ok: true });
+    assert.equal(compares, 1);
+
+    // The password is 'new' now.
+    assert.deepEqual(await join('hash:new', 'old'), { ok: false, reason: 'wrong' });
+    assert.equal(compares, 2, 'the old password is checked again, and is wrong');
+    assert.deepEqual(await join('hash:new', 'new'), { ok: true });
+    assert.deepEqual(await join('hash:new', 'new'), { ok: true });
+    assert.equal(compares, 3);
+    assert.deepEqual(await join('hash:new', 'old'), { ok: false, reason: 'wrong' });
+    assert.equal(compares, 4);
+
+    guard.forget(ROOM.roomId);
+    assert.deepEqual(await join('hash:new', 'new'), { ok: true });
+    assert.equal(compares, 5, 'forgotten: checked again');
+  });
+
+  it('drops the known passwords of rooms that are gone or have another password', async () => {
+    const bcrypt = fakeBcrypt('secret');
+    const guard = guardWith(bcrypt);
+    for (const roomId of ['room-a', 'room-b', 'room-c']) guard.remember(roomId, `hash:${roomId}`, 'secret');
+    const now = { 'room-a': 'hash:room-a', 'room-b': 'hash:another' };
+    guard.prune((roomId) => now[roomId] || null);
+
+    const join = (roomId) => guard.verify({ ...ROOM, roomId, passwordHash: `hash:${roomId}`, password: 'secret' });
+    assert.deepEqual(await join('room-a'), { ok: true });
+    assert.equal(bcrypt.compares, 0, 'room-a is kept');
+    await join('room-b');
+    await join('room-c');
+    assert.equal(bcrypt.compares, 2, 'room-b and room-c were dropped');
+
+    guard.prune(() => { throw new Error('database busy'); });
+    await join('room-a');
+    assert.equal(bcrypt.compares, 2, 'kept when the room cannot be looked up');
   });
 
   it('refuses the 21st wrong password of a network without running bcrypt', async () => {
@@ -201,32 +276,40 @@ describe('room password guard', () => {
     ]);
     assert.ok(results.slice(0, 30).every((r) => r.ok), 'everybody who knows the password gets in');
     assert.ok(results.slice(30).every((r) => r.reason === 'wrong'));
-    assert.equal(bcrypt.compares, 6, 'the same password from one network is checked once');
+    assert.equal(bcrypt.compares, 6, 'the same password for a room is checked once');
     assert.ok(bcrypt.maxInFlight <= 2);
   });
 
-  it('checks the same password once per network, not across networks', async () => {
+  it('checks the same password for a room once, from any network', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt);
-    await Promise.all([
+    const results = await Promise.all([
       guard.verify({ ...ROOM, password: 'secret' }),
       guard.verify({ ...ROOM, password: 'secret' }),
       guard.verify({ ...ROOM, netKey: '198.51.100.1', password: 'secret' }),
       guard.verify({ ...ROOM, roomId: 'room-b', password: 'secret' }),
-      guard.verify({ ...ROOM, passwordHash: 'changed-hash', password: 'secret' }),
     ]);
-    assert.equal(bcrypt.compares, 4);
-    await guard.verify({ ...ROOM, password: 'secret' });
-    assert.equal(bcrypt.compares, 5, 'a check that is done is not reused');
+    assert.ok(results.every((r) => r.ok));
+    assert.equal(bcrypt.compares, 2, 'once for each room');
   });
 
-  it('charges a wrong password shared by many attempts once', async () => {
+  it('charges a shared wrong password once to the room and once to each network', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt);
-    const results = await Promise.all(Array.from({ length: 30 }, () => guard.verify({ ...ROOM, password: 'nope' })));
+    const nets = ['198.51.100.1', '198.51.100.2'];
+    const results = await Promise.all(nets.flatMap((netKey) => Array.from({ length: 10 }, () => guard.verify({ ...ROOM, netKey, password: 'nope' }))));
     assert.ok(results.every((r) => r.reason === 'wrong'));
     assert.equal(bcrypt.compares, 1);
-    for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, password: `other-${i}` })).reason, 'wrong');
+
+    // Each network has 19 wrong guesses left, in any room.
+    for (const netKey of nets) {
+      const roomId = `room-of-${netKey}`;
+      for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey, roomId, password: `other-${i}` })).reason, 'wrong');
+      assert.equal((await guard.verify({ ...ROOM, netKey, roomId, password: 'other-19' })).scope, 'net');
+    }
+    // The room has 29.
+    for (let i = 0; i < 29; i++) assert.equal((await guard.verify({ ...ROOM, netKey: `192.0.2.${i}`, password: `more-${i}` })).reason, 'wrong');
+    assert.equal((await guard.verify({ ...ROOM, netKey: '192.0.2.200', password: 'more-29' })).scope, 'room');
   });
 
   it('runs one check per client at a time', async () => {
@@ -262,13 +345,16 @@ describe('room password guard', () => {
   it('answers busy when too many checks wait, and runs them all otherwise', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt, { concurrency: 1, maxWaiting: 3 });
-    const attempts = Array.from({ length: 6 }, (_, i) => guard.verify({ ...ROOM, netKey: `198.51.100.${i}`, password: 'secret' }));
+    const attempts = Array.from({ length: 6 }, (_, i) => guard.verify({ ...ROOM, netKey: `198.51.100.${i}`, password: `guess-${i}` }));
+    attempts.push(guard.verify({ ...ROOM, password: 'guess-0' }));
     const results = await Promise.all(attempts);
-    assert.equal(results.filter((r) => r.ok).length, 4, 'one under way and three waiting');
-    assert.deepEqual(results.slice(4), [
+    assert.equal(results.slice(0, 4).filter((r) => r.reason === 'wrong').length, 4, 'one under way and three waiting');
+    assert.deepEqual(results.slice(4, 6), [
       { ok: false, reason: 'busy', retryAfter: 5 },
       { ok: false, reason: 'busy', retryAfter: 5 },
     ]);
+    assert.equal(results[6].reason, 'wrong', 'a password already under way joins its check, however long the line');
+    assert.equal(bcrypt.compares, 4);
     assert.deepEqual(await guard.verify({ ...ROOM, password: 'secret' }), { ok: true }, 'the line is free again');
   });
 
