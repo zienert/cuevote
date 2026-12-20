@@ -3,9 +3,9 @@
 //
 // The real server (index.js) in a child process, for tests that need what only
 // it does: connections, limits, JOIN_ROOM. Each server gets a working
-// directory of its own (db.js opens ./cuevote.db there), a free port,
-// production mode, no network, and a probe that records every bcrypt call
-// (server-probe.js). Connections come from 127.0.0.1, a trusted proxy, so the
+// directory of its own (db.js opens ./cuevote.db there), a free port on
+// loopback, production mode, no network, and a probe that records every bcrypt
+// call (server-probe.js). Connections come from 127.0.0.1, a trusted proxy, so the
 // X-Real-IP header picks the address the server counts them under.
 
 const { spawn } = require('node:child_process');

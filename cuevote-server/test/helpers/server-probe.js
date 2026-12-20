@@ -9,10 +9,19 @@
 // the test's directory) from running.
 
 const fs = require('node:fs');
+const net = require('node:net');
 const bcrypt = require('bcryptjs');
 const backupScheduler = require('../../backup_scheduler');
 
 backupScheduler.start = () => {};
+
+// index.js listens on every interface. A server under test answers on
+// loopback only, so nobody else on the network can reach it.
+const listen = net.Server.prototype.listen;
+net.Server.prototype.listen = function loopbackOnly(...args) {
+  if (args[1] === '0.0.0.0') args[1] = '127.0.0.1';
+  return listen.apply(this, args);
+};
 
 const logFile = process.env.CUEVOTE_TEST_BCRYPT_LOG;
 const record = (line) => {
