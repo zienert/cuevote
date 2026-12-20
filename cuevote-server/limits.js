@@ -9,12 +9,17 @@
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
-    // Wrong room passwords; a right one costs nothing (room-password.js).
-    // Each wrong one cost a bcrypt comparison on the event loop (~70 ms) and
-    // is a guess at somebody's party. The guests of a venue share its
-    // network, so its budget has room for their typos.
+    // Room passwords (room-password.js). Each password a network has not
+    // tried yet takes one of its tokens before it is checked; a right one
+    // gives it back. A password the network has tried is answered from memory
+    // at no cost, so the guests of a venue, who share its network, spend
+    // tokens on new typos only. Each check costs a bcrypt comparison on the
+    // event loop (~70 ms), and a wrong one is a guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
-    roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
+    // Wrong passwords per room, from all networks together. To use it up
+    // within a minute a stranger needs five networks, and that keeps only
+    // networks out that nobody has got in from yet.
+    roomPasswordPerRoom: Object.freeze({ capacity: 100, windowMs: 60 * 1000 }),
     // YouTube searches no cache could answer, per identity (an account or a
     // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
     // service has a pot of 100 searches a day (youtube-quota.js), which caps
@@ -64,6 +69,15 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
          */
         charge(key) {
             store(key, tokensOf(key) - 1, 0);
+        },
+
+        /**
+         * Gives back a token that was taken for work that cost nothing in the
+         * end (a right password). Never past the capacity.
+         */
+        refund(key) {
+            const bucket = buckets.get(key);
+            if (bucket) store(key, Math.min(capacity, tokensOf(key) + 1), bucket.denied);
         },
 
         /**

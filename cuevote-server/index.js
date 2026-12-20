@@ -245,12 +245,13 @@ function adoptGuestIdentity(ws, previousIdentity) {
 // edge server's or a header a direct client made up. See client-ip.js.
 const getClientIp = clientIp.resolverFromEnv();
 
-// Room passwords (room-password.js): a password that guests got in with since
-// the start, or that the owner set, passes at once. Otherwise only wrong
-// guesses count, per network and per room, and bcrypt runs asynchronously, at
-// most two at a time. Every minute, budgets that have refilled are dropped,
-// and so are the remembered passwords of rooms that are gone or have another
-// password now.
+// Room passwords (room-password.js): a password a network has already paid for
+// is answered from memory. Any other one takes one of the network's tokens
+// before it is checked, and gets the same refusal, whatever the password, when
+// the network or the room is out of guesses. A right password gives the token
+// back. bcrypt runs asynchronously, at most two at a time. Every minute,
+// budgets that have refilled are dropped, and so is what is known about rooms
+// that are gone or have another password now.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
 const currentPasswordHash = (roomId) => {
     const target = findRoom(roomId);
@@ -649,10 +650,11 @@ wss.on("connection", (ws, req) => {
                             ws.send(JSON.stringify({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" }));
                             return;
                         }
-                        // A password that guests already got in with passes at
-                        // once. Otherwise, past the budget, which only wrong
-                        // guesses use, an attempt is refused before bcrypt
-                        // runs: it costs nothing and reveals nothing.
+                        // A password this network has paid for is answered from
+                        // memory. Any other one needs a token of the network and
+                        // a room that is not out of wrong guesses; otherwise the
+                        // refusal is the same for every password and says
+                        // nothing about this one.
                         let check;
                         try {
                             check = await roomPasswords.verify({
@@ -761,7 +763,7 @@ wss.on("connection", (ws, req) => {
 
                             db.createRoom(roomData);
                             rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
-                            // The owner's guests pass at once with it.
+                            // Known right from the start: no bcrypt for the guests.
                             if (passwordHash) roomPasswords.remember(id, passwordHash, password);
 
                             const { password: _hash, ...safeRoomData } = roomData;

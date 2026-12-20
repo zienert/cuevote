@@ -52,6 +52,21 @@ describe('token buckets', () => {
     assert.equal(buckets.take('b'), true, 'other keys are not charged');
   });
 
+  it('gives a token back, never past the capacity', () => {
+    const buckets = createTokenBuckets({ capacity: 2, windowMs: 60_000 }, { now: clock() });
+    buckets.refund('a');
+    assert.equal(buckets.size, 0, 'a full key holds no memory');
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.take('a'), false);
+    buckets.refund('a');
+    assert.equal(buckets.take('a'), true, 'the token given back');
+    buckets.refund('a');
+    buckets.refund('a');
+    buckets.refund('a');
+    assert.equal(buckets.size, 0, 'full again, and forgotten');
+  });
+
   it('starts a new run of refusals after a charge', () => {
     const buckets = createTokenBuckets({ capacity: 1, windowMs: 1000 }, { now: clock() });
     buckets.charge('a');
@@ -97,9 +112,9 @@ describe('token buckets', () => {
 });
 
 describe('budget table', () => {
-  it('limits wrong room passwords to 20 per network and 30 per room each minute', () => {
+  it('limits room passwords to 20 new ones per network and 100 wrong ones per room each minute', () => {
     assert.deepEqual(BUDGETS.roomPasswordPerNet, { capacity: 20, windowMs: 60_000 });
-    assert.deepEqual(BUDGETS.roomPasswordPerRoom, { capacity: 30, windowMs: 60_000 });
+    assert.deepEqual(BUDGETS.roomPasswordPerRoom, { capacity: 100, windowMs: 60_000 });
   });
 
   it('lets an identity start 3 YouTube searches at once, then one every 4 seconds', () => {

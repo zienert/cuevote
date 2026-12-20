@@ -23,6 +23,7 @@ const ROOM_BURST = 'pw-room-burst';
 const ROOM_SLOW = 'pw-room-slow';
 const ROOM_CROWD = 'pw-room-crowd';
 const ROOM_KNOWN = 'pw-room-known';
+const ROOM_LEFT = 'pw-room-left';
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -76,6 +77,7 @@ describe('JOIN_ROOM with a room password', () => {
     // for a crowd to arrive while it runs.
     room(ROOM_SLOW, bcrypt.hashSync(RIGHT, 10));
     room(ROOM_CROWD, bcrypt.hashSync(RIGHT, 10));
+    room(ROOM_LEFT, bcrypt.hashSync(RIGHT, 10));
     room(OPEN_ROOM, null, 1);
     // As a room is left when everybody walked out mid-song: saved as playing,
     // so waking it would play the queue to nobody.
@@ -157,13 +159,12 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal((await joinRoom(nextNetwork, ROOM_V6, RIGHT)).type, 'state');
   });
 
-  it('runs bcrypt at most 21 times for 30 wrong passwords arriving at once', async () => {
+  it('runs bcrypt 20 times for 30 new wrong passwords arriving at once from one network', async () => {
     const crowd = await Promise.all(Array.from({ length: 30 }, () => open('203.0.113.30')));
     const checksBefore = server.passwordChecks();
     const replies = await Promise.all(crowd.map((ws, i) => joinRoom(ws, ROOM_BURST, wrong(i))));
-    const checked = server.passwordChecks() - checksBefore;
-    assert.ok(checked >= 20 && checked <= 21, `${checked} checks: the budget, and one more under way when it ran out`);
-    assert.deepEqual(codes(replies), { PASSWORD_REQUIRED: checked, RATE_LIMITED: 30 - checked });
+    assert.equal(server.passwordChecks() - checksBefore, 20, 'a token for each, before bcrypt');
+    assert.deepEqual(codes(replies), { PASSWORD_REQUIRED: 20, RATE_LIMITED: 10 });
   });
 
   it('lets 30 guests behind one router in at once, typos and all', async () => {
@@ -187,27 +188,37 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(server.passwordChecks(), checksAfter);
   });
 
-  it('lets the right password in at once after one right entry, with the budgets spent', async () => {
-    const first = await open('198.51.100.80');
+  it('after one right entry, makes a stranger on another network pay for every new password', async () => {
+    const VENUE = '198.51.100.80';
     const checksBefore = server.passwordChecks();
-    assert.equal((await joinRoom(first, ROOM_KNOWN, RIGHT)).type, 'state');
+    assert.equal((await joinRoom(await open(VENUE), ROOM_KNOWN, RIGHT)).type, 'state');
     assert.equal(server.passwordChecks() - checksBefore, 1);
 
-    // 30 wrong guesses from two networks spend the room's budget, and the
-    // first network's own.
-    const netA = await open('203.0.113.80');
-    const netB = await open('203.0.113.81');
-    for (let i = 1; i <= 30; i++) {
-      assert.equal((await joinRoom(i <= 20 ? netA : netB, ROOM_KNOWN, wrong(100 + i))).code, 'PASSWORD_REQUIRED', `guess ${i}`);
+    // 20 new passwords a minute for the stranger, then one answer for all.
+    const stranger = await open('203.0.113.80');
+    for (let i = 1; i <= 20; i++) {
+      assert.equal((await joinRoom(stranger, ROOM_KNOWN, wrong(100 + i))).code, 'PASSWORD_REQUIRED', `guess ${i}`);
     }
-    const stranger = await open('203.0.113.82');
-    assert.equal((await joinRoom(stranger, ROOM_KNOWN, wrong(131))).code, 'RATE_LIMITED');
+    const wrongOne = await joinRoom(stranger, ROOM_KNOWN, wrong(121));
+    const rightOne = await joinRoom(stranger, ROOM_KNOWN, RIGHT);
+    assert.equal(wrongOne.code, 'RATE_LIMITED');
+    assert.equal(rightOne.code, 'RATE_LIMITED', 'the right password is refused like any other');
+    assert.ok(Math.abs(rightOne.retryAfter - wrongOne.retryAfter) <= 1);
+    assert.equal(server.passwordChecks() - checksBefore, 21);
 
+    // Guests on the venue's network keep passing, without bcrypt.
     const checks = server.passwordChecks();
-    for (const ws of [netA, stranger, await open('198.51.100.81')]) {
-      assert.equal((await joinRoom(ws, ROOM_KNOWN, RIGHT)).type, 'state');
-    }
-    assert.equal(server.passwordChecks(), checks, 'no bcrypt and no budget for the known password');
+    for (let i = 0; i < 5; i++) assert.equal((await joinRoom(await open(VENUE), ROOM_KNOWN, RIGHT)).type, 'state');
+    assert.equal(server.passwordChecks(), checks);
+  });
+
+  it('lets the same typo from one network cost one new password', async () => {
+    const guest = await open('198.51.100.82');
+    const checksBefore = server.passwordChecks();
+    for (let i = 0; i < 25; i++) assert.equal((await joinRoom(guest, ROOM_KNOWN, `${RIGHT}x`)).code, 'PASSWORD_REQUIRED');
+    assert.equal(server.passwordChecks() - checksBefore, 1);
+    for (let i = 1; i <= 19; i++) assert.equal((await joinRoom(guest, ROOM_KNOWN, wrong(200 + i))).code, 'PASSWORD_REQUIRED');
+    assert.equal((await joinRoom(guest, ROOM_KNOWN, wrong(220))).code, 'RATE_LIMITED', '19 left after the typo');
   });
 
   it('drops a join the client moved on from while its password was being checked', async () => {
@@ -236,6 +247,25 @@ describe('JOIN_ROOM with a room password', () => {
     assert.ok(!received.some((m) => m.type === 'error'), 'no answer to the dropped join');
     assert.equal((await lobbyEntry(ROOM_SLOW, 'private')).isActive, false, 'the room it left was not woken');
     assert.equal((await lobbyEntry(OPEN_ROOM, 'public')).listeners, 1);
+  });
+
+  it('charges a network for a check it walked away from', async () => {
+    const NET = '203.0.113.90';
+    const ws = await open(NET);
+    // A new password, and at once another room, in one write: the check is
+    // dropped before bcrypt, or its answer is.
+    ws._socket.cork();
+    ws.send(JSON.stringify({ type: 'JOIN_ROOM', payload: { roomId: ROOM_LEFT, password: wrong(300) } }));
+    const joined = joinRoom(ws, OPEN_ROOM);
+    ws._socket.uncork();
+    assert.equal((await joined).type, 'state');
+    await waitFor(() => server.bcryptCalls()['compare:done'] === server.bcryptCalls().compare, { what: 'no check under way' });
+    ws.terminate();
+
+    // The network paid for it: 19 new passwords are left this minute.
+    const next = await open(NET);
+    for (let i = 1; i <= 19; i++) assert.equal((await joinRoom(next, ROOM_LEFT, wrong(300 + i))).code, 'PASSWORD_REQUIRED', `guess ${i}`);
+    assert.equal((await joinRoom(next, ROOM_LEFT, wrong(320))).code, 'RATE_LIMITED');
   });
 
   it('creates a room whose password then works', async () => {
