@@ -53,4 +53,16 @@ describe('many guests behind one address', () => {
     const ids = new Set(replies.map((r) => r.payload.user.id));
     assert.equal(ids.size, GUESTS, 'each guest is somebody else');
   });
+
+  it('keeps a guest on the same identity', async () => {
+    const isOk = (m) => m.type === 'GUEST_SESSION_OK';
+    const first = await request(sockets[0], { type: 'GUEST_SESSION' }, isOk);
+    const again = await request(sockets[0], { type: 'GUEST_SESSION' }, isOk);
+    assert.equal(again.payload.user.id, first.payload.user.id, 'asking again gives the same identity');
+
+    const back = await connect(server.port, { ip: VENUE_IP });
+    sockets.push(back);
+    const returned = await request(back, { type: 'GUEST_SESSION', payload: { token: first.payload.guestToken } }, isOk);
+    assert.equal(returned.payload.user.id, first.payload.user.id, 'a stored token brings the same guest back');
+  });
 });
