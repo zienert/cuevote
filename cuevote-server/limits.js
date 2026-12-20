@@ -13,9 +13,10 @@ const BUDGETS = Object.freeze({
     // one room leaves the network's budget for other rooms alone. Each
     // password a network has not tried yet in the room, the right one too,
     // takes one of its tokens before it is checked; a right one gives it back
-    // at once. A wrong password the network
+    // at once. While the network has a token left, a wrong password it
     // has tried is answered from memory at no cost, so the guests of a venue,
-    // who share its network, spend tokens on new typos only. Each check costs
+    // who share its network, spend tokens on new typos only. Without a token,
+    // every password gets the same refusal. Each check costs
     // a bcrypt comparison on the event loop (~70 ms), and a wrong one is a
     // guess at somebody's party.
     roomPasswordPerNetAndRoom: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),

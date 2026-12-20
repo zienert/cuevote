@@ -222,7 +222,7 @@ describe('room password guard', () => {
       const { reason = 'right' } = await tryPin(n);
       answers[reason] = (answers[reason] || 0) + 1;
     }
-    assert.deepEqual(answers, { wrong: 20, limited: 9980 }, 'out of tokens, every PIN is refused, the right one too; tried ones stay wrong');
+    assert.deepEqual(answers, { limited: 10_000 }, 'out of tokens, every PIN gets the same refusal, the right one and the tried ones too');
     assert.equal(bcrypt.compares, 21);
 
     // Trying every second, the next minute brings 20 more checks, no more.
@@ -257,7 +257,37 @@ describe('room password guard', () => {
 
     for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: `other-${i}` })).reason, 'wrong');
     assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: 'other-19' })).reason, 'limited', 'one token went on the typo');
-    assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: 'secert' })).reason, 'wrong', 'paid for, so still answered');
+    assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: 'secert' })).reason, 'limited', 'out of tokens, a paid-for typo is refused like any other');
+  });
+
+  it('refuses a network without tokens like any other, also for a password whose check it has under way', async () => {
+    // Right after a start: a guest's check of the right password is still
+    // under way while someone on the same network spends its other tokens.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    let compares = 0;
+    const guard = createRoomPasswordGuard({
+      compare: async (password) => {
+        compares++;
+        if (password !== 'secret') return false;
+        await held;
+        return true;
+      },
+    });
+    const guest = guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' });
+    for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: `pin-${i}` })).reason, 'wrong', `pin ${i}`);
+
+    const soon = (attempt) => Promise.race([attempt, new Promise((resolve) => setTimeout(() => resolve({ reason: 'still waiting' }), 50))]);
+    const newOne = await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'pin-19' }));
+    const triedOne = await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'pin-0' }));
+    const rightOne = await soon(guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' }));
+    assert.equal(newOne.reason, 'limited');
+    assert.deepEqual(refusal(triedOne), refusal(newOne), 'a remembered wrong answer is not looked up');
+    assert.deepEqual(refusal(rightOne), refusal(newOne), 'the check under way is not joined');
+    assert.equal(compares, 20);
+
+    release();
+    assert.deepEqual(await guest, { ok: true }, 'the guest whose check it was gets in');
   });
 
   it('lets 200 guests behind one router in at once, from an empty table, typos and all', async () => {

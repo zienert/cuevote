@@ -245,11 +245,11 @@ function adoptGuestIdentity(ws, previousIdentity) {
 // edge server's or a header a direct client made up. See client-ip.js.
 const getClientIp = clientIp.resolverFromEnv();
 
-// Room passwords (room-password.js): a wrong password a network has already
-// paid for is answered from memory. Any other one, the right one too, takes
-// one of the network's tokens for that room before it is checked, and gets the
-// same refusal, whatever the password, when the network has no token left
-// there. A
+// Room passwords (room-password.js): a network with no token left for a room
+// gets the same refusal for every password, before anything else. Otherwise a
+// wrong password it has already paid for is answered from memory, and any
+// other one, the right one too, takes one of its tokens for that room before
+// it is checked. A
 // right password gives the token back at once. bcrypt runs asynchronously, at
 // most two at a time. Every minute, budgets that have refilled are dropped,
 // and so are answers unused for ten minutes and the right passwords of rooms
@@ -652,11 +652,11 @@ wss.on("connection", (ws, req) => {
                             ws.send(JSON.stringify({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" }));
                             return;
                         }
-                        // A wrong password this network has paid for is answered
-                        // from memory. Any other one, the right one too, needs
-                        // one of the network's tokens for this room; without
-                        // one the refusal is the same for every password and
-                        // says nothing about this one.
+                        // Without one of the network's tokens for this room
+                        // the refusal is the same for every password and says
+                        // nothing about this one. With one, a wrong password
+                        // this network has paid for is answered from memory;
+                        // any other one, the right one too, takes the token.
                         let check;
                         try {
                             check = await roomPasswords.verify({

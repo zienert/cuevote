@@ -9,19 +9,20 @@
 // memory. Nothing of it is ever written anywhere. A new password hash for the
 // room changes every HMAC, so nothing learnt about the old one carries over.
 //
+// - A network without a token for the room (limits.js) gets the same refusal
+//   for every password, before anything about the password is looked up.
+//   Guessing at one room leaves its tokens for other rooms alone.
 // - A wrong password a network has already paid for in a room is answered
 //   from memory at no cost, for ten minutes after its last use: the same typo
 //   again costs nothing. At most MAX_PAID_WRONG such answers are kept,
 //   server-wide; past that the one unused longest goes first, and repeating
 //   it only costs a token again. A password whose check the network has paid for and
 //   that is still under way waits for that check, also at no cost.
-// - Any other password, the right one too, first takes one of the tokens the
-//   network has for this room (limits.js); guessing at one room leaves its
-//   tokens for other rooms alone. Without a token every password gets the
-//   same refusal, which says nothing about it. Nothing passes for free
-//   because a guest on the same network got in before: that would show
-//   anyone who shares the network (venue Wi-Fi, carrier NAT) the right
-//   password among their guesses, at no cost.
+// - Any other password, the right one too, first takes one of the network's
+//   tokens for the room. Nothing passes for free because a guest on the same
+//   network got in before, or started a check of it that is still under
+//   way: that would show anyone who shares the network (venue Wi-Fi,
+//   carrier NAT) the right password among their guesses, at no cost.
 // - Only then is it checked: against the room's right password, if a guest
 //   got in with it since the start or the owner set it, else with bcrypt. A
 //   right password gives its token back at once; a wrong one keeps it spent.
@@ -257,6 +258,13 @@ function createRoomPasswordGuard({
                 await previous.catch(() => {});
                 if (!wanted()) return DROPPED;
             }
+            // Without a token for this room, every password gets the same
+            // refusal before anything about it is looked up: neither a
+            // remembered answer nor a check under way may tell right from
+            // wrong then.
+            const refused = budget.denial(netKey, roomId);
+            if (refused) return refused;
+
             const mac = macOf(roomId, passwordHash, password);
             const candidate = mac.toString('base64');
 
@@ -267,10 +275,7 @@ function createRoomPasswordGuard({
             if (pending && pending.nets.has(netKey)) return waitFor(pending, client, wanted);
 
             // Any other password takes a token first, the right one too.
-            // Without a token, or with the line full, every password gets the
-            // same answer.
-            const refused = budget.denial(netKey, roomId);
-            if (refused) return refused;
+            // With the line full, every password gets the same answer.
             if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
             if (!budget.reserve(netKey, roomId)) return AGAIN_SOON;
 
