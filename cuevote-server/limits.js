@@ -2,21 +2,23 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey), a room, an identity. Each budget is a token bucket held
+// (client-ip.js netKey) in a room, a room, an identity. Each budget is a token bucket held
 // in memory: `capacity` attempts at once, refilled evenly over `windowMs`. A
 // budget of 5 per minute therefore allows a burst of 5, then one more every 12
 // seconds.
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
-    // Room passwords (room-password.js). Each password a network has not
-    // tried yet, the right one too, takes one of its tokens before it is
-    // checked; a right one gives it back at once. A wrong password the network
+    // Room passwords (room-password.js), per network and room: guessing at
+    // one room leaves the network's budget for other rooms alone. Each
+    // password a network has not tried yet in the room, the right one too,
+    // takes one of its tokens before it is checked; a right one gives it back
+    // at once. A wrong password the network
     // has tried is answered from memory at no cost, so the guests of a venue,
     // who share its network, spend tokens on new typos only. Each check costs
     // a bcrypt comparison on the event loop (~70 ms), and a wrong one is a
     // guess at somebody's party.
-    roomPasswordPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
+    roomPasswordPerNetAndRoom: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
     // Wrong passwords per room, from all networks together. To use it up
     // within a minute a stranger needs five networks, and that keeps only
     // networks out that nobody has got in from yet.

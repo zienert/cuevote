@@ -247,8 +247,9 @@ const getClientIp = clientIp.resolverFromEnv();
 
 // Room passwords (room-password.js): a wrong password a network has already
 // paid for is answered from memory. Any other one, the right one too, takes
-// one of the network's tokens before it is checked, and gets the same refusal,
-// whatever the password, when the network or the room is out of guesses. A
+// one of the network's tokens for that room before it is checked, and gets the
+// same refusal, whatever the password, when the network or the room is out of
+// guesses. A
 // right password gives the token back at once. bcrypt runs asynchronously, at
 // most two at a time. Every minute, budgets that have refilled are dropped,
 // and so are answers unused for ten minutes and the right passwords of rooms
@@ -652,10 +653,11 @@ wss.on("connection", (ws, req) => {
                             return;
                         }
                         // A wrong password this network has paid for is answered
-                        // from memory. Any other one, the right one too, needs a
-                        // token of the network and a room that is not out of
-                        // wrong guesses; otherwise the refusal is the same for
-                        // every password and says nothing about this one.
+                        // from memory. Any other one, the right one too, needs
+                        // one of the network's tokens for this room and a room
+                        // that is not out of wrong guesses; otherwise the
+                        // refusal is the same for every password and says
+                        // nothing about this one.
                         let check;
                         try {
                             check = await roomPasswords.verify({

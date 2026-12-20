@@ -13,16 +13,16 @@ function clock(start = 1_000_000) {
 
 describe('room password attempt budget', () => {
   const NET = '203.0.113.7';
-  // Wrong passwords as the guard counts them: a token of the network each,
-  // then the room.
+  // Wrong passwords as the guard counts them: a token of the network for the
+  // room each, then the room.
   const wrongGuesses = (budget, n, netKey = NET, roomId = 'room-a') => {
     for (let i = 0; i < n; i++) {
-      assert.equal(budget.reserve(netKey), true, `token ${i + 1}`);
+      assert.equal(budget.reserve(netKey, roomId), true, `token ${i + 1}`);
       budget.chargeRoom(roomId);
     }
   };
 
-  it('lets a network try 20 new passwords a minute, then refuses with a wait', () => {
+  it('lets a network try 20 new passwords a minute in a room, then refuses with a wait', () => {
     const now = clock();
     const budget = createAttemptBudget({ now });
     wrongGuesses(budget, 19);
@@ -36,7 +36,7 @@ describe('room password attempt budget', () => {
     assert.equal(refused.retryAfter, 3);
     assert.equal(refused.firstDenial, true);
     assert.equal(budget.denial(NET, 'room-a').firstDenial, false, 'a run of refusals is reported once');
-    assert.equal(budget.reserve(NET), false);
+    assert.equal(budget.reserve(NET, 'room-a'), false);
 
     now.advance(3000);
     assert.equal(budget.denial(NET, 'room-a'), null, 'one token is back after 3 s');
@@ -44,19 +44,21 @@ describe('room password attempt budget', () => {
 
   it('gives a token back, never past the full budget', () => {
     const budget = createAttemptBudget({ now: clock() });
-    budget.refund(NET);
-    for (let i = 0; i < 20; i++) assert.equal(budget.reserve(NET), true);
-    assert.equal(budget.reserve(NET), false);
-    budget.refund(NET);
-    assert.equal(budget.reserve(NET), true, 'a right password gives its token back');
-    assert.equal(budget.reserve(NET), false);
+    budget.refund(NET, 'room-a');
+    for (let i = 0; i < 20; i++) assert.equal(budget.reserve(NET, 'room-a'), true);
+    assert.equal(budget.reserve(NET, 'room-a'), false);
+    budget.refund(NET, 'room-a');
+    assert.equal(budget.reserve(NET, 'room-a'), true, 'a right password gives its token back');
+    assert.equal(budget.reserve(NET, 'room-a'), false);
   });
 
-  it('applies the network budget across rooms', () => {
+  it('keeps a network\'s budget for each room apart', () => {
     const budget = createAttemptBudget({ now: clock() });
-    for (let i = 0; i < 20; i++) wrongGuesses(budget, 1, NET, `room-${i}`);
-    assert.equal(budget.denial(NET, 'room-99').scope, 'net');
-    assert.equal(budget.denial('198.51.100.1', 'room-99'), null, 'another network is not affected');
+    wrongGuesses(budget, 20, NET, 'room-a');
+    assert.equal(budget.denial(NET, 'room-a').scope, 'net');
+    assert.equal(budget.denial('198.51.100.1', 'room-a'), null, 'another network is not affected');
+    assert.equal(budget.denial(NET, 'room-b'), null, 'nor is another room');
+    wrongGuesses(budget, 20, NET, 'room-b');
   });
 
   it('lets a room take 100 wrong guesses a minute from all networks together', () => {
@@ -92,7 +94,7 @@ describe('room password attempt budget', () => {
   });
 
   it('says how long until both the network and the room can guess again', () => {
-    const budget = createAttemptBudget({ perNet: { capacity: 1, windowMs: 10_000 }, perRoom: { capacity: 1, windowMs: 60_000 }, now: clock() });
+    const budget = createAttemptBudget({ perNetAndRoom: { capacity: 1, windowMs: 10_000 }, perRoom: { capacity: 1, windowMs: 60_000 }, now: clock() });
     wrongGuesses(budget, 1);
     const refused = budget.denial(NET, 'room-a');
     assert.equal(refused.scope, 'room');
@@ -271,6 +273,18 @@ describe('room password guard', () => {
     assert.equal(bcrypt.compares, 41);
   });
 
+  it('lets a network that guessed at one room into another', async () => {
+    const bcrypt = fakeBcrypt('secret');
+    const guard = guardWith(bcrypt);
+    for (let i = 0; i < 20; i++) assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: `x-${i}` })).reason, 'wrong');
+    assert.equal((await guard.verify({ ...ROOM, netKey: VENUE, password: 'secret' })).reason, 'limited');
+
+    const roomB = { ...ROOM, netKey: VENUE, roomId: 'room-b' };
+    assert.deepEqual(await guard.verify({ ...roomB, password: 'secret' }), { ok: true }, 'room-b has 20 tokens of its own');
+    for (let i = 0; i < 20; i++) assert.equal((await guard.verify({ ...roomB, password: `y-${i}` })).reason, 'wrong');
+    assert.equal((await guard.verify({ ...roomB, password: 'y-20' })).reason, 'limited');
+  });
+
   it('answers the same typo from one network once, for one token', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt);
@@ -415,16 +429,15 @@ describe('room password guard', () => {
     assert.ok(results.every((r) => r.reason === 'wrong'));
     assert.equal(bcrypt.compares, 1);
 
-    // Each network has 19 new passwords left, in any room.
+    // Each network has 19 new passwords left in the room, and the room has
+    // 99 wrong ones: 38 of them go to the two networks here.
     for (const netKey of nets) {
-      const roomId = `room-of-${netKey}`;
-      for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey, roomId, password: `other-${i}` })).reason, 'wrong');
-      assert.equal((await guard.verify({ ...ROOM, netKey, roomId, password: 'other-19' })).scope, 'net');
+      for (let i = 0; i < 19; i++) assert.equal((await guard.verify({ ...ROOM, netKey, password: `${netKey}-${i}` })).reason, 'wrong');
+      assert.equal((await guard.verify({ ...ROOM, netKey, password: `${netKey}-19` })).scope, 'net');
     }
-    // The room has 99.
-    const more = await Promise.all(Array.from({ length: 99 }, (_, i) => guard.verify({ ...ROOM, netKey: `192.0.2.${i}`, password: `more-${i}` })));
+    const more = await Promise.all(Array.from({ length: 61 }, (_, i) => guard.verify({ ...ROOM, netKey: `192.0.2.${i}`, password: `more-${i}` })));
     assert.ok(more.every((r) => r.reason === 'wrong'));
-    assert.equal((await guard.verify({ ...ROOM, netKey: '192.0.2.200', password: 'more-99' })).scope, 'room');
+    assert.equal((await guard.verify({ ...ROOM, netKey: '192.0.2.200', password: 'more-61' })).scope, 'room');
   });
 
   it('runs one check per client at a time', async () => {

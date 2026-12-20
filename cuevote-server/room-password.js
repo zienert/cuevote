@@ -13,10 +13,11 @@
 //   from memory at no cost, for ten minutes after its last use: the same typo
 //   again costs nothing. A password whose check the network has paid for and
 //   that is still under way waits for that check, also at no cost.
-// - Any other password, the right one too, first takes one of the network's
-//   tokens (limits.js). Without a token, or with the room out of wrong
-//   guesses, every password gets the same refusal, which says nothing about
-//   it. Nothing passes for free because a guest on the same network got in
+// - Any other password, the right one too, first takes one of the tokens the
+//   network has for this room (limits.js); guessing at one room leaves its
+//   tokens for other rooms alone. Without a token, or with the room out of
+//   wrong guesses, every password gets the same refusal, which says nothing
+//   about it. Nothing passes for free because a guest on the same network got in
 //   before: that would show anyone who shares the network (venue Wi-Fi,
 //   carrier NAT) the right password among their guesses, at no cost.
 // - Only then is it checked: against the room's right password, if a guest
@@ -58,11 +59,13 @@ const AGAIN_SOON = Object.freeze({ ok: false, reason: 'limited', scope: 'net', r
 const DROPPED = Object.freeze({ ok: false, reason: 'dropped' });
 
 function createAttemptBudget({
-    perNet = BUDGETS.roomPasswordPerNet,
+    perNetAndRoom = BUDGETS.roomPasswordPerNetAndRoom,
     perRoom = BUDGETS.roomPasswordPerRoom,
     now = Date.now,
 } = {}) {
-    const nets = createTokenBuckets(perNet, { now });
+    // Each network has a budget of its own for each room.
+    const nets = createTokenBuckets(perNetAndRoom, { now });
+    const netIn = (netKey, roomId) => JSON.stringify([netKey, roomId]);
     const rooms = createTokenBuckets(perRoom, { now });
 
     const refusal = (scope, waitMs, inARow) => ({
@@ -75,17 +78,17 @@ function createAttemptBudget({
 
     return {
         /**
-         * Null while this network may try a new password and this room may
-         * take a wrong one; otherwise why not: { ok: false, reason: 'limited',
-         * scope: 'net' | 'room', retryAfter (whole seconds until both can
-         * again), firstDenial }.
+         * Null while this network may try a new password in this room and the
+         * room may take a wrong one; otherwise why not: { ok: false, reason:
+         * 'limited', scope: 'net' | 'room', retryAfter (whole seconds until
+         * both can again), firstDenial }.
          */
         denial(netKey, roomId) {
-            const netWait = nets.waitMs(netKey);
+            const netWait = nets.waitMs(netIn(netKey, roomId));
             const roomWait = rooms.waitMs(roomId);
             if (netWait === 0 && roomWait === 0) return null;
             const scope = netWait >= roomWait ? 'net' : 'room';
-            const inARow = scope === 'net' ? nets.noteDenied(netKey) : rooms.noteDenied(roomId);
+            const inARow = scope === 'net' ? nets.noteDenied(netIn(netKey, roomId)) : rooms.noteDenied(roomId);
             return refusal(scope, Math.max(netWait, roomWait), inARow);
         },
 
@@ -95,14 +98,14 @@ function createAttemptBudget({
             return wait === 0 ? null : refusal('room', wait, rooms.noteDenied(roomId));
         },
 
-        /** Takes the network's token for a new password. False if it has none. */
-        reserve(netKey) {
-            return nets.take(netKey);
+        /** Takes the network's token for a new password in this room. False if it has none. */
+        reserve(netKey, roomId) {
+            return nets.take(netIn(netKey, roomId));
         },
 
         /** Gives the token back: the password was right, or was not checked. */
-        refund(netKey) {
-            nets.refund(netKey);
+        refund(netKey, roomId) {
+            nets.refund(netIn(netKey, roomId));
         },
 
         /** A wrong password, once per check, however many networks sent it. */
@@ -110,7 +113,7 @@ function createAttemptBudget({
             rooms.charge(roomId);
         },
 
-        /** Forgets networks and rooms whose budget is full again. */
+        /** Forgets budgets that are full again. */
         prune() {
             nets.prune();
             rooms.prune();
@@ -243,14 +246,14 @@ function createRoomPasswordGuard({
             // up: then no password is looked at, and the tokens go back.
             const roomRefused = budget.roomDenial(roomId);
             if (roomRefused) {
-                for (const netKey of check.nets) budget.refund(netKey);
+                for (const netKey of check.nets) budget.refund(netKey, roomId);
                 return answerAll(roomRefused);
             }
             // A failure of bcrypt itself rejects, and costs nobody anything.
             const right = isKnownRight(roomId, mac) || await compare(password, passwordHash);
             if (right) {
                 knownRight.set(roomId, { passwordHash, mac });
-                for (const netKey of check.nets) budget.refund(netKey);
+                for (const netKey of check.nets) budget.refund(netKey, roomId);
             } else {
                 budget.chargeRoom(roomId);
                 // Every network that paid learns the answer, also when its
@@ -260,7 +263,7 @@ function createRoomPasswordGuard({
             return answerAll(right ? RIGHT : WRONG);
         }).catch((err) => {
             settled();
-            for (const netKey of check.nets) budget.refund(netKey);
+            for (const netKey of check.nets) budget.refund(netKey, roomId);
             for (const requester of check.requesters) requester.reject(err);
         });
         return check;
@@ -295,11 +298,11 @@ function createRoomPasswordGuard({
             const refused = budget.denial(netKey, roomId);
             if (refused) return refused;
             if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
-            if (!budget.reserve(netKey)) return AGAIN_SOON;
+            if (!budget.reserve(netKey, roomId)) return AGAIN_SOON;
 
             // Right: the token goes back at once.
             if (isKnownRight(roomId, mac)) {
-                budget.refund(netKey);
+                budget.refund(netKey, roomId);
                 return RIGHT;
             }
             const check = pending || start(candidate, { password, passwordHash, roomId, mac });

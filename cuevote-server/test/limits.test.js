@@ -113,7 +113,7 @@ describe('token buckets', () => {
 
 describe('budget table', () => {
   it('limits room passwords to 20 new ones per network and 100 wrong ones per room each minute', () => {
-    assert.deepEqual(BUDGETS.roomPasswordPerNet, { capacity: 20, windowMs: 60_000 });
+    assert.deepEqual(BUDGETS.roomPasswordPerNetAndRoom, { capacity: 20, windowMs: 60_000 });
     assert.deepEqual(BUDGETS.roomPasswordPerRoom, { capacity: 100, windowMs: 60_000 });
   });
 
