@@ -223,36 +223,6 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
-// A guest identity is what keeps one person from voting a track up repeatedly,
-// so minting them has to cost something. A socket gets exactly one (see
-// GUEST_SESSION); this caps how many a single address can obtain by churning
-// connections. A device mints once and then re-presents its stored token, so
-// the budget is consumed by NEW devices — 60 per 10 minutes behind one NAT
-// covers a large party while bounding a script.
-const MAX_GUEST_MINTS_PER_IP = parseInt(process.env.MAX_GUEST_MINTS_PER_IP || '60', 10);
-const GUEST_MINT_WINDOW_MS = 10 * 60 * 1000;
-const guestMintsByIp = new Map(); // ip -> { count, windowStart }
-
-function claimGuestMint(ip) {
-    const now = Date.now();
-    const entry = guestMintsByIp.get(ip);
-    if (!entry || now - entry.windowStart > GUEST_MINT_WINDOW_MS) {
-        guestMintsByIp.set(ip, { count: 1, windowStart: now });
-        return true;
-    }
-    if (entry.count >= MAX_GUEST_MINTS_PER_IP) return false;
-    entry.count++;
-    return true;
-}
-
-// The map only grows while an address keeps minting; drop windows that lapsed.
-setInterval(() => {
-    const cutoff = Date.now() - GUEST_MINT_WINDOW_MS;
-    for (const [ip, entry] of guestMintsByIp) {
-        if (entry.windowStart < cutoff) guestMintsByIp.delete(ip);
-    }
-}, GUEST_MINT_WINDOW_MS).unref();
-
 // The address each connection counts under: the visitor's, not the Cloudflare
 // edge server's or a header a direct client made up. See client-ip.js.
 const getClientIp = clientIp.resolverFromEnv();
@@ -297,7 +267,6 @@ wss.on("connection", (ws, req) => {
     // No cap on sockets per address: the guests of one venue share its
     // network and its public address, and every one of them needs a socket.
     const ip = getClientIp(req);
-    ws.ip = ip; // what the guest identity budget counts under
     ws.netKey = clientIp.netKey(ip); // what per-network budgets count under
     ws.joinSeq = 0; // numbers this socket's JOIN_ROOMs; the latest one wins
 
@@ -479,15 +448,8 @@ wss.on("connection", (ws, req) => {
                     let guestToken = presented;
 
                     if (!guestId) {
-                        if (!claimGuestMint(ws.ip)) {
-                            logger.warn(`[RateLimit] IP ${ws.ip} exhausted its guest identity budget (${MAX_GUEST_MINTS_PER_IP} per ${GUEST_MINT_WINDOW_MS / 60000} min).`);
-                            ws.send(JSON.stringify({
-                                type: "error",
-                                code: "GUEST_LIMIT",
-                                message: "Too many new guests from this network. Please sign in to continue."
-                            }));
-                            return;
-                        }
+                        // A socket gets exactly one new identity. New guests are
+                        // not counted per address: a venue's guests share one.
                         guestToken = guest.issueToken();
                         guestId = guest.verifyToken(guestToken);
                     }

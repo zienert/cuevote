@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Which address a connection counts under, for the per-IP caps in index.js.
+// Which address a connection counts under, for the room password budget per
+// network (room-password.js) and the logs.
 //
 // cuevote.com runs behind Cloudflare, then nginx, then this process. nginx sets
 // `X-Real-IP $remote_addr`, and $remote_addr is whoever opened the TCP
 // connection to nginx: for normal traffic a Cloudflare edge server, not the
 // visitor. Keyed on that, every visitor routed through the same edge server
-// shared one budget, so a full room could lock out the next guest.
+// shared one budget, so one busy edge server could use it up for everybody.
 //
 // Cloudflare names the visitor in `CF-Connecting-IP`. That header is only worth
 // believing when the connection really came from Cloudflare: the origin is

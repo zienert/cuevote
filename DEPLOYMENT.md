@@ -63,23 +63,14 @@ NODE_ENV=production
 ACTIVE_CHANNEL_DAYS=60
 # LOG_LEVEL=info
 #
-# Which peers may speak for a client. The per-address budgets (new guest
-# identities, room password attempts) identify clients by X-Real-IP /
-# X-Forwarded-For, but only when the connection arrives from one of these
-# addresses — otherwise by the socket address. The default covers the usual
-# "nginx on the same host" layout; set this only if nginx (or another reverse
-# proxy) runs elsewhere. Never list an address you do not control: a peer on
-# this list can name itself anything and the budgets stop counting.
+# Which peers may speak for a client. The room password budget per network
+# identifies clients by X-Real-IP / X-Forwarded-For, but only when the
+# connection arrives from one of these addresses — otherwise by the socket
+# address. The default covers the usual "nginx on the same host" layout; set
+# this only if nginx (or another reverse proxy) runs elsewhere. Never list an
+# address you do not control: a peer on this list can name itself anything and
+# the budget stops counting.
 # TRUSTED_PROXY_IPS=127.0.0.1,::1,::ffff:127.0.0.1
-#
-# How many NEW guest identities one address may obtain per 10 minutes. A guest
-# identity is what stops one person voting a track up repeatedly, so minting
-# them has to cost something; a socket gets exactly one, and this bounds how
-# many can be had by opening more connections. A device mints once and then
-# re-presents its stored token, so the budget is spent by NEW devices — the
-# default comfortably covers a large party behind a single NAT. Raise it for a
-# venue with heavy turnover; lower it if you see vote manipulation.
-# MAX_GUEST_MINTS_PER_IP=60
 #
 # Signing secret for guest identities (people who vote without an account).
 # Optional: when unset the server generates one on first start and keeps it in
