@@ -190,7 +190,10 @@ describe('JOIN_ROOM with a room password', () => {
     ]);
     assert.deepEqual(codes(replies.slice(0, 200)), { state: 200 }, 'everybody who knows the password gets in');
     assert.deepEqual(codes(replies.slice(200)), { PASSWORD_REQUIRED: 10 });
-    assert.equal(server.passwordChecks() - checksBefore, 2, 'one check for the right password, one for the typo');
+    // The typo needs no check of its own when it comes after the right
+    // password's check has ended: the right password answers it then.
+    const checks = server.passwordChecks() - checksBefore;
+    assert.ok(checks >= 1 && checks <= 2, `one check for the right password, at most one for the typo, saw ${checks}`);
 
     // They all come back at once, as after a Wi-Fi drop: nobody is turned
     // away, and nobody waits for bcrypt.
@@ -233,7 +236,7 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(wrongOne.code, 'RATE_LIMITED');
     assert.equal(rightOne.code, 'RATE_LIMITED', 'the right password is refused like any other');
     assert.ok(Math.abs(rightOne.retryAfter - wrongOne.retryAfter) <= 1);
-    assert.equal(server.passwordChecks() - checksBefore, 21);
+    assert.equal(server.passwordChecks() - checksBefore, 1, 'the known right password answered every guess');
 
     // While it lasts, a new guest on that network waits too. The guests
     // inside stay in.
@@ -250,7 +253,7 @@ describe('JOIN_ROOM with a room password', () => {
     const guest = await open('198.51.100.82');
     const checksBefore = server.passwordChecks();
     for (let i = 0; i < 25; i++) assert.equal((await joinRoom(guest, ROOM_KNOWN, `${RIGHT}x`)).code, 'PASSWORD_REQUIRED');
-    assert.equal(server.passwordChecks() - checksBefore, 1);
+    assert.equal(server.passwordChecks() - checksBefore, 0, 'the known right password answered it');
     for (let i = 1; i <= 19; i++) assert.equal((await joinRoom(guest, ROOM_KNOWN, wrong(200 + i))).code, 'PASSWORD_REQUIRED');
     assert.equal((await joinRoom(guest, ROOM_KNOWN, wrong(220))).code, 'RATE_LIMITED', '19 left after the typo');
   });
@@ -320,7 +323,7 @@ describe('JOIN_ROOM with a room password', () => {
     const checksBefore = server.passwordChecks();
     assert.equal((await joinRoom(guest, created.payload.id, 'not-it')).code, 'PASSWORD_REQUIRED');
     assert.equal((await joinRoom(guest, created.payload.id, 'fresh-pw-123')).type, 'state');
-    assert.equal(server.passwordChecks() - checksBefore, 1, 'the password the owner set needs no check');
+    assert.equal(server.passwordChecks() - checksBefore, 0, 'the password the owner set answers both without bcrypt');
   });
 
   it('logs wrong passwords and refusals with room and network, never a password', async () => {

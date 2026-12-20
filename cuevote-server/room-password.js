@@ -25,9 +25,12 @@
 //   network got in before, or started a check of it that is still under
 //   way: that would show anyone who shares the network (venue Wi-Fi,
 //   carrier NAT) the right password among their guesses, at no cost.
-// - Only then is it checked: against the room's right password, if a guest
-//   got in with it since the start or the owner set it, else with bcrypt. A
-//   right password gives its token back at once; a wrong one keeps it spent.
+// - Then, once a guest got in with the room's right password since the start
+//   or the owner set it, that decides at once: right or wrong, without bcrypt
+//   and whatever the line. Otherwise bcrypt checks it, in line; with the line
+//   full the answer is 'busy', the same for every password.
+// - A right password gives its token back at once. A wrong one or a busy
+//   answer keeps it spent, and a wrong one is remembered as paid for.
 //
 // bcryptjs computes on the event loop, about 70 ms per check at cost 10. Run
 // asynchronously it hands the loop back between checks (and between 100 ms
@@ -45,8 +48,8 @@ const { BUDGETS, createTokenBuckets } = require('./limits');
 const BCRYPT_COST = 10;
 const MAX_CONCURRENT_BCRYPT = 2;
 // Checks waiting for bcrypt, server-wide; past this many the answer to a new
-// password is 'busy'. About 15 checks a second get done, so the last one waits
-// about a minute.
+// password bcrypt has to check is 'busy'. About 15 checks a second get done,
+// so the last one waits about a minute.
 const MAX_WAITING_CHECKS = 1000;
 const BUSY_RETRY_AFTER_S = 5;
 // How long a network's paid-for wrong passwords are answered from memory after
@@ -168,8 +171,8 @@ function createSemaphore(limit) {
 }
 
 /**
- * Room password work for the server: the wrong passwords each network has
- * paid for, the budgets, the right passwords seen so far, then bcrypt,
+ * Room password work for the server: the budgets, the wrong passwords each
+ * network has paid for, the right passwords seen so far, then bcrypt,
  * asynchronously and at most `concurrency` at a time.
  */
 function createRoomPasswordGuard({
@@ -197,10 +200,13 @@ function createRoomPasswordGuard({
         .update(bcryptInput(password, passwordHash))
         .digest();
 
-    // The room's right password, once a guest got in with it or the owner set it.
-    function isKnownRight(roomId, mac) {
+    // Whether a password is right, from the room's right password, once a
+    // guest got in with it or the owner set it, while the room still has the
+    // hash it was checked against. Null when there is none.
+    function knownAnswer(roomId, passwordHash, mac) {
         const entry = knownRight.get(roomId);
-        return entry !== undefined && crypto.timingSafeEqual(entry.mac, mac);
+        if (entry === undefined || entry.passwordHash !== passwordHash) return null;
+        return crypto.timingSafeEqual(entry.mac, mac);
     }
 
     // Whether this network paid for this password and was told it is wrong.
@@ -256,8 +262,9 @@ function createRoomPasswordGuard({
             // Nobody waits for the answer any more: bcrypt does not run, and
             // the networks' tokens stay spent.
             if (!check.requesters.some((requester) => requester.wanted())) return answerAll(DROPPED);
-            // A failure of bcrypt itself rejects, and costs nobody anything.
-            const right = isKnownRight(roomId, mac) || await compare(password, passwordHash);
+            // Known by now: no bcrypt. A failure of bcrypt itself rejects,
+            // and costs nobody anything.
+            const right = knownAnswer(roomId, passwordHash, mac) ?? await compare(password, passwordHash);
             if (right) {
                 knownRight.set(roomId, { passwordHash, mac });
                 for (const netKey of check.nets) budget.refund(netKey, roomId);
@@ -305,16 +312,25 @@ function createRoomPasswordGuard({
             const pending = underWay.get(candidate);
             if (pending && pending.nets.has(netKey)) return waitFor(pending, client, wanted);
 
-            // Any other password takes a token first, the right one too.
-            // With the line full, every password gets the same answer.
-            if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
+            // Any other password takes a token, the right one too.
             if (!budget.reserve(netKey, roomId)) return AGAIN_SOON;
 
-            // Right: the token goes back at once.
-            if (isKnownRight(roomId, mac)) {
+            // With the room's right password known, the answer is at hand:
+            // right gives the token back, wrong keeps it and is remembered.
+            const known = knownAnswer(roomId, passwordHash, mac);
+            if (known) {
                 budget.refund(netKey, roomId);
                 return RIGHT;
             }
+            if (known === false) {
+                notePaidWrong(netKey, candidate);
+                return WRONG;
+            }
+
+            // Only a password for bcrypt waits in line. With the line full,
+            // every such password gets the same answer, and the token stays
+            // spent.
+            if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
             const check = pending || start(candidate, { password, passwordHash, roomId, mac });
             check.nets.add(netKey);
             return waitFor(check, client, wanted);
