@@ -7,6 +7,10 @@
 // test can tell whether an attempt reached bcrypt at all. Keeps the server off
 // the network, and keeps its daily backup (written next to the source, not into
 // the test's directory) from running.
+//
+// With CUEVOTE_TEST_YOUTUBE_LOG set, a made-up YouTube Data API answers instead
+// of no network at all, and each call adds a line to that file: 'search' or
+// 'videos'. A search for "x" finds one video, whose id is made from "x".
 
 const fs = require('node:fs');
 const net = require('node:net');
@@ -40,6 +44,40 @@ for (const name of ['compare', 'compareSync', 'hash', 'hashSync']) {
   };
 }
 
+const youtubeLog = process.env.CUEVOTE_TEST_YOUTUBE_LOG;
+
+// An 11-character video id for a search term, the same every time.
+const videoIdFor = (term) => require('node:crypto').createHash('sha256').update(term).digest('base64url').slice(0, 11);
+
+const answer = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+
+function fakeYouTube(url) {
+  const { pathname, searchParams } = new URL(url);
+  if (pathname === '/youtube/v3/search') {
+    fs.appendFileSync(youtubeLog, 'search\n');
+    const q = searchParams.get('q');
+    return answer({
+      items: [{ id: { videoId: videoIdFor(q) }, snippet: { title: q, channelTitle: 'Artist', liveBroadcastContent: 'none', thumbnails: {} } }],
+    });
+  }
+  if (pathname === '/youtube/v3/videos') {
+    fs.appendFileSync(youtubeLog, 'videos\n');
+    return answer({
+      items: searchParams.get('id').split(',').map((id) => ({
+        id,
+        status: { embeddable: true, privacyStatus: 'public', uploadStatus: 'processed' },
+        snippet: { title: `Video ${id}`, channelTitle: 'Artist', categoryId: '10', liveBroadcastContent: 'none', thumbnails: {} },
+        contentDetails: { duration: 'PT3M' },
+      })),
+    });
+  }
+  return null;
+}
+
 globalThis.fetch = async (url) => {
+  if (youtubeLog && String(url).startsWith('https://www.googleapis.com/youtube/v3/')) {
+    const reply = fakeYouTube(String(url));
+    if (reply) return reply;
+  }
   throw new Error(`No network in tests: ${url}`);
 };

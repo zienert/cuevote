@@ -63,6 +63,12 @@ NODE_ENV=production
 ACTIVE_CHANNEL_DAYS=60
 # LOG_LEVEL=info
 #
+# The YouTube Data API quota per day, in units (default 10000; YouTube resets
+# it at midnight Pacific Time). Searches stop at 90 % of it, so the lookups that
+# keep links and playback working still have units left. Set this only if
+# Google granted the project a higher quota.
+# YOUTUBE_DAILY_QUOTA=10000
+#
 # Which peers may speak for a client. The room password budget per network
 # identifies clients by X-Real-IP / X-Forwarded-For, but only when the
 # connection arrives from one of these addresses — otherwise by the socket

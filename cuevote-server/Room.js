@@ -9,10 +9,15 @@ const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
+const { createYouTubeQuota } = require("./youtube-quota");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
 let appleCatalog = null;
+
+// The day's YouTube quota, shared by all rooms (youtube-quota.js). index.js
+// sets one that keeps its count in the database (Room.setYouTubeQuota).
+let youtubeQuota = createYouTubeQuota();
 
 // MusicKit errors that concern only the item being played. Every other error
 // (sign-in, subscription, DRM, another device streaming, blocked autoplay, a
@@ -1098,6 +1103,7 @@ class Room {
         const chunkSize = 50;
         for (let i = 0; i < videoIds.length; i += chunkSize) {
             const chunk = videoIds.slice(i, i + chunkSize);
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=status,snippet,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl);
@@ -1391,6 +1397,14 @@ class Room {
                 return;
             }
 
+            const quota = youtubeQuota.startSearch(ws.user.id);
+            if (!quota.ok) {
+                ws.send(JSON.stringify(quota.reason === 'paused'
+                    ? { type: "error", code: "SEARCH_PAUSED", message: "Suggestions are paused for now, to keep the music playing." }
+                    : { type: "error", code: "SEARCH_RATE_LIMITED", retryAfter: quota.retryAfter, message: `Please wait ${quota.retryAfter} seconds before fetching more suggestions.` }));
+                return;
+            }
+
             // 2. Fetch from API (Search by keyword)
             // Strategy: Search for the ARTIST to get "More from this artist".
             //Searching for "Title + Artist" mostly returns covers/versions of the same video.
@@ -1499,6 +1513,9 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "Please wait before suggesting another video." }));
             return;
         }
+        // A suggestion turned away for the YouTube quota below gives this back,
+        // so the guest can paste a link straight away.
+        const previousSuggestionTime = ws.lastSuggestionTime;
         ws.lastSuggestionTime = now;
 
         // Apple Music rooms resolve suggestions in Apple's catalog, never on YouTube.
@@ -1524,6 +1541,14 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
+                const quota = youtubeQuota.startSearch(userId);
+                if (!quota.ok) {
+                    ws.lastSuggestionTime = previousSuggestionTime;
+                    ws.send(JSON.stringify(quota.reason === 'paused'
+                        ? { type: "error", code: "SEARCH_PAUSED", message: "Search is paused for now, to keep the music playing. Paste a YouTube link instead." }
+                        : { type: "error", code: "SEARCH_RATE_LIMITED", retryAfter: quota.retryAfter, message: `You are searching too fast. Please try again in ${quota.retryAfter} seconds, or paste a YouTube link.` }));
+                    return;
+                }
                 // Search via API
                 try {
                     // Fetch up to 5 results to find a non-livestream
@@ -1614,6 +1639,7 @@ class Room {
             };
 
         } else if (this.apiKey) {
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=contentDetails,snippet,status&key=${this.apiKey}`;
                 const response = await fetch(apiUrl, {
@@ -2074,6 +2100,7 @@ class Room {
             // passes the entry guard again and would skip twice.
             if (this.videoStatusChecksInFlight.has(videoId)) return;
             this.videoStatusChecksInFlight.add(videoId);
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl);
@@ -2508,5 +2535,7 @@ class Room {
 
 // index.js hands over the Apple Music catalog when MusicKit is configured.
 Room.setAppleCatalog = (catalog) => { appleCatalog = catalog || null; };
+// index.js hands over the YouTube quota that keeps its count in the database.
+Room.setYouTubeQuota = (quota) => { youtubeQuota = quota || createYouTubeQuota(); };
 
 module.exports = Room;

@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey), a room. Each budget is a token bucket held in memory:
-// `capacity` attempts at once, refilled evenly over `windowMs`. A budget of 5
-// per minute therefore allows a burst of 5, then one more every 12 seconds.
+// (client-ip.js netKey), a room, an identity. Each budget is a token bucket held
+// in memory: `capacity` attempts at once, refilled evenly over `windowMs`. A
+// budget of 5 per minute therefore allows a burst of 5, then one more every 12
+// seconds.
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
@@ -12,6 +13,11 @@ const BUDGETS = Object.freeze({
     // loop (~70 ms) and is a guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
+    // YouTube searches no cache could answer, per identity (an account or a
+    // guest id, over all its sockets): 3 at once, then one every 4 s. A search
+    // costs 100 of the day's YouTube quota (youtube-quota.js), which caps the
+    // total for everybody.
+    youtubeSearchPerIdentity: Object.freeze({ capacity: 3, windowMs: 12 * 1000 }),
 });
 
 /**

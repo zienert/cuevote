@@ -96,4 +96,8 @@ describe('budget table', () => {
     assert.deepEqual(BUDGETS.roomPasswordPerNet, { capacity: 5, windowMs: 60_000 });
     assert.deepEqual(BUDGETS.roomPasswordPerRoom, { capacity: 30, windowMs: 60_000 });
   });
+
+  it('lets an identity start 3 YouTube searches at once, then one every 4 seconds', () => {
+    assert.deepEqual(BUDGETS.youtubeSearchPerIdentity, { capacity: 3, windowMs: 12_000 });
+  });
 });

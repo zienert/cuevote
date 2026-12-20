@@ -734,6 +734,31 @@ describe('Room', () => {
       room.destroy();
     });
 
+    it('fetches no suggestions from YouTube once the day\'s searches are spent', async () => {
+      const { createYouTubeQuota } = require('../youtube-quota');
+      // 100 units a day: a search (100) would pass the 90 % kept for lookups.
+      Room.setYouTubeQuota(createYouTubeQuota({ dailyUnits: 100 }));
+      const originalFetch = global.fetch;
+      let calls = 0;
+      global.fetch = async () => { calls++; throw new Error('no network'); };
+      const room = new Room('quota-spent-room', 'Quota', 'test-key', { owner_id: 'owner-1' });
+      try {
+        const ws = mockWs({ id: 'user-1', name: 'User' });
+        room.addClient(ws);
+        room.state.queue = [{ id: 't1', videoId: 'dQw4w9WgXcQ', title: 'Song', artist: 'Artist', score: 0, voters: {} }];
+
+        await room.handleFetchSuggestions(ws, { videoId: 'dQw4w9WgXcQ' });
+
+        const lastMsg = ws._messages[ws._messages.length - 1];
+        assert.equal(lastMsg.code, 'SEARCH_PAUSED');
+        assert.equal(calls, 0);
+      } finally {
+        global.fetch = originalFetch;
+        Room.setYouTubeQuota(null);
+        room.destroy();
+      }
+    });
+
     it('never sends a guest id to other clients', () => {
       const room = new Room('guest-projection', 'Projection Room', null, { owner_id: 'owner-1' });
       room.state.queue = [

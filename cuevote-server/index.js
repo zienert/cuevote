@@ -146,6 +146,20 @@ async function verifyGoogleToken(token) {
 const Room = require('./Room');
 const schemas = require('./schemas');
 const { createAppleCatalog } = require('./apple-catalog');
+const { createYouTubeQuota } = require('./youtube-quota');
+
+// The day's YouTube quota, kept in the database so a restart does not start
+// the day's count from zero. YOUTUBE_DAILY_QUOTA only if Google granted more
+// than the default 10,000 units.
+const youtubeDailyUnits = Number(process.env.YOUTUBE_DAILY_QUOTA);
+const youtubeQuota = createYouTubeQuota({
+    ...(Number.isInteger(youtubeDailyUnits) && youtubeDailyUnits > 0 ? { dailyUnits: youtubeDailyUnits } : {}),
+    load: () => JSON.parse(db.getConfig('youtube_quota_day') || 'null'),
+    save: (day) => db.setConfig('youtube_quota_day', JSON.stringify(day)),
+    onPause: (spent) => logger.warn({ event: 'youtube_search_paused', spent }, '[YouTube] Searches paused for the rest of the quota day'),
+});
+Room.setYouTubeQuota(youtubeQuota);
+setInterval(() => youtubeQuota.prune(), 60 * 1000).unref();
 
 // Apple rooms resolve suggestions in Apple's catalog with a server-only token.
 if (appleMusicTokens.enabled) {
