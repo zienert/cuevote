@@ -299,7 +299,7 @@ describe('JOIN_ROOM with a room password', () => {
     const refusals = lines.filter((line) => line.event === 'room_password_limited');
     const mainRefusals = refusals.filter((line) => line.roomId === ROOM && line.netKey === '203.0.113.10');
     assert.equal(mainRefusals.length, 1, 'a run of refusals is logged once');
-    assert.equal(mainRefusals[0].scope, 'net');
+    assert.ok(mainRefusals[0].retryAfter >= 1);
 
     const output = server.output();
     for (const secret of [RIGHT, 'fresh-pw-123', 'not-it', wrong(1), wrong(6)]) {

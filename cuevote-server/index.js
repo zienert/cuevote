@@ -248,8 +248,8 @@ const getClientIp = clientIp.resolverFromEnv();
 // Room passwords (room-password.js): a wrong password a network has already
 // paid for is answered from memory. Any other one, the right one too, takes
 // one of the network's tokens for that room before it is checked, and gets the
-// same refusal, whatever the password, when the network or the room is out of
-// guesses. A
+// same refusal, whatever the password, when the network has no token left
+// there. A
 // right password gives the token back at once. bcrypt runs asynchronously, at
 // most two at a time. Every minute, budgets that have refilled are dropped,
 // and so are answers unused for ten minutes and the right passwords of rooms
@@ -270,7 +270,7 @@ function logPasswordRefusal(ws, roomId, check) {
         logger.warn({ event: 'room_password_wrong', roomId, netKey: ws.netKey }, '[JoinRoom] Wrong room password');
     } else if (check.reason === 'limited' && check.firstDenial) {
         logger.warn(
-            { event: 'room_password_limited', roomId, netKey: ws.netKey, scope: check.scope, retryAfter: check.retryAfter },
+            { event: 'room_password_limited', roomId, netKey: ws.netKey, retryAfter: check.retryAfter },
             '[JoinRoom] Room password attempts over budget'
         );
     } else if (check.reason === 'busy' && Date.now() - passwordBusyLoggedAt > 60 * 1000) {
@@ -654,10 +654,9 @@ wss.on("connection", (ws, req) => {
                         }
                         // A wrong password this network has paid for is answered
                         // from memory. Any other one, the right one too, needs
-                        // one of the network's tokens for this room and a room
-                        // that is not out of wrong guesses; otherwise the
-                        // refusal is the same for every password and says
-                        // nothing about this one.
+                        // one of the network's tokens for this room; without
+                        // one the refusal is the same for every password and
+                        // says nothing about this one.
                         let check;
                         try {
                             check = await roomPasswords.verify({

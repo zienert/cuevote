@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey) in a room, a room, an identity. Each budget is a token bucket held
+// (client-ip.js netKey) in a room, an identity. Each budget is a token bucket held
 // in memory: `capacity` attempts at once, refilled evenly over `windowMs`. A
 // budget of 5 per minute therefore allows a burst of 5, then one more every 12
 // seconds.
@@ -19,10 +19,6 @@ const BUDGETS = Object.freeze({
     // a bcrypt comparison on the event loop (~70 ms), and a wrong one is a
     // guess at somebody's party.
     roomPasswordPerNetAndRoom: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
-    // Wrong passwords per room, from all networks together. To use it up
-    // within a minute a stranger needs five networks, and that keeps only
-    // networks out that nobody has got in from yet.
-    roomPasswordPerRoom: Object.freeze({ capacity: 100, windowMs: 60 * 1000 }),
     // YouTube searches no cache could answer, per identity (an account or a
     // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
     // service has a pot of 100 searches a day (youtube-quota.js), which caps
@@ -63,15 +59,6 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
             if (tokens < 1) return false;
             store(key, tokens - 1, 0);
             return true;
-        },
-
-        /**
-         * Spends a token even when there is none, for a cost that is only
-         * known afterwards (a wrong password). The bucket goes into debt and
-         * refills from there.
-         */
-        charge(key) {
-            store(key, tokensOf(key) - 1, 0);
         },
 
         /**
