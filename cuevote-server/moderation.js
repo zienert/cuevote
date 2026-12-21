@@ -37,12 +37,20 @@ const LOBBY_HIDE_WEIGHT = 3;
 const LOBBY_REPORTER_MIN_AGE_S = 7 * 24 * 60 * 60;
 const LOBBY_HIDE_MAX_S = 72 * 60 * 60;
 
+// Open reports kept on one target from guests and from accounts younger than a
+// week. A guest id costs nothing, so one person could fill the table without a
+// cap. At this many the operator has the target in front of them; one more is
+// thanked and not stored. An older account is always heard, because it counts
+// toward the lobby.
+const OPEN_REPORTS_PER_TARGET = 50;
+
 // A block list is a short list of people. The cap keeps a script from filling
 // the table through one account.
 const MAX_BLOCKS = 500;
 
 const REFRESH_MS = 60 * 60 * 1000;
 const WEBHOOK_TIMEOUT_MS = 5000;
+const NOTICE_GAP_MS = 60 * 1000;
 
 const ctx = { rooms: new Map(), clients: new Set() };
 let refreshTimer = null;
@@ -357,14 +365,8 @@ function forgetUser(userId) {
 
 // ---- Reports
 
-const reportBudgets = {
-    reporter: createTokenBuckets(BUDGETS.reportPerReporter),
-    net: createTokenBuckets(BUDGETS.reportPerNet),
-};
-setInterval(() => {
-    reportBudgets.reporter.prune();
-    reportBudgets.net.prune();
-}, 10 * 60 * 1000).unref();
+const reportBudget = createTokenBuckets(BUDGETS.reportPerReporter);
+setInterval(() => reportBudget.prune(), 10 * 60 * 1000).unref();
 
 // Line breaks and tabs stay; other control characters go.
 function cleanNote(note) {
@@ -411,12 +413,6 @@ function reportTarget(ws, data) {
     };
 }
 
-/**
- * Files a report. A repeat of an open report by the same person counts once
- * and costs nothing from their budget. Returns { ok, duplicate, reviewed } or
- * a refusal; reviewed says the operator already looked at this person's
- * report about the same target for the same reason and took no action.
- */
 /** A signed-in account at least a week old: its channel reports count toward the lobby. */
 function isEstablishedAccount(user) {
     if (!user || user.isGuest) return false;
@@ -424,44 +420,46 @@ function isEstablishedAccount(user) {
     return Number.isFinite(created) && created <= Date.now() / 1000 - LOBBY_REPORTER_MIN_AGE_S;
 }
 
+/**
+ * Files a report. A repeat of an open report by the same person counts once
+ * and costs nothing from their budget. Returns { ok, duplicate, reviewed } or
+ * a refusal; reviewed says the operator already looked at this person's
+ * report about the same target for the same reason and took no action.
+ */
 function fileReport(ws, data) {
     if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
     const target = reportTarget(ws, data);
     if (target.error) return target.error;
 
     const reporterId = ws.user.id;
-    const netKey = ws.netKey || 'unknown';
-    if (!reportBudgets.reporter.take(reporterId)) {
+    if (!reportBudget.take(reporterId)) {
         return fail('REPORT_LIMIT', 'You have sent many reports in a short time. Please try again later.');
     }
-    if (!reportBudgets.net.take(netKey)) {
-        reportBudgets.reporter.refund(reporterId);
-        return fail('REPORT_LIMIT', 'Many reports came from this network in a short time. Please try again later.');
-    }
 
+    const established = isEstablishedAccount(ws.user);
     const result = db.insertReport({
         ...target.row,
         reason: data.reason,
         note: cleanNote(data.note),
         reporter: db.reporterKey(reporterId),
         reporter_is_guest: ws.user.isGuest ? 1 : 0,
-        reporter_established: isEstablishedAccount(ws.user) ? 1 : 0,
-    });
+        reporter_established: established ? 1 : 0,
+    }, { maxOpen: established ? Infinity : OPEN_REPORTS_PER_TARGET });
     // A repeat, or a report the operator dismissed less than 30 days ago
     // raised again for the same reason: counted nowhere. The reporter learns
     // the second case, so that they report something else under its reason.
     if (result.duplicate) {
-        reportBudgets.reporter.refund(reporterId);
-        reportBudgets.net.refund(netKey);
+        reportBudget.refund(reporterId);
         if (result.quiet) logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
         return { ok: true, duplicate: true, reviewed: result.quiet };
     }
+    if (result.full) return { ok: true, duplicate: false, reviewed: false };
 
     if (target.row.kind === 'room') refresh();
     const open = db.openReportCount(target.row.target_key);
     const hiddenNow = target.row.kind === 'room' && isHiddenFromLobby(target.row.room_id);
     logger.info(`[Report] #${result.id} ${target.row.kind}/${data.reason}; open on this target: ${open.reports} from ${open.reporters}.${hiddenNow ? ' Channel out of the lobby.' : ''}`);
-    notifyOperator({
+    if (process.env.REPORT_WEBHOOK_URL) notices.add({
         event: 'report',
         id: result.id,
         kind: target.row.kind,
@@ -479,6 +477,52 @@ function resolveReport(id, { status, resolution = null, scope = 'target' }) {
     return changed;
 }
 
+/**
+ * Spaces out the operator's messages for the whole server, not per person or
+ * network: the first report goes out at once, and what follows within the gap
+ * goes out together when it is over. However many reports arrive, that is one
+ * message a minute, and none waits longer than that.
+ */
+function createNotices({ send, gapMs = NOTICE_GAP_MS }) {
+    let timer = null; // runs while the gap after a message is open
+    let held = null; // { first, count, hidden } since that message
+
+    const deliver = (notice) => {
+        timer = setTimeout(flush, gapMs);
+        timer.unref();
+        send(notice);
+    };
+
+    function flush() {
+        timer = null;
+        if (!held) return;
+        const { first, count, hidden } = held;
+        held = null;
+        deliver(count === 1 ? first : { event: 'reports', count, hiddenFromLobby: hidden });
+    }
+
+    return {
+        add(notice) {
+            if (!timer) {
+                deliver(notice);
+                return;
+            }
+            held ??= { first: notice, count: 0, hidden: false };
+            held.count += 1;
+            held.hidden ||= !!notice.hiddenFromLobby;
+        },
+    };
+}
+
+const notices = createNotices({ send: notifyOperator });
+
+function noticeText(event) {
+    if (event.event === 'reports') {
+        return `CueVote: ${event.count} more reports within a minute.${event.hiddenFromLobby ? ' At least one channel is out of the lobby until you decide.' : ''}`;
+    }
+    return `CueVote: new report #${event.id} (${event.kind}, ${event.reason}). Open reports on this target: ${event.openReports}.${event.hiddenFromLobby ? ' The channel is out of the lobby until you decide.' : ''}`;
+}
+
 // Off unless REPORT_WEBHOOK_URL is set. Carries no names, ids, notes or
 // channel names: what happened and how often, so the operator knows to look.
 // The text field is for Slack-style incoming webhooks.
@@ -493,11 +537,10 @@ function notifyOperator(event) {
         return;
     }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return;
-    const text = `CueVote: new report #${event.id} (${event.kind}, ${event.reason}). Open reports on this target: ${event.openReports}.${event.hiddenFromLobby ? ' The channel is out of the lobby until you decide.' : ''}`;
     fetch(parsed, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...event, text }),
+        body: JSON.stringify({ ...event, text: noticeText(event) }),
         signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
         redirect: 'error',
     }).then((res) => {
@@ -590,6 +633,7 @@ module.exports = {
     REPORT_KINDS,
     REPORT_NOTE_MAX,
     LOBBY_HIDE_WEIGHT,
+    OPEN_REPORTS_PER_TARGET,
     init,
     refresh,
     isBanned,
@@ -618,5 +662,6 @@ module.exports = {
     parseCaps,
     needsTerms,
     termsRefusal,
+    createNotices,
     notifyOperator,
 };

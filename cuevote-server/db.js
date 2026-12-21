@@ -721,7 +721,9 @@ module.exports = {
   // reporter's report about the same target, a new one for the same reason is
   // taken like a repeat and not stored (quiet); another reason goes through.
   // Returns { id, duplicate, quiet }.
-  insertReport: (report) => {
+  // maxOpen: with this many open reports on the target already, a new one is
+  // not stored (full).
+  insertReport: (report, { maxOpen = Infinity } = {}) => {
     const tx = db.transaction(() => {
       const existing = db.prepare(
         "SELECT id FROM reports WHERE reporter = ? AND target_key = ? AND status = 'open'",
@@ -731,6 +733,9 @@ module.exports = {
         'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND reason = ? AND until > unixepoch()',
       ).get(report.reporter, report.target_key, report.reason);
       if (quiet) return { id: null, duplicate: true, quiet: true };
+      if (module.exports.openReportCount(report.target_key).reports >= maxOpen) {
+        return { id: null, duplicate: false, quiet: false, full: true };
+      }
       const info = db.prepare(`
         INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
           target_user, target_name, reporter, reporter_is_guest, reporter_established)

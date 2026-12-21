@@ -96,11 +96,14 @@ ACTIVE_CHANNEL_DAYS=60
 # ADMIN_PORT=8081
 # ADMIN_HOST=127.0.0.1
 #
-# Report notification (off by default). When set, every new report sends one
-# POST with JSON {event, id, kind, reason, openReports, hiddenFromLobby, text}:
-# no names, ids, notes or channel names. Works with Slack-style incoming
-# webhooks (they read "text"). http or https only; redirects are refused. The
-# URL itself is a secret: keep it out of logs and the repo.
+# Report notification (off by default). When set, a new report sends one POST
+# with JSON {event: "report", id, kind, reason, openReports, hiddenFromLobby,
+# text}. At most one message a minute: reports that arrive within that minute
+# are sent together as {event: "reports", count, hiddenFromLobby, text}. A
+# restart drops what is still waiting; list_reports has every report. No names,
+# ids, notes or channel names. Works with Slack-style incoming webhooks (they
+# read "text"). http or https only; redirects are refused. The URL itself is a
+# secret: keep it out of logs and the repo.
 # REPORT_WEBHOOK_URL=https://hooks.example.com/your-secret-path
 #
 # Public remote DJ MCP (cuevote-mcp/DESIGN-remote-dj.md). MCP_SESSION_SECRET
