@@ -141,6 +141,17 @@ describe('user-content safety over the wire', () => {
       await request(ws, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
       assert.notEqual((await suggest()).code, 'TERMS_REQUIRED');
     });
+
+    it('connects an AI assistant only for an account that accepted the rules', async () => {
+      const connectAi = (ws) => request(
+        ws,
+        { type: 'MCP_AUTHORIZE', payload: { handle: 'h'.repeat(43), shownClient: 'Assistant', shownHost: 'assistant.example' } },
+        (m) => m.type === 'error' || m.type === 'MCP_AUTHORIZE_RESULT',
+      );
+      assert.equal((await connectAi(await signIn('legacy', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
+      // Accepted: it goes on to the MCP server, which this test does not run.
+      assert.equal((await connectAi(await signIn('alice', '192.0.2.82', 'rules'))).message, 'AI connection is not available.');
+    });
   });
 
   describe('bans', () => {

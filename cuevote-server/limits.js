@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey), a room. Each budget is a token bucket held in memory:
+// (client-ip.js netKey), a room, a reporter. Each budget is a token bucket held in memory:
 // `capacity` attempts at once, refilled evenly over `windowMs`. A budget of 5
 // per minute therefore allows a burst of 5, then one more every 12 seconds.
 
@@ -18,13 +18,13 @@ const BUDGETS = Object.freeze({
     // one every 3 seconds.
     loginNoncePerNet: Object.freeze({ capacity: 200, windowMs: 10 * 60 * 1000 }),
 
-    // Reports. Each one may page the operator (REPORT_WEBHOOK_URL) and three
-    // can take a channel out of the lobby, so a burst is cheap to allow and a
-    // stream is not. Per reporter: someone reporting a few entries of one bad
-    // queue in a row. Per network: a party behind one address, where several
-    // people may report the same thing.
+    // Reports, per reporter (an account or a guest id): someone reporting a few
+    // entries of one bad queue in a row. Never per network, because the guests
+    // of a venue share one. What many reporters together can do is bounded for
+    // the whole server instead (moderation.js): only accounts at least a week
+    // old take a channel out of the lobby, everyone else's open reports on one
+    // target are capped, and the operator gets at most one message a minute.
     reportPerReporter: Object.freeze({ capacity: 5, windowMs: 10 * 60 * 1000 }),
-    reportPerNet: Object.freeze({ capacity: 20, windowMs: 60 * 60 * 1000 }),
 });
 
 /**

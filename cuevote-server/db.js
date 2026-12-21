@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState, purgeParticipantsFromState, purgeModerationData } = require('./cleanup-helpers');
+const { stripStateMetadata, scrubUserFromState, purgeParticipantsFromState, purgeModerationData, MODERATION_RETENTION_DAYS } = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -158,7 +158,7 @@ function getReportKeySecret() {
 }
 
 const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
-  target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at`;
+  target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at, expires_at`;
 
 // How long the reporters of a dismissed report cannot raise the same target
 // for the same reason again (report_dismissals).
@@ -398,22 +398,23 @@ module.exports = {
     let deleted = null;
     const transaction = db.transaction(() => {
       // Moderation data about the person, or written by them (migration 013):
-      // reports about them and the hashed trace of the reports they filed,
-      // their blocks both ways, a ban, removals from other people's channels.
-      // Reports about others that were filed in the person's own channels stay
-      // with the operator, but lose the channel's id and name: both are text
-      // the person wrote. Their own channels go below; removals from those
-      // go with them (CASCADE).
+      // the reports they filed, their blocks both ways, a ban, removals from
+      // other people's channels. Reports about them stay for 30 more days
+      // (expireReportsAbout). Reports about others that were filed in the
+      // person's own channels stay with the operator, but lose the channel's
+      // id and name: both are text the person wrote. Their own channels go
+      // below; removals from those go with them (CASCADE).
       const ownRooms = db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id);
-      const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ?');
-      for (const roomId of ownRooms) unlinkRoom.run(roomId);
+      const unlinkRoom = db.prepare('UPDATE reports SET room_id = NULL, room_name = NULL WHERE room_id = ? AND target_user IS NOT ?');
+      for (const roomId of ownRooms) unlinkRoom.run(roomId, userId);
       const ban = module.exports.getBan(userId);
       // Blocks and removals others set against the person stay as keyed
       // hashes of each sign-in identity (keepMarkersOf), before the rows go.
       const kept = module.exports.keepMarkersOf(userId);
       const mod = {
         ...kept,
-        reports: db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(userId, module.exports.reporterKey(userId)).changes,
+        reports: db.prepare('DELETE FROM reports WHERE reporter = ?').run(module.exports.reporterKey(userId)).changes,
+        reportsKept: module.exports.expireReportsAbout(userId),
         dismissals: db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(module.exports.reporterKey(userId), `person:${userId}`).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
         // Markers the person's own blocks left on others who deleted earlier.
@@ -450,7 +451,7 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Reports kept for 30 days: ${mod.reportsKept}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
       deleted = {
         user: u1.changes > 0,
         users: u1.changes + u2.changes,
@@ -721,7 +722,9 @@ module.exports = {
   // reporter's report about the same target, a new one for the same reason is
   // taken like a repeat and not stored (quiet); another reason goes through.
   // Returns { id, duplicate, quiet }.
-  insertReport: (report) => {
+  // maxOpen: with this many open reports on the target already, a new one is
+  // not stored (full).
+  insertReport: (report, { maxOpen = Infinity } = {}) => {
     const tx = db.transaction(() => {
       const existing = db.prepare(
         "SELECT id FROM reports WHERE reporter = ? AND target_key = ? AND status = 'open'",
@@ -731,6 +734,9 @@ module.exports = {
         'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND reason = ? AND until > unixepoch()',
       ).get(report.reporter, report.target_key, report.reason);
       if (quiet) return { id: null, duplicate: true, quiet: true };
+      if (module.exports.openReportCount(report.target_key).reports >= maxOpen) {
+        return { id: null, duplicate: false, quiet: false, full: true };
+      }
       const info = db.prepare(`
         INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
           target_user, target_name, reporter, reporter_is_guest, reporter_established)
@@ -770,6 +776,13 @@ module.exports = {
   },
 
   getReport: (id) => reportView(db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`).get(id)),
+
+  // The reported account is deleted: its reports go 30 days from now. Until
+  // then the operator can decide them and ban the identity behind the account.
+  // Returns how many got their date.
+  expireReportsAbout: (userId) => db.prepare(
+    'UPDATE reports SET expires_at = unixepoch() + ? WHERE target_user = ? AND expires_at IS NULL',
+  ).run(MODERATION_RETENTION_DAYS.deletedTarget * 24 * 60 * 60, userId).changes,
 
   // The pseudonyms of the people with an open report on a target.
   openReporterTags: (targetKey) => db.prepare(
@@ -898,13 +911,14 @@ module.exports = {
   // migration 013, see DEPLOYMENT.md). Run at start and daily. Guest ids and
   // the Auto-DJ never have a users row and are left alone. As at deletion, a ban, and
   // blocks and removals against the account, stay as markers first; reports
-  // about it or filed by it, its blocks both ways, its removals and quiet
-  // times go. Returns counts; logs counts only.
+  // filed by it, its blocks both ways, its removals and quiet times go, and
+  // reports about it go 30 days from now. A ban set on a deleted account from
+  // such a report becomes a marker here. Returns counts; logs counts only.
   purgeOrphanedModeration: () => {
     const tx = db.transaction(() => {
       const ids = db.prepare(`
         SELECT id FROM (
-          SELECT target_user AS id FROM reports WHERE target_user IS NOT NULL
+          SELECT target_user AS id FROM reports WHERE target_user IS NOT NULL AND expires_at IS NULL
           UNION SELECT user_id FROM user_bans
           UNION SELECT blocked_id FROM user_blocks
           UNION SELECT blocker_id FROM user_blocks
@@ -913,7 +927,7 @@ module.exports = {
         WHERE substr(id, 1, 6) != 'guest:' AND id != 'system' AND id NOT IN (SELECT id FROM users)
       `).all().map((r) => r.id);
       const counts = {
-        accounts: ids.length, reports: 0, dismissals: 0, bans: 0, banMarkers: 0,
+        accounts: ids.length, reports: 0, reportsKept: 0, dismissals: 0, bans: 0, banMarkers: 0,
         blocks: 0, blockMarkers: 0, removals: 0, removalMarkers: 0,
       };
       for (const id of ids) {
@@ -927,7 +941,8 @@ module.exports = {
         counts.blockMarkers += kept.blockMarkers;
         counts.removalMarkers += kept.removalMarkers;
         const key = module.exports.reporterKey(id);
-        counts.reports += db.prepare('DELETE FROM reports WHERE target_user = ? OR reporter = ?').run(id, key).changes;
+        counts.reports += db.prepare('DELETE FROM reports WHERE reporter = ?').run(key).changes;
+        counts.reportsKept += module.exports.expireReportsAbout(id);
         counts.dismissals += db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(key, `person:${id}`).changes;
         counts.bans += db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(id).changes;
         counts.blocks += db.prepare('DELETE FROM user_blocks WHERE blocked_id = ? OR blocker_id = ?').run(id, id).changes;
@@ -937,7 +952,7 @@ module.exports = {
     });
     const counts = tx();
     if (counts.accounts) {
-      logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind - reports: ${counts.reports}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
+      logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind - reports: ${counts.reports} (kept for 30 days: ${counts.reportsKept}), bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
     }
     return counts;
   },
@@ -1030,7 +1045,7 @@ module.exports = {
 
   cleanupModerationData: () => {
     const removed = purgeModerationData(db);
-    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}, expired block markers: ${removed.blockMarkers}, expired removal markers: ${removed.removalMarkers}, ended dismissal quiet times: ${removed.dismissals}.`);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, reports about deleted accounts: ${removed.deletedTargets}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}, expired block markers: ${removed.blockMarkers}, expired removal markers: ${removed.removalMarkers}, ended dismissal quiet times: ${removed.dismissals}.`);
     return removed;
   },
 

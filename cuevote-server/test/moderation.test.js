@@ -220,20 +220,29 @@ describe('moderation', () => {
       assert.equal(moderation.fileReport(fresh, { kind: 'track', trackId: 'r1', reason: 'spam' }).duplicate, true);
     });
 
-    it('limits reports per network', () => {
-      const queue = [track('n0', 'owner')];
-      for (let i = 1; i <= 21; i++) queue.push(track(`n${i}`, 'owner'));
-      openRoom('network', 'grace', queue);
-      const netKey = '203.0.113.7';
-      let entry = 1;
-      for (let person = 0; person < 4; person++) {
-        const ws = socket(guest.userFromId(`net-${person}`), { roomId: 'network', netKey });
-        for (let i = 0; i < 5; i++, entry++) {
-          assert.equal(moderation.fileReport(ws, { kind: 'track', trackId: `n${entry}`, reason: 'spam' }).ok, true);
-        }
+    it('hears every guest of a venue, however many share its network', () => {
+      openRoom('venue', 'grace', [track('v0', 'owner'), track('v1', 'owner')]);
+      for (let person = 0; person < 60; person++) {
+        const ws = socket(guest.userFromId(`venue-${person}`), { roomId: 'venue', netKey: '203.0.113.7' });
+        const filed = moderation.fileReport(ws, { kind: 'track', trackId: 'v1', reason: 'spam' });
+        assert.deepEqual(filed, { ok: true, duplicate: false, reviewed: false }, `guest ${person}`);
       }
-      const fifth = socket(guest.userFromId('net-4'), { roomId: 'network', netKey });
-      assert.equal(moderation.fileReport(fifth, { kind: 'track', trackId: 'n21', reason: 'spam' }).code, 'REPORT_LIMIT');
+    });
+
+    it('caps the open reports of guests and new accounts on one target, and always hears an older account', () => {
+      openRoom('crowd', 'grace', [track('c0', 'owner'), track('c1', 'owner')]);
+      const stored = () => db.openReportCount('track:crowd:vid-c1').reports;
+      const report = (user) => moderation.fileReport(socket(user, { roomId: 'crowd' }), { kind: 'track', trackId: 'c1', reason: 'spam' });
+      const max = moderation.OPEN_REPORTS_PER_TARGET;
+      for (let i = 0; i < max; i++) report(guest.userFromId(`crowd-${i}`));
+      assert.equal(stored(), max);
+      const thanked = { ok: true, duplicate: false, reviewed: false };
+      assert.deepEqual(report(guest.userFromId('crowd-late')), thanked);
+      assert.deepEqual(report(newAccount('crowd-new')), thanked);
+      assert.equal(stored(), max, 'thanked, not stored');
+      assert.equal(report(guest.userFromId('crowd-0')).duplicate, true, 'a repeat is still a repeat');
+      assert.deepEqual(report(oldAccount('crowd-old')), thanked);
+      assert.equal(stored(), max + 1);
     });
   });
 
@@ -728,6 +737,45 @@ describe('moderation', () => {
         assert.equal(body.reason, 'harassment');
         const all = JSON.stringify(body);
         for (const secret of ['ivan', 'Ivan', 'insulting', 'hook-on', 'henry']) assert.ok(!all.includes(secret), secret);
+      } finally {
+        delete process.env.REPORT_WEBHOOK_URL;
+        hook.server.close();
+      }
+    });
+
+    it('sends a flood of reports as one message per gap', async () => {
+      const sent = [];
+      const notices = moderation.createNotices({ send: (notice) => sent.push(notice), gapMs: 60 });
+      const notice = (id, hiddenFromLobby = false) => ({ event: 'report', id, kind: 'track', reason: 'spam', openReports: 1, hiddenFromLobby });
+      notices.add(notice(1));
+      assert.deepEqual(sent, [notice(1)], 'the first goes out at once');
+      notices.add(notice(2));
+      notices.add(notice(3, true));
+      notices.add(notice(4));
+      assert.equal(sent.length, 1);
+      await waitFor(() => sent.length > 1);
+      assert.deepEqual(sent[1], { event: 'reports', count: 3, hiddenFromLobby: true });
+      notices.add(notice(5));
+      assert.equal(sent.length, 2, 'the gap starts again after the grouped message');
+      await waitFor(() => sent.length > 2);
+      assert.deepEqual(sent[2], notice(5), 'one alone keeps its details');
+      await new Promise((r) => setTimeout(r, 150));
+      notices.add(notice(6));
+      assert.deepEqual(sent[3], notice(6), 'after a quiet gap the next goes out at once');
+    });
+
+    it('says in a grouped message only how many and whether a channel is out of the lobby', async () => {
+      const hook = await listen();
+      process.env.REPORT_WEBHOOK_URL = hook.url;
+      try {
+        moderation.notifyOperator({ event: 'reports', count: 12, hiddenFromLobby: true });
+        await waitFor(() => hook.received.length > 0);
+        assert.deepEqual(hook.received[0].body, {
+          event: 'reports',
+          count: 12,
+          hiddenFromLobby: true,
+          text: 'CueVote: 12 more reports within a minute. At least one channel is out of the lobby until you decide.',
+        });
       } finally {
         delete process.env.REPORT_WEBHOOK_URL;
         hook.server.close();
