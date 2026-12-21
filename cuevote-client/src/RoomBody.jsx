@@ -25,6 +25,7 @@ import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
 import { canParticipate, participationErrorKey } from "./utils/participation";
+import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { BannedVideosPage } from "./components/BannedVideos"; // Added this import
@@ -35,11 +36,6 @@ import { useWebSocketContext } from "./hooks/useWebSocketContext";
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
-
-// The server's answers that turn a JOIN_ROOM with a password away
-// (cuevote-server/index.js). 'SERVER_BUSY' comes with retryAfter in seconds.
-const JOIN_REFUSALS = ["PASSWORD_REQUIRED", "RATE_LIMITED", "SERVER_BUSY", "PASSWORD_CHECK_FAILED"];
-const MAX_BUSY_RETRIES = 3;
 
 
 const YouTubeState = {
@@ -383,12 +379,11 @@ function RoomBody() {
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState("");
-  const lastPasswordAttemptRef = useRef(null); // Track the last password we sent
+  const lastPasswordAttemptRef = useRef(null); // The password of the latest join, until its answer
   const knownPasswordRef = useRef(null); // Password that successfully joined this room (reused on rejoin)
   const lobbyPasswordRefusedRef = useRef(false); // The server turned away the password the lobby got in with
   const prevIsConnectedRef = useRef(false);
-  const busyRetriesRef = useRef(0);
-  const busyRetryTimerRef = useRef(null);
+  const joinRetry = useJoinRetry();
 
   // Password retention is per-room: switching rooms must not leak the
   // previous room's password into the next join attempt.
@@ -396,20 +391,15 @@ function RoomBody() {
     lastPasswordAttemptRef.current = null;
     knownPasswordRef.current = null;
     lobbyPasswordRefusedRef.current = false;
-    busyRetriesRef.current = 0;
-    clearTimeout(busyRetryTimerRef.current);
-  }, [activeRoomId]);
+    joinRetry.reset();
+  }, [activeRoomId, joinRetry]);
 
   // A password the server accepted for this room: the one this view got in
-  // with, or the one the lobby got in with, until the server turns it away.
-  // Joins sent on their own carry only this; any other password goes out
-  // from the prompt alone (and again after 'busy').
+  // with, or the one the lobby got in with, until the server says it is wrong.
   const acceptedPassword = useCallback(
     () => knownPasswordRef.current || (lobbyPasswordRefusedRef.current ? undefined : location.state?.password),
     [location.state],
   );
-
-  useEffect(() => () => clearTimeout(busyRetryTimerRef.current), []);
 
   useEffect(() => {
     if (isConnected) {
@@ -437,50 +427,50 @@ function RoomBody() {
         }
       }
 
-      // Only a password the server accepted. The server re-checks it on
-      // every JOIN_ROOM (and removes the client from the room before doing
-      // so), so a rejoin without it would kick the user back to the modal.
-      // One still unanswered, or refused, is not sent again: the prompt asks
-      // for it. A retry after 'busy' belonged to the old connection.
-      clearTimeout(busyRetryTimerRef.current);
-      const password = acceptedPassword();
+      // The password from the prompt that has no answer yet, also one typed
+      // while there was no connection, or else one the server accepted. The
+      // server re-checks it on every JOIN_ROOM (and removes the client from
+      // the room before doing so), so a rejoin without it would kick the user
+      // back to the modal. One it called wrong is not sent again: the prompt
+      // asks for it. A retry still waiting belonged to the old connection.
+      joinRetry.reset();
+      const password = lastPasswordAttemptRef.current || acceptedPassword();
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
     } else {
       prevIsConnectedRef.current = false;
     }
-  }, [isConnected, activeRoomId, sendMessage, location.state, serverRoomId, acceptedPassword]);
+  }, [isConnected, activeRoomId, sendMessage, location.state, serverRoomId, acceptedPassword, joinRetry]);
 
   // A refused join ends in the password prompt, also the automatic rejoin
   // with the stored password after a reconnect: the old room must not stay on
-  // screen, frozen. 'Busy' is tried again a few times first. The refusal comes
-  // through a listener, not `lastMessage`, which can lose it to the next
-  // message or hand an old one to a room view that opens later.
+  // screen, frozen. The refusal comes through a listener, not `lastMessage`,
+  // which can lose it to the next message or hand an old one to a room view
+  // that opens later.
   const handleJoinRefusalRef = useLatestRef((refusal) => {
-    if (refusal.code === "SERVER_BUSY" && busyRetriesRef.current < MAX_BUSY_RETRIES) {
-      busyRetriesRef.current += 1;
-      // 'Busy' says nothing about the password: the same one goes again.
-      const password = lastPasswordAttemptRef.current;
-      clearTimeout(busyRetryTimerRef.current);
-      busyRetryTimerRef.current = setTimeout(() => {
-        lastPasswordAttemptRef.current = password;
-        sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
-      }, Math.max(1, Number(refusal.retryAfter) || 5) * 1000);
-      return;
-    }
-    // Turned away: this password is never sent again on its own, also when
-    // it got in before.
-    const refused = lastPasswordAttemptRef.current;
+    const password = lastPasswordAttemptRef.current;
+    // Neither 'busy' nor the network's limit judges the password, so the same
+    // one goes again, a few times. After the limit only one that got in
+    // before: for a guest who is guessing, the limit is the answer.
+    const again = refusal.code === "SERVER_BUSY"
+      || (refusal.code === "RATE_LIMITED" && !!password && password === acceptedPassword());
+    if (again && joinRetry.schedule(refusal.retryAfter, () => {
+      lastPasswordAttemptRef.current = password;
+      sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
+    })) return;
+
     lastPasswordAttemptRef.current = null;
-    if (refused && refused === knownPasswordRef.current) knownPasswordRef.current = null;
-    if (refused && refused === location.state?.password) lobbyPasswordRefusedRef.current = true;
     setShowPasswordModal(true);
-    if (refusal.code === "PASSWORD_REQUIRED") {
-      setPasswordError(refused ? "wrong" : "");
-    } else {
+    if (refusal.code !== "PASSWORD_REQUIRED") {
       // The server's own words: the toast is hidden behind the prompt.
       setPasswordError(refusal.message || "");
+    } else if (password) {
+      // Wrong: never sent again on its own, also when it got in before.
+      if (password === knownPasswordRef.current) knownPasswordRef.current = null;
+      if (password === location.state?.password) lobbyPasswordRefusedRef.current = true;
+      setPasswordError("wrong");
     }
+    // Refused for having none: what the prompt says already stays.
   });
   useEffect(() => subscribe((message) => {
     if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
@@ -495,8 +485,7 @@ function RoomBody() {
     if (serverState && serverRoomId && activeRoomId && serverRoomId.toLowerCase() === activeRoomId.toLowerCase()) {
       setShowPasswordModal(false);
       setPasswordError("");
-      busyRetriesRef.current = 0;
-      clearTimeout(busyRetryTimerRef.current);
+      joinRetry.reset();
       if (lastPasswordAttemptRef.current) {
         // Remember the password that worked so reconnect rejoins (which the
         // server re-validates) don't bounce the user back to the modal.
@@ -511,17 +500,17 @@ function RoomBody() {
         navigate(location.pathname, { replace: true, state: { ...location.state, showShareOnLoad: false } });
       }
     }
-  }, [serverState, serverRoomId, activeRoomId, location.state, location.pathname, navigate]);
+  }, [serverState, serverRoomId, activeRoomId, location.state, location.pathname, navigate, joinRetry]);
 
 
   const submitPasswordJoin = (e) => {
     e.preventDefault();
     setPasswordError(""); // Clear previous errors
-    busyRetriesRef.current = 0;
-    // A retry after 'busy' still pending would send a second join.
-    clearTimeout(busyRetryTimerRef.current);
+    // A retry still waiting would send a second join.
+    joinRetry.reset();
     lastPasswordAttemptRef.current = passwordInput; // Track it
-    sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: passwordInput } });
+    // Without a connection, the join of the next one takes it along.
+    if (isConnected) sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: passwordInput } });
     // Do NOT close modal here. Wait for success or error.
     // setShowPasswordModal(false); 
     // setPasswordInput("");
@@ -533,6 +522,7 @@ function RoomBody() {
   useEffect(() => {
     if (!isConnected || serverState || showPasswordModal) return;
     const timer = setTimeout(() => {
+      if (joinRetry.isWaiting()) return; // answered with 'busy': it goes again on its own
       if (import.meta.env.DEV) {
         console.warn("[App] Connected but no state received in 5s. Resending JOIN_ROOM.");
       }
@@ -541,7 +531,7 @@ function RoomBody() {
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
     }, 5000);
     return () => clearTimeout(timer);
-  }, [isConnected, serverState, showPasswordModal, activeRoomId, sendMessage, acceptedPassword]);
+  }, [isConnected, serverState, showPasswordModal, activeRoomId, sendMessage, acceptedPassword, joinRetry]);
 
   // Stale State Guard: If we switched rooms but serverState is still from the old room, show loading.
   const isStaleState = serverState && serverRoomId && (serverRoomId.toString().trim().toLowerCase() !== activeRoomId.toString().trim().toLowerCase());
@@ -553,6 +543,7 @@ function RoomBody() {
         console.warn(`[STALE DEBUG] Wanted: ${activeRoomId}, Got: ${serverRoomId}. Retrying in 3s...`);
       }
       timeout = setTimeout(() => {
+        if (joinRetry.isWaiting()) return;
         if (import.meta.env.DEV) {
           console.warn(`[STALE DEBUG] Sending JOIN_ROOM for ${activeRoomId}`);
         }
@@ -562,7 +553,7 @@ function RoomBody() {
       }, 3000);
     }
     return () => clearTimeout(timeout);
-  }, [isConnected, isStaleState, showPasswordModal, activeRoomId, serverRoomId, sendMessage, acceptedPassword]);
+  }, [isConnected, isStaleState, showPasswordModal, activeRoomId, serverRoomId, sendMessage, acceptedPassword, joinRetry]);
 
   // Local UI state
   const [expandedTrackId, setExpandedTrackId] = useState(null);
