@@ -352,6 +352,100 @@ describe('Room', () => {
         room.destroy();
       }
     });
+
+    // YouTube calls these videos fine, yet the host cannot play them: blocked
+    // in the host's country, too slow to start, or the check itself failed.
+    const playableResponse = {
+      ok: true,
+      json: async () => ({ items: [{ status: { privacyStatus: 'public', uploadStatus: 'processed', embeddable: true }, contentDetails: {} }] }),
+    };
+    const withFetch = async (response, run) => {
+      const originalFetch = global.fetch;
+      global.fetch = async () => response;
+      try { await run(); } finally { global.fetch = originalFetch; }
+    };
+
+    it('moves on at once from a video that cannot play here and never pauses', async () => {
+      const room = new Room('pberr-here', 'PB Here', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      try {
+        await withFetch(playableResponse, () => room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 }));
+        assert.equal(room.state.currentTrack.videoId, 'vidB');
+        assert.equal(room.state.isPlaying, true, 'the room keeps playing');
+        assert.ok(!room.state.history.some(t => t.videoId === 'vidA'), 'a track that never played stays out of the history');
+        assert.ok(owner._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.status === 'ip_blocked'));
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('waits longer before each further track in a row that cannot play', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-run', 'PB Run', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      room.state.queue.push({ id: 'd', videoId: 'vidD', title: 'D', score: 0, voters: {}, duration: 200, artist: 'D', thumbnail: 'w' });
+      const owner = mockWs({ id: 'owner-1' });
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          assert.equal(room.state.currentTrack.videoId, 'vidB', 'the first failure moves on at once');
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 'stuck_on_load' });
+          t.mock.timers.tick(1999);
+          assert.equal(room.state.currentTrack.videoId, 'vidB', 'the second in a row waits');
+          t.mock.timers.tick(1);
+          assert.equal(room.state.currentTrack.videoId, 'vidC', 'after 2 s, once');
+          await room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 });
+          t.mock.timers.tick(3999);
+          assert.equal(room.state.currentTrack.videoId, 'vidC');
+          t.mock.timers.tick(1);
+          assert.equal(room.state.currentTrack.videoId, 'vidD', 'the third waits 4 s');
+          assert.equal(room.state.isPlaying, true);
+        });
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('starts counting again once a track plays', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-reset', 'PB Reset', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handleMessage(owner, { type: 'UPDATE_DURATION', payload: 200 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          assert.equal(room.state.currentTrack.videoId, 'vidC', 'no wait after a track that played');
+        });
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('does not move on when the host paused during the wait', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-paused', 'PB Paused', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          await room.handleMessage(owner, { type: 'PLAY_PAUSE', payload: false });
+          t.mock.timers.tick(2000);
+          assert.equal(room.state.currentTrack.videoId, 'vidB');
+          assert.equal(room.state.isPlaying, false, 'the pause stands');
+        });
+      } finally {
+        room.destroy();
+      }
+    });
   });
 
   describe('Broadcast', () => {
@@ -1627,21 +1721,28 @@ describe('Room', () => {
       });
     });
 
-    it('pauses at the third item error in a row instead of skipping the whole queue', async () => {
+    it('moves on from item errors in a row step by step and never pauses', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
       useCatalog();
       const room = appleRoom();
       const owner = ownerWs();
       room.addClient(owner);
       playing(room, [video(1, 'One'), video(2, 'Two'), video(3, 'Three'), video(4, 'Four')]);
+      const fail = (id) => room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: `am:video:${id}`, errorCode: 'CONTENT_UNSUPPORTED' } });
 
-      for (const id of [1, 2]) {
-        await room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: `am:video:${id}`, errorCode: 'CONTENT_UNSUPPORTED' } });
-      }
-      assert.equal(room.state.currentTrack.videoId, 'am:video:3');
-      await room.handleMessage(owner, { type: 'PLAYBACK_ERROR', payload: { videoId: 'am:video:3', errorCode: 'CONTENT_UNSUPPORTED' } });
-      assert.equal(room.state.currentTrack.videoId, 'am:video:3', 'kept');
-      assert.equal(room.state.isPlaying, false, 'paused');
-      assert.deepEqual(lastOf(owner, 'APPLE_PLAYBACK_PROBLEM').payload, { code: 'CONTENT_UNSUPPORTED' });
+      await fail(1);
+      assert.equal(room.state.currentTrack.videoId, 'am:video:2', 'the first failure moves on at once');
+      await fail(2);
+      await fail(2); // the same error again changes nothing
+      t.mock.timers.tick(1999);
+      assert.equal(room.state.currentTrack.videoId, 'am:video:2', 'the second in a row waits');
+      t.mock.timers.tick(1);
+      assert.equal(room.state.currentTrack.videoId, 'am:video:3', 'after 2 s');
+      await fail(3);
+      t.mock.timers.tick(4000);
+      assert.equal(room.state.currentTrack.videoId, 'am:video:4', 'the third after 4 s');
+      assert.equal(room.state.isPlaying, true, 'never paused');
+      assert.equal(lastOf(owner, 'APPLE_PLAYBACK_PROBLEM'), undefined);
       room.destroy();
     });
 
