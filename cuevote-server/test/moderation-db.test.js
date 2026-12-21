@@ -199,11 +199,16 @@ describe('moderation storage', () => {
       age('reports', 'created_at', `id = ${openOld.id}`, now() - 91 * DAY);
       const openNew = db.insertReport(report({ target_key: 'person:x4', kind: 'person', reporter: db.reporterKey('a') }));
       age('reports', 'created_at', `id = ${openNew.id}`, now() - 89 * DAY);
+      // About accounts that were deleted: one 30 days ago, one just now.
+      const goneOld = db.insertReport(report({ target_key: 'person:x5', kind: 'person', target_user: 'x5', reporter: db.reporterKey('a') }));
+      const goneNew = db.insertReport(report({ target_key: 'person:x6', kind: 'person', target_user: 'x6', reporter: db.reporterKey('a') }));
+      assert.equal(db.expireReportsAbout('x5') + db.expireReportsAbout('x6'), 2);
+      age('reports', 'expires_at', `id = ${goneOld.id}`, now());
       db.addBan('guest:old', {});
       db.addBan('guest:new', {});
       db.addBan('user-c', {});
       age('user_bans', 'created_at', "user_id IN ('guest:old', 'user-c')", now() - 91 * DAY);
-      return { kept: [decidedNew.id, openNew.id].sort((a, b) => a - b) };
+      return { kept: [decidedNew.id, openNew.id, goneNew.id].sort((a, b) => a - b) };
     };
 
     const check = (kept) => {
@@ -219,18 +224,19 @@ describe('moderation storage', () => {
 
     it('runs on the write worker\'s connection too', () => {
       const { kept } = seed();
-      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, guestBans: 1, banMarkers: 0, blockMarkers: 0, removalMarkers: 0, dismissals: 0 });
+      assert.deepEqual(purgeModerationData(raw), { decided: 1, open: 1, deletedTargets: 1, guestBans: 1, banMarkers: 0, blockMarkers: 0, removalMarkers: 0, dismissals: 0 });
       check(kept);
     });
   });
 
   describe('account deletion', () => {
-    it('removes what is about the person or written by them, and keeps the rest', () => {
+    it('removes what the person wrote or set, dates the reports about them, and keeps the rest', () => {
       raw.exec('DELETE FROM reports; DELETE FROM user_bans; DELETE FROM user_blocks; DELETE FROM room_removals;');
       db.upsertUser({ id: 'leaver', email: 'leaver@example.test', name: 'Leaver', picture: '' });
       db.createRoom({ id: 'leaver-room', name: 'Leaver Party', description: '', owner_id: 'leaver', color: 'x', is_public: 1, password: null });
 
       const about = db.insertReport(report({ kind: 'person', target_key: 'person:leaver', target_user: 'leaver', reporter: db.reporterKey('owner-b') }));
+      const theirRoom = db.insertReport(report({ kind: 'room', target_key: 'room:leaver-room', room_id: 'leaver-room', room_name: 'Leaver Party', target_user: 'leaver', reporter: db.reporterKey('owner-b') }));
       const filed = db.insertReport(report({ kind: 'person', target_key: 'person:user-c', target_user: 'user-c', reporter: db.reporterKey('leaver') }));
       const inTheirRoom = db.insertReport(report({ kind: 'track', target_key: 'track:leaver-room:v1', room_id: 'leaver-room', room_name: 'Leaver Party', target_user: 'user-c', reporter: db.reporterKey('owner-b') }));
       const unrelated = db.insertReport(report({ kind: 'person', target_key: 'person:owner-b', target_user: 'owner-b', reporter: db.reporterKey('user-c') }));
@@ -241,10 +247,16 @@ describe('moderation storage', () => {
       db.addRoomRemoval('r1', 'leaver', 'Leaver');
       db.addRoomRemoval('leaver-room', 'user-c', 'User C');
 
-      db.deleteUser('leaver');
+      const deleted = db.deleteUser('leaver');
 
-      assert.equal(db.getReport(about.id), undefined);
+      assert.equal(deleted.reports, 1);
+      assert.equal(deleted.reportsKept, 2);
       assert.equal(db.getReport(filed.id), undefined);
+      for (const { id } of [about, theirRoom]) {
+        assert.ok(Math.abs(db.getReport(id).expires_at - (now() + 30 * DAY)) <= 5, 'goes 30 days after the deletion');
+      }
+      assert.equal(db.getReport(theirRoom.id).room_name, 'Leaver Party', 'what was reported stays readable until then');
+      assert.equal(db.getReport(unrelated.id).expires_at, null);
       const kept = db.getReport(inTheirRoom.id);
       assert.equal(kept.room_id, null);
       assert.equal(kept.room_name, null);
@@ -252,6 +264,37 @@ describe('moderation storage', () => {
       assert.deepEqual(raw.prepare("SELECT blocker_id, blocked_id FROM user_blocks").all(), [{ blocker_id: 'owner-a', blocked_id: 'user-c' }]);
       assert.equal(db.getBan('leaver'), undefined);
       assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM room_removals').get().n, 0);
+
+      assert.equal(purgeModerationData(raw, now() + 30 * DAY + 60).deletedTargets, 2);
+      assert.equal(db.getReport(about.id), undefined);
+      assert.equal(db.getReport(theirRoom.id), undefined);
+      assert.ok(db.getReport(unrelated.id));
+    });
+
+    it('does not move the date of a report when the person comes back and deletes again', () => {
+      raw.exec('DELETE FROM reports;');
+      const person = { id: 'boomerang', email: 'boomerang@example.test', name: 'Boomerang', picture: '' };
+      db.upsertUser(person);
+      const { id } = db.insertReport(report({ kind: 'person', target_key: 'person:boomerang', target_user: 'boomerang' }));
+      db.deleteUser('boomerang');
+      const date = now() + 10 * DAY;
+      raw.prepare('UPDATE reports SET expires_at = ? WHERE id = ?').run(date, id);
+      db.upsertUser(person);
+      db.deleteUser('boomerang');
+      assert.equal(db.getReport(id).expires_at, date);
+    });
+
+    it('lets the operator ban the person behind a report after the account is gone', () => {
+      raw.exec('DELETE FROM reports; DELETE FROM user_bans; DELETE FROM ban_markers;');
+      db.upsertUser({ id: 'runner', email: 'runner@example.test', name: 'Runner', picture: '' });
+      const { id } = db.insertReport(report({ kind: 'person', target_key: 'person:runner', target_user: 'runner' }));
+      db.deleteUser('runner');
+      db.addBan(db.getReport(id).target_user, { reason: 'hate', reportId: id });
+      const counts = db.purgeOrphanedModeration();
+      assert.equal(counts.bans, 1);
+      assert.equal(counts.reportsKept, 0, 'the report has its date already');
+      assert.equal(db.getBan('runner'), undefined, 'no plain id is left in the bans');
+      assert.equal(db.applyBanMarker('google', 'runner', 'runner'), true);
     });
 
     it('keeps a ban as a hashed marker that bans the next account of the identity', () => {
@@ -416,19 +459,23 @@ describe('moderation storage', () => {
     it('clears what deleted accounts left at the next start, and keeps markers like a deletion', () => {
       const counts = db.purgeOrphanedModeration();
       assert.deepEqual(counts, {
-        accounts: 2, reports: 2, dismissals: 0, bans: 1, banMarkers: 1,
+        accounts: 2, reports: 1, reportsKept: 1, dismissals: 0, bans: 1, banMarkers: 1,
         blocks: 2, blockMarkers: 1, removals: 1, removalMarkers: 1,
       });
       assert.equal(db.listBanMarkers()[0].identity_hash, db.banMarkerKey('google', 'gone-sub'));
       assert.deepEqual(raw.prepare('SELECT blocker_id FROM block_markers').all(), [{ blocker_id: 'owner-a' }]);
       assert.deepEqual(raw.prepare('SELECT room_id FROM removal_markers').all(), [{ room_id: 'r1' }]);
+      const [waiting, ...others] = raw.prepare('SELECT target_user, expires_at FROM reports WHERE expires_at IS NOT NULL').all();
+      assert.equal(waiting.target_user, 'gone-sub');
+      assert.ok(Math.abs(waiting.expires_at - (now() + 30 * DAY)) <= 5);
+      assert.equal(others.length, 0);
       const left = JSON.stringify([
-        raw.prepare('SELECT target_user, note FROM reports').all(),
+        raw.prepare('SELECT target_user, note FROM reports WHERE expires_at IS NULL').all(),
         raw.prepare('SELECT * FROM user_bans').all(),
         raw.prepare('SELECT blocker_id, blocked_id FROM user_blocks').all(),
         raw.prepare('SELECT user_id FROM room_removals').all(),
       ]);
-      assert.ok(!left.includes('gone-'), 'nothing names the deleted accounts');
+      assert.ok(!left.includes('gone-'), 'nothing else names the deleted accounts');
       assert.ok(!left.includes('their words'));
       for (const kept of ['system', 'guest:g1', 'guest:g2', 'guest:g3', 'guest:g4']) assert.ok(left.includes(kept), kept);
     });

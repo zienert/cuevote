@@ -227,7 +227,7 @@ function banFromReport(reportId, body) {
     const report = db.getReport(reportId);
     if (!report) return { status: 404, json: { error: 'report_not_found' } };
     if (!report.target_user) {
-        return { status: 409, json: { error: 'no_person', message: 'Nobody stands behind this report (Auto-DJ, or the account was deleted).' } };
+        return { status: 409, json: { error: 'no_person', message: 'Nobody stands behind this report (Auto-DJ).' } };
     }
     const reason = shortText(body.reason) || `report #${reportId}: ${report.reason}`;
     const result = moderation.banUser(report.target_user, { reason, reportId });

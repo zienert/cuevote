@@ -38,16 +38,18 @@ describe('start after a rollback', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('clears the deleted account\'s rows and keeps markers, logging counts only', async () => {
+  it('clears the deleted account\'s rows, dates the report about it and keeps markers, logging counts only', async () => {
     const raw = new Database(path.join(dir, 'cuevote.db'), { readonly: true });
     try {
       const rows = JSON.stringify([
         raw.prepare('SELECT * FROM user_bans').all(),
         raw.prepare('SELECT * FROM user_blocks').all(),
-        raw.prepare('SELECT * FROM reports').all(),
       ]);
       assert.ok(!rows.includes('deleted-sub'));
       assert.ok(!rows.includes('Deleted Person'));
+      const report = raw.prepare('SELECT target_user, expires_at - unixepoch() AS seconds FROM reports').get();
+      assert.equal(report.target_user, 'deleted-sub');
+      assert.ok(Math.abs(report.seconds - 30 * 86400) < 60, 'the report about it goes in 30 days');
       assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM ban_markers').get().n, 1);
       assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM block_markers WHERE blocker_id = 'blocker-sub'").get().n, 1);
     } finally {

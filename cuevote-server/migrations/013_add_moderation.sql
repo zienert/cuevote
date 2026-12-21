@@ -26,7 +26,10 @@ CREATE TABLE reports (
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
   resolution TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  resolved_at INTEGER
+  resolved_at INTEGER,
+  -- Set when the reported account is deleted: the report goes 30 days later,
+  -- decided or not. Until then the operator can still act on it.
+  expires_at INTEGER
 );
 -- One open report per reporter and target: a repeat counts once.
 CREATE UNIQUE INDEX idx_reports_open_once ON reports(reporter, target_key) WHERE status = 'open';

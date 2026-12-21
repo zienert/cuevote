@@ -40,6 +40,8 @@ interface Report {
   resolution: string | null;
   created_at: number;
   resolved_at: number | null;
+  // Set once the reported account is deleted: the report goes by then.
+  expires_at: number | null;
 }
 
 interface BanMarker {
@@ -94,7 +96,7 @@ function target(r: Report): string {
 
 // The person a report is about: name and pseudonym, never the id.
 function person(r: Report, max = 60): string {
-  if (!r.target_user) return "nobody (Auto-DJ or deleted account)";
+  if (!r.target_user) return "nobody (Auto-DJ)";
   const name = r.target_name ? quoted(r.target_name, max) : r.target_user.startsWith("guest:") ? "a guest" : "no name";
   return `${name} · ${pseudonym(r.target_tag)}`;
 }
@@ -179,6 +181,9 @@ export function registerModerationTools(server: McpServer): void {
         );
         if (x.status !== "open") {
           lines.push(`Decided:     ${when(x.resolved_at)} · ${quoted(x.resolution, 500)}`);
+        }
+        if (x.expires_at) {
+          lines.push(`Kept until:  ${when(x.expires_at)} (the account was deleted; a ban still counts for the next account of this person)`);
         }
         return ok(lines.join("\n"));
       })(),

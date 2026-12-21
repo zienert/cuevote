@@ -126,6 +126,10 @@ const MODERATION_RETENTION_DAYS = Object.freeze({
   // A report nobody decided. Reports are reviewed within 24 hours, so one this
   // old was missed; it is not kept for ever because of that.
   openReport: 90,
+  // A report about an account that was deleted: long enough to finish the
+  // review, so that deleting an account does not end it. An upper limit; the
+  // two periods above still apply.
+  deletedTarget: 30,
   // A guest id is free to replace, so a ban on one is only worth so much.
   guestBan: 90,
 });
@@ -143,6 +147,9 @@ function purgeModerationData(db, nowSeconds = Math.floor(Date.now() / 1000)) {
   const open = db.prepare(
     "DELETE FROM reports WHERE status = 'open' AND created_at < ?",
   ).run(daysAgo(MODERATION_RETENTION_DAYS.openReport)).changes;
+  const deletedTargets = db.prepare(
+    'DELETE FROM reports WHERE expires_at <= ?',
+  ).run(nowSeconds).changes;
   const guestBans = db.prepare(
     "DELETE FROM user_bans WHERE user_id LIKE 'guest:%' AND created_at < ?",
   ).run(daysAgo(MODERATION_RETENTION_DAYS.guestBan)).changes;
@@ -159,7 +166,7 @@ function purgeModerationData(db, nowSeconds = Math.floor(Date.now() / 1000)) {
   const dismissals = db.prepare(
     'DELETE FROM report_dismissals WHERE until <= ?',
   ).run(nowSeconds).changes;
-  return { decided, open, guestBans, banMarkers, blockMarkers, removalMarkers, dismissals };
+  return { decided, open, deletedTargets, guestBans, banMarkers, blockMarkers, removalMarkers, dismissals };
 }
 
 module.exports = {
