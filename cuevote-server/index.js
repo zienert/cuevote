@@ -1147,6 +1147,15 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: "NOT_LOGGED_IN", message: "You must be signed in to connect an AI." }));
                         return;
                     }
+                    // The assistant suggests songs in the person's name, so the
+                    // person accepts the current rules first. Its own socket
+                    // says so too (cuevote-mcp wsClient.ts): without them it
+                    // can look and vote, not suggest.
+                    if (moderation.needsTerms(ws)) {
+                        const refusal = moderation.termsRefusal();
+                        ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
+                        return;
+                    }
                     sendAck();
                     const finalizeSecret = process.env.CUEVOTE_OAUTH_FINALIZE_SECRET;
                     if (!finalizeSecret) {
