@@ -26,10 +26,10 @@
 //   it only costs a token again. A password whose check the network has paid for and
 //   that is still under way waits for that check, also at no cost.
 // - Any other password, the right one too, first takes one of the network's
-//   tokens for the room. Nothing passes for free because a guest on the same
-//   network got in before, or started a check of it that is still under
-//   way: that would show anyone who shares the network (venue Wi-Fi,
-//   carrier NAT) the right password among their guesses, at no cost.
+//   tokens for the room. The right one does not pass for free because a guest
+//   on the same network got in with it before: that would show it to anyone
+//   who shares the network (venue Wi-Fi, carrier NAT) among their guesses, at
+//   no cost.
 // - Then, once a guest got in with the room's right password since the start
 //   or the owner set it, that decides at once: right or wrong, without bcrypt
 //   and whatever the line. Otherwise bcrypt checks it, in line; with the line
@@ -357,7 +357,9 @@ function createRoomPasswordGuard({
 
             // Only a password for bcrypt waits in line. With the line full,
             // or with this network's share of it taken, every such password
-            // gets the same answer, and the token stays spent.
+            // gets the same answer, and the token stays spent: free guesses
+            // would show which password a fellow guest is having checked, the
+            // only one that waits (above) instead of being 'busy'.
             if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
             if ((waitingOf.get(netKey) || 0) >= maxWaitingPerNet) return BUSY;
             const check = pending || start(candidate, { password, passwordHash, roomId, mac });

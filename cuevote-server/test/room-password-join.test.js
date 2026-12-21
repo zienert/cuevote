@@ -14,6 +14,8 @@ const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = requir
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const OWNER_TOKEN = 'f'.repeat(64);
+const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Owner', picture: '' };
+const LEAVER_TOKEN = 'e'.repeat(64);
 const RIGHT = 'party-4711';
 const wrong = (n) => `wrong-guess-${n}`;
 
@@ -26,6 +28,7 @@ const ROOM_KNOWN = 'pw-room-known';
 const ROOM_NEXT_DOOR = 'pw-room-next-door';
 const ROOM_LEFT = 'pw-room-left';
 const ROOM_MANY = 'pw-room-many';
+const ROOM_GONE = 'pw-room-gone';
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -91,6 +94,12 @@ describe('JOIN_ROOM with a room password', () => {
     room(ROOM_LEFT, bcrypt.hashSync(RIGHT, 10));
     room(ROOM_MANY, bcrypt.hashSync(RIGHT, 10));
     room(OPEN_ROOM, null, 1);
+    // Above full cost: bcryptjs lets other messages in at least once per check.
+    db.upsertUser(LEAVER);
+    db.createSession(LEAVER_TOKEN, LEAVER.id, Math.floor(Date.now() / 1000) + 3600);
+    db.createRoom({
+      id: ROOM_GONE, name: ROOM_GONE, description: 'test', owner_id: LEAVER.id, color: 'from-gray-700 to-black', is_public: 0, password: bcrypt.hashSync(RIGHT, 13),
+    });
     // As a room is left when everybody walked out mid-song: saved as playing,
     // so waking it would play the queue to nobody.
     db.saveRoomState(ROOM, { queue: [track(0), track(1)], currentTrack: track(0), progress: 1, isPlaying: true });
@@ -288,6 +297,24 @@ describe('JOIN_ROOM with a room password', () => {
     assert.ok(!received.some((m) => m.type === 'error'), 'no answer to the dropped join');
     assert.equal((await lobbyEntry(ROOM_SLOW, 'private')).isActive, false, 'the room it left was not woken');
     assert.equal((await lobbyEntry(OPEN_ROOM, 'public')).listeners, 1);
+  });
+
+  it('says the room is gone when it is deleted while a password for it is being checked', async () => {
+    const owner = await open('198.51.100.45');
+    await request(owner, { type: 'RESUME_SESSION', payload: { token: LEAVER_TOKEN } }, (m) => m.type === 'LOGIN_SUCCESS');
+    const guest = await open('198.51.100.46');
+    const { compare: compares, 'compare:done': done } = server.bcryptCalls();
+    const joined = joinRoom(guest, ROOM_GONE, RIGHT);
+    await waitFor(() => server.bcryptCalls().compare > compares, { what: 'the check to start' });
+    assert.equal(server.bcryptCalls()['compare:done'], done, 'the check is still running');
+    owner.send(JSON.stringify({ type: 'DELETE_ACCOUNT', payload: {} }));
+
+    const reply = await joined;
+    assert.equal(reply.code, 'ROOM_NOT_FOUND', 'the right password for a room that no longer exists');
+    assert.equal(server.bcryptCalls()['compare:done'], done + 1);
+    assert.equal(await lobbyEntry(ROOM_GONE, 'private'), undefined);
+    // The server goes on.
+    assert.equal((await joinRoom(guest, OPEN_ROOM)).type, 'state');
   });
 
   it('charges a network for a check it walked away from', async () => {

@@ -612,6 +612,10 @@ describe('room password guard', () => {
     const inLine = Array.from({ length: 20 }, (_, n) => guess(STRANGER, n));
     const more = await Promise.all(Array.from({ length: 5 }, (_, n) => soon(guess(STRANGER, 20 + n))));
     assert.deepEqual(more.map(({ reason }) => reason), Array(5).fill('busy'), 'past 20 waiting, the network is busy');
+    // 'Busy' costs a token here too. Otherwise a stranger could try passwords
+    // for free, and the one a fellow guest is having checked would stand out.
+    for (let i = 0; i < 19; i++) assert.equal((await soon(guess(STRANGER, 20, `next-${i}`))).reason, 'busy');
+    assert.equal((await soon(guess(STRANGER, 20, 'next-19'))).reason, 'limited', 'every busy answer cost a token');
     assert.equal((await soon(guess(VENUE, 0, 'venue-guess'))).reason, 'in line', 'another network still gets in line');
     assert.equal(compares, 2, 'two under way, the others waiting');
 
