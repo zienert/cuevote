@@ -312,6 +312,16 @@ sudo nginx -t
 sudo systemctl restart nginx
 ```
 
+### Connections for large events
+
+Debian's `/etc/nginx/nginx.conf` allows 768 connections per worker process (`worker_connections` in `events {}`), and `worker_processes auto` starts one worker per CPU core. Every guest in a room holds two connections: the guest to nginx, and nginx to the server. The default therefore ends at about 380 guests per core, for all rooms together, and a venue with 500 guests in one Wi-Fi needs more. Raise the limit once:
+
+```bash
+sudo bash /var/www/cuevote/scripts/nginx-connections.sh
+```
+
+The script shows the current values and the number of CPU cores, keeps a copy of `nginx.conf`, and raises `worker_connections` to 8192 and `worker_rlimit_nofile` to 16384. A value that is higher already stays. It checks the result with `nginx -t` and reloads nginx; when the check fails, it puts the copy back. A second run changes nothing. `bash scripts/test-nginx-connections.sh` tests it on a copy, without root. The server process needs one open file per guest as well; the systemd unit that `pm2 startup` writes sets `LimitNOFILE=infinity`, and the script prints the limit it finds.
+
 ### Apple Music (optional)
 
 Apple Music channels are a separate, free channel type: the host picks "Apple
