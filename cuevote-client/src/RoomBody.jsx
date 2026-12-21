@@ -522,7 +522,6 @@ function RoomBody() {
   const [manualSuggestions, setManualSuggestions] = useState([]);
   const [activeSuggestionId, setActiveSuggestionId] = useState(null);
   const [isFetchingSuggestions, setIsFetchingSuggestions] = useState(false);
-  const [networkThrottle, setNetworkThrottle] = useState(null); // { until: timestamp } when YouTube throttles the venue IP
   const THROTTLE_DISMISS_KEY = 'cuevote_throttle_dismissed_until';
   const isThrottleDismissActive = useCallback(() => {
     try {
@@ -534,10 +533,6 @@ function RoomBody() {
   const dismissThrottle = useCallback(() => {
     try { localStorage.setItem(THROTTLE_DISMISS_KEY, String(Date.now() + 30 * 60 * 1000)); } catch { /* localStorage may be unavailable (Safari private mode) */ }
     setThrottleDismissed(true);
-  }, []);
-  const clearThrottleDismiss = useCallback(() => {
-    try { localStorage.removeItem(THROTTLE_DISMISS_KEY); } catch { /* localStorage may be unavailable */ }
-    setThrottleDismissed(false);
   }, []);
 
   // Fix: Use Ref to track showSuggeststate to suppress global toasts when bar is open
@@ -591,8 +586,8 @@ function RoomBody() {
     // fire for both true IP blocks and per-video embed restrictions, indistinguishable
     // client-side. Remove server-confirmed unavailable entries so two unrelated
     // unembeddable videos in a session can't combine to falsely trigger the overlay.
-    // ip_blocked/check_failed/no_api_key come with NETWORK_THROTTLE — that path is
-    // the authoritative IP-block signal, so no client-side counter is needed.
+    // ip_blocked/check_failed/no_api_key mean the server moves on to the next
+    // track as well, so no client-side counter is needed.
     // Refresh the playback timer on a server-confirmed unavailable skip so the
     // "stuck while supposed to be playing" detector doesn't mistake a series of
     // legitimate skips (auto-DJ refill of stale items, music-only filter
@@ -612,28 +607,12 @@ function RoomBody() {
       const title = lastMessage.payload?.title
         || (currentTrack?.videoId === videoId ? currentTrack.title : null)
         || 'Track';
-      if (status === 'ip_blocked' || status === 'check_failed' || status === 'no_api_key') {
-        // NETWORK_THROTTLE banner follows immediately — no toast needed to avoid duplicate messaging
-      } else {
-        setToast({
-          message: t('playlist.skippedRestricted', { title }),
-          type: "error"
-        });
-      }
+      setToast({
+        message: t('playlist.skippedRestricted', { title }),
+        type: "error"
+      });
     }
   }, [lastMessage, isOwner, currentTrack, t]);
-
-  // Handle NETWORK_THROTTLE from server (venue IP is being throttled by YouTube)
-  useEffect(() => {
-    if (!lastMessage || lastMessage.type !== "NETWORK_THROTTLE") return;
-    const { until } = lastMessage.payload || {};
-    setNetworkThrottle({ until: until || (Date.now() + 15 * 60 * 1000) });
-    if (!isThrottleDismissActive()) setIpBlockDetected(true);
-  }, [lastMessage, isThrottleDismissActive]);
-
-  // No auto-clear for network throttle — IP blocks last hours, not minutes.
-  // The banner clears only when the owner presses Retry and playback succeeds
-  // (server resets state on PLAY_PAUSE:true and UPDATE_DURATION).
 
   // Handle manual suggestion results from server
   useEffect(() => {
@@ -904,13 +883,12 @@ function RoomBody() {
               stuckReportedRef.current = false;
               hasEverPlayedRef.current = true;
               // A confirmed PLAYING means playback is healthy right now. Auto-
-              // clear any block overlay / throttle banner that may have been
-              // raised by an earlier transient — the user shouldn't be staring
-              // at a "playback restricted" screen while the video is playing.
-              // Real blocks re-fire from NETWORK_THROTTLE or the stuck-deadline
-              // detector below the moment playback breaks again.
+              // clear any block overlay that may have been raised by an
+              // earlier transient — the user shouldn't be staring at a
+              // "playback restricted" screen while the video is playing. Real
+              // blocks re-fire from the stuck-deadline detector below the
+              // moment playback breaks again.
               setIpBlockDetected(false);
-              setNetworkThrottle(null);
               setPlaybackError(null);
 
               // Only set override if the SERVER is not currently playing.
@@ -943,21 +921,19 @@ function RoomBody() {
             }
             const errorCode = event.data;
             // The owner is the source of truth for genuine playback issues:
-            // forward the error to the server so its API check can decide
-            // whether the video is unavailable (skip it) or the network is
-            // blocked (broadcast NETWORK_THROTTLE). Guests just surface a
-            // local indicator — multi-error counting on the client is what
-            // produced the false-positive overlays we kept hitting, so the
-            // overlay is now driven purely by NETWORK_THROTTLE and the
-            // stuck-deadline detector.
+            // forward the error to the server, which moves on to the next
+            // track either way; its API check only decides how. Guests just
+            // surface a local indicator — multi-error counting on the client
+            // is what produced the false-positive overlays we kept hitting,
+            // so the overlay is now driven purely by the stuck-deadline
+            // detector.
             //
             // Error 153 was added by YouTube in late 2025 and indicates the
             // request didn't include a valid HTTP Referer / API Client
             // identification. It surfaces in WebViews and any context where
             // the referer is stripped. Treat it the same as 100/101/150 —
             // the server's API check disambiguates "video unavailable" from
-            // "network can't authenticate the embed" and broadcasts
-            // NETWORK_THROTTLE in the latter case.
+            // "network can't authenticate the embed".
             //
             // Errors while a prelisten is loaded belong to the preview video,
             // not the room's current track. Reporting them as PLAYBACK_ERROR
@@ -1155,8 +1131,8 @@ function RoomBody() {
             });
           } else {
             // Guests just surface a local indicator; the overlay is driven by
-            // NETWORK_THROTTLE and the stuck-deadline detector below, which
-            // already escalates a guest-side total stuck condition.
+            // the stuck-deadline detector below, which already escalates a
+            // guest-side total stuck condition.
             if (import.meta.env.DEV) {
               console.warn("[Player] Stall limit exceeded for guest. Surfacing local indicator.");
             }
@@ -1198,8 +1174,7 @@ function RoomBody() {
   // window exceeds STUCK_DEADLINE_MS while the server says we should
   // be playing and we're not currently in PLAYING state, we escalate:
   //   - Owner: send PLAYBACK_ERROR errorCode='stuck_on_load'. The
-  //     server's API check decides — server-playable -> owner-IP-blocked
-  //     -> NETWORK_THROTTLE broadcast; server-unplayable -> genuine skip.
+  //     server moves on to the next track either way.
   //   - Guest: fire the overlay locally. The server can't help when
   //     only the guest's network is the broken one (Tor private tab,
   //     restricted Wi-Fi, etc.).
@@ -1694,8 +1669,6 @@ function RoomBody() {
 
 
 
-  const showThrottleBar = networkThrottle && !ipBlockDetected && !throttleDismissed;
-
   // The connection dropped while the room is open (brief drops show nothing).
   const connectionBar = showReconnectBanner ? (
     <StatusBar
@@ -1843,29 +1816,6 @@ function RoomBody() {
             hasPlayerView={!isVenueMode}
           />
           {connectionBar}
-          {showThrottleBar && (
-            <div className="bg-yellow-600/95 text-white text-center py-1.5 text-xs font-medium">
-              <div className="flex items-center justify-center gap-2 px-2">
-                <AlertTriangle size={12} className="shrink-0" />
-                <span className="truncate">{t('app.networkThrottle', "YouTube has blocked this network's IP. Playback paused. Try switching to a mobile hotspot.")}</span>
-                {isOwner && (
-                  <button
-                    onClick={() => { clearThrottleDismiss(); setNetworkThrottle(null); sendMessage({ type: "PLAY_PAUSE", payload: true }); }}
-                    className="shrink-0 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 transition-colors"
-                  >
-                    {t('app.retryPlayback', 'Retry')}
-                  </button>
-                )}
-                <button
-                  onClick={dismissThrottle}
-                  className="shrink-0 p-0.5 rounded hover:bg-white/20 transition-colors"
-                  aria-label="Dismiss"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-          )}
           {showSuggest && !isPhoneLayout && (
             <div className="px-4 pb-3">
               {suggestForm(false)}
@@ -1952,9 +1902,6 @@ function RoomBody() {
         }
         style={{
           bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
-          ...(!isCinemaMode && !isAnyPlaylistView && !isQueueMinimized && showThrottleBar
-            ? { maxHeight: 'calc(60vh - 1.75rem)' }
-            : {})
         }}
       >
         <div
