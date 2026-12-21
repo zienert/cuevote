@@ -51,10 +51,6 @@ final class WebViewStore: NSObject, ObservableObject {
         let controller = webView.configuration.userContentController
         let proxy = ScriptMessageProxy(store: self)
         controller.addScriptMessageHandler(proxy, contentWorld: .page, name: "cuevote")
-        // The handlers of app builds before 1.0.0, for a web client that does
-        // not know `cuevote` yet.
-        controller.add(proxy, name: "nativeGoogleLogin")
-        controller.add(proxy, name: "toggleQRButton")
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -222,9 +218,7 @@ final class WebViewStore: NSObject, ObservableObject {
         switch request {
         case .googleSignIn(let nonce):
             do {
-                let tokens = try await googleSignIn.signIn(nonce: nonce)
-                guard let idToken = tokens.idToken else { return failed("failed") }
-                return ["idToken": idToken]
+                return ["idToken": try await googleSignIn.signIn(nonce: nonce)]
             } catch {
                 return failed(error)
             }
@@ -267,38 +261,6 @@ final class WebViewStore: NSObject, ObservableObject {
             )
             return ["error": "failed"]
         }
-    }
-
-    private func failed(_ code: String) -> [String: Any] {
-        failed(SignInFailure.failed)
-    }
-
-    /// Messages of the handlers older web clients call (no reply).
-    fileprivate func receiveLegacy(_ message: WKScriptMessage) {
-        guard TrustedOrigin.isTrustedSender(message.frameInfo) else { return }
-        switch message.name {
-        case "toggleQRButton":
-            setScanButton((message.body as? Bool) ?? ((message.body as? NSNumber)?.boolValue ?? false))
-        case "nativeGoogleLogin":
-            // The old web client gets an access token, never the ID token,
-            // and has no nonce to send.
-            let frame = message.frameInfo
-            Task {
-                guard await activation.isActive(in: webView, frame: frame),
-                      let tokens = try? await googleSignIn.signIn(nonce: nil) else { return }
-                deliverLegacyToken(tokens.accessToken)
-            }
-        default:
-            break
-        }
-    }
-
-    /// The old web client takes an access token through a global function.
-    /// Only if CueVote is still the page: the sign-in can take minutes.
-    private func deliverLegacyToken(_ token: String) {
-        guard TrustedOrigin.isTrusted(webView.url) else { return }
-        let js = "window.handleNativeGoogleLogin && window.handleNativeGoogleLogin(\(Self.jsonString(token)));"
-        webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     private static func jsonString(_ value: String) -> String {
@@ -659,15 +621,11 @@ enum PagePanel {
 /// Passes messages on without keeping the store alive: the content
 /// controller holds its handlers strongly.
 @MainActor
-private final class ScriptMessageProxy: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
+private final class ScriptMessageProxy: NSObject, WKScriptMessageHandlerWithReply {
     weak var store: WebViewStore?
 
     init(store: WebViewStore) {
         self.store = store
-    }
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        store?.receiveLegacy(message)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {

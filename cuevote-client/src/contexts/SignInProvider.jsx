@@ -4,7 +4,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import { SignInContext } from './SignInContext';
 import { useWebSocketContext } from '../hooks/useWebSocketContext';
-import { iosAppCan, isIOSAppFrom1 } from '../utils/nativeBridge';
+import { iosAppCan, isIOSApp } from '../utils/nativeBridge';
 import { SignInSheet } from '../components/SignInSheet';
 
 // How the page offers sign-in, as `mode`:
@@ -18,11 +18,8 @@ import { SignInSheet } from '../components/SignInSheet';
 //   sign-in at all; a short note stands where the button would be.
 // - "pending": in the iOS app before the server has said what it offers
 //   (FEATURES): nothing yet, so that no note flashes up before the button.
-//
-// Test builds of the iOS app from before 1.0 (no window.CueVoteIOS) keep
-// their Google sign-in.
 function signInMode(serverFeatures) {
-	if (!isIOSAppFrom1()) return 'google';
+	if (!isIOSApp()) return 'google';
 	if (!serverFeatures) return 'pending';
 	return serverFeatures.appleSignIn === true && iosAppCan('appleSignIn') ? 'choice' : 'none';
 }

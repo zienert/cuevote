@@ -43,7 +43,7 @@ function RealAuthButton({ onLoginSuccess, onError, className, render }) {
 	// Android app 1.1.0 and later: Google's sign-in refuses to run in a
 	// WebView, so the app signs in with Credential Manager and hands back an
 	// ID token. Older app versions fall through to the web sign-in below.
-	// iOS app 1.0 and later: the same, through ASWebAuthenticationSession.
+	// iOS app: the same, through ASWebAuthenticationSession.
 	// The token carries a one-time nonce from the server, so it cannot be
 	// used a second time. Without a nonce the server refuses the token, so
 	// the sign-in does not start and the person is asked to try again.
@@ -91,29 +91,7 @@ function RealAuthButton({ onLoginSuccess, onError, className, render }) {
 			}
 			: login;
 
-	if (render) {
-		// Early iOS builds: their own handler, which answers with an access
-		// token. The server still accepts those.
-		const isNativeWrapper = !iosAppCan('googleIdToken') && window.webkit?.messageHandlers?.nativeGoogleLogin;
-
-		if (isNativeWrapper) {
-			const performNativeLogin = () => {
-				const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
-				// Define Global Handler
-				window.handleNativeGoogleLogin = (token) => {
-					// Mock the response object expected by GoogleOAuthProvider/User
-					onLoginSuccess({ access_token: token });
-					// Cleanup
-					delete window.handleNativeGoogleLogin;
-				};
-				// Call iOS
-				window.webkit.messageHandlers.nativeGoogleLogin.postMessage({ clientId });
-			};
-			return render(performNativeLogin, false);
-		}
-
-		return render(startLogin, false); // disabled = false
-	}
+	if (render) return render(startLogin, false); // disabled = false
 
 	// Fallback button for callers that do not supply `render`. Multi-colour G icon
 	// + "Sign in with Google" text per Google Branding Guidelines.

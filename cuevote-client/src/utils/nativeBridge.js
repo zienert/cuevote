@@ -9,17 +9,11 @@
 // - Older versions inject a Java object with toggleQRButton() into every
 //   frame. Installs of those versions keep working with it.
 //
-// The iOS app injects window.CueVoteAndroid = { isNative() } as a marker only;
-// its handlers live under window.webkit.messageHandlers:
-//
-// - App 1.0 from the App Store on adds window.CueVoteIOS = { version,
-//   features } and the handler "cuevote": postMessage({ type, ... }) returns a
-//   promise with the app's answer. It answers only cuevote.com's main frame,
-//   and requests that open a sheet (sign-in, share) only right after a tap.
-// - Earlier test builds have only "nativeGoogleLogin" (answers with a Google
-//   access token through window.handleNativeGoogleLogin) and
-//   "toggleQRButton". The new app keeps both, so a page from before this
-//   bridge keeps working in it.
+// The iOS app injects window.CueVoteAndroid = { isNative() } as a marker only.
+// Its own bridge is window.CueVoteIOS = { version, features } and the handler
+// window.webkit.messageHandlers.cuevote: postMessage({ type, ... }) returns a
+// promise with the app's answer. It answers only cuevote.com's main frame, and
+// requests that open a sheet (sign-in, share) only right after a tap.
 
 function androidBridge() {
 	if (typeof window === 'undefined') return null;
@@ -34,14 +28,10 @@ function post(message) {
 	androidBridge().postMessage(JSON.stringify(message));
 }
 
-/** Shows or hides the app's QR scan button (Android and iOS app, any version). */
+/** Shows or hides the app's QR scan button (Android app, any version, and iOS app). */
 export function setNativeQrButton(show) {
 	setAndroidQrButton(show);
-	if (iosAppCan('qrButton')) {
-		askIOSApp({ type: 'qrButton', show: !!show });
-	} else if (typeof window !== 'undefined' && window.webkit?.messageHandlers?.toggleQRButton) {
-		window.webkit.messageHandlers.toggleQRButton.postMessage(!!show);
-	}
+	if (iosAppCan('qrButton')) askIOSApp({ type: 'qrButton', show: !!show });
 }
 
 /** Shows or hides the app's QR scan button (Android app, any version). */
@@ -118,18 +108,9 @@ export function iosAppCan(feature) {
 	return !!(app && iosHandler() && Array.isArray(app.features) && app.features.includes(feature));
 }
 
-/**
- * Whether the page runs in the iOS app from 1.0 on, the App Store app
- * (window.CueVoteIOS). Not in a browser, the Android app or an earlier test
- * build of the iOS app.
- */
-export function isIOSAppFrom1() {
-	return !!iosApp();
-}
-
-/** Whether the page runs in the iOS app (any version). */
+/** Whether the page runs in the iOS app, not in a browser or the Android app. */
 export function isIOSApp() {
-	return !!(iosApp() || (typeof window !== 'undefined' && window.webkit?.messageHandlers?.nativeGoogleLogin));
+	return !!iosApp();
 }
 
 // The app's answer, or { error } when it refused or failed. "unreachable":

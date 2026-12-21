@@ -8,8 +8,7 @@ import WebKit
 /// A request from the page over `window.webkit.messageHandlers.cuevote`.
 ///
 /// The page sends `{ type, ... }` with postMessage and gets the answer as the
-/// promise's value. Old app builds lack this handler; the page then falls back
-/// to `nativeGoogleLogin` and `toggleQRButton` (see nativeBridge.js).
+/// promise's value (see nativeBridge.js).
 enum BridgeRequest: Equatable, Sendable {
     /// `nonce` is the server's one-time value (GET_LOGIN_NONCE). Google puts
     /// it into the ID token, and the server takes the token only with a nonce

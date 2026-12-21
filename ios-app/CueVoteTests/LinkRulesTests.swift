@@ -171,12 +171,6 @@ struct GoogleSignInURLTests {
         #expect(fields["client_id"] == "client")
         #expect(fields["prompt"] == "select_account")
     }
-
-    @Test("The access token for an older web client is asked for without a nonce")
-    func withoutNonce() throws {
-        let fields = try query(GoogleSignInFlow.authorizationURL(clientID: "client", redirect: "scheme:/oauth2callback", challenge: "challenge", nonce: nil))
-        #expect(fields["nonce"] == nil)
-    }
 }
 
 @Suite("Nonce and PKCE")

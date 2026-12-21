@@ -136,9 +136,9 @@ export function WebSocketProvider({ children }) {
     if (import.meta.env.DEV) {
       console.log("Sending Access Token to Backend...", tokenResponse);
     }
-    // The apps sign in natively: Google brings an ID token (Android, iOS
-    // app 1.0 on), Sign in with Apple its identity token (iOS app). The web
-    // sign-in and early iOS builds bring a Google access token.
+    // The apps sign in natively: Google brings an ID token (Android and iOS
+    // app), Sign in with Apple its identity token (iOS app). The web sign-in
+    // brings a Google access token.
     const payload = tokenResponse.apple
       ? { apple: tokenResponse.apple }
       : tokenResponse.id_token

@@ -14,21 +14,16 @@ enum SignInFailure: Error, Equatable {
 /// with PKCE, for the iOS OAuth client. Google does not allow its sign-in in
 /// a WebView. The page gets an ID token for the server (LOGIN with idToken)
 /// that carries the server's one-time nonce; without a nonce the bridge does
-/// not start the sign-in (BridgeRequest). The access token is only for the
-/// page of an older web client, which sends that instead.
+/// not start the sign-in (BridgeRequest).
 @MainActor
 final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextProviding {
     /// Public by design: an iOS client has no secret.
     static let clientID = "296553515986-asvbr086mtb3e266srp1ccett5egjlh0.apps.googleusercontent.com"
 
-    struct Tokens: Sendable {
-        let idToken: String?
-        let accessToken: String
-    }
-
     private var session: ASWebAuthenticationSession?
 
-    func signIn(nonce: String?) async throws -> Tokens {
+    /// Resolves with the ID token.
+    func signIn(nonce: String) async throws -> String {
         guard session == nil else { throw SignInFailure.busy }
         defer { session = nil }
 
@@ -64,16 +59,15 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
     }
 
     /// Google's sign-in page for this client: the authorization code flow
-    /// with PKCE, and the server's nonce (none for the access token of an
-    /// older web client). The sign-in shares
-    /// Safari's cookies, so Google always asks which account to use: without
-    /// that, it would sign in with the last one and no other could be chosen.
-    nonisolated static func authorizationURL(clientID: String, redirect: String, challenge: String, nonce: String?) -> URL? {
+    /// with PKCE, and the server's nonce. The sign-in shares Safari's
+    /// cookies, so Google always asks which account to use: without that, it
+    /// would sign in with the last one and no other could be chosen.
+    nonisolated static func authorizationURL(clientID: String, redirect: String, challenge: String, nonce: String) -> URL? {
         var components = URLComponents()
         components.scheme = "https"
         components.host = "accounts.google.com"
         components.path = "/o/oauth2/v2/auth"
-        var items = [
+        components.queryItems = [
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirect),
             URLQueryItem(name: "response_type", value: "code"),
@@ -81,13 +75,13 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
             URLQueryItem(name: "code_challenge", value: challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "prompt", value: "select_account"),
+            URLQueryItem(name: "nonce", value: nonce),
         ]
-        if let nonce { items.append(URLQueryItem(name: "nonce", value: nonce)) }
-        components.queryItems = items
         return components.url
     }
 
-    private func exchange(code: String, verifier: String, redirect: String) async throws -> Tokens {
+    /// The ID token for the code Google sent back.
+    private func exchange(code: String, verifier: String, redirect: String) async throws -> String {
         guard let endpoint = URL(string: "https://oauth2.googleapis.com/token") else { throw SignInFailure.failed }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -102,11 +96,9 @@ final class GoogleSignInFlow: NSObject, ASWebAuthenticationPresentationContextPr
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw SignInFailure.failed }
         struct Answer: Decodable {
-            let access_token: String
-            let id_token: String?
+            let id_token: String
         }
-        let answer = try JSONDecoder().decode(Answer.self, from: data)
-        return Tokens(idToken: answer.id_token, accessToken: answer.access_token)
+        return try JSONDecoder().decode(Answer.self, from: data).id_token
     }
 
     nonisolated static func formBody(_ fields: [String: String]) -> Data {
