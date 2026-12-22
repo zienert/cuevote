@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, Video, VideoOff, X } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
@@ -59,6 +59,12 @@ function cutProblem(start, end, duration) {
 	return null;
 }
 
+// A field's time the way the app writes one ("0:90" becomes "1:30").
+const tidyTime = (text) => (text ? formatTime(secondsOf(text)) : '');
+
+// A pause this long in a field ends one change and begins the next.
+const TYPING_PAUSE_MS = 3000;
+
 // The two fields of an entry's part. What is typed goes to the plan as soon
 // as it makes a part (onCut); what does not stays in the fields (onHold, and
 // `entry.typed` from then on), and says why once the host has left them, not
@@ -68,34 +74,35 @@ function useCut(entry, duration, onCut, onHold) {
 	const [from, setFrom] = useState(shown.start > 0 ? formatTime(shown.start) : '');
 	const [to, setTo] = useState(shown.end != null ? formatTime(shown.end) : '');
 	const [inside, setInside] = useState(false);
-	const start = secondsOf(from) ?? 0;
-	const end = secondsOf(to);
+	// The entry's part when the host began to type: with the first key in a
+	// field, or after a pause in it. And when they last typed.
+	const before = useRef(null);
+	const typedAt = useRef(-Infinity);
 
 	const type = (field, raw) => {
+		const at = performance.now();
+		if (at - typedAt.current > TYPING_PAUSE_MS) before.current = { start: entry.start, end: entry.end ?? null };
+		typedAt.current = at;
 		const text = maskTime(raw);
 		const nextFrom = field === 'from' ? text : from;
 		const nextTo = field === 'to' ? text : to;
 		setFrom(nextFrom);
 		setTo(nextTo);
-		const nextStart = secondsOf(nextFrom) ?? 0;
-		const nextEnd = secondsOf(nextTo);
-		const report = cutProblem(nextStart, nextEnd, duration) ? onHold : onCut;
-		report({ start: nextStart, end: nextEnd });
+		const typed = { start: secondsOf(nextFrom) ?? 0, end: secondsOf(nextTo) };
+		if (cutProblem(typed.start, typed.end, duration)) onHold(typed, before.current);
+		else onCut(typed);
 	};
+	const enter = useCallback(() => {
+		typedAt.current = -Infinity;
+		setInside(true);
+	}, []);
+	const leave = useCallback(() => {
+		setInside(false);
+		setFrom(tidyTime);
+		setTo(tidyTime);
+	}, []);
 
-	return {
-		from,
-		to,
-		type,
-		problem: inside ? null : cutProblem(start, end, duration),
-		enter: () => setInside(true),
-		// Leaving writes both times the way the app writes a time.
-		leave: () => {
-			setInside(false);
-			setFrom(start > 0 ? formatTime(start) : '');
-			setTo(end != null ? formatTime(end) : '');
-		},
-	};
+	return { from, to, type, enter, leave, problem: inside ? null : cutProblem(secondsOf(from) ?? 0, secondsOf(to), duration) };
 }
 
 // The part of the video that plays, in words, or null for the whole video.
@@ -140,6 +147,10 @@ Still.propTypes = {
 // reaches them; on a phone they are two full fields under the row.
 function CutFields({ cut, compact, name, describedBy }) {
 	const { t } = Language.useLanguage();
+	const { enter, leave } = cut;
+	// Fields that go while the host is in them (the connection drops, the
+	// block begins, the phone is turned) send no blur.
+	useEffect(() => leave, [leave]);
 	const field = compact
 		? 'h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70'
 		// A tablet shows the run sheet too: under a finger the fields are taller.
@@ -151,8 +162,8 @@ function CutFields({ cut, compact, name, describedBy }) {
 		<div
 			role="group"
 			aria-label={`${t('programme.cut')}: ${name}`}
-			onFocus={cut.enter}
-			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) cut.leave(); }}
+			onFocus={enter}
+			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) leave(); }}
 			className={compact ? 'grid grid-cols-2 gap-3' : 'flex w-44 flex-none items-center gap-1'}
 		>
 			<label className={label}>

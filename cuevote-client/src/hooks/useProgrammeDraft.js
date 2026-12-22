@@ -308,8 +308,17 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			typed: null,
 		})),
 		// A part typed into a row that leaves nothing to play: it stays with
-		// the row until the host corrects it, and out of the plan.
-		holdCut: (key, typed) => editable && edit(d => withEntry(d, key, { typed })),
+		// the row until the host corrects it, and out of the plan. The plan
+		// keeps the part that stood `before` the host began to type, not what
+		// the fields held on the way ("0:13" of "1:30", or an end cleared to
+		// type a new one).
+		holdCut: (key, typed, before) => {
+			if (!editable) return;
+			const entry = latestRef.current.entries.find(item => item.key === key);
+			if (!entry) return;
+			const passed = entry.start !== before.start || (entry.end ?? null) !== before.end;
+			(passed ? change : edit)(d => withEntry(d, key, { ...before, typed }));
+		},
 		flush,
 		save: saveNow,
 	};

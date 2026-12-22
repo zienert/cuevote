@@ -314,8 +314,22 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const railWidth = Math.max(5, ...[...times, endTime].map(time => (time ? time.length : 0)));
 	const lengthWidth = Math.max(4, formatTime(total).length, ...rows.map(row => formatTime(row.length).length));
 
+	// Straight from a field whose part leaves nothing to play, "Back" only
+	// leaves the field: the row says then what is wrong, and the plan keeps the
+	// part from before. The tap takes the focus out of the field before it is a
+	// click, so the button looks where the focus is as the tap begins.
+	const leavesBadPart = useRef(false);
+	const noteBadPart = () => {
+		const key = document.activeElement?.closest('[data-reorder-id]')?.dataset.reorderId;
+		leavesBadPart.current = !!key && draft.entries.some(entry => entry.key === key && entry.typed);
+	};
 	const close = () => {
 		editor.flush();
+		if (leavesBadPart.current) {
+			leavesBadPart.current = false;
+			page.current?.focus({ preventScroll: true });
+			return;
+		}
 		onClose();
 	};
 
@@ -345,6 +359,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	// would undo the typing.
 	const [typedDate, setTypedDate] = useState(null);
 	const [typedTime, setTypedTime] = useState(null);
+	// A field switched off while someone types in it (the block begins, the
+	// connection drops) sends no blur: it shows the plan again.
+	if (!editor.editable && (typedDate !== null || typedTime !== null)) {
+		setTypedDate(null);
+		setTypedTime(null);
+	}
 	// While the block runs, the fields show it as the server runs it, like the
 	// list: a change that did not reach the server before the start is no
 	// part of it.
@@ -413,6 +433,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 			<div className="flex items-center gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
 				<button
 					type="button"
+					onPointerDown={noteBadPart}
 					onClick={close}
 					className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
 				>
@@ -653,7 +674,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 											onMove={(delta, button) => move(row.key, delta, button)}
 											onRemove={() => editor.remove(row.key)}
 											onCut={(cut) => editor.setCut(row.key, cut)}
-											onHold={(cut) => editor.holdCut(row.key, cut)}
+											onHold={(cut, before) => editor.holdCut(row.key, cut, before)}
 										/>
 									))}
 								</ReorderList>
