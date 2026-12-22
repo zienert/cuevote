@@ -300,7 +300,7 @@ module.exports = {
       module.exports.createSession(sessionToken, userId, expiresAt);
       return { user: module.exports.getUser(userId), how };
     });
-    return transaction();
+    return transaction.immediate();
   },
 
   // One sign-in identity: { user_id, created_at, signed_in_at, relay_email },
@@ -1277,7 +1277,7 @@ module.exports = {
       const nonces = db.prepare('DELETE FROM apple_nonces WHERE expires_at <= unixepoch()').run().changes;
       return { identities, appleTokens, nonces };
     });
-    const counts = tx();
+    const counts = tx.immediate();
     if (counts.identities) {
       logger.info(`[Accounts] Removed ${counts.identities} sign-in identit${counts.identities === 1 ? 'y' : 'ies'} of deleted accounts; Apple tokens queued for revocation: ${counts.appleTokens}.`);
     }

@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // db-worker.js saves rooms over a database connection of its own. Whatever the
-// server does in that moment waits for it instead of failing: an account has
-// to go when its owner deletes it, and a report has to arrive.
+// server does in that moment waits for it instead of failing: somebody has to
+// get in who signs in, an account has to go when its owner deletes it, and a
+// report has to arrive.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,6 +44,12 @@ describe('while the write worker saves a room, the server still', () => {
   let dir;
   const user = (id) => db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
   const room = (id) => db.createRoom({ id, name: id, description: '', owner_id: 'host', color: 'x', is_public: 1, password: null });
+  // What the server has no function for.
+  const raw = (sql) => {
+    const conn = new (require('better-sqlite3'))('cuevote.db');
+    conn.exec(sql);
+    conn.close();
+  };
 
   before(() => {
     process.env.NODE_ENV = 'test';
@@ -58,6 +65,13 @@ describe('while the write worker saves a room, the server still', () => {
   after(() => {
     process.chdir(cwd);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('signs somebody in', async () => {
+    const identity = { provider: 'apple', subject: '001.new', email: null, name: 'New', picture: '', newUserId: 'apple:001.new' };
+    const { how } = await duringAWrite(() => db.signInWithIdentity(identity, 'a session', Math.floor(Date.now() / 1000) + 3600));
+    assert.equal(how, 'created');
+    assert.equal(db.getSession('a session').user_id, 'apple:001.new');
   });
 
   it('deletes an account', async () => {
@@ -86,11 +100,15 @@ describe('while the write worker saves a room, the server still', () => {
     assert.equal(db.getBan('went-before'), undefined);
   });
 
+  it('removes the sign-in identity of an account that is gone', async () => {
+    raw("PRAGMA foreign_keys = OFF; DELETE FROM users WHERE id = 'apple:001.new'");
+    assert.equal((await duringAWrite(() => db.purgeOrphanedIdentities())).identities, 1);
+    assert.equal(db.getIdentity('apple', '001.new'), undefined);
+  });
+
   it('deletes a channel nobody used for a week', async () => {
     room('empty');
-    const raw = new (require('better-sqlite3'))('cuevote.db');
-    raw.prepare("UPDATE rooms SET created_at = 0, last_active_at = 0 WHERE id = 'empty'").run();
-    raw.close();
+    raw("UPDATE rooms SET created_at = 0, last_active_at = 0 WHERE id = 'empty'");
     assert.equal(await duringAWrite(() => db.cleanupEmptyRooms()), 1);
     assert.equal(db.getRoom('empty'), undefined);
   });
