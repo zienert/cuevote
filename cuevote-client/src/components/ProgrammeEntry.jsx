@@ -17,11 +17,25 @@ const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 // What the check can say about a video that does not play in a block.
 const REASONS = new Set(['missing', 'not_embeddable', 'age_restricted', 'region_blocked', 'live', 'unknown']);
 
+const isDigit = (code) => /\p{Nd}/u.test(String.fromCodePoint(code));
+
+// Keyboards of some languages type digits of their own ("٣٠", "３０").
+// Unicode keeps the digits of every script in rows of ten from their zero on,
+// so a digit's value is the count of digits right before it.
+function latinDigits(text) {
+	return text.replace(/\p{Nd}/gu, (char) => {
+		const code = char.codePointAt(0);
+		let value = 0;
+		while (isDigit(code - value - 1)) value += 1;
+		return String(value % 10);
+	});
+}
+
 // What the host types for a start or an end. The digits fill from the right,
 // as on a kitchen timer ("130" is 1:30), so the number pad of a phone, which
 // has no colon, is enough. Six digits reach the twelve hours the server takes.
 function maskTime(text) {
-	const digits = String(text).replace(/\D/g, '').replace(/^0+/, '').slice(0, 6);
+	const digits = latinDigits(String(text)).replace(/\D/g, '').replace(/^0+/, '').slice(0, 6);
 	if (!digits) return '';
 	const padded = digits.padStart(3, '0');
 	const seconds = padded.slice(-2);
