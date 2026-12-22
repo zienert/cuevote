@@ -67,7 +67,7 @@ function readBody(req) {
  * @param {object} options.appleSignIn apple-sign-in.js
  * @param {object} options.db db.js
  * @param {Map} options.rooms the loaded rooms
- * @param {Set} options.clients the open sockets
+ * @param {Set} options.clients the server's sockets, each until it has closed
  * @param {object} options.logger
  */
 function setup({ appleSignIn, db, rooms, clients, logger }) {

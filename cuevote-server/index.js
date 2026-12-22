@@ -316,10 +316,14 @@ function wakeRoom(roomId) {
 const clients = new Set();
 
 // Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
-// Its GDPR deletion signs the account out of `clients` (gdpr.js).
-adminApi.start({ rooms, clients, appleSignIn });
+// Its GDPR deletion signs the account out of every socket of the server
+// (gdpr.js): wss.clients, not `clients`. The sweep below takes a socket out of
+// `clients` while it is still closing, and until it has closed, what it sends
+// is still handled.
+adminApi.start({ rooms, clients: wss.clients, appleSignIn });
 
-appleNotificationHandler = appleNotifications.setup({ appleSignIn, db, rooms, clients, logger }).handle;
+// The same sockets, for the same reason.
+appleNotificationHandler = appleNotifications.setup({ appleSignIn, db, rooms, clients: wss.clients, logger }).handle;
 
 moderation.init({ rooms, clients });
 
@@ -510,7 +514,21 @@ wss.on("connection", (ws, req) => {
     }
     */
 
-    ws.on("ping", () => cutOffUnread(ws)); // ws has answered it by itself
+    // ws answers pings of the protocol by itself. No page sends any, so whoever
+    // sends more than 60 in 10 seconds only keeps the server busy.
+    let pings = 0;
+    let pingsSince = 0;
+    ws.on("ping", () => {
+        if (ws.readyState !== WebSocket.OPEN || cutOffUnread(ws)) return;
+        const now = Date.now();
+        if (now - pingsSince > 10000) {
+            pings = 0;
+            pingsSince = now;
+        }
+        if (++pings <= 60) return;
+        logger.warn(`[Security] Cutting off a client that floods the server with pings (id: ${ws.id})`);
+        ws.terminate();
+    });
 
     ws.on("message", async (message) => {
         try {
@@ -806,7 +824,8 @@ wss.on("connection", (ws, req) => {
                     // The database (synchronous transaction), the loaded
                     // rooms, every socket that carries the account (its other
                     // tabs and devices and the remote DJ would go on voting and
-                    // suggesting under it) and its access at Apple. Shared with
+                    // suggesting under it; all of wss.clients, not `clients`: see
+                    // adminApi.start above) and its access at Apple. Shared with
                     // the admin GDPR endpoint and Apple's account-delete
                     // notification, so all of them erase the same
                     // (gdpr.eraseAccount).
@@ -818,7 +837,7 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        erased = gdpr.eraseAccount({ rooms, clients, appleSignIn }, userId, { except: ws });
+                        erased = gdpr.eraseAccount({ rooms, clients: wss.clients, appleSignIn }, userId, { except: ws });
                         logger.info(`[GDPR TRACE] DB deletion done (account row found: ${erased.deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
@@ -834,6 +853,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", message: "Failed to delete account data." }));
                         return;
                     }
+
                     // This socket is counted too: it is signed out without
                     // SESSION_INVALID and hears DELETE_ACCOUNT_SUCCESS below.
                     logger.info(`[GDPR] Memory purge — destroyed ${erased.purge.destroyedRooms.length} room(s), scrubbed ${erased.purge.scrubbedRooms}.`);

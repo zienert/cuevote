@@ -6,8 +6,9 @@
 // admin (admin.js) or at Apple (apple-notifications.js), all through
 // gdpr.eraseAccount. account-deletion.test.js and
 // apple-notifications-server.test.js cover them on the real server; this
-// covers what they cannot reach there: a socket still closing, an account
-// that went earlier, and an admin API started without the list of open sockets.
+// covers what they cannot reach there: which sockets are told and which are
+// not, one that cannot be told, an account that went earlier, and an admin API
+// started without the list of sockets.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,6 +17,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+
+// Otherwise logger.js writes through a thread, which now and then keeps this
+// file from ending.
+process.env.NODE_ENV = 'production';
 
 const MEMBER = { id: 'member-sub', name: 'Deleted Member' };
 
@@ -27,7 +32,6 @@ let signOutSockets;
 let eraseAccount;
 
 before(() => {
-  process.env.NODE_ENV = 'test';
   originalCwd = process.cwd();
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-sign-out-'));
   // db.js opens ./cuevote.db as it loads, and gdpr.js loads it (moderation.js).
@@ -56,7 +60,7 @@ describe('signing a deleted account out of its sockets', () => {
   it('signs out every socket of the account, open, asking, closing or closed, and tells only the open ones', () => {
     const open = socket(MEMBER);
     const asking = socket(MEMBER);
-    const closing = socket(MEMBER, 2); // CLOSING: still in index.js's list until it has closed
+    const closing = socket(MEMBER, 2); // CLOSING: what it sends is still handled
     const closed = socket(MEMBER, 3);
     const other = socket({ id: 'other-sub', name: 'Someone Else' });
     const visitor = socket({ id: 'guest:abc', name: 'Guest', isGuest: true });

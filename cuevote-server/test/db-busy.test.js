@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// db-worker.js saves rooms over a database connection of its own. Whatever the
-// server does in that moment waits for it instead of failing: somebody has to
-// get in who signs in, an account has to go when its owner deletes it, and a
-// report has to arrive.
+// db-worker.js writes over a database connection of its own: what has played,
+// and the daily clean-up. Whatever the server does in that moment waits for it
+// instead of failing: somebody has to get in who signs in, an account has to
+// go when its owner deletes it, a report has to arrive, and a room has to be
+// saved.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,19 +17,21 @@ const { Worker } = require('node:worker_threads');
 
 const HOLD_MS = 100;
 
-// Runs `act` while another connection holds the write lock.
-async function duringAWrite(act) {
+// Runs `act` while another connection holds the write lock. It has run `sql`
+// by then, and commits it at the end.
+async function duringAWrite(act, sql = '') {
   const gate = new Int32Array(new SharedArrayBuffer(4));
   const writer = new Worker(`
-    const { workerData: { sqlite, gate, hold } } = require('node:worker_threads');
+    const { workerData: { sqlite, gate, hold, sql } } = require('node:worker_threads');
     const db = new (require(sqlite))('cuevote.db');
     db.exec('BEGIN IMMEDIATE');
+    db.exec(sql);
     Atomics.store(gate, 0, 1);
     Atomics.notify(gate, 0);
     Atomics.wait(gate, 0, 1, hold);
     db.exec('COMMIT');
     db.close();
-  `, { eval: true, workerData: { sqlite: require.resolve('better-sqlite3'), gate, hold: HOLD_MS } });
+  `, { eval: true, workerData: { sqlite: require.resolve('better-sqlite3'), gate, hold: HOLD_MS, sql } });
   const gone = once(writer, 'exit');
   assert.notEqual(Atomics.wait(gate, 0, 0, 10_000), 'timed-out', 'the other connection writes');
   try {
@@ -38,7 +41,7 @@ async function duringAWrite(act) {
   }
 }
 
-describe('while the write worker saves a room, the server still', () => {
+describe('while the write worker writes, the server still', () => {
   let db;
   let cwd;
   let dir;
@@ -79,6 +82,12 @@ describe('while the write worker saves a room, the server still', () => {
     assert.equal(db.getUser('leaver'), undefined);
   });
 
+  it('saves a room', async () => {
+    await duringAWrite(() => db.saveRoomStateAndActivity('party', { suggestionMode: 'manual' }, ['approved']));
+    const { suggestionMode, knownVideos } = db.loadRoomState('party');
+    assert.deepEqual([suggestionMode, knownVideos], ['manual', ['approved']]);
+  });
+
   it('takes a report', async () => {
     const report = { kind: 'room', reason: 'spam', target_key: 'room:party', room_id: 'party', reporter: db.reporterKey('guest') };
     const { id } = await duringAWrite(() => db.insertReport(report));
@@ -92,6 +101,25 @@ describe('while the write worker saves a room, the server still', () => {
     const { blockers } = await duringAWrite(() => db.applyIdentityMarkers('google', 'blocked', 'blocked', 'Person blocked'));
     assert.deepEqual(blockers, ['blocker']);
     assert.deepEqual(db.listBlocks('blocker').map((b) => b.blocked_id), ['blocked']);
+  });
+
+  // The clean-up may have changed the same states: that stays.
+  it('takes a banned person out of the channels that sleep', async () => {
+    const track = (id, suggestedBy) => ({ id, suggestedBy, suggestedAt: Date.now() });
+    room('asleep');
+    db.saveRoomState('asleep', { queue: [track('now', 'host'), track('next', 'banned')], pendingSuggestions: [track('old', 'host')] });
+    const cleanUp = "UPDATE room_state SET state_json = json_set(state_json, '$.pendingSuggestions', json('[]')) WHERE room_id = 'asleep'";
+    assert.equal(await duringAWrite(() => db.purgeParticipantsFromRoomStates((id) => id === 'banned'), cleanUp), 1);
+    const { queue, pendingSuggestions } = db.loadRoomState('asleep');
+    assert.deepEqual([queue.map((t) => t.id), pendingSuggestions], [['now'], []]);
+  });
+
+  it('cleans up', async () => {
+    room('waiting');
+    const sixWeeksAgo = Date.now() - 6 * 7 * 24 * 60 * 60 * 1000;
+    raw(`INSERT INTO room_state (room_id, state_json) VALUES ('waiting', '${JSON.stringify({ pendingSuggestions: [{ id: 'old', suggestedAt: sixWeeksAgo }] })}')`);
+    await duringAWrite(() => db.runDailyCleanup());
+    assert.deepEqual(db.loadRoomState('waiting').pendingSuggestions, []);
   });
 
   it('clears what a deleted account left behind', async () => {

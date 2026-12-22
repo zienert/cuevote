@@ -4,10 +4,12 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
-const { HOLD_BACK_BYTES, CUT_OFF_BYTES, readsNothing } = require('../unread');
+const { unknownFields } = require('./helpers/room-fields');
+const { HOLD_BACK_BYTES, CUT_OFF_BYTES, WAITING_ANSWER_BYTES, readsNothing } = require('../unread');
 
 let Room;
 let db;
+const newFields = new Set(); // sent to a client in any of these tests, but on no list
 
 function mockWs(user = null) {
   const messages = [];
@@ -17,7 +19,11 @@ function mockWs(user = null) {
     user,
     // Accepted the community rules (ACCEPT_TERMS), which suggesting needs.
     termsVersion: 1,
-    send(data) { messages.push(JSON.parse(data)); },
+    send(data) {
+      const message = JSON.parse(data);
+      for (const field of unknownFields(message)) newFields.add(field);
+      messages.push(message);
+    },
     close() { this.readyState = 3; },
     _messages: messages,
   };
@@ -1494,11 +1500,41 @@ describe('Room', () => {
         const bytes = Buffer.byteLength(JSON.stringify(other._messages[0]));
         room.updateState({ votesEnabled: false });
         assert.ok(bytes > 2 * CUT_OFF_BYTES, 'the state alone is over the limit');
-        assert.equal(readsNothing({ ...other, bufferedAmount: bytes + CUT_OFF_BYTES }), false);
-        assert.equal(readsNothing({ ...other, bufferedAmount: bytes + CUT_OFF_BYTES + 1 }), true);
+        const most = CUT_OFF_BYTES - WAITING_ANSWER_BYTES; // with one answer waiting
+        assert.equal(readsNothing({ ...other, bufferedAmount: bytes + most }), false);
+        assert.equal(readsNothing({ ...other, bufferedAmount: bytes + most + 1 }), true);
         assert.equal(readsNothing(mockWs()), false, 'a socket without a room');
-        assert.equal(readsNothing({ bufferedAmount: CUT_OFF_BYTES + 1 }), true);
+        assert.equal(readsNothing({ bufferedAmount: most }), false);
+        assert.equal(readsNothing({ bufferedAmount: most + 1 }), true);
         assert.ok(CUT_OFF_BYTES > 4 * HOLD_BACK_BYTES, 'its room holds back long before');
+        room.destroy();
+      });
+
+      it('may leave only so many answers unread, however short they are', () => {
+        const ws = { bufferedAmount: 0 };
+        const asked = () => {
+          for (let n = 1; ; n++) {
+            ws.bufferedAmount += 2; // the answer to a ping without content
+            if (readsNothing(ws)) return n;
+          }
+        };
+        const most = CUT_OFF_BYTES / WAITING_ANSWER_BYTES;
+        assert.equal(asked(), most);
+        ws.bufferedAmount = 0;
+        assert.equal(readsNothing(ws), false);
+        assert.equal(asked(), most, 'once it has read them, the count starts anew');
+      });
+
+      it('starts the count anew as well when its room sees that it has read everything', async () => {
+        const { room, slow } = slowVenue('slow-count');
+        for (let i = 0; i < 10; i++) readsNothing(slow);
+        room.updateState({ votesEnabled: false });
+        await windowEnds();
+        slow.bufferedAmount = 0;
+        room.tick();
+        assert.equal(slow._messages.length, 1);
+        slow.bufferedAmount = CUT_OFF_BYTES + slow.largestNews - WAITING_ANSWER_BYTES;
+        assert.equal(readsNothing(slow), false, 'one answer waits, not eleven');
         room.destroy();
       });
     });
@@ -1852,15 +1888,17 @@ describe('Room', () => {
     // client, and JOIN_ROOM does not even require a login.
     it('never sends voters or suggestedBy to a client', () => {
       const room = roomWithVotes('project-room');
-      const ws = mockWs(null);
-      room.addClient(ws);
-
-      const state = ws._messages[0].payload;
-      for (const track of [state.currentTrack, ...state.queue, ...state.history, ...state.pendingSuggestions]) {
-        assert.equal(track.voters, undefined);
-        assert.equal(track.suggestedBy, undefined);
+      const owner = mockWs({ id: 'owner-1', name: 'Room Owner' });
+      for (const ws of [mockWs(null), owner]) {
+        room.addClient(ws);
+        const state = ws._messages[0].payload;
+        // What waits for approval goes to the owner alone.
+        const waiting = ws === owner ? state.pendingSuggestions : [];
+        for (const track of [state.currentTrack, ...state.queue, ...state.history, ...waiting]) {
+          assert.equal(track.voters, undefined);
+          assert.equal(track.suggestedBy, undefined);
+        }
       }
-      room.removeClient(ws);
       room.destroy();
     });
 
@@ -2957,5 +2995,14 @@ describe('Room', () => {
       assert.equal(room.state.currentTrack && room.state.currentTrack.videoId, 'am:video:1');
       room.destroy();
     });
+  });
+
+  // Last, after everything above: also a field that no new room has, but that
+  // comes with an update.
+  it('sends no field that nobody has decided about', () => {
+    // The Apple Music tests make their entries straight from catalog titles,
+    // which have these as well. An entry of the server does not.
+    for (const field of ['provider', 'kind', 'explicit']) newFields.delete(field);
+    assert.deepEqual([...newFields], [], 'decide who may see it: test/helpers/room-fields.js');
   });
 });

@@ -61,7 +61,7 @@ function stripTrackPII(track) {
     return rest;
 }
 
-// Copy of a room's live state with raw user ids scrubbed from every track
+// Copy of a room's live or saved state with raw user ids scrubbed from every track
 // collection — they don't need to leave the server even over localhost.
 function sanitizeState(state) {
     if (!state || typeof state !== 'object') return state;
@@ -161,8 +161,8 @@ function deleteRoom(rooms, roomId) {
 // about the person outlast the deletion until they are decided or their date;
 // the answer names them, also when the account itself went earlier.
 function gdprDelete({ rooms, clients, appleSignIn }, userId) {
-    // Started without index.js's list of the open sockets, as a test may start
-    // it, this server can sign out none: `signedOut` is then null, not a count.
+    // Started without index.js's list of the sockets, as a test may start it,
+    // this server can sign out none: `signedOut` is then null, not a count.
     if (!clients) logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
     const erased = eraseAccount({ rooms, clients, appleSignIn }, userId);
     const { deleted, purge, signedOut, reportsKept, reportsKeptUntil } = erased;
@@ -326,7 +326,7 @@ async function handle(req, res, { rooms, clients, appleSignIn }, secrets) {
             return sendJson(res, 200, {
                 active: false,
                 metadata: safeMeta(meta),
-                snapshot: db.loadRoomState(roomId),
+                snapshot: sanitizeState(db.loadRoomState(roomId)),
             });
         }
 
@@ -469,9 +469,10 @@ async function handle(req, res, { rooms, clients, appleSignIn }, secrets) {
 
 /**
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
- * so existing deployments are unaffected until they opt in. `clients` are
- * index.js's open sockets: a GDPR deletion signs the account out of them.
- * Without them, a deletion signs out none and says so (gdprDelete).
+ * so existing deployments are unaffected until they opt in. `clients` are the
+ * server's sockets, each until it has closed (index.js): a GDPR deletion signs
+ * the account out of them. Without them, it signs out none and says so
+ * (gdprDelete).
  * `appleSignIn` (apple-sign-in.js) ends CueVote's access at Apple for an
  * account that signed in with Apple.
  */
