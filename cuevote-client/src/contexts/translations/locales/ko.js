@@ -23,8 +23,8 @@ export default {
 		"openInBrowserDesc": "보안을 위해 CueVote 앱은 외부 사이트를 열지 않습니다. 이 페이지를 브라우저에서 열고 그곳에서 승인하세요 — 그 후 {host}(으)로 이동합니다.",
 		"requestedByNoHost": "네이티브 또는 로컬 앱이 요청했습니다. 직접 시작한 경우에만 계속하세요.",
 		"title": "AI 연결",
-		"permissionDesc": "AI 어시스턴트가 CueVote에서 당신의 이름으로 곡을 추천하고 투표할 수 있습니다.",
-		"signInDesc": "로그인하면 AI 어시스턴트가 CueVote에서 당신을 대신해 작동할 수 있습니다.",
+		"permissionDesc": "AI 어시스턴트가 CueVote에서 귀하의 이름으로 곡을 신청하고 투표할 수 있습니다.",
+		"signInDesc": "로그인하면 AI 어시스턴트가 CueVote에서 귀하를 대신해 작동할 수 있습니다.",
 		"signedInAs": "{name}(으)로 로그인됨",
 		"allow": "허용",
 		"connecting": "연결 중…",
@@ -46,14 +46,14 @@ export default {
 		"loginToCreate": "로그인하여 만들기",
 		"noChannelsFound": "채널을 찾을 수 없음:",
 		"live": "라이브",
-		"hostedBy": "호스트: {name}",
+		"hostedBy": "주최자: {name}",
 		"wrongPassword": "비밀번호가 틀렸습니다",
 		"createNewChannel": "새 채널 만들기",
 		"channelName": "채널 이름",
 		"channelNamePlaceholder": "예: 늦은 밤 감성",
-		"privacy": "개인정보",
+		"privacy": "공개 설정",
 		"passwordOptional": "비밀번호 (선택)",
-		"passwordPlaceholder": "비워두면 미등록 채널",
+		"passwordPlaceholder": "비워두면 목록에 표시되지 않음",
 		"cancel": "취소",
 		"enterPassword": "비밀번호 입력",
 		"passwordInputPlaceholder": "채널 비밀번호...",
@@ -64,9 +64,9 @@ export default {
 		"deleteAccount": "계정 삭제",
 		"deleteAccountConfirm": "정말 삭제하시겠습니까?",
 		"deleteAccountWarning": "이 작업은 되돌릴 수 없습니다. 계정과 생성된 <strong>모든 채널</strong>이 영구적으로 삭제됩니다.",
-		"deleteAccountType": "입력하세요:",
+		"deleteAccountType": "확인하려면",
 		"deleteAccountPhrase": "이 계정과 모든 채널을 영구 삭제",
-		"deleteAccountToConfirm": "확인",
+		"deleteAccountToConfirm": "라고 입력하세요",
 		"delete": "삭제",
 		"terms": "이용약관",
 		"videoLanguage": "영상 언어",
@@ -97,7 +97,7 @@ export default {
 	"join": {
 		"welcome": "{brand}에 오신 것을 환영합니다",
 		"youtubeTitle": "오디오 및 비디오 사용",
-		"youtubeBody": "YouTube에서 음악을 재생하고 플레이리스트에 참여하려면 쿠키를 사용해야 합니다.",
+		"youtubeBody": "YouTube에서 음악을 재생하고 재생목록에 참여하려면 쿠키를 사용해야 합니다.",
 		"accept": "사용하고 파티 참여하기",
 		"agree": "참여하면 {policy}에 동의하는 것으로 간주됩니다.",
 		"policy": "개인정보 처리방침",
@@ -126,7 +126,7 @@ export default {
 		"noLimit": "무제한",
 		"mins": "분",
 		"maxQueueSize": "최대 대기열",
-		"videos": "동영상",
+		"videos": "개",
 		"preventRepetition": "중복 방지",
 		"smartQueue": "스마트 대기열",
 		"smartQueueTooltip": "꽉 찼을 때 비인기 동영상 교체",
@@ -152,14 +152,14 @@ export default {
 		"copyUrl": "URL 복사",
 		"close": "닫기",
 		"back": "뒤로",
-		"suggestions": "추천",
+		"suggestions": "신청",
 		"queuePlayback": "대기열 및 재생",
 		"features": "기능",
 		"captionsTooltip": "플레이어를 로드할 때 모든 사용자에게 자막을 기본적으로 표시합니다.",
 		"ownerTools": "소유자 도구",
 		"changeLanguage": "언어 변경",
 		"requireLogin": "로그인 필요",
-		"requireLoginTooltip": "게스트가 투표하고 추천하려면 로그인해야 합니다. 끄면 채널의 누구나 참여할 수 있습니다."
+		"requireLoginTooltip": "게스트가 투표하고 신청하려면 로그인해야 합니다. 끄면 채널의 누구나 참여할 수 있습니다."
 	},
 	"suggest": {
 		"placeholder": "제목 입력...",
@@ -168,7 +168,7 @@ export default {
 		"adding": "추가 중...",
 		"added": "추가됨",
 		"error": "YouTube 링크나 제목을 입력하세요.",
-		"loginRequired": "동영상을 추천하려면 로그인하세요.",
+		"loginRequired": "동영상을 신청하려면 로그인하세요.",
 		"loadSimilar": "유사 동영상 불러오기",
 		"similarTo": "유사:"
 	},
@@ -200,7 +200,7 @@ export default {
 	},
 	"track": {
 		"playing": "재생 중",
-		"now": "자금",
+		"now": "지금",
 		"add": "추가",
 		"preview": "미리듣기",
 		"cancel": "취소",
@@ -215,7 +215,7 @@ export default {
 	"library": {
 		"searchPlaceholder": "라이브러리 검색...",
 		"videos": {
-			"other": "{count} 동영상"
+			"other": "동영상 {count}개"
 		},
 		"inLibrary": "라이브러리에",
 		"about": "라이브러리 정보",
@@ -228,14 +228,14 @@ export default {
 		"pendingReview": "검토 대기",
 		"bannedVideos": "차단된 동영상",
 		"empty": "대기 중인 요청 없음",
-		"emptySubtitle": "승인이 필요한 새 제안이 여기에 표시됩니다.",
+		"emptySubtitle": "승인이 필요한 새 신청이 여기에 표시됩니다.",
 		"suggestedBy": "제안자",
 		"unknown": "알 수 없음",
 		"by": "By",
 		"preview": "미리듣기",
 		"ban": "차단",
 		"decline": "거절",
-		"accept": "속락",
+		"accept": "수락",
 		"pendingCount": {
 			"other": "{count}개 대기 중"
 		}
@@ -243,7 +243,7 @@ export default {
 	"playlist": {
 		"close": "닫기",
 		"history": "기록",
-		"last50": "최근 50동영상 (총 {count})",
+		"last50": "최근 50개 (총 {count}개)",
 		"nowPlaying": "현재 재생",
 		"play": "재생",
 		"pause": "일시정지",
@@ -260,12 +260,12 @@ export default {
 		"skippedRestricted": "'{title}' 건너뜀 (사용 불가)",
 		"skippedIPBlocked": "'{title}' 건너뜀 — YouTube가 이 네트워크를 제한 중",
 		"backToNow": "현재로 이동",
-		"addVideos": "동영상를 추가하여 재생 시작"
+		"addVideos": "동영상을 추가하여 재생 시작"
 	},
 	"mobile": {
 		"tagline": "민주적인 주크박스",
-		"tvDescription": "이 화면을 최고의 주크박스로 바꾸세요. 손님들이 음악에 투표하게 하십시오.",
-		"mobileDescription": "동영상에 투표하고, 함께 재생 목록을 만들고, 최고의 음악이 우승하게 하세요.",
+		"tvDescription": "이 화면을 최고의 주크박스로 바꾸세요. 게스트가 음악에 투표하게 하세요.",
+		"mobileDescription": "동영상에 투표하고, 함께 재생목록을 만들고, 최고의 음악이 우승하게 하세요.",
 		"tvFeatureTitle": "시네마 모드",
 		"tvFeatureBody": "TV 앱을 설치하여 항상 켜진 화면으로 완벽한 공유 플레이어 경험을 즐기세요.",
 		"mobileFeatureTitle": "파티 주최",
