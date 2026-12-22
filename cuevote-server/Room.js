@@ -2228,6 +2228,22 @@ class Room {
         return entry;
     }
 
+    // Music plays again, so the run of failures was the host's doing: the
+    // wishes waiting for their second try go back to their place by votes,
+    // and one that plays now is an ordinary track again.
+    clearSecondTries() {
+        const current = this.state.currentTrack;
+        if (current?.retried) delete current.retried;
+        if (!this.state.queue.some(t => t.retried)) return;
+        const queue = this.state.queue.map(t => {
+            if (!t.retried) return t;
+            const entry = { ...t };
+            delete entry.retried;
+            return entry;
+        });
+        this.updateState({ queue: sortUpcoming(queue) });
+    }
+
     // The Auto-DJ leaves a song that could not play here alone for half an
     // hour, unless nothing else is left (populateQueueFromHistory).
     markFailedHere(videoId) {
@@ -2251,8 +2267,7 @@ class Room {
         else this.playingOn.sockets.delete(ws);
         this.playingOn.reports += 1;
         this.failedTrackStreak = 0;
-        // A wish that plays on its second try is an ordinary track again.
-        if (current.retried) delete current.retried;
+        this.clearSecondTries();
         const pending = this.failedTrackMove;
         if (pending && pending.trackId === current.id) {
             clearTimeout(pending.timer);
