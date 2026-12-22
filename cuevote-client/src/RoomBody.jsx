@@ -951,6 +951,12 @@ function RoomBody() {
   // 'asked' to start; or 'played'. One that never played starts by script, also
   // when it was stopped while it loaded and the room plays again.
   const entryStageRef = useRef('shown');
+  // How far from the room this device may play a track. A jump takes as long to
+  // load as a start (measured in the Android app: about 4 s on a slow phone):
+  // where one ended far behind, the next would too, and the device would jump
+  // on and on instead of playing. `at` and `to`: when the last jump was, and to
+  // where, until followRoom has seen where it ended.
+  const jumpsRef = useRef({ trackId: null, allowed: AWAY_S, at: 0, to: 0 });
   // Every video the page starts goes into the player here. While one plays,
   // YouTube answers with a pause first and the new video (UNSTARTED) right
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
@@ -1140,6 +1146,8 @@ function RoomBody() {
               changingVideoRef.current = false;
               pausingRef.current = false;
             }
+            // What stood still is behind for that, not for a slow jump.
+            if (state === YouTubeState.PAUSED) jumpsRef.current.at = 0;
             // A video that is over for the room stays still, also when its
             // start comes late or someone clicks on it. Its pause is nobody's.
             if (loadedEntryRef.current === OVER) {
@@ -1393,12 +1401,6 @@ function RoomBody() {
     loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition, loadVideo]);
 
-  // How far from the room this device may play a track. A jump takes as long to
-  // load as a start (measured in the Android app: about 4 s on a slow phone):
-  // where one ended far behind, the next would too, and the device would jump
-  // on and on instead of playing.
-  const jumpsRef = useRef({ trackId: null, allowed: AWAY_S, jumped: false });
-
   // Takes the player to where the room is, if it is too far away from it. The
   // server tells the position every five seconds, so it is counted on from
   // there: taken as it was told, it lay up to five seconds back and pulled the
@@ -1422,15 +1424,22 @@ function RoomBody() {
     const cuedEntry = isProgrammeEntry(track) && state === YouTubeState.CUED;
     if (!localProgress && !cuedEntry) return;
     const away = Math.abs(localProgress - wanted);
-    if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { trackId: track?.id, allowed: AWAY_S, jumped: false };
+    if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { trackId: track?.id, allowed: AWAY_S, at: 0, to: 0 };
     const jumps = jumpsRef.current;
-    // The first look after a jump: this far behind they end here.
-    if (jumps.jumped && state === YouTubeState.PLAYING) jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
-    jumps.jumped = false;
+    // The first look after a jump: this far behind they end here. Not if the
+    // room itself jumped or stood still since: its owner moved on again.
+    const since = (Date.now() - jumps.at) / 1000;
+    if (jumps.at && state === YouTubeState.PLAYING && Math.abs(wanted - jumps.to - since) < 1.5) {
+      jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
+    }
+    jumps.at = 0;
     if (away <= jumps.allowed) return;
     // A video paused here plays on from there later: how far behind it is by
     // then does not tell how long a jump takes.
-    jumps.jumped = starts || state === YouTubeState.PLAYING;
+    if (starts || state === YouTubeState.PLAYING) {
+      jumps.at = Date.now();
+      jumps.to = wanted;
+    }
     playerRef.current?.seekTo?.(wanted);
   }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef]);
 
