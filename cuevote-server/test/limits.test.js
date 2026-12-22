@@ -62,6 +62,20 @@ describe('token buckets', () => {
     assert.equal(buckets.noteDenied('a'), 1);
   });
 
+  it('counts refusals as one run while each token goes as it comes in', () => {
+    const now = clock();
+    const buckets = createTokenBuckets({ capacity: 3, windowMs: 3000 }, { now });
+    for (let i = 0; i < 3; i++) buckets.take('a');
+    assert.equal(buckets.noteDenied('a'), 1);
+    now.advance(1000);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.noteDenied('a'), 2, 'still the same run');
+    now.advance(2000);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.noteDenied('a'), 1, 'a new one after a pause');
+  });
+
   it('forgets keys that have refilled, and only those', () => {
     const now = clock();
     const buckets = createTokenBuckets({ capacity: 5, windowMs: 60_000 }, { now });
@@ -87,10 +101,10 @@ describe('token buckets', () => {
 });
 
 describe('budget table', () => {
-  it('limits wrong room passwords to 10 a minute per device and 30 per room, with 60 in reserve', () => {
+  it('limits wrong room passwords to 10 a minute per device and 30 per room, with 300 in reserve', () => {
     assert.deepEqual(BUDGETS.roomPasswordPerDevice, { capacity: 10, windowMs: 60_000 });
     const perRoom = BUDGETS.roomPasswordPerRoom;
-    assert.equal(perRoom.capacity, 60);
+    assert.equal(perRoom.capacity, 300);
     assert.equal((perRoom.capacity / perRoom.windowMs) * 60_000, 30);
   });
 

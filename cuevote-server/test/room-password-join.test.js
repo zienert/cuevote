@@ -21,6 +21,12 @@ const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner'
 const OWNER_TOKEN = 'f'.repeat(64);
 const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Owner', picture: '' };
 const LEAVER_TOKEN = 'e'.repeat(64);
+// Guests with an account: one signs in at the party, the other signs out. And
+// a host who signs out in their own room.
+const VISITORS = ['in', 'out', 'host'].map((name, i) => ({
+  user: { id: `visitor-${name}`, email: `${name}@example.test`, name: `Signs ${name}`, picture: '' },
+  token: String(i + 1).repeat(64),
+}));
 const RIGHT = 'party-4711';
 const wrong = (n) => `wrong-guess-${n}`;
 
@@ -30,6 +36,7 @@ const ROOM_CROWD = 'pw-room-crowd';
 const ROOM_GUESSED = 'pw-room-guessed';
 const ROOM_NEXT_DOOR = 'pw-room-next-door';
 const ROOM_GONE = 'pw-room-gone';
+const ROOM_HOSTED = 'pw-room-hosted';
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -65,6 +72,8 @@ describe('JOIN_ROOM with a room password', () => {
     return reply.payload.guestToken;
   };
 
+  const signIn = (ws, token) => request(ws, { type: 'RESUME_SESSION', payload: { token } }, (m) => m.type === 'LOGIN_SUCCESS');
+
   // A room's lobby entry, which says whether the room is loaded and running.
   const lobbyEntry = async (roomId, type) => {
     const ws = await open();
@@ -86,24 +95,27 @@ describe('JOIN_ROOM with a room password', () => {
 
     db.upsertUser(OWNER);
     db.createSession(OWNER_TOKEN, OWNER.id, Math.floor(Date.now() / 1000) + 3600);
-    const room = (id, password, isPublic = 0) => db.createRoom({
-      id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: isPublic, password,
+    for (const { user, token } of VISITORS) {
+      db.upsertUser(user);
+      db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
+    }
+    const room = (id, password, { isPublic = 0, owner = OWNER } = {}) => db.createRoom({
+      id, name: id, description: 'test', owner_id: owner.id, color: 'from-gray-700 to-black', is_public: isPublic, password,
     });
     const cheap = bcrypt.hashSync(RIGHT, 4);
     room(ROOM, cheap);
     room(ROOM_GUESSED, cheap);
     room(ROOM_NEXT_DOOR, cheap);
+    room(ROOM_HOSTED, cheap, { owner: VISITORS[2].user });
     // Full cost: the check takes long enough for the client to move on, and
     // for a crowd to arrive while it runs.
     room(ROOM_SLOW, bcrypt.hashSync(RIGHT, 10));
     room(ROOM_CROWD, bcrypt.hashSync(RIGHT, 10));
-    room(OPEN_ROOM, null, 1);
+    room(OPEN_ROOM, null, { isPublic: 1 });
     // Above full cost: bcryptjs lets other messages in at least once per check.
     db.upsertUser(LEAVER);
     db.createSession(LEAVER_TOKEN, LEAVER.id, Math.floor(Date.now() / 1000) + 3600);
-    db.createRoom({
-      id: ROOM_GONE, name: ROOM_GONE, description: 'test', owner_id: LEAVER.id, color: 'from-gray-700 to-black', is_public: 0, password: bcrypt.hashSync(RIGHT, 13),
-    });
+    room(ROOM_GONE, bcrypt.hashSync(RIGHT, 13), { owner: LEAVER });
     // As a room is left when everybody walked out mid-song: saved as playing,
     // so waking it would play the queue to nobody.
     db.saveRoomState(ROOM, { queue: [track(0), track(1)], currentTrack: track(0), progress: 1, isPlaying: true });
@@ -175,12 +187,12 @@ describe('JOIN_ROOM with a room password', () => {
     const tokens = await Promise.all(guests.map((ws) => beGuest(ws)));
     assert.equal(new Set(tokens).size, GUESTS);
 
-    // Every tenth guest mistypes: 45 typos of their own, and five times the same.
+    // Every fourth guest mistypes: 120 typos of their own, and five times the same.
     const typo = (i) => (i % 100 === 0 ? `${RIGHT}x` : `${RIGHT}${i}`);
-    const first = await Promise.all(guests.map((ws, i) => joinRoom(ws, ROOM_CROWD, i % 10 === 0 ? typo(i) : RIGHT)));
-    assert.deepEqual(codes(first), { state: GUESTS * 0.9, PASSWORD_REQUIRED: GUESTS * 0.1 }, 'nobody is turned away or told to wait');
-    const second = await Promise.all(guests.filter((_, i) => i % 10 === 0).map((ws) => joinRoom(ws, ROOM_CROWD, RIGHT)));
-    assert.deepEqual(codes(second), { state: GUESTS * 0.1 });
+    const first = await Promise.all(guests.map((ws, i) => joinRoom(ws, ROOM_CROWD, i % 4 === 0 ? typo(i) : RIGHT)));
+    assert.deepEqual(codes(first), { state: GUESTS * 0.75, PASSWORD_REQUIRED: GUESTS * 0.25 }, 'nobody is turned away or told to wait');
+    const second = await Promise.all(guests.filter((_, i) => i % 4 === 0).map((ws) => joinRoom(ws, ROOM_CROWD, RIGHT)));
+    assert.deepEqual(codes(second), { state: GUESTS * 0.25 });
     assert.equal((await lobbyEntry(ROOM_CROWD, 'private')).listeners, GUESTS);
 
     // They all come back at once, as after a Wi-Fi drop.
@@ -198,16 +210,29 @@ describe('JOIN_ROOM with a room password', () => {
     const inside = await open();
     const token = await beGuest(inside);
     assert.equal((await joinRoom(inside, ROOM_GUESSED, RIGHT)).type, 'state');
+    // Three more got in, and are somebody else to the server by now: one
+    // signed in, one signed out, one had no identity yet when they joined.
+    const [signsIn, signsOut] = VISITORS;
+    const guestThenAccount = await open();
+    await beGuest(guestThenAccount);
+    const accountThenGuest = await open();
+    await signIn(accountThenGuest, signsOut.token);
+    const strangerThenGuest = await open();
+    const changed = [guestThenAccount, accountThenGuest, strangerThenGuest];
+    for (const ws of changed) assert.equal((await joinRoom(ws, ROOM_GUESSED, RIGHT)).type, 'state');
+    await signIn(guestThenAccount, signsIn.token);
+    accountThenGuest.send(JSON.stringify({ type: 'LOGOUT', payload: { token: signsOut.token } }));
+    const guestTokens = [await beGuest(accountThenGuest), await beGuest(strangerThenGuest)];
 
-    // 100 devices guess at once, three times each: 60 guesses get an answer,
+    // 100 devices guess at once, four times each: 300 guesses get an answer,
     // and one more every 2 s.
     const guessers = await openMany(100);
     const checksBefore = server.passwordChecks();
-    const replies = await Promise.all(guessers.flatMap((ws, i) => [0, 1, 2].map((n) => joinRoom(ws, ROOM_GUESSED, wrong(1000 + 3 * i + n)))));
+    const replies = await Promise.all(guessers.flatMap((ws, i) => [0, 1, 2, 3].map((n) => joinRoom(ws, ROOM_GUESSED, wrong(1000 + 4 * i + n)))));
     const { PASSWORD_REQUIRED: judged, SERVER_BUSY: refused, ...others } = codes(replies);
     assert.deepEqual(others, {});
-    assert.ok(judged >= 60 && judged <= 63, `${judged} guesses judged`);
-    assert.equal(judged + refused, 300);
+    assert.ok(judged >= 300 && judged <= 304, `${judged} guesses judged`);
+    assert.equal(judged + refused, 400);
     assert.equal(server.passwordChecks(), checksBefore, 'the known right password answered them');
 
     // A guest who comes in now is told to wait a moment.
@@ -222,6 +247,12 @@ describe('JOIN_ROOM with a room password', () => {
     const phone = await open();
     await beGuest(phone, token);
     assert.equal((await joinRoom(phone, ROOM_GUESSED, RIGHT)).type, 'state');
+    // So are the others, each under the identity they had last.
+    for (const ws of changed) ws.terminate();
+    const back = await openMany(3);
+    await signIn(back[0], signsIn.token);
+    await Promise.all(guestTokens.map((guestToken, i) => beGuest(back[i + 1], guestToken)));
+    for (const [i, ws] of back.entries()) assert.equal((await joinRoom(ws, ROOM_GUESSED, RIGHT)).type, 'state', `changed ${i}`);
 
     // Guessing at this room leaves the others alone.
     const neighbour = await open();
@@ -231,6 +262,25 @@ describe('JOIN_ROOM with a room password', () => {
     // And the newcomer gets in when they send it again, as the app does.
     await new Promise((resolve) => setTimeout(resolve, early.retryAfter * 1000));
     assert.equal((await joinRoom(newcomer, ROOM_GUESSED, RIGHT)).type, 'state');
+  });
+
+  it('does not take the page of an owner who signed out there for a guest who knew the password', async () => {
+    const guest = await open();
+    await beGuest(guest);
+    assert.equal((await joinRoom(guest, ROOM_HOSTED, RIGHT)).type, 'state');
+
+    const { token } = VISITORS[2];
+    const page = await open();
+    await signIn(page, token);
+    assert.equal((await joinRoom(page, ROOM_HOSTED)).type, 'state', 'the owner needs no password');
+    page.send(JSON.stringify({ type: 'LOGOUT', payload: { token } }));
+    const guestToken = await beGuest(page);
+    page.terminate();
+
+    const next = await open();
+    await beGuest(next, guestToken);
+    for (let i = 1; i <= 10; i++) assert.equal((await joinRoom(next, ROOM_HOSTED, wrong(i))).code, 'PASSWORD_REQUIRED', `attempt ${i}`);
+    assert.equal((await joinRoom(next, ROOM_HOSTED, RIGHT)).code, 'RATE_LIMITED', 'out of attempts, also for the right password');
   });
 
   it('drops a join the client moved on from while its password was being checked', async () => {
@@ -307,7 +357,7 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(wrongs.filter((line) => line.roomId === ROOM).length, 11, 'one line for each');
     // The typo five guests made is logged once, or as often as it was sent
     // before its answer was known.
-    assert.ok(wrongs.filter((line) => line.roomId === ROOM_CROWD).length <= GUESTS * 0.1);
+    assert.ok(wrongs.filter((line) => line.roomId === ROOM_CROWD).length <= GUESTS * 0.25);
 
     const refusals = lines.filter((line) => line.event === 'room_password_limited');
     const device = refusals.filter((line) => line.roomId === ROOM);
@@ -315,8 +365,8 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(device[0].scope, 'device');
     assert.ok(device[0].retryAfter >= 1);
     const room = refusals.filter((line) => line.roomId === ROOM_GUESSED);
-    assert.ok(room.length >= 1 && room.length <= 5, `${room.length} lines`);
-    assert.ok(room.every((line) => line.scope === 'room'));
+    assert.equal(room.length, 1, 'here too');
+    assert.equal(room[0].scope, 'room');
 
     const output = server.output();
     for (const secret of [RIGHT, 'fresh-pw-123', 'not-it', wrong(1), wrong(6), VENUE]) {
