@@ -910,9 +910,10 @@ function RoomBody() {
   const entryLoaded = useCallback((track) => !!track
     && loadedEntryRef.current === track.id
     && playerRef.current?.getVideoData?.()?.video_id === track.videoId, []);
-  // The entry the player only shows so far, still, as in a paused room. It has
-  // not played here: with the room's next Play it starts by script.
-  const shownEntryRef = useRef(null);
+  // How far that entry has come here: only 'shown', still, as in a paused room;
+  // 'asked' to start; or 'played'. One that never played starts by script, also
+  // when it was stopped while it loaded and the room plays again.
+  const entryStageRef = useRef('shown');
   // Every video the page starts goes into the player here. While one plays,
   // YouTube answers with a pause first and the new video (UNSTARTED) right
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
@@ -1116,7 +1117,7 @@ function RoomBody() {
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
             if (state === YouTubeState.PLAYING) {
-              if (entryLoaded(currentTrackRef.current)) shownEntryRef.current = null;
+              if (entryLoaded(currentTrackRef.current)) entryStageRef.current = 'played';
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
               stallRetriesRef.current = 0;
@@ -1311,7 +1312,7 @@ function RoomBody() {
   const loadEntry = useCallback((track) => {
     if (!playerRef.current || !isProgrammeEntry(track)) return;
     loadedEntryRef.current = track.id;
-    shownEntryRef.current = null;
+    entryStageRef.current = 'asked';
     setWaitingEntryId(null);
     loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition, loadVideo]);
@@ -1332,7 +1333,7 @@ function RoomBody() {
     const track = currentTrackRef.current;
     if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
     // Nor does it start one out of view: the effect below lets it wait.
-    if (isProgrammeEntry(track) && shownEntryRef.current === track.id && !playerVisibleRef.current) return;
+    if (isProgrammeEntry(track) && entryStageRef.current === 'shown' && !playerVisibleRef.current) return;
     // A block's entry goes by the room's clock, counted on from what the
     // server told last: the told position itself is up to five seconds old,
     // and seeking to it pulled the entry back.
@@ -1376,14 +1377,14 @@ function RoomBody() {
     const player = playerRef.current;
     const starts = switchedOn && !isLocallyPaused && (isPlaying || isLocallyPlaying);
     const inView = playerVisible && !hasFullscreenOverlay;
-    const onlyShown = loadedEntryRef.current === currentTrack.id && shownEntryRef.current === currentTrack.id;
+    const onlyShown = loadedEntryRef.current === currentTrack.id && entryStageRef.current === 'shown';
     if (entryLoaded(currentTrack) && !(onlyShown && starts && !inView)) {
-      if (starts) shownEntryRef.current = null;
+      if (entryStageRef.current !== 'played') entryStageRef.current = starts ? 'asked' : 'shown';
       return;
     }
     if (!starts) {
       loadedEntryRef.current = currentTrack.id;
-      shownEntryRef.current = currentTrack.id;
+      entryStageRef.current = 'shown';
       setWaitingEntryId(null);
       changingVideoRef.current = true;
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
@@ -1480,7 +1481,7 @@ function RoomBody() {
         const pausedByPhone = pausedByPhoneRef.current;
         pausedByPhoneRef.current = false;
         if (pausedByPhone && programmeEntry && switchedOn && !previewTrack && !hasFullscreenOverlay) {
-          const mayStart = playerInView || shownEntryRef.current !== currentTrack?.id;
+          const mayStart = playerInView || entryStageRef.current !== 'shown';
           if (isPlaying && mayStart) resumeLive();
           else setIsLocallyPaused(false);
           return;
@@ -1791,7 +1792,7 @@ function RoomBody() {
 
   const handlePlayPause = () => {
     // What a press on this page starts is no start by script.
-    shownEntryRef.current = null;
+    if (entryStageRef.current === 'shown') entryStageRef.current = 'asked';
     // The play button on a device nobody switched on switches it on.
     if (programmeEntry && !switchedOn) {
       switchOn();
