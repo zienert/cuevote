@@ -1081,7 +1081,7 @@ class Room {
         }
     }
 
-    async populateQueueFromHistory() {
+    async populateQueueFromHistory({ paused = false } = {}) {
         if (this.state.isRefilling) {
             logger.info(`[AutoRefill] Already refilling, skip.`);
             return;
@@ -1290,7 +1290,7 @@ class Room {
                     newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
                     newQueue[0] = newState.currentTrack;
                     newState.queue = newQueue;
-                    newState.isPlaying = true;
+                    newState.isPlaying = !paused || this.state.isPlaying;
                     newState.progress = 0;
                 }
 
@@ -2156,9 +2156,12 @@ class Room {
             });
             return;
         }
+        // A room its host paused stays paused, also when the Auto-DJ has to
+        // fill the queue first.
+        const paused = !this.state.isPlaying;
         this.updateState({ currentTrack: null, progress: 0, isPlaying: false, programme: this.projectedProgramme() });
         if (this.state.autoRefill && this.state.history.length > 0 && !this.state.isRefilling) {
-            this.populateQueueFromHistory();
+            this.populateQueueFromHistory({ paused });
         }
     }
 

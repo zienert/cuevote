@@ -48,6 +48,18 @@ function planOf(draft) {
 	};
 }
 
+// A start this close begins the block for the whole channel as soon as it is
+// saved. It waits longer than other changes: the hour set first on a phone's
+// wheel may name the minute that runs now, with the minutes still to come. Not
+// so long that the start has passed by then.
+const SOON_MS = 60 * 1000;
+const SOON_DELAY_MS = 5 * 1000;
+
+function startDelay(startsAt, delay, now = Date.now()) {
+	if (!(startsAt < now + SOON_MS)) return delay;
+	return Math.max(delay, Math.min(SOON_DELAY_MS, startsAt + PROGRAMME_LIMITS.pastSlackMs - 1000 - now));
+}
+
 /** Why the draft cannot be saved now, as a translation key's last part, or null. */
 function draftProblem(draft, now) {
 	if (!Number.isFinite(draft.startsAt)) return 'noStart';
@@ -81,21 +93,22 @@ function withAnswers(known, programme) {
  * `confirmed` says whether the server's programme is that plan now. A plan
  * another device of the owner saved meanwhile replaces the copy, unless a
  * change made here still waits to go out, could not go out or is on its way:
- * that one wins.
+ * that one wins. One the room took is not on its way any more, also when the
+ * room's word of it came late or with the news of the next plan (`replaced`).
  * A block that is over while the editor is open is the start of the next one:
  * the editor starts anew (`onOver`), as it does when it opens then, unless it
  * holds such a change.
  *
  * @param {object|null} programme the room's programme as the server shows it
- * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
+ * @param {(plan: {title: string, startsAt: number, items: object[]}) => object} save
+ *   sends a plan and gives it back as it went out, with its id
  * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null, replaced?: (plan: object) => boolean, onOver?: () => void }} options
  *   editable is false while the block runs: the server refuses changes then.
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
- *   replaced says whether the room, as the instance the tab talks to now,
- *   showed that save and shows another plan since, one another device saved,
- *   or answered it as replaced: the editor opens on the room's plan then, and
- *   one open on that save goes on from it.
+ *   replaced says whether the room took a save of this device and shows
+ *   another plan since, or none: the editor opens on what the room shows then,
+ *   and one that is open goes on from it.
  */
 export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null, onOver = null } = {}) {
 	const [opening] = useState(() => {
@@ -113,11 +126,9 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const onItsWayRef = useLatestRef(onItsWay);
 	const replacedRef = useLatestRef(replaced);
 	const [sentKey, setSentKey] = useState(opening.key);
-	// Whether the host changed or sent the plan in this editor since it
-	// opened, also a change that could not go out (`stuck`, `typed`). The ref
-	// says so at once, also to an effect that runs before the next render.
-	const [editedHere, setEditedHere] = useState(false);
-	const editedRef = useRef(false);
+	// The save this editor sent last or opened on, as it went out, until the
+	// editor goes on from another plan of the room.
+	const [sent, setSent] = useState(opening.plan);
 	// Why the last change made here could not go out (`draftProblem`), or
 	// null. It stays until the host changes something again, also when time
 	// alone would let the plan go out: a start just past the last day.
@@ -160,15 +171,11 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		sentKeyRef.current = key;
 		answeredRef.current = false;
 		setSentKey(key);
-		editedRef.current = true;
-		setEditedHere(true);
-		saveRef.current(plan);
+		setSent(saveRef.current(plan));
 		setPending(false);
 	}, [saveRef]);
 
 	const edit = useCallback((update) => {
-		editedRef.current = true;
-		setEditedHere(true);
 		setDraft(previous => {
 			const next = update(previous);
 			latestRef.current = next;
@@ -176,14 +183,14 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		});
 	}, []);
 
-	const change = useCallback((update) => {
+	const change = useCallback((update, wait = delay) => {
 		if (!editable) return;
 		edit(update);
 		stuckRef.current = null;
 		setStuck(null);
 		setPending(true);
 		clearTimeout(timerRef.current);
-		timerRef.current = setTimeout(send, delay);
+		timerRef.current = setTimeout(send, wait);
 	}, [delay, edit, editable, send]);
 
 	// Closing the editor sends what is still waiting.
@@ -222,13 +229,33 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			if (!over) return;
 		}
 		if (timerRef.current || !answeredRef.current) return;
+		goOn(over);
+	}, [programmeId, phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// The room took the last save of this editor and shows another plan since,
+	// or none, without the editor having seen its own plan there: the
+	// connection dropped before the room's word of it, or came back with the
+	// news of both at once. The effect above still takes the save for one on
+	// its way then. Until the editor has gone on, the line must not say that
+	// the change was lost.
+	const following = !!sent && !pending && phase !== 'running' && !!replaced && replaced(sent);
+	useEffect(() => {
+		if (!following || answeredRef.current) return;
+		answeredRef.current = true;
+		// A change made after this render and before the effect runs wins.
+		if (!timerRef.current) goOn(phase === 'ended');
+	}, [following]); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// Goes on from what the room shows now. `over`: its block is over.
+	function goOn(over) {
+		if (phase === 'running') return;
+		setSent(null);
 		if (!programme) {
 			// Deleted: nothing of this editor is on the server.
 			sentKeyRef.current = null;
 			setSentKey(null);
 			return;
 		}
-		if (phase === 'running') return;
 		// A change here that could not go out (a start in the past, say) stays
 		// in view until the host fixes it, and so does a part typed into a row
 		// that leaves nothing to play, while the block it is for can still be
@@ -254,29 +281,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		}
 		sentKeyRef.current = serverKey;
 		setSentKey(serverKey);
-	}, [programmeId, phase]); // eslint-disable-line react-hooks/exhaustive-deps
-
-	// The save this editor opened on, once the room answered it as replaced:
-	// a room woken after an unload never showed it to this tab, took it
-	// before and runs a later plan now (Room.js). Unless a change was made
-	// here since, also one that could not go out, the editor goes on from
-	// the room's plan, as if it had opened after the answer. Until then the
-	// line says the plan is on its way (`following`), not that it was lost.
-	// A change made after this render and before the effect runs wins too.
-	// Once the room has shown that save here, the effect above follows it.
-	const following = !!opening.plan && !editedHere && !pending && sentKey === opening.key
-		&& !!onItsWay && !onItsWay()
-		&& (!programme || (programme.phase === 'upcoming' && editable))
-		&& !!replaced && replaced(opening.plan);
-	useEffect(() => {
-		if (!following || answeredRef.current || editedRef.current) return;
-		answeredRef.current = true;
-		const next = draftFrom(programme, latestRef.current.entries);
-		latestRef.current = next;
-		setDraft(next);
-		sentKeyRef.current = serverKey;
-		setSentKey(serverKey);
-	}, [following]); // eslint-disable-line react-hooks/exhaustive-deps
+	}
 
 	const [checked, setChecked] = useState(() => ({ programme, info: withAnswers(new Map(), programme) }));
 	if (checked.programme !== programme) setChecked({ programme, info: withAnswers(checked.info, programme) });
@@ -296,7 +301,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		editable,
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),
-		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt })),
+		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt }), startDelay(startsAt, delay)),
 		addVideos: (videoIds) => change(d => ({
 			...d,
 			entries: [

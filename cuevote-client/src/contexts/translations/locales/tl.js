@@ -395,7 +395,7 @@ export default {
 		"from": "Mula",
 		"to": "Hanggang",
 		"toEnd": "Dulo",
-		"cutTo": "hanggang",
+		"cutTo": "–",
 		"cutRange": "{from} hanggang {to}",
 		"cutFrom": "mula {from}",
 		"cutEnds": "Nauuna ang dulo sa simula. Pumili ng mas huling dulo.",

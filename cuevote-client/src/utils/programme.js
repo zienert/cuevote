@@ -57,13 +57,16 @@ export function parseVideoLink(input) {
  * One line of what the host pasted, piece by piece: `{ text, id }`, where `id`
  * is the video of a link, or null. A bare video id counts only as the whole
  * line: in a sentence, any word of eleven letters ("Weihnachten") would pass
- * for one.
+ * for one. A link begins a piece of its own also with nothing in front of it:
+ * a phone pastes one link right behind the other. A full stop, a comma or a
+ * bracket after a link is not part of it.
  */
 export function linePieces(line) {
 	const text = String(line ?? '').trim();
 	if (!text) return [];
 	if (VIDEO_ID.test(text)) return [{ text, id: text }];
-	return text.split(/\s+/).map(piece => ({ text: piece, id: parseVideoLink(piece) }));
+	return text.split(/\s+|(?=https?:\/\/)/i).filter(Boolean)
+		.map(piece => ({ text: piece, id: parseVideoLink(piece.replace(/[^\w-]+$/, '')) }));
 }
 
 /** "1:23", or "1:02:03" from an hour on. */
