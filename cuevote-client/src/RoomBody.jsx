@@ -432,13 +432,17 @@ function RoomBody() {
       // server re-checks it on every JOIN_ROOM (and removes the client from
       // the room before doing so), so a rejoin without it would kick the user
       // back to the modal. One it called wrong is not sent again: the prompt
-      // asks for it. A retry still waiting belonged to the old connection.
+      // asks for it.
       joinRetry.reset();
       const password = lastPasswordAttemptRef.current || acceptedPassword();
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
     } else {
       prevIsConnectedRef.current = false;
+      // A retry that is due without a connection would wait in the queue and
+      // go out next to the next connection's join, which takes the password
+      // along.
+      joinRetry.reset();
     }
   }, [isConnected, activeRoomId, sendMessage, location.state, serverRoomId, acceptedPassword, joinRetry]);
 
@@ -448,12 +452,16 @@ function RoomBody() {
   // which can lose it to the next message or hand an old one to a room view
   // that opens later.
   const handleJoinRefusalRef = useLatestRef((refusal) => {
-    const password = lastPasswordAttemptRef.current;
+    const attempt = lastPasswordAttemptRef.current;
     // Neither 'busy' nor the network's limit judges the password, so the same
     // one goes again, a few times. After the limit only one that got in
-    // before: for a guest who is guessing, the limit is the answer.
+    // before: for a guest who is guessing, the limit is the answer. A room
+    // entered from the lobby is on screen before its own join has an answer;
+    // the attempt is settled by then, and its password is the accepted one.
+    const accepted = acceptedPassword();
+    const password = attempt || accepted;
     const again = refusal.code === "SERVER_BUSY"
-      || (refusal.code === "RATE_LIMITED" && !!password && password === acceptedPassword());
+      || (refusal.code === "RATE_LIMITED" && !!password && password === accepted);
     if (again && joinRetry.schedule(refusal.retryAfter, () => {
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
@@ -464,10 +472,10 @@ function RoomBody() {
     if (refusal.code !== "PASSWORD_REQUIRED") {
       // The server's own words: the toast is hidden behind the prompt.
       setPasswordError(refusal.message || "");
-    } else if (password) {
+    } else if (attempt) {
       // Wrong: never sent again on its own, also when it got in before.
-      if (password === knownPasswordRef.current) knownPasswordRef.current = null;
-      if (password === location.state?.password) lobbyPasswordRefusedRef.current = true;
+      if (attempt === knownPasswordRef.current) knownPasswordRef.current = null;
+      if (attempt === location.state?.password) lobbyPasswordRefusedRef.current = true;
       setPasswordError("wrong");
     }
     // Refused for having none: what the prompt says already stays.
