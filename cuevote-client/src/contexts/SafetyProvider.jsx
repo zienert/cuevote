@@ -66,6 +66,7 @@ export function SafetyProvider({ children }) {
 
 	// One sheet at a time: { type: 'report' | 'blocked' | 'terms' | 'room' | 'removed', ... }.
 	const [sheet, setSheet] = useState(null);
+	const sheetRef = useLatestRef(sheet);
 	const [busy, setBusy] = useState(false);
 	// The last report did not reach the server: no connection, or no answer.
 	const [reportFailed, setReportFailed] = useState(false);
@@ -122,6 +123,8 @@ export function SafetyProvider({ children }) {
 				// account's own answer (on the server, in payload.user) never
 				// lands on the device, which the next person may use as a guest.
 				setAccountBlocks(null);
+				// A phone that was locked signs in again when it is back.
+				if (sheetRef.current?.type === "blocked") sendMessage({ type: "LIST_BLOCKS" });
 				break;
 			}
 			case "GUEST_SESSION_OK": {
@@ -211,13 +214,27 @@ export function SafetyProvider({ children }) {
 			default:
 				break;
 		}
-	}), [subscribe, sendMessage, saveLocalBlocks, userRef, t, stopReportTimer]);
+	}), [subscribe, sendMessage, saveLocalBlocks, userRef, sheetRef, t, stopReportTimer]);
 
 	// A guest by this device's answer, an account by its own.
 	const isAccountUser = !!user && !user.isGuest;
 	const termsAccepted = isAccountUser
 		? (Number(user.terms_version) || 0) >= TERMS_VERSION || agreedAccount === user.id
 		: localTerms >= TERMS_VERSION;
+
+	// The lists of the people an account blocks and of those it removed from its
+	// channel are the account's. Once that is signed out, by hand or because it
+	// was deleted on another device, neither stays on the screen.
+	const accountId = isAccountUser ? user.id : null;
+	const accountRef = useRef(accountId);
+	useEffect(() => {
+		const before = accountRef.current;
+		accountRef.current = accountId;
+		if (before === null || before === accountId) return;
+		setAccountBlocks(null);
+		setRemoved(null);
+		setSheet((current) => (current?.type === "blocked" || current?.type === "removed" ? null : current));
+	}, [accountId]);
 
 	// Runs `next` at once when the terms were accepted; otherwise asks first and
 	// runs it after "Agree". Returns whether it ran now.

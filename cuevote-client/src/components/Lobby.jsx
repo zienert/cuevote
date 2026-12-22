@@ -245,9 +245,14 @@ export function Lobby() {
     */
 
     // "My channels" lists the account's. Once that is signed out, by hand or
-    // because it was deleted on another device, the page shows the public ones.
+    // because it was deleted on another device, the page shows the public ones,
+    // and its profile closes, with the deletion in it.
     useEffect(() => {
-        if (!isSignedIn(user)) setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+        if (isSignedIn(user)) return;
+        setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+        setShowProfileModal(false);
+        setShowDeleteConfirm(false);
+        setDeleteConfirmationText("");
     }, [user]);
 
     // Handle Messages

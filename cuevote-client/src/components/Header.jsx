@@ -78,6 +78,14 @@ export function Header({
   const dragRef = useRef({ startX: 0, startScrollLeft: 0, isDragging: false });
   const [isPillDragging, setIsPillDragging] = React.useState(false);
   const [deleteConfirmationText, setDeleteConfirmationText] = React.useState("");
+  // The profile, with the deletion in it, is the account's. It closes once that
+  // is signed out, also because it was deleted on another device (as in the lobby).
+  useEffect(() => {
+    if (isSignedIn(user)) return;
+    setShowProfileModal(false);
+    setShowDeleteConfirm(false);
+    setDeleteConfirmationText("");
+  }, [user]);
   const { t } = Language.useLanguage();
   const isTouchDevice = deviceDetection.isMobile() || deviceDetection.isTablet();
 
