@@ -2804,6 +2804,32 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('asks anew who plays a queue track that comes back after a block', async () => {
+    const room = makeRoom();
+    const speakers = owner();
+    const phone = owner();
+    room.addClient(speakers);
+    room.addClient(phone);
+    try {
+      await save(room, speakers, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: Date.now() + 5 * MIN }));
+      const track = queueTrack(room, 'queued-back');
+      track.duration = 3600;
+      room.state.queue = [track, { ...track, id: 'queued-next', videoId: 'nnnnnnnnnnn', startedAt: undefined }];
+      await plays(room, speakers);
+      await refuse(room, phone);
+      assert.equal(room.state.currentTrack.id, track.id, 'it plays on the speakers');
+      // Nobody plays the block's entries, and the owner stops it.
+      pass(room, 5 * 60);
+      assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa');
+      await room.handleMessage(speakers, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
+      assert.equal(room.state.currentTrack.id, track.id);
+      await refuse(room, phone);
+      assert.equal(room.state.currentTrack.id, 'queued-next', 'no device has played it since');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('starts a block with a clean count of failures', async () => {
     const room = makeRoom();
     const host = owner();

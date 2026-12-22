@@ -892,6 +892,9 @@ class Room {
         if ('currentTrack' in newState && newState.currentTrack?.id !== this.state.currentTrack?.id) {
             this.currentTrackSince = Date.now();
             this.currentTrackTurn += 1;
+            // Who plays it is told anew: a queue track that a block
+            // interrupted comes back after the block with the same id.
+            this.playingOn = { trackId: null, sockets: new Set(), reports: 0, by: new Map() };
         }
         this.state = { ...this.state, ...newState };
         if (trackChanged) this.persistLobbyPreview();
