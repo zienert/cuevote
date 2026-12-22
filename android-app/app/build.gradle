@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace = 'com.cuevote.wrapper'
+    namespace = 'com.cuevote.app'
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.cuevote.wrapper"
+        applicationId = "com.cuevote.app"
         minSdk = 24
         targetSdk = 36
         versionCode = 10

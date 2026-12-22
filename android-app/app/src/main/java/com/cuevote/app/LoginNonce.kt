@@ -1,4 +1,4 @@
-package com.cuevote.wrapper
+package com.cuevote.app
 
 // The server's one-time nonce for the Google sign-in: URL-safe base64 of
 // fixed length (cuevote-server/login-nonce.js). Anything else the page passes,

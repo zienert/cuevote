@@ -1,4 +1,4 @@
-package com.cuevote.wrapper
+package com.cuevote.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

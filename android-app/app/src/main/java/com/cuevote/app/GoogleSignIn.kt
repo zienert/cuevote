@@ -1,4 +1,4 @@
-package com.cuevote.wrapper
+package com.cuevote.app
 
 import android.util.Log
 import androidx.annotation.StringRes
