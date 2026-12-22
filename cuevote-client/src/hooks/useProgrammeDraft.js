@@ -232,12 +232,13 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// the room's plan, as if it had opened after the answer. Until then the
 	// line says the plan is on its way (`following`), not that it was lost.
 	// A change made after this render and before the effect runs wins too.
+	// Once the room has shown that save here, the effect above follows it.
 	const following = !!opening.plan && !editedHere && !pending && sentKey === opening.key
 		&& !!onItsWay && !onItsWay()
 		&& (!programme || (programme.phase === 'upcoming' && editable))
 		&& !!replaced && replaced(opening.plan);
 	useEffect(() => {
-		if (!following || timerRef.current || editedRef.current) return;
+		if (!following || answeredRef.current || editedRef.current) return;
 		answeredRef.current = true;
 		const next = draftFrom(programme);
 		latestRef.current = next;
