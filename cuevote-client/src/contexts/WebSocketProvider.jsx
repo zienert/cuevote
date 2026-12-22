@@ -168,6 +168,10 @@ export function WebSocketProvider({ children }) {
     const connect = () => {
       if (disposed) return;
       cleanupConnectionListeners();
+      // Resume and online do not wait for a dead socket to finish closing, and
+      // handleClose ignores its late close. The page still has to see the gap:
+      // a room joins again only when a connection follows none.
+      if (ws.current) setIsConnected(false);
 
       const wsUrl = new URL(WEBSOCKET_URL);
       wsUrl.searchParams.append("clientId", clientId);
