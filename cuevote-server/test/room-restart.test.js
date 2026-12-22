@@ -468,6 +468,7 @@ describe('what a room keeps', () => {
         },
       };
       cleanRoomStates(watched);
+      assert.throws(() => raw.transaction(() => cleanRoomStates(raw))(), /one by one/, 'else all would wait for the last room');
       const titles = read.map(savedJson).map((json) => json && JSON.parse(json).queue[0].title);
       assert.deepEqual(titles.sort(), ['Song 1', 'Song 2', null, undefined]);
     });
@@ -573,6 +574,12 @@ describe('what a room keeps', () => {
       assert.deepEqual(room.state.pendingSuggestions, left);
       assert.deepEqual(owner.sent, [{ type: 'state_delta', payload: { pendingSuggestions: left.map(shown) } }]);
       assert.deepEqual(guest.sent, []);
+    });
+
+    it('one that is gone ends as well when it is the last, and nothing else changes', async () => {
+      const { room } = wake({ pendingSuggestions: [waiting(1), nameless(waiting(2))] }, {});
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(room.state.pendingSuggestions, [waiting(1)]);
     });
 
     it('and for the songs the library shows; one that is gone leaves it for good', async () => {
