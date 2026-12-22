@@ -1343,9 +1343,10 @@ describe('Room', () => {
         assert.equal(slow._messages[0].payload.queue[1].score, 1);
         assert.equal(slow._messages[0].payload.queue[1].voters, undefined, 'projected like every other');
 
-        // From here on it is told like the others.
+        // From here on it is told like the others, also with a little unread.
         room.tick();
         assert.equal(slow._messages.length, 1);
+        slow.bufferedAmount = FULL - 1;
         room.updateState({ musicOnly: false });
         assert.equal(slow._messages.length, 2);
         room.destroy();
@@ -1390,6 +1391,14 @@ describe('Room', () => {
         room.destroy();
       });
 
+      it('is told no position that it would read late', () => {
+        const { room, slow, other } = slowVenue('slow-late');
+        room.broadcastProgress(1);
+        assert.deepEqual(other._messages.map((m) => m.type), ['progress']);
+        assert.equal(slow._messages.length, 0);
+        room.destroy();
+      });
+
       it('gets the whole state when it missed one', async () => {
         const { room, slow } = slowVenue('slow-whole');
         room.updateState({ votesEnabled: false });
@@ -1399,6 +1408,15 @@ describe('Room', () => {
         room.tick();
         assert.deepEqual(slow._messages.map((m) => m.type), ['state']);
         assert.equal(slow._messages[0].payload.votesEnabled, false);
+        room.destroy();
+      });
+
+      it('gets the whole state when it signs in, whatever it missed before', () => {
+        const { room, slow } = slowVenue('slow-signs-in');
+        room.updateState({ votesEnabled: false });
+        slow.bufferedAmount = 0;
+        room.sendStateTo(slow);
+        assert.deepEqual(slow._messages.map((m) => m.type), ['state']);
         room.destroy();
       });
 
@@ -1452,7 +1470,7 @@ describe('Room', () => {
   });
 
   describe('A suggestion for a full queue', () => {
-    const suggest = (id, suggestionMode) => {
+    const suggest = (id, suggestionMode, trackToReplaceId = 'disliked') => {
       const room = new Room(id, 'Full', null, { owner_id: 'owner-1' });
       const entry = (n, score) => ({ id: n, videoId: `v-${n}`, title: n, score, voters: {} });
       room.state.queue = [entry('now', 0), entry('liked', 2), entry('disliked', -2)];
@@ -1460,7 +1478,7 @@ describe('Room', () => {
       Object.assign(room.state, { suggestionMode, maxQueueSize: 3 });
       const ws = mockWs({ id: 'guest-1', name: 'Guest' });
       room.addClient(ws);
-      room.queueSuggestion(ws, entry('new', 0), { canBypass: false, isUserOwner: false, trackToReplaceId: 'disliked' });
+      room.queueSuggestion(ws, entry('new', 0), { canBypass: false, isUserOwner: false, trackToReplaceId });
       const told = ws._messages.filter((m) => m.type.startsWith('state')).reduce((state, m) => ({ ...state, ...m.payload }), {});
       const ids = (list) => list.map((track) => track.id);
       assert.deepEqual(ids(told.queue), ids(room.state.queue), 'the guests see the queue as it is');
@@ -1470,6 +1488,10 @@ describe('Room', () => {
 
     it('takes the place of the title people like least', () => {
       assert.deepEqual(suggest('full-auto', 'auto'), { queue: ['now', 'liked', 'new'], pending: [] });
+    });
+
+    it('leaves that title alone once it plays', () => {
+      assert.deepEqual(suggest('full-plays', 'auto', 'now'), { queue: ['now', 'liked', 'new', 'disliked'], pending: [] });
     });
 
     it('takes no place while it waits for the review', () => {
