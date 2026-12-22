@@ -14,6 +14,17 @@ const HOLD_BACK_BYTES = 64 * 1024;
 // can be longer.
 const CUT_OFF_BYTES = 512 * 1024;
 
-const readsNothing = (ws) => ws.bufferedAmount > CUT_OFF_BYTES + (ws.largestNews || 0);
+// An answer that waits costs the memory more than its own bytes: an empty one
+// several hundred. So every answer counts with this much on top.
+const WAITING_ANSWER_BYTES = 1024;
 
-module.exports = { HOLD_BACK_BYTES, CUT_OFF_BYTES, readsNothing };
+/**
+ * Whether a socket asks on and on without reading. To be called for everything
+ * it sends: that counts the answers since it last had read them all.
+ */
+function readsNothing(ws) {
+    ws.unreadAnswers = ws.bufferedAmount > 0 ? (ws.unreadAnswers || 0) + 1 : 0;
+    return ws.bufferedAmount + ws.unreadAnswers * WAITING_ANSWER_BYTES > CUT_OFF_BYTES + (ws.largestNews || 0);
+}
+
+module.exports = { HOLD_BACK_BYTES, CUT_OFF_BYTES, WAITING_ANSWER_BYTES, readsNothing };
