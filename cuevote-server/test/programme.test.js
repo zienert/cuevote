@@ -3884,6 +3884,43 @@ describe('Room with a programme', () => {
     }
   });
 
+  // A block over an empty queue, which the Auto-DJ fills once the block is
+  // over. `during` acts while the block runs, `filling` while YouTube is asked.
+  async function autoDjAfterBlock(during, filling = async () => {}) {
+    youtube.blockalone1 = { seconds: 120, title: 'Programm' };
+    youtube.autodjpick2 = { seconds: 200, title: 'Alter Song' };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    room.state.history = [{ id: 'h-1', videoId: 'autodjpick2', title: 'Alter Song', artist: 'X', duration: 200, score: 0, voters: {} }];
+    room.state.autoRefill = true;
+    await save(room, host, plan([item('blockalone1')], { startsAt: Date.now() + 30 * MIN }));
+    mock.timers.tick(30 * MIN + 5 * 1000);
+    room.tick();
+    assert.equal(room.isProgrammePlaying(), true);
+    assert.equal(room.state.queue.length, 0);
+    await during(room, host);
+    mock.timers.tick(3 * MIN);
+    room.tick();
+    await filling(room, host);
+    for (let i = 0; i < 20; i++) await settle();
+    assert.equal(room.state.currentTrack && room.state.currentTrack.videoId, 'autodjpick2', 'the Auto-DJ filled the queue');
+    return room;
+  }
+
+  it('leaves a paused room paused when the Auto-DJ fills the queue after the block', async () => {
+    const pause = (room, host) => room.handleMessage(host, { type: 'PLAY_PAUSE', payload: false });
+    const played = await autoDjAfterBlock(async () => {});
+    assert.equal(played.state.isPlaying, true, 'a room that plays goes on');
+    played.destroy();
+    const paused = await autoDjAfterBlock(pause);
+    assert.equal(paused.state.isPlaying, false, 'the pause of the host holds');
+    paused.destroy();
+    const resumed = await autoDjAfterBlock(pause, (room, host) => room.handleMessage(host, { type: 'PLAY_PAUSE', payload: true }));
+    assert.equal(resumed.state.isPlaying, true, 'Play pressed while the queue fills counts');
+    resumed.destroy();
+  });
+
   it('asks YouTube nothing and fixes no lengths for a block past the 28 days', async () => {
     youtube.oldblock001 = { seconds: 240, title: 'Old block' };
     const room = makeRoom();
