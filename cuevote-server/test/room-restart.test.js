@@ -449,14 +449,17 @@ describe('what a room keeps', () => {
     it('the clean-up goes room by room: the others can save meanwhile, and what they save stays', () => {
       const ids = Array.from({ length: 4 }, newRoomId);
       for (const id of ids) putState(id, { queue: [{ ...suggestion(1), fetched_at: 1234 }] });
-      // The second room saves while its state is in work, and another one is deleted.
+      // The first state is not readable. The second room saves while its state
+      // is in work, and another one is deleted.
       const read = [];
       const watched = {
         prepare(sql) {
           const statement = raw.prepare(sql);
           return !sql.startsWith('SELECT state_json') ? statement : { get(id) {
             const row = statement.get(id);
-            if (ids.includes(id) && read.push(id) === 2) {
+            const turn = ids.includes(id) && read.push(id);
+            if (turn === 1) return { ...row, state_json: '{' };
+            if (turn === 2) {
               db.saveRoomState(id, { queue: [suggestion(2)] });
               db.deleteRoom(ids.find((other) => !read.includes(other)));
             }
@@ -466,7 +469,7 @@ describe('what a room keeps', () => {
       };
       cleanRoomStates(watched);
       const titles = read.map(savedJson).map((json) => json && JSON.parse(json).queue[0].title);
-      assert.deepEqual(titles.sort(), ['Song 2', null, null, undefined]);
+      assert.deepEqual(titles.sort(), ['Song 1', 'Song 2', null, undefined]);
     });
 
     it('it does not come back when the room is loaded before the clean-up', () => {

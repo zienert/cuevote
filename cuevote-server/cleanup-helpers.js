@@ -85,12 +85,11 @@ function cleanRoomStates(db) {
   let cleaned = 0;
   for (const roomId of db.prepare('SELECT room_id FROM room_state').pluck().all()) {
     const row = read.get(roomId);
-    if (!row) continue; // deleted meanwhile
     let json;
     try {
       json = JSON.stringify(cleanState(JSON.parse(row.state_json), row.saved_at));
     } catch {
-      continue; // Not readable: the room starts anew when it loads.
+      continue; // Deleted meanwhile, or not readable: the room starts anew when it loads.
     }
     if (json !== row.state_json) cleaned += write.run(json, roomId, row.state_json).changes;
   }
