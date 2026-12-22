@@ -688,9 +688,10 @@ class Room {
 
     // Send one socket the state as that viewer may see it. Used when it joins,
     // and when ws.user changes mid-session (login / resume) — the copy the
-    // client already holds was projected for whoever it was at the time.
+    // client already holds was projected for whoever it was at the time. Not
+    // once it has left: on a slow line it would hear of this room in the next.
     sendStateTo(ws) {
-        this.sendChanges([ws], { whole: true });
+        if (this.clients.has(ws)) this.sendChanges([ws], { whole: true });
     }
 
     // Sends sockets what changed, with the values the state holds now. Those

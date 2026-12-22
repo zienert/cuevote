@@ -1423,6 +1423,8 @@ describe('Room', () => {
         assert.equal(room.missed.size, 2);
         room.removeClient(slow);
         assert.equal(room.missed.size, 1);
+        room.sendStateTo(slow); // it signs in, on its way to another room
+        assert.equal(room.missed.size, 1);
         room.deleted = true;
         voter.bufferedAmount = 0;
         room.tick();
