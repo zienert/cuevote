@@ -1311,10 +1311,11 @@ function RoomBody() {
     loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition, loadVideo]);
 
-  // How far from the block this device may play an entry. A jump takes time to
-  // load as well: where one ended far behind, the next would too, and the
-  // device would jump on and on instead of playing.
-  const jumpsRef = useRef({ entryId: null, allowed: AWAY_S, jumped: false });
+  // How far from the room this device may play a track. A jump takes as long to
+  // load as a start (measured in the Android app: about 4 s on a slow phone):
+  // where one ended far behind, the next would too, and the device would jump
+  // on and on instead of playing.
+  const jumpsRef = useRef({ trackId: null, allowed: AWAY_S, jumped: false });
 
   // Takes the player to where the room is, if it is too far away from it.
   const followRoom = useCallback(() => {
@@ -1334,19 +1335,16 @@ function RoomBody() {
     const cuedEntry = isProgrammeEntry(track) && state === YouTubeState.CUED;
     if (!localProgress && !cuedEntry) return;
     const away = Math.abs(localProgress - wanted);
-    let allowed = AWAY_S;
-    if (isProgrammeEntry(track)) {
-      if (jumpsRef.current.entryId !== track.id) jumpsRef.current = { entryId: track.id, allowed: AWAY_S, jumped: false };
-      const jumps = jumpsRef.current;
-      // The first look after a jump: this far behind they end here.
-      if (jumps.jumped && state === YouTubeState.PLAYING) {
-        jumps.jumped = false;
-        jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
-      }
-      allowed = jumps.allowed;
-      if (away > allowed) jumps.jumped = true;
+    if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { trackId: track?.id, allowed: AWAY_S, jumped: false };
+    const jumps = jumpsRef.current;
+    // The first look after a jump: this far behind they end here.
+    if (jumps.jumped && state === YouTubeState.PLAYING) {
+      jumps.jumped = false;
+      jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
     }
-    if (away > allowed) playerRef.current?.seekTo?.(wanted);
+    if (away <= jumps.allowed) return;
+    jumps.jumped = true;
+    playerRef.current?.seekTo?.(wanted);
   }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
@@ -1413,10 +1411,9 @@ function RoomBody() {
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
-      // A block's entry that still starts: a jump would only begin that again.
+      // While a video still starts, a jump would only begin that again.
       const state = playerRef.current?.getPlayerState?.();
-      const starts = state === YouTubeState.UNSTARTED || state === YouTubeState.BUFFERING;
-      if (!(starts && isProgrammeEntry(currentTrackRef.current))) followRoom();
+      if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) followRoom();
     }, 5000);
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, followRoom]);
