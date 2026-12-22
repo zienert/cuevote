@@ -3009,7 +3009,7 @@ class Room {
         try {
             db.saveRoomStateAndActivity(this.id, this.state, this.knownVideos);
         } catch (error) {
-            logger.error(`[Room ${this.id}] Failed to save the state:`, error);
+            logger.error(`[Room ${this.id}] Failed to save the state: ${error.message}`);
         }
     }
 

@@ -9,6 +9,7 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
+const logger = require('../logger');
 const schemas = require('../schemas');
 const { cleanRoomStates } = require('../cleanup-helpers');
 const { makeWorkDir } = require('./helpers/server');
@@ -211,12 +212,15 @@ describe('what a room keeps', () => {
     assert.equal(save.mock.callCount(), 0);
   });
 
-  it('does not stop the server when the database refuses it', (t) => {
+  it('does not stop the server when the database refuses it, and the log says why', (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
     const room = load();
     room.state.queue = [suggestion(1)];
     t.mock.method(db, 'saveRoomStateAndActivity', () => { throw new Error('database is locked'); });
+    const log = t.mock.method(logger, 'error', () => {});
     t.mock.timers.tick(30_000); // throws what the save throws
+    // The whole text in one argument: pino drops an error that comes as a second.
+    assert.deepEqual(log.mock.calls.map((call) => call.arguments), [[`[Room ${room.id}] Failed to save the state: database is locked`]]);
   });
 
   describe('of its settings', () => {
