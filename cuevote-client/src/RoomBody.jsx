@@ -257,6 +257,8 @@ function RoomBody() {
   const isOwner = !!user && (typeof isOwnerFromServer === 'boolean'
     ? isOwnerFromServer
     : !!ownerId && user.id === ownerId);
+  // Whether the programme page covers the room, the player included.
+  const programmeOpen = showProgrammePage && isOwner && programmeAvailable;
   // The owner of an Apple Music channel asked for Apple Music by creating it:
   // MusicKit and Apple's cover art need no further consent on their side.
   // Guests load nothing from Apple until they turn it on (AppleContentNotice).
@@ -614,7 +616,7 @@ function RoomBody() {
   // Fix: Use Ref to track showSuggeststate to suppress global toasts when bar is open
   const showSuggestRef = useLatestRef(showSuggest);
   // The programme editor says itself why a change did not go in.
-  const showProgrammePageRef = useLatestRef(showProgrammePage);
+  const programmeOpenRef = useLatestRef(programmeOpen);
 
   const [toast, setToast] = useState(null);
 
@@ -635,7 +637,7 @@ function RoomBody() {
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
     if (showSuggestRef.current) return;
-    if (showProgrammePageRef.current && typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_')) return;
+    if (programmeOpenRef.current && typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_')) return;
 
     if (lastError) {
       // The server answers in English. Where it also sends a code, show the
@@ -644,7 +646,7 @@ function RoomBody() {
       const errorMessage = refusalText(lastErrorCode, typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
       setToast({ message: errorMessage, type: "error" });
     }
-  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, showProgrammePageRef, refusalText]);
+  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, programmeOpenRef, refusalText]);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts
@@ -846,7 +848,7 @@ function RoomBody() {
         // The programme editor is a form: Backspace on one of its buttons is
         // a slip of the finger, not the way out. Escape closes it, and on a
         // TV the Back key.
-        if (showProgrammePage) {
+        if (programmeOpen) {
           if (e.key !== 'Backspace' || deviceDetection.isTV()) setShowProgrammePage(false);
         }
         else if (showPendingPage) setShowPendingPage(false);
@@ -862,7 +864,7 @@ function RoomBody() {
 
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [showProgrammePage, showPendingPage, showBannedPage, showSuggest, showQRModal, showPasswordModal, isCinemaMode]);
+  }, [programmeOpen, showPendingPage, showBannedPage, showSuggest, showQRModal, showPasswordModal, isCinemaMode]);
 
   // Auth: Resume Session logic moved to Provider
 
@@ -1191,7 +1193,7 @@ function RoomBody() {
   // Not for a block nobody switched on here: the Play button of the player
   // bar does that, and this overlay would lie over the player.
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || showProgrammePage || tvUnmuteVisible;
+  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
 
   // Which entry of a block the player holds. The video id does not tell: one
   // long video can come twice in a row, as two parts with their own cuts.
@@ -1832,7 +1834,10 @@ function RoomBody() {
   }
 
   // TOS Compliance: Window Size Blocker (Desktop only, if not blocked by mobile check)
-  if (isWindowTooSmall && !deviceDetection.isTV()) {
+  // Not over the programme page: it covers the player, which stands still
+  // then, and a phone turned on its side while the host types in the page
+  // must not take what they typed.
+  if (isWindowTooSmall && !programmeOpen && !deviceDetection.isTV()) {
     return (
       <div className="flex flex-col h-screen w-full bg-black items-center justify-center p-6 text-center z-[100] relative overflow-hidden">
         <div className="absolute inset-0 bg-neutral-900/50" />
@@ -2210,7 +2215,7 @@ function RoomBody() {
         />
       )}
 
-      {showProgrammePage && isOwner && programmeAvailable && (
+      {programmeOpen && (
         <ProgrammePage
           programme={programme}
           onSave={programmeSaves.save}
@@ -2479,7 +2484,7 @@ function RoomBody() {
             )}
           </div>
         ) : (
-          !isAnyPlaylistView && !showPendingPage && !showProgrammePage && playerConsent && (
+          !isAnyPlaylistView && !showPendingPage && !programmeOpen && playerConsent && (
             <PlaybackControls
               isPlaying={(isPlaying || isLocallyPlaying) && !isLocallyPaused && !(programmeEntry && !switchedOn)}
               onPlayPause={handlePlayPause}
