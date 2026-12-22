@@ -696,7 +696,14 @@ wss.on("connection", (ws, req) => {
                     const userId = ws.user.id;
                     logger.info(`[GDPR] Deleting account for user: ${redactForLog(userId)}`);
 
-                    // 1. Delete from DB (Synchronous Transaction)
+                    // The database (synchronous transaction), the loaded
+                    // rooms, and every socket that carries the account: its
+                    // other tabs and devices and the remote DJ would go on
+                    // voting and suggesting under it. All of wss.clients, not
+                    // `clients`: see adminApi.start above. Shared with the
+                    // admin GDPR endpoint, so both erase the same
+                    // (gdpr.eraseAccount).
+                    let erased;
                     try {
                         logger.info(`[GDPR TRACE] Starting DB Deletion for ${redactForLog(userId)}...`);
 
@@ -704,8 +711,8 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        const deleted = db.deleteUser(userId);
-                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${deleted.user}).`);
+                        erased = gdpr.eraseAccount({ rooms, clients: wss.clients }, userId, { except: ws });
+                        logger.info(`[GDPR TRACE] DB deletion done (account row found: ${erased.deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
                         // reads `rooms` by owner_id without joining `users`, so an
@@ -721,20 +728,10 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
 
-                    // 2 + 2b. Destroy owned rooms and scrub the user's PII from
-                    // every remaining loaded room. Shared with the admin GDPR
-                    // endpoint so both paths behave identically (see gdpr.js).
-                    const purge = gdpr.purgeUserFromMemory(rooms, userId);
-                    logger.info(`[GDPR] Memory purge — destroyed ${purge.destroyedRooms.length} room(s), scrubbed ${purge.scrubbedRooms}.`);
-
-                    // 2c. Sign the account out of every socket that carries it:
-                    // its other tabs and devices and the remote DJ would go on
-                    // voting and suggesting under it. This socket is counted
-                    // too; it hears DELETE_ACCOUNT_SUCCESS below, not
-                    // SESSION_INVALID. Shared with the admin GDPR endpoint. All
-                    // of wss.clients, not `clients`: see adminApi.start above.
-                    const signedOut = gdpr.signOutSockets(wss.clients, userId, { except: ws, rooms });
-                    logger.info(`[GDPR] Signed the account out of ${signedOut} socket(s).`);
+                    // This socket is counted too: it is signed out without
+                    // SESSION_INVALID and hears DELETE_ACCOUNT_SUCCESS below.
+                    logger.info(`[GDPR] Memory purge — destroyed ${erased.purge.destroyedRooms.length} room(s), scrubbed ${erased.purge.scrubbedRooms}.`);
+                    logger.info(`[GDPR] Signed the account out of ${erased.signedOut} socket(s).`);
 
                     // 3. Success
                     logger.info("[GDPR TRACE] Sending DELETE_ACCOUNT_SUCCESS");

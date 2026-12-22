@@ -15,7 +15,7 @@ const fs = require('fs');
 const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
-const { purgeUserFromMemory, signOutSockets } = require('./gdpr');
+const { eraseAccount } = require('./gdpr');
 const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
@@ -155,22 +155,18 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
-// Erases an account (or the traces of a guest id). Null when nothing was
-// there under that id: no account row and nothing about it in the database, and
-// no open socket. Open reports about the person outlast the deletion until they
-// are decided or their date; the answer names them, also when the account
-// itself went earlier.
-function gdprDelete(rooms, clients, userId) {
-    const { reportsKept, reportsKeptUntil, ...deleted } = db.deleteUser(userId);
-    const erased = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
-    const purge = purgeUserFromMemory(rooms, userId);
-    // Its sockets act no more under the account (gdpr.js). Started without
-    // index.js's list of them, as a test may start it, this server can sign
-    // out none: `signedOut` is then null, not a count.
-    let signedOut = null;
-    if (clients) signedOut = signOutSockets(clients, userId, { rooms });
-    else logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
-    if (!erased && !reportsKept && !signedOut) {
+// Erases an account (or the traces of a guest id) as DELETE_ACCOUNT does
+// (gdpr.eraseAccount). Null when nothing was there under that id: no account
+// row and nothing about it in the database, and no open socket. Open reports
+// about the person outlast the deletion until they are decided or their date;
+// the answer names them, also when the account itself went earlier.
+function gdprDelete({ rooms, clients }, userId) {
+    // Started without index.js's list of the sockets, as a test may start it,
+    // this server can sign out none: `signedOut` is then null, not a count.
+    if (!clients) logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
+    const erased = eraseAccount({ rooms, clients }, userId);
+    const { deleted, purge, signedOut, reportsKept, reportsKeptUntil } = erased;
+    if (!erased.found && !reportsKept && !signedOut) {
         logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
         return null;
     }
@@ -179,7 +175,7 @@ function gdprDelete(rooms, clients, userId) {
     // the operator tool prints; `deleted` counts the rows per kind.
     return {
         ok: true,
-        dbDeleted: erased,
+        dbDeleted: erased.found,
         deleted,
         signedOut,
         reportsKept,
@@ -266,7 +262,7 @@ function mintSession(userId) {
     return { ok: true, token, expiresAt };
 }
 
-async function handle(req, res, rooms, clients, secrets) {
+async function handle(req, res, { rooms, clients }, secrets) {
     const url = new URL(req.url, 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // e.g. ['admin','rooms','id','skip']
     const M = req.method;
@@ -425,7 +421,7 @@ async function handle(req, res, rooms, clients, secrets) {
         const userId = segment(parts[2]);
         if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
         try {
-            const result = gdprDelete(rooms, clients, userId);
+            const result = gdprDelete({ rooms, clients }, userId);
             if (!result) return sendJson(res, 404, { error: 'user_not_found' });
             return sendJson(res, 200, result);
         } catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
@@ -486,7 +482,7 @@ function start({ rooms, clients = null }) {
     }
 
     const server = http.createServer((req, res) => {
-        handle(req, res, rooms, clients, { adminToken, mcpSecret }).catch((err) => {
+        handle(req, res, { rooms, clients }, { adminToken, mcpSecret }).catch((err) => {
             logger.error('[Admin] handler error:', err);
             try { sendJson(res, 500, { error: 'internal_error' }); } catch { /* ignore */ }
         });

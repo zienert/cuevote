@@ -3,9 +3,10 @@
 //
 // An account deletion signs the account out of every socket that carries it
 // (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT) or by
-// the admin (admin.js). account-deletion.test.js covers both on the real
-// server; this covers what it cannot reach there: which sockets are told and
-// which are not, one that cannot be told, and an admin API started without the
+// the admin (admin.js), both through gdpr.eraseAccount.
+// account-deletion.test.js covers both on the real server; this covers what it
+// cannot reach there: which sockets are told and which are not, one that cannot
+// be told, an account that went earlier, and an admin API started without the
 // list of sockets.
 
 const { describe, it, before, after } = require('node:test');
@@ -27,6 +28,7 @@ let originalCwd;
 let db;
 let moderation;
 let signOutSockets;
+let eraseAccount;
 
 before(() => {
   originalCwd = process.cwd();
@@ -35,7 +37,7 @@ before(() => {
   process.chdir(workDir);
   db = require('../db');
   moderation = require('../moderation');
-  ({ signOutSockets } = require('../gdpr'));
+  ({ signOutSockets, eraseAccount } = require('../gdpr'));
 });
 
 after(() => {
@@ -122,6 +124,18 @@ describe('signing a deleted account out of its sockets', () => {
     assert.equal(signOutSockets(new Set([visitor]), 'guest:abc'), 0);
     assert.equal(visitor.user.id, 'guest:abc');
     assert.deepEqual(visitor.heard, []);
+  });
+});
+
+describe('erasing an account', () => {
+  it('takes an account that went earlier off its open sockets and out of the rooms all the same', () => {
+    const open = socket({ id: 'gone-sub', name: 'Went Earlier' });
+    const scrubbed = [];
+    const rooms = new Map([['party', { metadata: { owner_id: 'other-sub' }, scrubDeletedUser: (id) => scrubbed.push(id) }]]);
+
+    const erased = eraseAccount({ rooms, clients: new Set([open]) }, 'gone-sub');
+    assert.deepEqual([erased.found, erased.signedOut], [false, 1]);
+    assert.deepEqual([scrubbed, open.user, open.heard], [['gone-sub'], null, ['SESSION_INVALID']]);
   });
 });
 
