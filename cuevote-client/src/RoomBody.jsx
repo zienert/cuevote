@@ -58,12 +58,19 @@ const YouTubeState = {
 const STUCK_DEADLINE_MS = 15 * 1000;
 
 // A player that loads for this long is started again, and each further try
-// gets as much time again on top: on a slow network a load takes seconds, and
-// begun again each time, it would never end.
+// gets a little more: on a slow network a load takes seconds, and begun again
+// too early each time, it would never end. After an outage nothing comes of
+// the old load, so the next try must not wait until the room has moved on.
 const STALLED_AFTER_MS = 10 * 1000;
-// A player that fails again waits this long for its next try.
+const STALLED_AGAIN_AFTER_MS = 15 * 1000;
+// A player that failed is started again at once, and then after this long.
 const FAILED_AGAIN_AFTER_MS = 3 * 1000;
-const newLoad = (tries) => ({ until: Date.now() + STALLED_AFTER_MS * (1 + tries), failed: false });
+// Past the limit of tries the waits grow: another device may play the song to
+// its end, and until then this one must not ask YouTube every few seconds.
+const patience = (failed, tries, limit) => {
+  if (tries === 0) return failed ? 0 : STALLED_AFTER_MS;
+  return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
+};
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -860,8 +867,8 @@ function RoomBody() {
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
   // video for seconds, and for good while the page was in the background.
   const changingVideoRef = useRef(false);
-  // The load that is going on: when the stall check starts it over, and
-  // whether the player failed at it. Null while nothing loads.
+  // The load that is going on: since when, and whether the player failed at
+  // it. Null while nothing loads.
   const loadRef = useRef(null);
   const stallRetriesRef = useRef(0); // Tries since the song last played for a few seconds
   // Every pause this page makes itself goes into the player here. YouTube
@@ -880,7 +887,7 @@ function RoomBody() {
   const loadVideo = useCallback((...video) => {
     // One that has not started says so only once, and has nothing to pause.
     changingVideoRef.current = playerRef.current?.getPlayerState?.() !== YouTubeState.UNSTARTED;
-    loadRef.current = newLoad(stallRetriesRef.current);
+    loadRef.current = { since: Date.now(), failed: false };
     playerRef.current?.loadVideoById?.(...video);
   }, []);
 
@@ -1003,7 +1010,7 @@ function RoomBody() {
               pausingRef.current = false;
             }
             if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
-            else loadRef.current ??= newLoad(stallRetriesRef.current);
+            else loadRef.current ??= { since: Date.now(), failed: false };
             // What stood still is behind for that, not for a slow jump.
             if (state === YouTubeState.PAUSED && !changingVideoRef.current) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
             if (state === YouTubeState.PLAYING || state === YouTubeState.PAUSED) {
@@ -1106,7 +1113,7 @@ function RoomBody() {
             } else {
               // The player failed, not the video: the stall check loads it
               // again, the first time at its next look.
-              loadRef.current = { until: Date.now() + (stallRetriesRef.current ? FAILED_AGAIN_AFTER_MS : 0), failed: true };
+              loadRef.current = { since: Date.now(), failed: true };
             }
           },
         },
@@ -1281,14 +1288,14 @@ function RoomBody() {
         if (!failed) loadRef.current = null; // It gets the full time afterwards.
         return;
       }
-      loadRef.current ??= newLoad(stallRetriesRef.current);
-      if (Date.now() < loadRef.current.until) return;
+      loadRef.current ??= { since: Date.now(), failed: false };
+      const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
+      if (Date.now() - loadRef.current.since < patience(failed, stallRetriesRef.current, stallLimit)) return;
       stallRetriesRef.current += 1;
       if (import.meta.env.DEV) {
         console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
       }
 
-      const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
       if (stallRetriesRef.current > stallLimit && !isOwner) {
         // Guests just surface a local indicator; the overlay is driven by
         // the stuck-deadline detector below, which already escalates a
