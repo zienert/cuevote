@@ -25,6 +25,7 @@ export class CueVoteBridge {
   private waiters: Waiter[] = [];
   private suggestHits: number[] = [];
   private searchFallbackHits: number[] = [];
+  private submitted = false; // the server's answer to a suggestion that waits for approval
   private lock: Promise<unknown> = Promise.resolve();
   private readonly tokenSource: string | (() => Promise<string>);
 
@@ -115,6 +116,7 @@ export class CueVoteBridge {
     if (m.type === "state") this.latestState = m.payload;
     else if (m.type === "state_delta") this.latestState = { ...(this.latestState || {}), ...m.payload };
     else if (m.type === "PING") this.safeSend({ type: "PONG" });
+    else if (m.type === "info" && m.message === "Submitted") this.submitted = true;
 
     for (const w of [...this.waiters]) {
       if (w.match(m)) {
@@ -235,11 +237,13 @@ export class CueVoteBridge {
     return true;
   }
 
-  suggest(query: string): Promise<{ ok: boolean; error?: string; state?: any }> {
+  /** `submitted`: the suggestion waits for the owner's approval. */
+  suggest(query: string): Promise<{ ok: boolean; error?: string; submitted?: boolean; state?: any }> {
     return this.withLock(async () => {
       await this._ensureJoined();
+      this.submitted = false;
       const res = await this.sendAcked({ type: "SUGGEST_SONG", payload: { query } }, "sug-" + randomUUID());
-      return { ...res, state: this.latestState };
+      return { ...res, submitted: this.submitted, state: this.latestState };
     });
   }
 

@@ -43,14 +43,6 @@ module.exports = {
     post({ op: 'addToRoomHistory', roomId, track });
   },
 
-  saveRoomStateAndActivity: (roomId, state) => {
-    post({ op: 'saveRoomStateAndActivity', roomId, state });
-  },
-
-  saveRoomState: (roomId, state) => {
-    post({ op: 'saveRoomState', roomId, state });
-  },
-
   runDailyCleanup: () => {
     post({ op: 'runDailyCleanup' });
   },
