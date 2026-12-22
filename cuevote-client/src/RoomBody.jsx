@@ -1402,8 +1402,8 @@ function RoomBody() {
   // Takes the player to where the room is, if it is too far away from it. The
   // server tells the position every five seconds, so it is counted on from
   // there: taken as it was told, it lay up to five seconds back and pulled the
-  // video back with it.
-  const followRoom = useCallback(() => {
+  // video back with it. `starts`: a Play follows at once.
+  const followRoom = useCallback((starts = false) => {
     const state = playerRef.current?.getPlayerState?.();
     if (state === YouTubeState.ENDED) return;
     // A seek on a cued video starts it: a block's entry nobody switched on, or
@@ -1425,12 +1425,12 @@ function RoomBody() {
     if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { trackId: track?.id, allowed: AWAY_S, jumped: false };
     const jumps = jumpsRef.current;
     // The first look after a jump: this far behind they end here.
-    if (jumps.jumped && state === YouTubeState.PLAYING) {
-      jumps.jumped = false;
-      jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
-    }
+    if (jumps.jumped && state === YouTubeState.PLAYING) jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
+    jumps.jumped = false;
     if (away <= jumps.allowed) return;
-    jumps.jumped = true;
+    // A video paused here plays on from there later: how far behind it is by
+    // then does not tell how long a jump takes.
+    jumps.jumped = starts || state === YouTubeState.PLAYING;
     playerRef.current?.seekTo?.(wanted);
   }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef]);
 
@@ -1440,7 +1440,7 @@ function RoomBody() {
   // seconds later. Another entry is not loaded yet here: the effect below
   // loads it at its position.
   useEffect(() => {
-    if (isPlaying && !previewTrack && !hasFullscreenOverlay && isProgrammeEntry(currentTrack)) followRoom();
+    if (isPlaying && !previewTrack && !hasFullscreenOverlay && isProgrammeEntry(currentTrack)) followRoom(true);
   }, [isPlaying, previewTrack, hasFullscreenOverlay, currentTrack, followRoom]);
 
   // A block's entries. Not switched on, paused here by the viewer, or in a
@@ -1594,7 +1594,7 @@ function RoomBody() {
           // changes. Let the playback effect load the next track instead.
           if (state !== YouTubeState.PLAYING && state !== YouTubeState.ENDED) {
             // An entry that was still loading goes on where the block is now.
-            if (programmeEntry) followRoom();
+            if (programmeEntry) followRoom(true);
             try { playerRef.current.playVideo?.(); } catch { /* gone */ }
           }
         }
