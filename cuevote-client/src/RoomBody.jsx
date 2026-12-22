@@ -885,11 +885,21 @@ function RoomBody() {
     player?.pauseVideo?.();
   }, []);
   const placeInRoomRef = useRef(NEW_DEVICE);
-  const loadVideo = useCallback((...video) => {
+  // The video the player was last given. It names that one itself only once it
+  // has answered: asked before, the page would start the same load again.
+  const givenVideoRef = useRef(null);
+  const loadVideo = useCallback((videoId, start) => {
+    givenVideoRef.current = videoId;
     // One that has not started says so only once, and has nothing to pause.
     changingVideoRef.current = playerRef.current?.getPlayerState?.() !== YouTubeState.UNSTARTED;
     loadRef.current = { since: Date.now(), failed: false };
-    playerRef.current?.loadVideoById?.(...video);
+    playerRef.current?.loadVideoById?.(videoId, start);
+  }, []);
+  // Whether the player's news are about the room's song. With two changes close
+  // together, the first song can still start after the second was given.
+  const tellsRoomSong = useCallback(() => {
+    const videoId = playerRef.current?.getVideoData?.()?.video_id;
+    return !previewTrackRef.current && (!videoId || videoId === currentTrackRef.current?.videoId);
   }, []);
 
 
@@ -970,6 +980,7 @@ function RoomBody() {
         try { playerRef.current.destroy(); } catch { /* already gone */ }
         playerRef.current = null;
       }
+      givenVideoRef.current = null;
       playerRef.current = new YT.Player(container, {
         host: 'https://www.youtube.com',
         playerVars: {
@@ -1048,7 +1059,7 @@ function RoomBody() {
               // The entry travels along, so a late report cannot count for
               // the next entry: the server stays with a track that plays.
               const duration = event.target.getDuration();
-              if (duration && duration > 0 && !previewTrackRef.current) {
+              if (duration && duration > 0 && tellsRoomSong()) {
                 const trackId = currentTrackRef.current?.id;
                 const audible = !isMutedRef.current && volumeRef.current > 0;
                 sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
@@ -1120,7 +1131,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomSong]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1154,14 +1165,14 @@ function RoomBody() {
   useEffect(() => {
     const targetTrack = previewTrack || currentTrack;
     if (isPlayerReady && playerRef.current && targetTrack) {
-      const currentVideoIdInPlayer = playerRef.current.getVideoData?.()?.video_id;
-      if (targetTrack.videoId !== currentVideoIdInPlayer) {
+      if (targetTrack.videoId !== givenVideoRef.current) {
         const startTime = previewTrack ? 0 : progressRef.current;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
         stallRetriesRef.current = 0; // A new song starts with all its tries.
         loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
+      givenVideoRef.current = null;
       playerRef.current.stopVideo?.();
     }
   }, [isPlayerReady, currentTrack, previewTrack, progressRef, loadVideo]);
@@ -1175,13 +1186,13 @@ function RoomBody() {
     const before = lastAudibleRef.current;
     lastAudibleRef.current = audible;
     if (before === null || before === audible) return;
-    if (!isOwner || previewTrack || !isPlayerReady || !playerRef.current) return;
+    if (!isOwner || !isPlayerReady || !playerRef.current || !tellsRoomSong()) return;
     if (playerRef.current.getPlayerState?.() !== YouTubeState.PLAYING) return;
     const duration = playerRef.current.getDuration?.();
     const trackId = currentTrackRef.current?.id;
     if (!(duration > 0) || !trackId) return;
     sendMessage({ type: "UPDATE_DURATION", payload: { duration, trackId, audible } });
-  }, [isMuted, volume, isOwner, previewTrack, isPlayerReady, sendMessage]);
+  }, [isMuted, volume, isOwner, isPlayerReady, sendMessage, tellsRoomSong]);
 
   useEffect(() => {
     if (isPlayerReady && playerRef.current) {
