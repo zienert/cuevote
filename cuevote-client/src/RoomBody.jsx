@@ -466,7 +466,7 @@ function RoomBody() {
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
     })) {
-      setPasswordError("retrying"); // for a prompt that is open
+      setPasswordError("retrying"); // in an open prompt, or as a line over the room
       return;
     }
 
@@ -1754,18 +1754,24 @@ function RoomBody() {
 
   const showThrottleBar = networkThrottle && !ipBlockDetected && !throttleDismissed;
 
-  // The connection dropped while the room is open (brief drops show nothing).
-  const connectionBar = showReconnectBanner ? (
-    <StatusBar
-      icon={WifiOff}
-      busy={isOnline}
-      action={reconnectAttempt > 3 ? (
-        <StatusBarButton onClick={forceReconnect}>{t('app.retry', 'Retry')}</StatusBarButton>
-      ) : null}
-    >
-      {isOnline ? `${t('app.reconnecting', 'Reconnecting')}...` : t('app.noInternet', 'No Internet Connection')}
-    </StatusBar>
-  ) : null;
+  // The room on screen is old: the connection dropped (brief drops show
+  // nothing), or it is back and the server asked us to join again in a moment.
+  let connectionBar = null;
+  if (showReconnectBanner) {
+    connectionBar = (
+      <StatusBar
+        icon={WifiOff}
+        busy={isOnline}
+        action={reconnectAttempt > 3 ? (
+          <StatusBarButton onClick={forceReconnect}>{t('app.retry', 'Retry')}</StatusBarButton>
+        ) : null}
+      >
+        {isOnline ? `${t('app.reconnecting', 'Reconnecting')}...` : t('app.noInternet', 'No Internet Connection')}
+      </StatusBar>
+    );
+  } else if (passwordError === "retrying" && !showPasswordModal) {
+    connectionBar = <StatusBar busy>{t('app.retrying')}</StatusBar>;
+  }
 
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
