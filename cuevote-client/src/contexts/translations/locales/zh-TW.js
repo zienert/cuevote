@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "此頻道需要已登入的帳號。",
+		"signInUnavailable": "目前無法登入，請稍後再試。",
 		"accountRequired": "請登入後再操作。",
 		"sessionNotReady": "你的工作階段尚未就緒，請重新整理頁面。",
 		"guestLimit": "此網路上的新訪客過多，請登入後繼續。",

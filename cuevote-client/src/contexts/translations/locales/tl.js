@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Kailangan ng channel na ito ng naka-sign in na account.",
+		"signInUnavailable": "Hindi available ang pag-sign in ngayon. Pakisubukang muli maya-maya.",
 		"accountRequired": "Mag-sign in para gawin iyon.",
 		"sessionNotReady": "Hindi pa handa ang iyong session. I-reload ang pahina.",
 		"guestLimit": "Masyadong maraming bagong bisita sa network na ito. Mag-log in para magpatuloy.",

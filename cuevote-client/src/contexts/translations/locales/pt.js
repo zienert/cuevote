@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Este canal requer uma conta com sessão iniciada.",
+		"signInUnavailable": "Não é possível fazer login agora. Tente novamente em instantes.",
 		"accountRequired": "Faça login para fazer isso.",
 		"sessionNotReady": "A sua sessão ainda não está pronta. Recarregue a página.",
 		"guestLimit": "Demasiados convidados novos nesta rede. Faça login para continuar.",

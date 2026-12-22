@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Ovaj kanal zahtijeva prijavljeni račun.",
+		"signInUnavailable": "Prijava u račun trenutno nije dostupna. Pokušajte ponovno za koji trenutak.",
 		"accountRequired": "Prijavite se da biste to učinili.",
 		"sessionNotReady": "Vaša sesija još nije spremna. Ponovno učitajte stranicu.",
 		"guestLimit": "Previše novih gostiju na ovoj mreži. Prijavite se za nastavak.",

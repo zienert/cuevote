@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "このチャンネルにはログイン済みのアカウントが必要です。",
+		"signInUnavailable": "現在ログインできません。少し待ってからもう一度お試しください。",
 		"accountRequired": "実行するにはログインしてください。",
 		"sessionNotReady": "セッションの準備ができていません。ページを再読み込みしてください。",
 		"guestLimit": "このネットワークからの新規ゲストが多すぎます。ログインして続けてください。",

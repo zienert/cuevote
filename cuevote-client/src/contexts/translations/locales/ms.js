@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Saluran ini memerlukan akaun yang telah log masuk.",
+		"signInUnavailable": "Log masuk tidak tersedia buat masa ini. Sila cuba sebentar lagi.",
 		"accountRequired": "Sila log masuk untuk berbuat demikian.",
 		"sessionNotReady": "Sesi anda belum sedia. Sila muat semula halaman.",
 		"guestLimit": "Terlalu ramai tetamu baharu pada rangkaian ini. Sila log masuk untuk meneruskan.",

@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Dit kanaal vereist een ingelogd account.",
+		"signInUnavailable": "Inloggen kan nu even niet. Probeer het zo meteen opnieuw.",
 		"accountRequired": "Log in om dat te doen.",
 		"sessionNotReady": "Je sessie is nog niet klaar. Herlaad de pagina.",
 		"guestLimit": "Te veel nieuwe gasten op dit netwerk. Log in om door te gaan.",

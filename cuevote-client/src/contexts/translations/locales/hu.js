@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Ehhez a csatornához bejelentkezett fiók szükséges.",
+		"signInUnavailable": "Most nem lehet bejelentkezni. Próbáld újra egy pillanat múlva.",
 		"accountRequired": "Jelentkezz be, hogy ezt megtedd.",
 		"sessionNotReady": "A munkameneted még nem áll készen. Töltsd újra az oldalt.",
 		"guestLimit": "Túl sok új vendég ezen a hálózaton. A folytatáshoz jelentkezz be.",

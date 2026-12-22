@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Denne kanalen krever en innlogget konto.",
+		"signInUnavailable": "Du kan ikke logge inn akkurat nå. Prøv igjen om litt.",
 		"accountRequired": "Logg inn for å gjøre det.",
 		"sessionNotReady": "Økten din er ikke klar ennå. Last inn siden på nytt.",
 		"guestLimit": "For mange nye gjester på dette nettverket. Logg inn for å fortsette.",

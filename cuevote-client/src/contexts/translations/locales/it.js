@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Questo canale richiede un account con accesso effettuato.",
+		"signInUnavailable": "Al momento non è possibile accedere. Riprova tra poco.",
 		"accountRequired": "Accedi per farlo.",
 		"sessionNotReady": "La tua sessione non è ancora pronta. Ricarica la pagina.",
 		"guestLimit": "Troppi nuovi ospiti su questa rete. Accedi per continuare.",

@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Kênh này yêu cầu tài khoản đã đăng nhập.",
+		"signInUnavailable": "Hiện không thể đăng nhập. Vui lòng thử lại sau giây lát.",
 		"accountRequired": "Vui lòng đăng nhập để làm điều đó.",
 		"sessionNotReady": "Phiên của bạn chưa sẵn sàng. Vui lòng tải lại trang.",
 		"guestLimit": "Quá nhiều khách mới trên mạng này. Vui lòng đăng nhập để tiếp tục.",
