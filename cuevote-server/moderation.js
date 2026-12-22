@@ -222,7 +222,7 @@ function nameFields(id, name) {
 
 function findTarget(ws, trackId) {
     const room = ws.roomId && ctx.rooms.get(ws.roomId);
-    const track = room ? room.findTrack(trackId) : null;
+    const track = room ? room.findTrack(trackId, ws) : null;
     return { room, track, person: personBehind(track) };
 }
 

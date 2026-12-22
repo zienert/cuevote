@@ -1617,14 +1617,16 @@ class Room {
         if (LIST_MESSAGES.has(message.type) && this.state !== before) this.showOwnChange(ws);
     }
 
-    // A queue entry by its id, wherever it is: playing, queued, waiting for
-    // review, or played. Reports, blocks and removals name a person through
-    // an entry they suggested, never by their id.
-    findTrack(trackId) {
+    // A queue entry by its id, wherever `ws` is shown it: playing, queued,
+    // played or, to the owner alone (projectState), waiting for approval.
+    // Reports, blocks and removals name a person through an entry they
+    // suggested, never by their id.
+    findTrack(trackId, ws) {
         if (!trackId) return null;
         const current = this.state.currentTrack;
         if (current && current.id === trackId) return current;
         for (const key of ['queue', 'pendingSuggestions', 'history']) {
+            if (key === 'pendingSuggestions' && !isOwner(this, ws)) continue;
             const found = (this.state[key] || []).find((t) => t && t.id === trackId);
             if (found) return found;
         }
@@ -2946,7 +2948,7 @@ class Room {
     // entries and votes go (purgeParticipant). The owner points at an entry the
     // person suggested; their list of removals shows names only.
     handleRemoveParticipant(ws, { trackId }) {
-        const person = moderation.personBehind(this.findTrack(trackId));
+        const person = moderation.personBehind(this.findTrack(trackId, ws));
         if (!person) {
             ws.send(JSON.stringify({ type: "error", code: "TARGET_GONE", message: "This entry is no longer there." }));
             return;
