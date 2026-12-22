@@ -8,7 +8,6 @@ export default {
 		"signInUnavailable": "Sign-in is not available right now. Please try again in a moment.",
 		"accountRequired": "Please sign in to do that.",
 		"sessionNotReady": "Your session is not ready yet. Please reload the page.",
-		"guestLimit": "Too many new guests on this network. Please sign in to continue.",
 		"appleMusicUnavailable": "Apple Music is not available on this server.",
 		"appleMusicNotConnected": "The host has to connect Apple Music first.",
 		"appleMusicRoom": "This channel plays Apple Music. Paste a music.apple.com link or search by name.",
@@ -25,8 +24,12 @@ export default {
 		"targetGone": "This is no longer there.",
 		"cannotTargetSelf": "You cannot report or block yourself.",
 		"blockLimit": "Your list of blocked people is full.",
-		"termsOutdated": "The terms have changed. Please reload the page.",
-		"termsRequired": "Please agree to the rules, then try again."
+		"termsOutdated": "The rules have changed. Please reload the page.",
+		"termsRequired": "Please agree to the rules, then try again.",
+		"searchPaused": "YouTube search is used up for today. You can still add songs with a YouTube link.",
+		"searchTooFast": "You are searching too fast. Please try again in a moment.",
+		"passwordLimit": "Too many wrong passwords. Please try again in a minute.",
+		"passwordBusy": "Many people are entering passwords right now. Please try again in a moment."
 	},
 	"connectAi": {
 		"willSendTo": "Approval will be sent to",
@@ -396,10 +399,10 @@ export default {
 		"removedTitle": "You cannot join this channel",
 		"removedBody": "The host removed you from this channel.",
 		"termsTitle": "Before you join in",
-		"termsZeroTolerance": "CueVote has zero tolerance for objectionable content and abusive behaviour.",
+		"termsZeroTolerance": "CueVote has zero tolerance for objectionable content and abusive behavior.",
 		"termsConsequences": "We remove songs, channel names and names that break the rules. People who break them can lose access to CueVote.",
 		"termsTools": "You can report anything and block people at any time: open a song and choose Report or Block.",
-		"termsLink": "Read the Terms of Use",
+		"termsLink": "Read the Terms of Service",
 		"termsAgree": "Agree and continue"
 	}
 };

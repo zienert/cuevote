@@ -22,7 +22,6 @@ export function participationErrorKey(code) {
 		case 'LOGIN_REQUIRED': return 'errors.loginRequired';
 		case 'ACCOUNT_REQUIRED': return 'errors.accountRequired';
 		case 'NO_IDENTITY': return 'errors.sessionNotReady';
-		case 'GUEST_LIMIT': return 'errors.guestLimit';
 		case 'APPLE_MUSIC_UNAVAILABLE': return 'errors.appleMusicUnavailable';
 		case 'APPLE_MUSIC_NOT_CONNECTED': return 'errors.appleMusicNotConnected';
 		case 'APPLE_MUSIC_ROOM': return 'errors.appleMusicRoom';
@@ -41,6 +40,10 @@ export function participationErrorKey(code) {
 		case 'BLOCK_LIMIT': return 'errors.blockLimit';
 		case 'TERMS_OUTDATED': return 'errors.termsOutdated';
 		case 'TERMS_REQUIRED': return 'errors.termsRequired';
+		case 'SEARCH_PAUSED': return 'errors.searchPaused';
+		case 'SEARCH_RATE_LIMITED': return 'errors.searchTooFast';
+		case 'RATE_LIMITED': return 'errors.passwordLimit';
+		case 'SERVER_BUSY': return 'errors.passwordBusy';
 		default: return null;
 	}
 }
