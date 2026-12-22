@@ -9,10 +9,12 @@
 const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
+const { makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
 
+const ADMIN_TOKEN = 'admin-token-for-the-restart-tests';
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '', token: 'restart-owner-session' };
 const MEMBER = { id: 'member-sub', email: 'member@example.test', name: 'Room Member', picture: '', token: 'restart-member-session' };
 const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Member', picture: '', token: 'restart-leaver-session' };
@@ -33,6 +35,7 @@ describe('a room over a restart of the server', () => {
   let dir;
   let db;
   let server;
+  let adminPort;
   let sockets = [];
 
   before(() => {
@@ -62,7 +65,10 @@ describe('a room over a restart of the server', () => {
   });
 
   async function start() {
-    server = await startServer({ cwd: dir, env: { YOUTUBE_API_KEY: 'test-key' } });
+    adminPort = await freePort();
+    server = await startServer({
+      cwd: dir, env: { YOUTUBE_API_KEY: 'test-key', ADMIN_TOKEN, ADMIN_PORT: String(adminPort) },
+    });
   }
 
   // Somebody in the room, as an account or else as a new guest, and what
@@ -86,6 +92,17 @@ describe('a room over a restart of the server', () => {
   const suggest = async ({ ws }, videoId) => (await request(
     ws, { type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${videoId}` } }, (m) => ['success', 'info', 'error'].includes(m.type),
   )).message;
+
+  // What the admin API tells of a room.
+  const adminView = (roomId) => new Promise((resolve, reject) => {
+    http.get({
+      host: '127.0.0.1', port: adminPort, path: `/admin/rooms/${roomId}`, agent: false, headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
+    }, async (res) => {
+      let body = '';
+      for await (const chunk of res) body += chunk;
+      resolve(JSON.parse(body));
+    }).on('error', reject);
+  });
 
   it('is as its owner and a guest left it', TIME_LIMIT, async () => {
     const roomId = 'restarted-room';
@@ -117,6 +134,13 @@ describe('a room over a restart of the server', () => {
 
     await server.stop();
     await start();
+
+    // The room sleeps until somebody joins: the admin sees what was saved.
+    await waitFor(() => adminView(roomId).then(() => true, () => false), { what: 'the admin API' });
+    const { active, snapshot } = await adminView(roomId);
+    assert.equal(active, false);
+    assert.equal(snapshot.pendingSuggestions[0].suggestedByUsername, MEMBER.name);
+    assert.equal(JSON.stringify(snapshot).includes(MEMBER.id), false, 'no account id leaves the server');
 
     const back = { owner: kept(await enter(roomId, OWNER)), guest: kept(await enter(roomId)) };
     assert.deepEqual(back, left);
