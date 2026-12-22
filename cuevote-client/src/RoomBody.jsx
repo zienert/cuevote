@@ -1302,7 +1302,7 @@ function RoomBody() {
         // Not while the next one loads, which the player still knows nothing of.
         const track = currentTrackRef.current;
         if (!track || loadRef.current || localProgress - roomProgress <= AWAY_S) return;
-        if (!wantsPlayRef.current || hasFullscreenOverlay) return;
+        if (!wantsPlayRef.current || hasFullscreenOverlayRef.current) return;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, roomProgress, false);
         loadVideo(track.videoId, roomProgress);
         return;
@@ -1311,7 +1311,7 @@ function RoomBody() {
       if (placeInRoomRef.current.jump) playerRef.current?.seekTo?.(roomProgress);
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, hasFullscreenOverlay, progressRef, progressAtRef, wantsPlayRef, loadVideo]);
+  }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef, wantsPlayRef, hasFullscreenOverlayRef, loadVideo]);
 
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
