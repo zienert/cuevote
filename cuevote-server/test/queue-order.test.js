@@ -62,6 +62,17 @@ describe('sortUpcoming', () => {
     assert.deepEqual(ids(sortUpcoming(queue)), ['playing', 'mix-high', 'mix-low']);
   });
 
+  it('puts a wish on its second try after everything else, whatever its votes', () => {
+    const queue = [
+      track('playing'),
+      track('retried', 40, { retried: true }),
+      track('auto-dj', 0, { suggestedBy: AUTO_DJ }),
+      track('wish', 1),
+      track('pinned', 0, { isOwnerPriority: true }),
+    ];
+    assert.deepEqual(ids(sortUpcoming(queue)), ['playing', 'pinned', 'wish', 'auto-dj', 'retried']);
+  });
+
   it('treats a missing score as zero', () => {
     const queue = [track('playing'), { id: 'no-score' }, track('negative', -1), track('positive', 1)];
     assert.deepEqual(ids(sortUpcoming(queue)), ['playing', 'positive', 'no-score', 'negative']);

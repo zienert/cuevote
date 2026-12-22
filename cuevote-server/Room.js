@@ -38,8 +38,8 @@ const FAILED_TRACK_MAX_WAIT_MS = 60 * 1000;
 const SLOW_TRACK_GRACE_MS = 15 * 1000;
 const SLOW_TRACK_CODES = new Set(['stuck_on_load', 'stall']);
 // From this many failures in a row on, the cause is most likely the host's
-// player and not the songs. They go back to the end of the queue instead of
-// getting lost, so the guests' wishes outlast a host who can play nothing.
+// player and not the songs. A wish people asked for then gets one more try,
+// last in the queue, instead of getting lost; the Auto-DJ's picks get none.
 const REQUEUE_FROM_STREAK = 3;
 
 // How long the room waits before it moves on from the `streak`-th track in a
@@ -166,11 +166,10 @@ class Room {
         // current one while it waits its turn (moveOnFromFailedTrack).
         this.failedTrackStreak = 0;
         this.failedTrackMove = null; // { trackId, requeue, notice, onDrop, timer }
-        // The owner devices that report the current entry as playing
-        // (UPDATE_DURATION), how often it was reported, and the device that
-        // last reported any entry: errors from other devices count less.
+        // The owner devices the room can hear (not muted) that report the
+        // current entry as playing (UPDATE_DURATION), and how often the entry
+        // was reported playing at all.
         this.playingOn = { trackId: null, sockets: new Set(), reports: 0 };
-        this.lastPlayerSocket = null;
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
@@ -468,7 +467,6 @@ class Room {
     removeClient(ws) {
         this.clients.delete(ws);
         this.playingOn.sockets.delete(ws);
-        if (this.lastPlayerSocket === ws) this.lastPlayerSocket = null;
         // The player left: another owner device on standby takes over.
         if (this.applePlayer && this.applePlayer.ws === ws) {
             this.applePlayer = null;
@@ -725,7 +723,7 @@ class Room {
                 && this.failedTrackMove.trackId === this.state.currentTrack.id) {
                 // The track could not play and waits for its move on: the
                 // clock moves on now, by the same rules (handleNextTrack).
-                this.handleNextTrack();
+                this.handleNextTrack({ auto: true });
             } else if (newProgress >= duration) {
                 // Auto-Advance
                 const newQueue = [...this.state.queue];
@@ -932,6 +930,7 @@ class Room {
                         id: crypto.randomUUID(),
                         score: 0,
                         voters: {},
+                        retried: undefined, // a second try does not carry over
                         suggestedBy: AUTO_DJ,
                         suggestedByUsername: 'Channel Mix'
                     });
@@ -1209,10 +1208,10 @@ class Room {
                 if (!r.success) break;
                 if (isOwner(this, ws) && this.state.currentTrack
                     && (this.metadata.provider !== 'apple' || this.isApplePlayerSocket(ws))) {
-                    const { duration, trackId } = typeof r.data === 'number' ? { duration: r.data } : r.data;
+                    const { duration, trackId, audible } = typeof r.data === 'number' ? { duration: r.data } : r.data;
                     // A late report for an entry that is no longer current.
                     if (trackId && trackId !== this.state.currentTrack.id) break;
-                    this.notePlaying(ws);
+                    this.notePlaying(ws, { audible: audible !== false });
                     // Apple's catalog gives the exact length. The player's report
                     // only fills a gap: a stale one ended the next track early.
                     if (this.metadata.provider === 'apple' && this.state.currentTrack.duration > 0) break;
@@ -1867,18 +1866,23 @@ class Room {
 
     // saveToHistory: false for a track that never played (an Apple item the
     // host's storefront does not offer): history feeds the library and Auto-DJ.
-    handleNextTrack({ saveToHistory = true } = {}) {
+    handleNextTrack({ saveToHistory = true, auto = false } = {}) {
         // Whoever moves on (the host, the clock, or the wait in
         // moveOnFromFailedTrack), a track that could not play stays out of
-        // the history. It goes back to the end of the queue when the host
-        // seems to be the cause, and is dropped otherwise.
+        // the history. When the room moves on by itself (auto) and the host
+        // seems to be the cause, a wish gets its one more try at the end of
+        // the queue, but never straight back. Otherwise, and on a skip by
+        // hand, the track is dropped.
         const failed = this.settleFailedMove(this.state.currentTrack);
         let requeued = null;
         if (failed) {
             saveToHistory = false;
             if (failed.notice) this.broadcast({ type: "VIDEO_STATUS", payload: failed.notice });
-            if (failed.requeue) requeued = this.requeueEntry(this.state.currentTrack);
-            else if (failed.onDrop) failed.onDrop();
+            if (auto && failed.requeue && this.state.queue.length > 1) {
+                requeued = this.requeueEntry(this.state.currentTrack);
+            } else if (failed.onDrop) {
+                failed.onDrop();
+            }
         }
         const newQueue = [...this.state.queue];
 
@@ -2030,7 +2034,7 @@ class Room {
         }
     }
 
-    async handlePlaybackError(ws, { videoId, errorCode, trackId }) {
+    async handlePlaybackError(ws, { videoId, errorCode, trackId, audible }) {
         if (this.metadata.provider === 'apple') {
             this.handleApplePlaybackError({ videoId, errorCode, trackId });
             return;
@@ -2134,21 +2138,22 @@ class Room {
         }
         // Playable as far as YouTube says, yet not here: blocked in the
         // host's country, too slow to start on a crowded Wi-Fi, or the check
-        // failed. A slow start may still turn into music, and so may a track
-        // that failed on another device than the one that played last: both
-        // get time before the room moves on.
-        const otherDevice = !!this.lastPlayerSocket && this.lastPlayerSocket !== ws
-            && this.clients.has(this.lastPlayerSocket);
-        const slow = SLOW_TRACK_CODES.has(errorCode) || otherDevice;
+        // failed. A slow start may still turn into music, and an error on a
+        // muted device (an owner's phone, while the room listens to another
+        // device) may say nothing about what the room hears: both get time
+        // before the room moves on.
+        const slow = SLOW_TRACK_CODES.has(errorCode) || audible === false;
+        // Only a failure after a track that played is surely this video's
+        // own: then the Auto-DJ leaves it alone for a while once dropped.
+        const firstInRow = this.failedTrackStreak === 0;
         logger.info(`[PlaybackError] Video ${videoId} cannot play here (${reason}, ${errorCode}). Moving on.`);
         this.moveOnFromFailedTrack(current, {
             minWaitMs: slow ? SLOW_TRACK_GRACE_MS : 0,
             notice,
-            // The Auto-DJ leaves a dropped track alone for a while.
-            onDrop: () => this.ipBlockedVideos.set(videoId, {
+            onDrop: firstInRow ? () => this.ipBlockedVideos.set(videoId, {
                 failCount: (this.ipBlockedVideos.get(videoId)?.failCount || 0) + 1,
                 lastFailedAt: Date.now(),
-            }),
+            }) : null,
         });
     }
 
@@ -2166,7 +2171,9 @@ class Room {
         this.failedTrackStreak += 1;
         const move = {
             trackId: track.id,
-            requeue: this.failedTrackStreak >= REQUEUE_FROM_STREAK,
+            // A wish on its first try, from a run long enough to blame the host.
+            requeue: this.failedTrackStreak >= REQUEUE_FROM_STREAK
+                && track.suggestedBy !== AUTO_DJ && !track.retried,
             notice,
             onDrop,
             timer: null,
@@ -2174,7 +2181,7 @@ class Room {
         this.failedTrackMove = move;
         const waitMs = Math.max(minWaitMs, failedTrackWaitMs(this.failedTrackStreak));
         if (waitMs === 0) {
-            this.handleNextTrack();
+            this.handleNextTrack({ auto: true });
             return;
         }
         logger.info(`[PlaybackError] ${this.failedTrackStreak} tracks in a row could not play. Next try in ${waitMs / 1000} s.`);
@@ -2185,7 +2192,7 @@ class Room {
                 this.failedTrackMove = null;
                 return;
             }
-            this.handleNextTrack();
+            this.handleNextTrack({ auto: true });
         }, waitMs);
     }
 
@@ -2199,26 +2206,31 @@ class Room {
         return track && failed.trackId === track.id ? failed : null;
     }
 
-    // A track that could not play, as a new entry at the end of the queue:
-    // its votes and who asked for it stay.
+    // A wish that could not play, as a new entry at the end of the queue for
+    // its one more try; it sorts after everything else (compareUpcoming).
+    // Its votes and who asked for it stay.
     requeueEntry(track) {
-        const entry = { ...track, id: crypto.randomUUID() };
+        const entry = { ...track, id: crypto.randomUUID(), retried: true };
         delete entry.startedAt;
         return entry;
     }
 
     // An owner device plays the current entry: the tracks that failed before
     // count no more, and a move on from this one, waiting its turn, is off.
-    notePlaying(ws) {
+    // Only a device the room can hear shields the entry from the errors of
+    // other devices (playsElsewhere): every player starts muted.
+    notePlaying(ws, { audible = true } = {}) {
         const current = this.state.currentTrack;
         if (!current) return;
         if (this.playingOn.trackId !== current.id) {
             this.playingOn = { trackId: current.id, sockets: new Set(), reports: 0 };
         }
-        this.playingOn.sockets.add(ws);
+        if (audible) this.playingOn.sockets.add(ws);
+        else this.playingOn.sockets.delete(ws);
         this.playingOn.reports += 1;
-        this.lastPlayerSocket = ws;
         this.failedTrackStreak = 0;
+        // A wish that plays on its second try is an ordinary track again.
+        if (current.retried) delete current.retried;
         const pending = this.failedTrackMove;
         if (pending && pending.trackId === current.id) {
             clearTimeout(pending.timer);
@@ -2227,7 +2239,8 @@ class Room {
         }
     }
 
-    // True when another owner device plays this entry right now.
+    // True when another owner device that the room can hear plays this entry
+    // right now.
     playsElsewhere(ws, track) {
         if (this.playingOn.trackId !== track.id) return false;
         for (const other of this.playingOn.sockets) {

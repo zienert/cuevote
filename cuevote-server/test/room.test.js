@@ -405,13 +405,17 @@ describe('Room', () => {
           assert.equal(room.state.currentTrack.videoId, 'vidD', 'the third waits 4 s');
           assert.equal(room.state.isPlaying, true);
           // The first two are dropped. From the third in a row on, the host
-          // is the likely cause: the track goes back to the end of the queue.
+          // is the likely cause: a wish gets one more try at the end.
           assert.deepEqual(room.state.queue.map(e => e.videoId), ['vidD', 'vidC']);
           const back = room.state.queue[1];
           assert.notEqual(back.id, 'c', 'as a new entry');
+          assert.equal(back.retried, true);
           assert.equal(back.score, 2, 'with its votes');
           assert.deepEqual(back.voters, { u1: 'up', u2: 'up' });
           assert.ok(!room.state.history.some(e => ['vidA', 'vidB', 'vidC'].includes(e.videoId)), 'none of them played');
+          // Only the first failure in a row is surely the video's own.
+          assert.ok(room.ipBlockedVideos.has('vidA'));
+          assert.ok(!room.ipBlockedVideos.has('vidB'));
         });
       } finally {
         room.destroy();
@@ -540,7 +544,7 @@ describe('Room', () => {
       room.addClient(player);
       room.addClient(phone);
       try {
-        await room.handleMessage(player, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a' } });
+        await room.handleMessage(player, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: true } });
         await withFetch(playableResponse, () => room.handlePlaybackError(phone, { videoId: 'vidA', trackId: 'a', errorCode: 150 }));
         assert.equal(room.state.currentTrack.videoId, 'vidA', "the phone's error is its own");
         room.removeClient(player);
@@ -551,24 +555,145 @@ describe('Room', () => {
       }
     });
 
-    it('gives the device that played last time to start a track another device fails on', async (t) => {
+    it('gives an error on a muted device time, and stays when the device the room hears plays', async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
-      const room = new Room('pberr-first', 'PB First', 'test-key', { owner_id: 'owner-1' });
+      const room = new Room('pberr-muted', 'PB Muted', 'test-key', { owner_id: 'owner-1' });
       seedQueue(room);
-      const player = mockWs({ id: 'owner-1' });
+      const speaker = mockWs({ id: 'owner-1' });
       const phone = mockWs({ id: 'owner-1' });
-      room.addClient(player);
+      room.addClient(speaker);
       room.addClient(phone);
       try {
-        await room.handleMessage(player, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a' } });
-        await room.handleMessage(player, { type: 'NEXT_TRACK' });
-        assert.equal(room.state.currentTrack.videoId, 'vidB');
-        await withFetch(playableResponse, () => room.handlePlaybackError(phone, { videoId: 'vidB', trackId: 'b', errorCode: 150 }));
-        t.mock.timers.tick(3000);
-        assert.equal(room.state.currentTrack.videoId, 'vidB', 'the player gets time');
-        await room.handleMessage(player, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'b' } });
+        await withFetch(playableResponse, () => room.handlePlaybackError(phone, { videoId: 'vidA', trackId: 'a', errorCode: 150, audible: false }));
+        t.mock.timers.tick(14000);
+        assert.equal(room.state.currentTrack.videoId, 'vidA', 'a muted device gets no say at once');
+        await room.handleMessage(speaker, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: true } });
         t.mock.timers.tick(60000);
-        assert.equal(room.state.currentTrack.videoId, 'vidB', 'and the track stays once it plays there');
+        assert.equal(room.state.currentTrack.videoId, 'vidA', 'and the track stays once the room hears it');
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('does not let a muted device that plays hide an error on the device the room hears', async () => {
+      const room = new Room('pberr-muted-shield', 'PB Muted Shield', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const speaker = mockWs({ id: 'owner-1' });
+      const phone = mockWs({ id: 'owner-1' });
+      room.addClient(speaker);
+      room.addClient(phone);
+      try {
+        await room.handleMessage(phone, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: false } });
+        await withFetch(playableResponse, () => room.handlePlaybackError(speaker, { videoId: 'vidA', trackId: 'a', errorCode: 150, audible: true }));
+        assert.equal(room.state.currentTrack.videoId, 'vidB');
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('drops a wish that fails on its second try, so nothing loops', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-loop', 'PB Loop', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      room.state.queue.push({ id: 'd', videoId: 'vidD', title: 'D', score: 0, voters: {}, duration: 200, artist: 'D', thumbnail: 'w' });
+      const owner = mockWs({ id: 'owner-1' });
+      try {
+        await withFetch(playableResponse, async () => {
+          // A host who can play nothing: every track fails, each after its wait.
+          for (let i = 0; i < 12 && room.state.currentTrack; i++) {
+            await room.handlePlaybackError(owner, { videoId: room.state.currentTrack.videoId, errorCode: 150 });
+            t.mock.timers.tick(60000);
+          }
+        });
+        assert.equal(room.state.currentTrack, null, 'every wish had its two tries, then the queue ran out');
+        assert.deepEqual(room.state.queue, []);
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('never puts a wish straight back when nothing else is queued', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-alone', 'PB Alone', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const owner = mockWs({ id: 'owner-1' });
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          t.mock.timers.tick(2000);
+          await room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 });
+          t.mock.timers.tick(4000);
+        });
+        assert.equal(room.state.currentTrack, null, 'the last track is dropped, not looped');
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('drops a failing track on a skip by hand instead of giving it one more try', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-skip', 'PB Skip', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      room.state.queue.push({ id: 'd', videoId: 'vidD', title: 'D', score: 0, voters: {}, duration: 200, artist: 'D', thumbnail: 'w' });
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          t.mock.timers.tick(2000);
+          await room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 });
+        });
+        await room.handleMessage(owner, { type: 'NEXT_TRACK' });
+        assert.deepEqual(room.state.queue.map(e => e.videoId), ['vidD']);
+        assert.ok(!room.state.history.some(e => e.videoId === 'vidC'));
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it("gives the Auto-DJ's picks no second try", async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-autodj', 'PB AutoDJ', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      room.state.queue[2].suggestedBy = 'System';
+      room.state.queue.push({ id: 'd', videoId: 'vidD', title: 'D', score: 0, voters: {}, duration: 200, artist: 'D', thumbnail: 'w' });
+      const owner = mockWs({ id: 'owner-1' });
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          t.mock.timers.tick(2000);
+          await room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 });
+          t.mock.timers.tick(4000);
+        });
+        assert.deepEqual(room.state.queue.map(e => e.videoId), ['vidD']);
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('makes a wish that plays on its second try an ordinary track again', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-second', 'PB Second', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      room.state.queue.push({ id: 'd', videoId: 'vidD', title: 'D', score: 0, voters: {}, duration: 200, artist: 'D', thumbnail: 'w' });
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          t.mock.timers.tick(2000);
+          await room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 });
+          t.mock.timers.tick(4000);
+        });
+        await room.handleMessage(owner, { type: 'NEXT_TRACK' });
+        assert.equal(room.state.currentTrack.videoId, 'vidC');
+        assert.equal(room.state.currentTrack.retried, true);
+        await room.handleMessage(owner, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: room.state.currentTrack.id } });
+        assert.equal(room.state.currentTrack.retried, undefined);
       } finally {
         room.destroy();
       }
