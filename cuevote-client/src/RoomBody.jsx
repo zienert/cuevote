@@ -908,7 +908,8 @@ function RoomBody() {
               const duration = event.target.getDuration();
               if (duration && duration > 0 && !previewTrackRef.current) {
                 const trackId = currentTrackRef.current?.id;
-                sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId } : duration });
+                const audible = !isMutedRef.current && volumeRef.current > 0;
+                sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
               }
             } else if (state === YouTubeState.PAUSED) {
               // If user pauses manually in the iframe, respect it locally
@@ -957,6 +958,7 @@ function RoomBody() {
                   payload: {
                     videoId: currentTrackRef.current?.videoId,
                     trackId: currentTrackRef.current?.id,
+                    audible: !isMutedRef.current && volumeRef.current > 0,
                     errorCode
                   }
                 });
@@ -1130,6 +1132,7 @@ function RoomBody() {
               payload: {
                 videoId: currentTrackRef.current?.videoId,
                 trackId: currentTrackRef.current?.id,
+                audible: !isMutedRef.current && volumeRef.current > 0,
                 errorCode: 'stall'
               }
             });
@@ -1159,7 +1162,7 @@ function RoomBody() {
     }, 8000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
@@ -1241,6 +1244,7 @@ function RoomBody() {
           payload: {
             videoId: currentTrackRef.current?.videoId,
             trackId: currentTrackRef.current?.id,
+            audible: !isMutedRef.current && volumeRef.current > 0,
             errorCode: 'stuck_on_load',
           },
         });
@@ -1249,7 +1253,7 @@ function RoomBody() {
       }
     }, 2000);
     return () => clearInterval(interval);
-  }, [hasConsent, currentTrack, isPlayerReady, isPlaying, isLocallyPaused, previewTrack, hasFullscreenOverlay, isOwner, sendMessage, isThrottleDismissActive]);
+  }, [hasConsent, currentTrack, isPlayerReady, isPlaying, isLocallyPaused, previewTrack, hasFullscreenOverlay, isOwner, sendMessage, isThrottleDismissActive, isMutedRef, volumeRef]);
 
   // Progress bar update (polls ref to avoid re-renders from progress messages)
   useEffect(() => {
