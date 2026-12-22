@@ -119,11 +119,14 @@ export function WebSocketProvider({ children }) {
   const ws = useRef(null);
   const messageQueue = useRef([]);
   // ROOM_QUEUEABLE_TYPES without an ACK yet, oldest first: { message, roomId,
-  // account, socket, sentAt, resends }, where account is whose change it is,
-  // socket the one it last went out on (null: not yet), sentAt when
-  // (performance.now()), and resends how often it went out on that socket
-  // again (ROOM_CHANGE_RESEND_MS).
+  // account, shown, held, socket, sentAt, resends }, where account is whose
+  // change it is, shown the id of the block the page showed when it was made,
+  // held whether that account's session ran out since, socket the one it last
+  // went out on (null: not yet), sentAt when (performance.now()), and resends
+  // how often it went out on that socket again (ROOM_CHANGE_RESEND_MS).
   const roomChanges = useRef([]);
+  // The ids of this page's saves, the newest last.
+  const ownSaves = useRef([]);
   // The room of the last full state, and whether this socket has had it.
   const roomIdRef = useRef(null);
   const inRoomRef = useRef(false);
@@ -181,7 +184,11 @@ export function WebSocketProvider({ children }) {
       const inRoom = ws.current && ws.current.readyState === WebSocket.OPEN && inRoomRef.current;
       if (inRoom || roomIdRef.current) {
         const moot = SUPERSEDES[message.type];
-        const change = { message, roomId: roomIdRef.current, account: accountRef.current, socket: null, sentAt: 0, resends: 0 };
+        const change = {
+          message, roomId: roomIdRef.current, account: accountRef.current,
+          shown: shownProgrammeRef.current?.id ?? null, held: false, socket: null, sentAt: 0, resends: 0,
+        };
+        if (message.type === "PROGRAMME_SAVE") ownSaves.current = [...ownSaves.current.slice(-49), message.payload?.id];
         let waiting = roomChanges.current.filter(earlier => !moot.includes(earlier.message.type));
         if (message.type === "PROGRAMME_STOP") {
           // The saves left plan a later block, which the stop leaves. They go
@@ -277,6 +284,13 @@ export function WebSocketProvider({ children }) {
       if (shown.id && !blocks.ids.includes(shown.id)) blocks.ids = [...blocks.ids.slice(-49), shown.id];
       if (programmeOver(shownProgrammeRef.current, shown)) {
         roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
+      }
+      // A change held for its account to sign in again may wait for hours. It
+      // is void once the room shows another block than the one it was made
+      // on, or none: the host went on on another device, and signing in must
+      // not undo that.
+      if (!ownSaves.current.includes(shown.id)) {
+        roomChanges.current = roomChanges.current.filter(change => !change.held || !sameRoom(change.roomId, roomId) || change.shown === shown.id);
       }
       shownProgrammeRef.current = shown;
     };
@@ -448,6 +462,7 @@ export function WebSocketProvider({ children }) {
             localStorage.removeItem(SESSION_KEY);
             setUser(null);
             userRef.current = null;
+            for (const change of roomChanges.current) change.held = true;
             // An expired session must not drop someone in a room back to having
             // no identity at all — fall back to a guest one.
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
