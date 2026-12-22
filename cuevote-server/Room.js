@@ -864,6 +864,7 @@ class Room {
                 continue;
             }
             if (owed) {
+                client.unreadAnswers = 0; // It has read everything (unread.js).
                 this.missed.delete(client);
                 this.sendChanges([client], addChanges(owed, changes.whole ? null : changes.keys));
                 continue;

@@ -8,6 +8,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { once } = require('node:events');
 const { makeWorkDir, startServer, connect, request, waitFor } = require('./helpers/server');
 
 const VENUE_IP = '198.51.100.7';
@@ -93,16 +94,18 @@ describe('many guests behind one address', () => {
     assert.equal(cutOff(), 1);
   });
 
-  it('cuts it off as well when it asks with pings of the protocol', async () => {
-    const [reads, , mute] = sockets;
-    const before = cutOff();
-    mute.pause();
-    mute.on('error', () => { /* the server has cut it off */ });
-    await waitFor(() => {
-      for (let i = 0; i < 5000 && mute.readyState === mute.OPEN; i++) mute.ping(Buffer.alloc(125));
-      return cutOff() > before;
-    }, { what: 'the end of the socket that only pings' });
+  it('answers pings of the protocol, and cuts off a socket that floods it with them', async () => {
+    const [reads, , floods] = sockets;
+    const ended = once(floods, 'close');
+    floods.on('error', () => { /* the server has cut it off */ });
+    let answered = 0;
+    floods.on('pong', () => { answered++; });
+    for (let i = 0; i < 60; i++) floods.ping();
+    await waitFor(() => answered === 60, { what: 'the answers to 60 pings' });
+    assert.equal(floods.readyState, floods.OPEN);
+    floods.ping();
+    await ended;
+    assert.equal(server.output().split('floods the server with pings').length - 1, 1);
     await request(reads, { type: 'PING' }, (m) => m.type === 'PONG');
-    assert.equal(cutOff(), before + 1);
   });
 });

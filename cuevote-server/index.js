@@ -386,7 +386,21 @@ wss.on("connection", (ws, req) => {
     }
     */
 
-    ws.on("ping", () => cutOffUnread(ws)); // ws has answered it by itself
+    // ws answers pings of the protocol by itself. No page sends any, so whoever
+    // sends more than 60 in 10 seconds only keeps the server busy.
+    let pings = 0;
+    let pingsSince = 0;
+    ws.on("ping", () => {
+        if (ws.readyState !== WebSocket.OPEN || cutOffUnread(ws)) return;
+        const now = Date.now();
+        if (now - pingsSince > 10000) {
+            pings = 0;
+            pingsSince = now;
+        }
+        if (++pings <= 60) return;
+        logger.warn(`[Security] Cutting off a client that floods the server with pings (id: ${ws.id})`);
+        ws.terminate();
+    });
 
     ws.on("message", async (message) => {
         try {
