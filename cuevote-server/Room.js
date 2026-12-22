@@ -192,6 +192,15 @@ function projectTrack(track, viewerId) {
     return myVote ? { ...rest, myVote } : rest;
 }
 
+// A track as the library keeps it once it has played: without the votes, and
+// without the id of a guest. The privacy notice says that both go then. The id
+// of an account stays, because deleting the account finds its name by it
+// (scrubDeletedUser).
+function forLibrary(track) {
+    const { voters, suggestedBy, ...rest } = track;
+    return { ...rest, ...(rest.suggestedByIsGuest ? {} : { suggestedBy }), playedAt: Date.now() };
+}
+
 // A copy of a state — or of a delta — with those fields removed and the viewer's
 // own vote added. Only keys that are actually present get touched, so deltas
 // pass through unchanged apart from the track collections they carry.
@@ -997,7 +1006,7 @@ class Room {
                 // Move current track to history if it exists
                 let newHistory = [...this.state.history];
                 if (this.state.currentTrack) {
-                    const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
+                    const trackToSave = forLibrary(this.state.currentTrack);
                     newHistory.push(trackToSave);
 
                     // Persist history addition to Database (non-blocking worker thread)
@@ -2239,7 +2248,7 @@ class Room {
         // Move current track to history
         let newHistory = [...this.state.history];
         if (this.state.currentTrack && saveToHistory) {
-            const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
+            const trackToSave = forLibrary(this.state.currentTrack);
             newHistory.push(trackToSave);
 
             dbAsync.addToRoomHistory(this.id, trackToSave);
@@ -2830,7 +2839,7 @@ class Room {
                 const failed = this.settleFailedMove(this.state.currentTrack);
                 let newHistory = [...this.state.history];
                 if (this.state.currentTrack && !failed) {
-                    const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
+                    const trackToSave = forLibrary(this.state.currentTrack);
                     newHistory.push(trackToSave);
                     dbAsync.addToRoomHistory(this.id, trackToSave);
                 }
