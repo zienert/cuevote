@@ -966,6 +966,9 @@ function RoomBody() {
   // the page plays again. Taken for the viewer's own, it kept a device silent
   // in a room that plays, or playing in one that is paused.
   const pausingRef = useRef(false);
+  // When the page last stopped the player, with a pause or by cueing a video.
+  // It may not be known yet then that the player starts.
+  const stoppedAtRef = useRef(0);
   // The player's last news was a pause that this page did not make, and the
   // page has asked it for nothing since: it stands still. A pause sent now
   // would only hit what plays by the time it gets there, and page and player
@@ -975,6 +978,7 @@ function RoomBody() {
   const pausePlayer = useCallback(() => {
     const player = playerRef.current;
     pausingRef.current = [YouTubeState.PLAYING, YouTubeState.BUFFERING].includes(player?.getPlayerState?.());
+    stoppedAtRef.current = Date.now();
     player?.pauseVideo?.();
   }, []);
   const startPlayer = useCallback(() => {
@@ -1160,9 +1164,12 @@ function RoomBody() {
               return;
             }
             if (state === YouTubeState.PLAYING || state === YouTubeState.PAUSED) {
-              const old = pausingRef.current && (state === YouTubeState.PLAYING) !== wantsPlayRef.current;
+              const began = state === YouTubeState.PLAYING;
+              const old = began !== wantsPlayRef.current
+                && (pausingRef.current || (began && Date.now() - stoppedAtRef.current < 1000));
               // After a start from before the pause, the pause is still to come.
-              pausingRef.current = old && state === YouTubeState.PLAYING;
+              pausingRef.current = old && began;
+              if (pausingRef.current) event.target.pauseVideo?.();
               if (old) return;
             }
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
@@ -1453,6 +1460,7 @@ function RoomBody() {
       setWaitingEntryId(null);
       changingVideoRef.current = true;
       standsStillRef.current = false;
+      stoppedAtRef.current = Date.now();
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
