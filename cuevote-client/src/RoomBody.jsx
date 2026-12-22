@@ -928,10 +928,11 @@ function RoomBody() {
   );
   const livePositionRef = useLatestRef(livePosition);
 
-
-
-
-
+  // Not for a block nobody switched on here: the Play button of the player
+  // bar does that, and this overlay would lie over the player.
+  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
+  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
+  const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
 
   const currentTrackRef = useRef(currentTrack);
   // Clear a stale playback error only when the track actually changes.
@@ -1094,7 +1095,10 @@ function RoomBody() {
               // If user pauses manually in the iframe, respect it locally
               // BUT: if this pause comes from a server sync (i.e. server is paused), we shouldn't treat it as a local override.
               // We only want to set isLocallyPaused=true if we are pausing *against* the server state (i.e. server is playing).
-              setIsLocallyPaused(isPlayingRef.current);
+              // Nor is it the viewer's pause when a page over the player stops it: a block's entry goes on once the page is closed.
+              if (!hasFullscreenOverlayRef.current || !isProgrammeEntry(currentTrackRef.current)) {
+                setIsLocallyPaused(isPlayingRef.current);
+              }
               setIsLocallyPlaying(false);
             }
           },
@@ -1166,7 +1170,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1212,12 +1216,6 @@ function RoomBody() {
     }
   }, [isPlayerReady, currentTrack, previewTrack, progressRef]);
 
-  // Not for a block nobody switched on here: the Play button of the player
-  // bar does that, and this overlay would lie over the player.
-  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
-  const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
-
   // Loads a block's entry at the block's position, to stop at the entry's end.
   const loadEntry = useCallback((track) => {
     const player = playerRef.current;
@@ -1245,13 +1243,14 @@ function RoomBody() {
     }
   }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
 
-  // A block goes on while its owner pauses the room. As the room plays again
-  // the server tells where the entry is by then, and the player goes there
-  // with the play, not five seconds later. Another entry is not loaded yet
-  // here: the effect below loads it at its position.
+  // A block goes on while its owner pauses the room, and while a page lies
+  // over the player here. As the room plays again the server tells where the
+  // entry is by then, and the player goes there with the play, not five
+  // seconds later. Another entry is not loaded yet here: the effect below
+  // loads it at its position.
   useEffect(() => {
-    if (isPlaying && !previewTrack && isProgrammeEntry(currentTrack)) followRoom();
-  }, [isPlaying, previewTrack, currentTrack, followRoom]);
+    if (isPlaying && !previewTrack && !hasFullscreenOverlay && isProgrammeEntry(currentTrack)) followRoom();
+  }, [isPlaying, previewTrack, hasFullscreenOverlay, currentTrack, followRoom]);
 
   // A block's entries. Not switched on, or paused here by the viewer, the
   // player only shows the entry, still, with YouTube's own start button; the
