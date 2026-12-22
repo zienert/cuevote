@@ -3153,6 +3153,64 @@ describe('Room with a programme', () => {
     const resumed = await autoDjAfterBlock(pause, (room, host) => room.handleMessage(host, { type: 'PLAY_PAUSE', payload: true }));
     assert.equal(resumed.state.isPlaying, true, 'Play pressed while the queue fills counts');
     resumed.destroy();
+    // Someone joins just before the block ends: the Auto-DJ asks YouTube
+    // already, and the answer comes when the block is over.
+    const early = await autoDjAfterBlock(async (room, host) => {
+      await pause(room, host);
+      room.addClient(guest());
+    }, async (room) => {
+      assert.equal(room.isProgrammePlaying(), false);
+      assert.equal(room.state.isRefilling, true);
+    });
+    assert.equal(early.state.isPlaying, false, 'the pause holds for a fill begun during the block');
+    early.destroy();
+  });
+
+  it('leaves a paused room paused when a guest\'s title is the first after the block', async () => {
+    youtube.blockalone1 = { seconds: 120, title: 'Programm' };
+    youtube.guestwish01 = { seconds: 200, title: 'Gastwunsch' };
+    youtube.guestwish02 = { seconds: 200, title: 'Noch einer' };
+    const suggest = async (room, ws, videoId) => {
+      await room.handleMessage(ws, { type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${videoId}` } });
+      for (let i = 0; i < 5; i++) await settle();
+    };
+    for (const paused of [false, true]) {
+      for (const suggestionMode of ['auto', 'manual']) {
+        const room = makeRoom();
+        const host = owner();
+        room.addClient(host);
+        room.state.suggestionMode = suggestionMode;
+        room.state.autoRefill = false;
+        try {
+          await save(room, host, plan([item('blockalone1')], { startsAt: Date.now() + 30 * MIN }));
+          mock.timers.tick(30 * MIN + 5 * 1000);
+          room.tick();
+          assert.equal(room.isProgrammePlaying(), true);
+          if (paused) await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: false });
+          mock.timers.tick(3 * MIN);
+          room.tick();
+          assert.equal(room.state.currentTrack, null, 'nothing waits');
+          await suggest(room, guest(), 'guestwish01');
+          if (suggestionMode === 'manual') {
+            const [asked] = room.state.pendingSuggestions;
+            await room.handleMessage(host, { type: 'APPROVE_SUGGESTION', payload: { trackId: asked.id } });
+          }
+          assert.equal(room.state.currentTrack.videoId, 'guestwish01');
+          assert.equal(room.state.isPlaying, !paused);
+          if (!paused) continue;
+          await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: true });
+          assert.equal(room.state.isPlaying, true, 'Play starts it');
+          // From there on an empty room starts with its next title, as ever.
+          await room.handleMessage(host, { type: 'NEXT_TRACK', payload: { trackId: room.state.currentTrack.id } });
+          assert.equal(room.state.currentTrack, null);
+          await suggest(room, host, 'guestwish02');
+          assert.equal(room.state.currentTrack.videoId, 'guestwish02');
+          assert.equal(room.state.isPlaying, true);
+        } finally {
+          room.destroy();
+        }
+      }
+    }
   });
 
   it('asks YouTube nothing and fixes no lengths for a block past the 28 days', async () => {
