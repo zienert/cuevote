@@ -212,7 +212,7 @@ Help.propTypes = {
 	open: PropTypes.bool,
 };
 
-function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
+function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onStop, onDelete, onClose, links, setLinks, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
 	const ended = programme?.phase === 'ended';
@@ -220,7 +220,6 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
-	const [links, setLinks] = useState('');
 	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest' | 'full'
 	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
 	const [helpOpen, setHelpOpen] = useState(false);
@@ -730,10 +729,18 @@ ProgrammeEditor.propTypes = {
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	// What stands in the field for links.
+	links: PropTypes.string.isRequired,
+	setLinks: PropTypes.func.isRequired,
 	errorCode: PropTypes.string,
 	errorAt: PropTypes.number,
 	isConnected: PropTypes.bool,
 };
+
+// What stands in the field for links and is not in the list yet, by room. The
+// host leaves the page to copy the next link, and a block that is over starts
+// the editor anew: what was pasted stays, as long as the tab is open.
+const pastedLinks = new Map();
 
 /**
  * The programme editor, for the owner of a private YouTube channel: one list
@@ -742,13 +749,19 @@ ProgrammeEditor.propTypes = {
  * change goes to the server a moment later (useProgrammeDraft); the server
  * checks each video with YouTube and sends back what it found.
  */
-export function ProgrammePage({ programme, isConnected = true, onDelete, openedFrom = null, ...props }) {
+export function ProgrammePage({ programme, isConnected = true, roomId, onDelete, openedFrom = null, ...props }) {
 	// A block that ends while the page is open leaves a plan with a start in
 	// the past. The editor starts over then, as it does when it opens on a
 	// block that is over: the same list, the next full hour.
 	const phase = programme?.phase;
 	const [seen, setSeen] = useState(phase);
 	const [round, setRound] = useState(0);
+	const [links, setLinks] = useState(() => pastedLinks.get(roomId) ?? '');
+	const keepLinks = (text) => {
+		setLinks(text);
+		if (text) pastedLinks.set(roomId, text);
+		else pastedLinks.delete(roomId);
+	};
 	// The button that opened the page, or what had the focus then, gets the
 	// focus back when the page closes, if it is still there: a keyboard user
 	// goes on where they were. Closed by deleting the block, whose line goes
@@ -790,11 +803,22 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, openedF
 		deleted.current = true;
 		onDelete();
 	};
-	return <ProgrammeEditor key={round} programme={programme} isConnected={isConnected} onDelete={deleteBlock} {...props} />;
+	return (
+		<ProgrammeEditor
+			key={round}
+			programme={programme}
+			isConnected={isConnected}
+			onDelete={deleteBlock}
+			links={links}
+			setLinks={keepLinks}
+			{...props}
+		/>
+	);
 }
 
 ProgrammePage.propTypes = {
 	programme: PropTypes.object,
+	roomId: PropTypes.string,
 	// The button the page was opened with, if any.
 	openedFrom: PropTypes.object,
 	onSave: PropTypes.func.isRequired,

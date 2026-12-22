@@ -2218,6 +2218,7 @@ function RoomBody() {
       {programmeOpen && (
         <ProgrammePage
           programme={programme}
+          roomId={roomId}
           onSave={programmeSaves.save}
           onItsWay={() => waitingRoomChange("PROGRAMME_SAVE")?.payload ?? null}
           // A save this instance of the room showed and replaced since went
