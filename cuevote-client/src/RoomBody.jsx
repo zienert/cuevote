@@ -1003,7 +1003,8 @@ function RoomBody() {
   // Not for a block nobody switched on here: the Play button of the player
   // bar does that, and this overlay would lie over the player.
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
+  // A phone turned on its side has no header, and none of the header's pages.
+  const hasFullscreenOverlay = (!isCinemaMode && (showQRModal || headerOverlay)) || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   // Someone scrolled the player away, and the block's next entry waits for it.
   // The Play button says so, and a press on it starts the entry at once.
