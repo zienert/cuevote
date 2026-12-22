@@ -72,6 +72,15 @@ const patience = (failed, tries, limit) => {
   return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
 };
 
+// A guest's device that gave up on a song and says so tries it again after this
+// long: the song lasts minutes, the trouble often seconds.
+const GAVE_UP_FOR_MS = 20 * 1000;
+
+// A player that is built while YouTube is out of reach never gets ready. After
+// this long a new one takes its place. On a very slow line the first load takes
+// longer than that, so the next two get twice and three times as long.
+const READY_WITHIN_MS = 60 * 1000;
+
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
 const ANSWER_MS = 2 * 1000;
@@ -1146,6 +1155,8 @@ function RoomBody() {
     });
   }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomSong, forgetViewerDid]);
 
+  const [playerNumber, setPlayerNumber] = useState(1); // A new number builds a new player.
+  const [awaitsPlayer, setAwaitsPlayer] = useState(false); // One is being built, or is there.
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
     if (node !== null) {
@@ -1153,8 +1164,10 @@ function RoomBody() {
       // Apple track keys as YouTube ids and report the failures.
       if (isAppleRoom) return;
       initializePlayer(node);
+      setAwaitsPlayer(true);
     } else {
       playerInitIdRef.current++;
+      setAwaitsPlayer(false);
       if (playerRef.current && typeof playerRef.current.destroy === 'function') {
         try {
           playerRef.current.destroy();
@@ -1170,6 +1183,16 @@ function RoomBody() {
       }
     }
   }, [initializePlayer, hasConsent, isAppleRoom, forgetViewerDid]);
+
+  useEffect(() => {
+    if (!awaitsPlayer || isPlayerReady) return;
+    const again = setTimeout(() => {
+      // Half a load of YouTube's script would keep the next one from starting.
+      if (!window.YT?.Player) window.YT = undefined;
+      setPlayerNumber((number) => number + 1);
+    }, READY_WITHIN_MS * Math.min(playerNumber, 3));
+    return () => clearTimeout(again);
+  }, [awaitsPlayer, isPlayerReady, playerNumber]);
 
   // Main playback logic. The player starts muted by default (isMuted=true),
   // which lets the browser allow muted autoplay even before any user
@@ -1359,6 +1382,14 @@ function RoomBody() {
 
     return () => clearInterval(checkInterval);
   }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
+
+  // The notice takes the player's place. Without it, a new player starts where
+  // the room is. (In a preview, error 5 is YouTube's own.)
+  useEffect(() => {
+    if (playbackError !== 5 || previewTrack) return;
+    const again = setTimeout(() => setPlaybackError(null), GAVE_UP_FOR_MS);
+    return () => clearTimeout(again);
+  }, [playbackError, previewTrack]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
@@ -2087,6 +2118,7 @@ function RoomBody() {
                   </div>
                 ) : (
                   <Player
+                    key={playerNumber}
                     playerContainerRef={playerContainerRef}
                   />
                 )
@@ -2227,6 +2259,7 @@ function RoomBody() {
                           </div>
                         ) : (
                           <Player
+                            key={playerNumber}
                             playerContainerRef={playerContainerRef}
                           />
                         )}
