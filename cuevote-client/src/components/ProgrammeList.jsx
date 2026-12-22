@@ -21,7 +21,7 @@ import { Language } from '../contexts/LanguageContext';
 import { Consent } from '../contexts/ConsentContext';
 import { CoverImage } from './CoverImage';
 import { Skeleton } from './Skeleton';
-import { isSameDay, programmeClock, programmeDay } from './programmeFormat';
+import { isSameDay, programmeClock, programmeDay, programmeMoment } from './programmeFormat';
 
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
@@ -54,7 +54,7 @@ function BlockHead({ programme, onEdit }) {
 	if (running) {
 		// Until YouTube has answered, nothing says when the block ends.
 		when = programme.endsAt > programme.startsAt
-			? t('programme.nowUntil', { time: clock(programme.endsAt) })
+			? t('programme.nowUntil', { time: programmeMoment(programme.endsAt, language) })
 			: t('programme.now');
 	} else if (phase === 'upcoming') {
 		when = isSameDay(programme.startsAt)
@@ -123,7 +123,7 @@ export function BlockLine({ programme, block, onEdit, stacked = false }) {
 	let when;
 	let joins = false;
 	if (running && programme.endsAt > programme.startsAt) {
-		const time = clock(programme.endsAt);
+		const time = programmeMoment(programme.endsAt, language);
 		when = title ? t('programme.until', { time }) : t('programme.nowUntil', { time });
 		joins = true;
 	} else if (running) {

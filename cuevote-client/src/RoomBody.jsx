@@ -18,7 +18,7 @@ import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
-import { programmeClock } from "./components/programmeFormat";
+import { programmeMoment } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
 import { useProgrammeSaves } from "./hooks/useProgrammeSaves";
 import { ProgrammePage } from "./components/ProgrammePage";
@@ -390,7 +390,7 @@ function RoomBody() {
   // then the way to suggest says when they can: the header's button on a
   // computer, the field at the bottom of a phone.
   const queueOpensAt = useQueueWindow(programme, { isOwner, suggestionsEnabled });
-  const queueLock = queueOpensAt != null ? t('suggest.opensAt', { time: programmeClock(queueOpensAt, language) }) : null;
+  const queueLock = queueOpensAt != null ? t('suggest.opensAt', { time: programmeMoment(queueOpensAt, language) }) : null;
   // The pen the owner opened the editor with gets the focus back. Safari and
   // Firefox on a Mac give a button no focus on a click, so the editor cannot
   // read it from the page.
@@ -766,7 +766,7 @@ function RoomBody() {
     if (!key) return fallback;
     if (code === 'QUEUE_OPENS_LATER') {
       const opensAt = queueOpensAtRef.current;
-      return Number.isFinite(opensAt) ? t(key, { time: programmeClock(opensAt, language) }) : fallback;
+      return Number.isFinite(opensAt) ? t(key, { time: programmeMoment(opensAt, language) }) : fallback;
     }
     return t(key);
   }, [t, language, queueOpensAtRef]);

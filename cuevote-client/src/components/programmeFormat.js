@@ -48,6 +48,18 @@ export function programmeClock(ms, language) {
 	return formatter(language, 'clock', clockOptions).format(ms);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When something ends or opens, for a line read at `now`: its time of day,
+ * with the date from about a day ahead on, "Dec 24, 9:18 PM". The time alone
+ * would name the next one that comes.
+ */
+export function programmeMoment(ms, language, now = Date.now()) {
+	if (ms - now < DAY_MS - 60 * 1000) return programmeClock(ms, language);
+	return formatter(language, 'moment', locale => ({ day: 'numeric', month: 'short', ...clockOptions(locale) })).format(ms);
+}
+
 /** The day of `ms`, short, for a line that also names a time: "Fri, Dec 4". */
 export function programmeDay(ms, language) {
 	return formatter(language, 'day', () => ({ weekday: 'short', day: 'numeric', month: 'short' })).format(ms);

@@ -14,7 +14,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
 	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, linePieces, programmeErrorKey, toDateInput, toTimeInput,
 } from '../utils/programme';
-import { isSameDay, programmeClock, programmeLongDay, textDirection } from './programmeFormat';
+import { isSameDay, programmeClock, programmeLongDay, programmeMoment, textDirection } from './programmeFormat';
 
 const FIELD = 'h-11 min-w-0 rounded-xl border border-line bg-card px-3 text-base font-normal text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 [color-scheme:dark] focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 disabled:opacity-60';
 
@@ -491,7 +491,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 								</button>
 							)}
 						>
-							{total > 0 ? t('programme.runningText', { time: clock(endsAt) }) : t('programme.runningTextOpen')}
+							{total > 0 ? t('programme.runningText', { time: programmeMoment(endsAt, language) }) : t('programme.runningTextOpen')}
 						</Notice>
 					)}
 
