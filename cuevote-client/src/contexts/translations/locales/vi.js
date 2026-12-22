@@ -30,7 +30,7 @@ export default {
 		"connecting": "Đang kết nối…",
 		"success": "Đã kết nối! Bạn có thể quay lại trợ lý AI.",
 		"denied": "Đã hủy. Bạn có thể đóng trang này.",
-		"invalidLink": "Liên kết này không hợp lệ hoặc đã hết hạn. Vui lòng bắt đầu lại từ trợ lý AI.",
+		"invalidLink": "Link này không hợp lệ hoặc đã hết hạn. Vui lòng bắt đầu lại từ trợ lý AI.",
 		"error": "Đã xảy ra lỗi. Vui lòng thử lại từ trợ lý AI.",
 		"waiting": "Đang kết nối với CueVote…"
 	},
@@ -46,7 +46,7 @@ export default {
 		"loginToCreate": "Đăng nhập để tạo",
 		"noChannelsFound": "Không tìm thấy kênh",
 		"live": "Trực tiếp",
-		"hostedBy": "Chủ phòng: {name}",
+		"hostedBy": "Người tổ chức: {name}",
 		"wrongPassword": "Sai mật khẩu",
 		"createNewChannel": "Tạo Kênh Mới",
 		"channelName": "Tên Kênh",
@@ -129,11 +129,11 @@ export default {
 		"videos": "Bài",
 		"preventRepetition": "Tránh lặp lại",
 		"smartQueue": "Hàng đợi thông minh",
-		"smartQueueTooltip": "Thay thế bài ít vote khi đầy",
+		"smartQueueTooltip": "Thay thế bài ít lượt bình chọn khi đầy",
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Giữ kênh của bạn phát trực tiếp — tự động phát ngẫu nhiên từ thư viện khi hàng đợi trống.",
 		"venueMode": "Chế độ Tiệc",
-		"venueModeTooltip": "Chế độ Tiệc: Khách chỉ thấy playlist (Không Video)",
+		"venueModeTooltip": "Chế độ Tiệc: Khách chỉ thấy danh sách phát (Không Video)",
 		"allowPrelisten": "Cho phép nghe thử",
 		"allowVoting": "Cho phép bình chọn",
 		"ownerBypassRules": "Chủ kênh bỏ qua luật",
@@ -152,11 +152,11 @@ export default {
 		"copyUrl": "Sao chép URL",
 		"close": "Đóng",
 		"back": "Quay lại",
-		"suggestions": "Gợi ý",
+		"suggestions": "Đề xuất",
 		"queuePlayback": "Hàng đợi & Phát",
 		"features": "Tính năng",
 		"captionsTooltip": "Hiển thị phụ đề mặc định cho tất cả người dùng khi họ tải trình phát.",
-		"ownerTools": "Công cụ chủ sở hữu",
+		"ownerTools": "Công cụ chủ kênh",
 		"changeLanguage": "Đổi ngôn ngữ",
 		"requireLogin": "Yêu cầu đăng nhập",
 		"requireLoginTooltip": "Khách phải đăng nhập để bình chọn và đề xuất. Tắt: bất kỳ ai trong kênh đều có thể tham gia."
@@ -168,7 +168,7 @@ export default {
 		"adding": "Đang thêm...",
 		"added": "Đã thêm",
 		"error": "Vui lòng nhập link YouTube hoặc tiêu đề.",
-		"loginRequired": "Vui lòng đăng nhập để gợi ý video.",
+		"loginRequired": "Vui lòng đăng nhập để đề xuất video.",
 		"loadSimilar": "Tải video tương tự",
 		"similarTo": "Tương tự với"
 	},
@@ -213,20 +213,20 @@ export default {
 		"voteDown": "Bỏ phiếu chống"
 	},
 	"library": {
-		"searchPlaceholder": "Tìm kiếm thư viện...",
+		"searchPlaceholder": "Tìm trong thư viện...",
 		"videos": {
 			"other": "{count} bài"
 		},
 		"inLibrary": "trong thư viện",
 		"about": "Giới thiệu về thư viện",
-		"info1": "Thư viện hiển thị các bài hát duy nhất đã phát trong <strong>28 ngày</strong> qua.",
+		"info1": "Thư viện hiển thị các bài hát không trùng lặp đã phát trong <strong>28 ngày</strong> qua.",
 		"info2": "Các bài cũ được ẩn để giữ dữ liệu mới, nhưng <strong>không bao giờ bị xóa</strong>. Tính năng <strong>Tự động điền</strong> vẫn nhớ toàn bộ lịch sử và sẽ tự động đưa bài cũ trở lại khi cần!",
 		"empty": "Không tìm thấy bài hát"
 	},
 	"pending": {
 		"title": "Yêu cầu chờ duyệt",
 		"pendingReview": "Chờ duyệt",
-		"bannedVideos": "Bài bị cấm",
+		"bannedVideos": "Video bị cấm",
 		"empty": "Không có yêu cầu",
 		"emptySubtitle": "Đề xuất mới cần duyệt sẽ hiện ở đây.",
 		"suggestedBy": "Đề xuất bởi",
@@ -287,8 +287,8 @@ export default {
 		"featHost": "Tổ chức tiệc của riêng bạn",
 		"continueBrowser": "Vẫn tiếp tục trên trình duyệt",
 		"continueNote": "Tính năng hạn chế. Bạn có thể tải ứng dụng bất cứ lúc nào để có trải nghiệm đầy đủ.",
-		"footerCta": "Tải app",
-		"modalTitle": "Vui hơn với app",
+		"footerCta": "Tải ứng dụng",
+		"modalTitle": "Vui hơn với ứng dụng",
 		"later": "Để sau"
 	},
 	"suggestions": {
