@@ -371,18 +371,23 @@ export function Lobby() {
 
     const visibleRooms = filteredRooms.slice(roomSliceStart, roomSliceEnd);
 
+    // Creating a channel takes an account: offers the sign-in, or says how.
+    const askToSignIn = () => {
+        // In the iOS app Sign in with Apple needs no cookie consent.
+        if (signInMode === 'choice') {
+            openSignIn();
+        } else if (appOffersNoSignIn) {
+            alert(`${t('auth.unavailableInApp')} ${t('auth.guestsCanJoin')}`);
+        } else if (!hasConsent) {
+            alert(t('lobby.acceptCookies'));
+        } else {
+            alert(t('lobby.loginToCreate'));
+        }
+    };
+
     const handleCreateRoomClick = () => {
         if (!isSignedIn(user)) {
-            // In the iOS app Sign in with Apple needs no cookie consent.
-            if (signInMode === 'choice') {
-                openSignIn();
-            } else if (appOffersNoSignIn) {
-                alert(`${t('auth.unavailableInApp')} ${t('auth.guestsCanJoin')}`);
-            } else if (!hasConsent) {
-                alert(t('lobby.acceptCookies'));
-            } else {
-                alert(t('lobby.loginToCreate'));
-            }
+            askToSignIn();
             return;
         }
         setIsCreatingRoom(true);
@@ -705,7 +710,7 @@ export function Lobby() {
     const canStillCreate = () => {
         if (isSignedIn(userRef.current)) return true;
         setIsCreatingRoom(false);
-        alert(t('lobby.loginToCreate'));
+        askToSignIn();
         return false;
     };
 
