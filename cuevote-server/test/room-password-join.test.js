@@ -175,12 +175,12 @@ describe('JOIN_ROOM with a room password', () => {
     const tokens = await Promise.all(guests.map((ws) => beGuest(ws)));
     assert.equal(new Set(tokens).size, GUESTS);
 
-    // Every tenth guest mistypes: 45 typos of their own, and five times the same.
+    // Every fourth guest mistypes: 120 typos of their own, and five times the same.
     const typo = (i) => (i % 100 === 0 ? `${RIGHT}x` : `${RIGHT}${i}`);
-    const first = await Promise.all(guests.map((ws, i) => joinRoom(ws, ROOM_CROWD, i % 10 === 0 ? typo(i) : RIGHT)));
-    assert.deepEqual(codes(first), { state: GUESTS * 0.9, PASSWORD_REQUIRED: GUESTS * 0.1 }, 'nobody is turned away or told to wait');
-    const second = await Promise.all(guests.filter((_, i) => i % 10 === 0).map((ws) => joinRoom(ws, ROOM_CROWD, RIGHT)));
-    assert.deepEqual(codes(second), { state: GUESTS * 0.1 });
+    const first = await Promise.all(guests.map((ws, i) => joinRoom(ws, ROOM_CROWD, i % 4 === 0 ? typo(i) : RIGHT)));
+    assert.deepEqual(codes(first), { state: GUESTS * 0.75, PASSWORD_REQUIRED: GUESTS * 0.25 }, 'nobody is turned away or told to wait');
+    const second = await Promise.all(guests.filter((_, i) => i % 4 === 0).map((ws) => joinRoom(ws, ROOM_CROWD, RIGHT)));
+    assert.deepEqual(codes(second), { state: GUESTS * 0.25 });
     assert.equal((await lobbyEntry(ROOM_CROWD, 'private')).listeners, GUESTS);
 
     // They all come back at once, as after a Wi-Fi drop.
@@ -199,15 +199,15 @@ describe('JOIN_ROOM with a room password', () => {
     const token = await beGuest(inside);
     assert.equal((await joinRoom(inside, ROOM_GUESSED, RIGHT)).type, 'state');
 
-    // 100 devices guess at once, three times each: 60 guesses get an answer,
+    // 100 devices guess at once, four times each: 300 guesses get an answer,
     // and one more every 2 s.
     const guessers = await openMany(100);
     const checksBefore = server.passwordChecks();
-    const replies = await Promise.all(guessers.flatMap((ws, i) => [0, 1, 2].map((n) => joinRoom(ws, ROOM_GUESSED, wrong(1000 + 3 * i + n)))));
+    const replies = await Promise.all(guessers.flatMap((ws, i) => [0, 1, 2, 3].map((n) => joinRoom(ws, ROOM_GUESSED, wrong(1000 + 4 * i + n)))));
     const { PASSWORD_REQUIRED: judged, SERVER_BUSY: refused, ...others } = codes(replies);
     assert.deepEqual(others, {});
-    assert.ok(judged >= 60 && judged <= 63, `${judged} guesses judged`);
-    assert.equal(judged + refused, 300);
+    assert.ok(judged >= 300 && judged <= 304, `${judged} guesses judged`);
+    assert.equal(judged + refused, 400);
     assert.equal(server.passwordChecks(), checksBefore, 'the known right password answered them');
 
     // A guest who comes in now is told to wait a moment.
@@ -307,7 +307,7 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(wrongs.filter((line) => line.roomId === ROOM).length, 11, 'one line for each');
     // The typo five guests made is logged once, or as often as it was sent
     // before its answer was known.
-    assert.ok(wrongs.filter((line) => line.roomId === ROOM_CROWD).length <= GUESTS * 0.1);
+    assert.ok(wrongs.filter((line) => line.roomId === ROOM_CROWD).length <= GUESTS * 0.25);
 
     const refusals = lines.filter((line) => line.event === 'room_password_limited');
     const device = refusals.filter((line) => line.roomId === ROOM);
@@ -315,8 +315,8 @@ describe('JOIN_ROOM with a room password', () => {
     assert.equal(device[0].scope, 'device');
     assert.ok(device[0].retryAfter >= 1);
     const room = refusals.filter((line) => line.roomId === ROOM_GUESSED);
-    assert.ok(room.length >= 1 && room.length <= 5, `${room.length} lines`);
-    assert.ok(room.every((line) => line.scope === 'room'));
+    assert.equal(room.length, 1, 'here too');
+    assert.equal(room[0].scope, 'room');
 
     const output = server.output();
     for (const secret of [RIGHT, 'fresh-pw-123', 'not-it', wrong(1), wrong(6), VENUE]) {

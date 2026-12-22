@@ -84,10 +84,10 @@ describe('room password guard', () => {
   // An answer if it comes at once, else 'in line': a check held back never
   // makes a test hang.
   const soon = (answer) => Promise.race([answer, new Promise((resolve) => setTimeout(() => resolve({ reason: 'in line' }), 50))]);
-  // Uses up the room's budget: 60 new wrong passwords, each from a device of
+  // Uses up the room's budget: 300 new wrong passwords, each from a device of
   // its own.
   const emptyRoom = async (guard, room = {}) => {
-    for (let i = 0; i < 60; i++) assert.equal((await attempt(guard, `guess-${i}`, `guest:guesser-${i}`, room)).reason, 'wrong', `guess ${i}`);
+    for (let i = 0; i < 300; i++) assert.equal((await attempt(guard, `guess-${i}`, `guest:guesser-${i}`, room)).reason, 'wrong', `guess ${i}`);
   };
 
   it('tells right from wrong passwords', async () => {
@@ -111,13 +111,13 @@ describe('room password guard', () => {
   it('lets a crowd of 500 in at once, typos and all', async () => {
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt, { now: clock() });
-    // Every tenth guest mistypes: 40 typos of their own, and ten the same.
+    // Every fourth guest mistypes: 120 typos of their own, and five the same.
     const typo = (i) => (i % 100 === 0 ? 'secert' : `secret${i}`);
-    const guests = Array.from({ length: 500 }, (_, i) => ({ who: `guest:${i}`, first: i % 10 === 0 ? typo(i) : 'secret' }));
+    const guests = Array.from({ length: 500 }, (_, i) => ({ who: `guest:${i}`, first: i % 4 === 0 ? typo(i) : 'secret' }));
     const answers = await Promise.all(guests.map((g) => attempt(guard, g.first, g.who)));
-    assert.deepEqual(reasons(answers), { in: 450, wrong: 50 }, 'nobody is turned away');
+    assert.deepEqual(reasons(answers), { in: 375, wrong: 125 }, 'nobody is turned away');
     const again = await Promise.all(guests.filter((g) => g.first !== 'secret').map((g) => attempt(guard, 'secret', g.who)));
-    assert.deepEqual(reasons(again), { in: 50 }, 'and the 50 get in with their second try');
+    assert.deepEqual(reasons(again), { in: 125 }, 'and the 125 get in with their second try');
     assert.ok(bcrypt.maxInFlight <= 2);
   });
 
@@ -161,22 +161,22 @@ describe('room password guard', () => {
     assert.equal((await attempt(guard, 'guess-10', 'guest:a', { client: {} })).reason, 'limited');
   });
 
-  it('counts wrong passwords per room: 60 at once, then 30 a minute, whoever sends them', async () => {
+  it('counts wrong passwords per room: 300 at once, then 30 a minute, whoever sends them', async () => {
     const now = clock();
     const bcrypt = fakeBcrypt('secret');
     const guard = guardWith(bcrypt, { now });
     await emptyRoom(guard);
     const refused = { ok: false, reason: 'crowded', retryAfter: 2 };
-    assert.deepEqual(await attempt(guard, 'guess-60', 'guest:b'), { ...refused, firstDenial: true });
+    assert.deepEqual(await attempt(guard, 'guess-300', 'guest:b'), { ...refused, firstDenial: true });
     assert.deepEqual(await attempt(guard, 'secret', 'guest:c'), { ...refused, firstDenial: false }, 'the right one too');
     assert.deepEqual(await attempt(guard, 'guess-0', 'guest:d'), { ...refused, firstDenial: false }, 'and one known to be wrong');
-    assert.equal(bcrypt.compares, 60);
-    assert.equal((await attempt(guard, 'guess-60', 'guest:b', { roomId: 'room-b' })).reason, 'wrong', 'another room is not concerned');
+    assert.equal(bcrypt.compares, 300);
+    assert.equal((await attempt(guard, 'guess-300', 'guest:b', { roomId: 'room-b' })).reason, 'wrong', 'another room is not concerned');
 
     for (let i = 0; i < 30; i++) {
       now.advance(2000);
       assert.equal((await attempt(guard, `later-${i}`, `guest:later-${i}`)).reason, 'wrong', `after ${2 * (i + 1)} s`);
-      assert.equal((await attempt(guard, 'one-more', 'guest:e')).reason, 'crowded');
+      assert.deepEqual(await attempt(guard, 'one-more', 'guest:e'), { ...refused, firstDenial: false }, 'the same run of refusals');
     }
   });
 
@@ -213,8 +213,8 @@ describe('room password guard', () => {
     const later = await Promise.all(Array.from({ length: 200 }, (_, i) => attempt(guard, 'secert', `guest:later-${i}`)));
     assert.deepEqual(reasons([...together, ...later]), { wrong: 400 });
     assert.equal(bcrypt.compares, 1);
-    for (let i = 0; i < 59; i++) assert.equal((await attempt(guard, `guess-${i}`, `guest:guesser-${i}`)).reason, 'wrong', `59 left, guess ${i}`);
-    assert.equal((await attempt(guard, 'guess-59', 'guest:b')).reason, 'crowded');
+    for (let i = 0; i < 299; i++) assert.equal((await attempt(guard, `guess-${i}`, `guest:guesser-${i}`)).reason, 'wrong', `299 left, guess ${i}`);
+    assert.equal((await attempt(guard, 'guess-299', 'guest:b')).reason, 'crowded');
   });
 
   it('lets whoever got in in again at once, whatever the budgets', async () => {
@@ -223,7 +223,7 @@ describe('room password guard', () => {
     const guard = guardWith(bcrypt, { now });
     assert.deepEqual(await attempt(guard, 'secret', 'guest:inside'), { ok: true });
     for (let i = 0; i < 10; i++) await attempt(guard, `guess-${i}`, 'guest:inside'); // and out of tokens of their own
-    for (let i = 10; i < 60; i++) await attempt(guard, `guess-${i}`, `guest:guesser-${i}`);
+    for (let i = 10; i < 300; i++) await attempt(guard, `guess-${i}`, `guest:guesser-${i}`);
     assert.equal((await attempt(guard, 'secret', 'guest:new')).reason, 'crowded');
 
     for (let i = 0; i < 20; i++) assert.deepEqual(await attempt(guard, 'secret', 'guest:inside'), { ok: true });
