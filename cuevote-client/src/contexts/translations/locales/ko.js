@@ -195,7 +195,6 @@ export default {
 		"unmuteAndPlay": "음소거 해제 및 재생",
 		"reconnecting": "재연결 중",
 		"attempt": "시도",
-		"networkThrottle": "YouTube가 이 네트워크의 IP를 차단했습니다. 재생이 일시정지되었습니다. 모바일 핫스팟으로 전환해 보세요.",
 		"retryPlayback": "다시 시도",
 		"tapToUnmute": "탭하여 음소거 해제"
 	},
