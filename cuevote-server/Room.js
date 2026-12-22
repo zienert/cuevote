@@ -8,7 +8,7 @@ const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, compareUpcoming, AUTO_DJ } = require("./queue-order");
 const { keptSettings } = require("./room-settings");
-const { MAX_WAITING, stillWaits } = require("./review-list");
+const { MAX_WAITING, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
@@ -182,6 +182,16 @@ function unanswered(check) {
     return !check || check.status === 'unknown' || !!check.unverified;
 }
 
+// The saved lists. An entry of theirs names who suggested it, or is a decision
+// of the owner.
+const SAVED_LISTS = ['queue', 'pendingSuggestions', 'bannedVideos'];
+// Whether an entry of `before` is no longer in `after`.
+function hasLostEntry(before, after) {
+    const idOf = (entry) => entry.id ?? entry.videoId; // a ban has no id of its own
+    const left = new Set(after.map(idOf));
+    return before.some((entry) => !left.has(idOf(entry)));
+}
+
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -294,12 +304,6 @@ function endSuggestion(ws) {
     if (ws.readyState !== 1) return; // 1: OPEN
     ws.lastSuggestionTime = null;
     ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
-}
-
-// Turns a suggestion away because there is no room for it, in the queue or
-// among those that wait for approval.
-function refuseFull(ws, max) {
-    ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${max}.` }));
 }
 
 // Fisher-Yates shuffle for unbiased randomization
@@ -466,10 +470,7 @@ class Room {
         this.interval = setInterval(() => this.tick(), 1000);
 
         this.stateSaveCounter = 0;
-        this.stateSaveInterval = setInterval(() => {
-            const { currentTrack, queue, pendingSuggestions } = this.state;
-            if (currentTrack || queue.length > 0 || pendingSuggestions.length > 0 || this.nextTrackWaits) this.saveState();
-        }, 30000);
+        this.stateSaveInterval = setInterval(() => this.saveState(), 30000);
 
         // Periodic cleanup of in-memory caches (every 10 minutes)
         this.cacheCleanupInterval = setInterval(() => {
@@ -1003,9 +1004,13 @@ class Room {
             this.playingOn = { trackId: null, sockets: new Set(), reports: 0, by: new Map() };
         }
         if (newState.isPlaying || newState.currentTrack) this.nextTrackWaits = false;
-        this.state = { ...this.state, ...newState };
+        const before = this.state;
+        this.state = { ...before, ...newState };
         if (trackChanged) this.persistLobbyPreview();
         this.broadcastDelta(newState);
+        // What leaves a list leaves the disk at once: after a crash it would be
+        // back, and with it the name of whoever suggested it.
+        if (SAVED_LISTS.some((list) => list in newState && hasLostEntry(before[list], newState[list]))) this.saveState();
     }
 
     broadcastDelta(delta) {
@@ -2640,11 +2645,11 @@ class Room {
                     // Found a bad video to replace, mark it for removal later
                     trackToReplaceId = this.state.queue[worstTrackIndex].id;
                 } else {
-                    refuseFull(ws, this.state.maxQueueSize);
+                    ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${this.state.maxQueueSize}.` }));
                     return;
                 }
             } else {
-                refuseFull(ws, this.state.maxQueueSize);
+                ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${this.state.maxQueueSize}.` }));
                 return;
             }
         }
@@ -2685,7 +2690,7 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
-                if (this.reviewIsFull(null, canBypass)) return refuseFull(ws, MAX_WAITING);
+                if (this.hasEnoughWaiting(ws, null)) return;
                 const quota = youtubeQuota.startSearch(userId);
                 if (!quota.ok) {
                     ws.lastSuggestionTime = previousSuggestionTime;
@@ -2751,7 +2756,7 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "This video has been banned from this channel." }));
             return;
         }
-        if (this.reviewIsFull(videoId, canBypass)) return refuseFull(ws, MAX_WAITING);
+        if (this.hasEnoughWaiting(ws, videoId)) return;
 
         // Check Video DB Cache
         let cachedVideo = db.getVideo(videoId);
@@ -2968,13 +2973,16 @@ class Room {
         };
     }
 
-    // Whether a suggestion would have to wait for approval while no more can.
-    // One approved before need not. `videoId` is null while only YouTube could
-    // tell which video is meant.
-    reviewIsFull(videoId, canBypass) {
+    // Whether whoever suggests has as many waiting as one person may, and tells
+    // them so. The owner may have any number, and a video approved before does
+    // not wait. `videoId` is null while only YouTube could tell which one is
+    // meant. What waits already gets the same answer: it is not theirs to know.
+    hasEnoughWaiting(ws, videoId) {
         const { suggestionMode, autoApproveKnown, pendingSuggestions } = this.state;
-        if (suggestionMode !== 'manual' || canBypass || pendingSuggestions.length < MAX_WAITING) return false;
-        return !(autoApproveKnown && this.knownVideos.has(videoId));
+        if (suggestionMode !== 'manual' || isOwner(this, ws) || (autoApproveKnown && this.knownVideos.has(videoId))) return false;
+        if (pendingSuggestions.filter(t => t.suggestedBy === ws.user.id).length < MAX_PER_PERSON) return false;
+        ws.send(JSON.stringify({ type: "error", message: `You already have ${MAX_PER_PERSON} suggestions waiting. Please wait until the host has looked at them.` }));
+        return true;
     }
 
     // What every suggestion goes through once it is resolved, whatever the
@@ -3006,8 +3014,7 @@ class Room {
             }
         }
 
-        // Manual Review Check. Others may have come in during the lookup.
-        if (this.reviewIsFull(track.videoId, canBypass)) return refuseFull(ws, MAX_WAITING);
+        // Manual Review Check
         if (this.state.suggestionMode === 'manual' && !canBypass) {
             // Check if video is known and auto-approve is enabled
             const isKnown = this.knownVideos.has(track.videoId);
@@ -3016,11 +3023,14 @@ class Room {
                 logger.info(`[Auto-Approve] Video ${track.title} (${track.videoId}) is known. Bypassing review.`);
                 // Fallthrough to add to queue and send success at the end
             } else {
+                // Others of theirs may have come in during the lookup.
+                if (this.hasEnoughWaiting(ws, track.videoId)) return;
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
+                // Once the list is full, the oldest makes way.
                 const pending = this.state.pendingSuggestions;
                 const isNew = !pending.some(t => t.videoId === track.videoId);
-                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }] : pending;
+                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }].slice(-MAX_WAITING) : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;
@@ -3699,7 +3709,6 @@ class Room {
             } else {
                 this.updateState({ pendingSuggestions: newPending });
             }
-            this.saveState();
         }
     }
 
@@ -3707,7 +3716,6 @@ class Room {
         const banned = this.state.bannedVideos || [];
         const newBanned = banned.filter(t => t.videoId !== videoId);
         this.updateState({ bannedVideos: newBanned });
-        this.saveState();
     }
 
     handleRemoveFromLibrary({ videoId }) {
@@ -3716,10 +3724,8 @@ class Room {
         // Filter out all instances of this videoId
         const newHistory = this.state.history.filter(t => t.videoId !== videoId);
 
-        // Also remove from knownSongs cache
-        if (this.knownVideos.has(videoId)) {
-            this.knownVideos.delete(videoId);
-        }
+        // It has to be approved again from now on, also after a crash.
+        if (this.knownVideos.delete(videoId)) this.saveState();
 
         if (newHistory.length !== initialCount) {
             logger.info(`[Room ${this.id}] Removed video ${videoId} from history.`);

@@ -15,67 +15,58 @@ function tracksOf(state) {
     .flat().filter((track) => track && typeof track === 'object');
 }
 
-function stripTrackMetadata(track) {
-  let changed = false;
-  for (const field of YT_METADATA_FIELDS) {
-    if (track[field] != null) {
-      track[field] = null;
-      changed = true;
+/**
+ * Takes out of a saved room state (room_state) what may not stay in it any
+ * longer: the cached YouTube metadata (title, artist, thumbnail, …) once the
+ * state has not been saved for 28 days, and the suggestions nobody decided on
+ * in time. Video IDs and all application data stay, so that the Auto-DJ and
+ * the on-join rehydrate can refill the real metadata.
+ *
+ * @returns {string} the JSON, the same one if nothing had to go.
+ */
+function cleanStateJson(stateJson, savedAt) {
+  let state;
+  try {
+    state = JSON.parse(stateJson);
+  } catch {
+    return stateJson;
+  }
+
+  if (Date.now() / 1000 - savedAt > 28 * 24 * 60 * 60) {
+    for (const track of tracksOf(state)) {
+      for (const field of YT_METADATA_FIELDS) if (track[field] != null) track[field] = null;
     }
   }
-  return changed;
+  if (Array.isArray(state.pendingSuggestions)) state.pendingSuggestions = state.pendingSuggestions.filter(stillWaits);
+  return JSON.stringify(state);
 }
 
 /**
- * Strip cached YouTube metadata (title/artist/thumbnail/…) from a persisted
- * room_state JSON blob, keeping the video IDs and all application data. Mirrors
- * cleanupStaleVideoMetadata for the videos table, but for the state snapshot —
- * which the videos-table cleanup never touches. Video IDs survive so the
- * Auto-DJ and the on-join rehydrate can refill the real metadata.
+ * The daily clean-up of the saved room states, for db.js and db-worker.js.
+ * Room by room, so that no more than one state is in memory, and each write is
+ * a transaction of its own: a room that wants to save waits for one of them,
+ * not for all. A state saved since it was read is left as it is now.
  *
- * @returns {{ json: string, changed: boolean }} the (possibly) rewritten JSON
- *          and whether anything was actually cleared (skip the write if not).
+ * @returns {number} how many states had something to go.
  */
-function stripStateMetadata(stateJson) {
-  let state;
-  try {
-    state = JSON.parse(stateJson);
-  } catch {
-    return { json: stateJson, changed: false };
+function cleanRoomStates(db) {
+  const read = db.prepare('SELECT state_json, saved_at FROM room_state WHERE room_id = ?');
+  const write = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ? AND state_json = ?');
+  let cleaned = 0;
+  for (const roomId of db.prepare('SELECT room_id FROM room_state').pluck().all()) {
+    const row = read.get(roomId);
+    if (!row) continue; // deleted meanwhile
+    const json = cleanStateJson(row.state_json, row.saved_at);
+    if (json !== row.state_json) cleaned += write.run(json, roomId, row.state_json).changes;
   }
-
-  let changed = false;
-  for (const track of tracksOf(state)) {
-    if (stripTrackMetadata(track)) changed = true;
-  }
-
-  return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
-}
-
-/**
- * Take the suggestions nobody decided on in time out of a persisted room_state
- * JSON blob. A loaded room does the same with its own list (Room.js).
- *
- * @returns {{ json: string, changed: boolean }} like stripStateMetadata.
- */
-function dropOldSuggestions(stateJson) {
-  let state;
-  try {
-    state = JSON.parse(stateJson);
-  } catch {
-    return { json: stateJson, changed: false };
-  }
-
-  const waiting = state.pendingSuggestions;
-  if (!Array.isArray(waiting) || waiting.every(stillWaits)) return { json: stateJson, changed: false };
-  return { json: JSON.stringify({ ...state, pendingSuggestions: waiting.filter(stillWaits) }), changed: true };
+  return cleaned;
 }
 
 /**
  * A ban as it is saved. It has no end, but the title that came from YouTube
  * with it does: after 28 days only the id and the date are left, and the next
- * join asks for the title again. stripStateMetadata goes by the last save,
- * which never gets that old in a room that is in use.
+ * join asks for the title again. cleanStateJson goes by the last save, which
+ * never gets that old in a room that is in use.
  */
 function banToSave(ban) {
   const days = (Date.now() - ban.bannedAt) / (24 * 60 * 60 * 1000);
@@ -89,7 +80,8 @@ function banToSave(ban) {
  * snapshots of unloaded rooms would otherwise re-broadcast the deleted user's
  * id and display name on the next load.
  *
- * @returns {{ json: string, changed: boolean }} like stripStateMetadata.
+ * @returns {{ json: string, changed: boolean }} the (possibly) rewritten JSON
+ *          and whether anything was actually removed (skip the write if not).
  */
 function scrubUserFromState(stateJson, userId) {
   let state;
@@ -141,4 +133,4 @@ const CLEAR_PAST_PROGRAMME_DATA_SQL = `
   WHERE (lengths_json IS NOT NULL OR region IS NOT NULL) AND starts_at < ?
 `;
 
-module.exports = { stripStateMetadata, dropOldSuggestions, banToSave, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL };
+module.exports = { cleanRoomStates, banToSave, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL };
