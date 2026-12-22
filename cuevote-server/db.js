@@ -472,6 +472,7 @@ module.exports = {
       currentTrack: state.currentTrack || null,
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
+      nextTrackWaits: state.nextTrackWaits || false,
     };
     const json = JSON.stringify(minimal);
     db.prepare(`

@@ -3979,6 +3979,37 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('keeps that pause when the room is unloaded or the server restarts before the next track', async () => {
+    youtube.blockalone1 = { seconds: 120, title: 'Programm' };
+    youtube.guestwish01 = { seconds: 200, title: 'Gastwunsch' };
+    for (const paused of [false, true]) {
+      const room = makeRoom();
+      const host = owner();
+      room.addClient(host);
+      room.state.autoRefill = false;
+      await save(room, host, plan([item('blockalone1')], { startsAt: Date.now() + 30 * MIN }));
+      mock.timers.tick(30 * MIN + 5 * 1000);
+      room.tick();
+      if (paused) await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: false });
+      mock.timers.tick(3 * MIN);
+      room.tick();
+      assert.equal(room.state.currentTrack, null, 'nothing waits');
+      room.destroy();
+      const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      try {
+        const viewer = guest();
+        again.addClient(viewer);
+        assert.ok(!JSON.stringify(viewer._messages).includes('nextTrackWaits'), 'viewers get no word of it');
+        await again.handleMessage(viewer, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/guestwish01' } });
+        for (let i = 0; i < 5; i++) await settle();
+        assert.equal(again.state.currentTrack.videoId, 'guestwish01');
+        assert.equal(again.state.isPlaying, !paused, paused ? 'the pause of the host holds' : 'an empty room starts with its next title');
+      } finally {
+        again.destroy();
+      }
+    }
+  });
+
   it('asks YouTube nothing and fixes no lengths for a block past the 28 days', async () => {
     youtube.oldblock001 = { seconds: 240, title: 'Old block' };
     const room = makeRoom();
