@@ -145,16 +145,17 @@ describe('what a room tells whom', () => {
       const room = newRoom({ pendingSuggestions: [suggestion(1), suggestion(2), suggestion(3)] });
       const people = joinAll(room);
       newsOf(people);
-      for (const [type, trackId, changed] of [
-        ['APPROVE_SUGGESTION', 's-1', ['currentTrack', 'isPlaying', 'progress', 'queue']],
-        ['BAN_SUGGESTION', 's-2', ['bannedVideos']],
-        ['REJECT_SUGGESTION', 's-3', []],
+      for (const [type, payload, ownersAlone, everybodys] of [
+        ['APPROVE_SUGGESTION', { trackId: 's-1' }, ['pendingSuggestions'], ['currentTrack', 'isPlaying', 'progress', 'queue']],
+        ['BAN_SUGGESTION', { trackId: 's-2' }, ['bannedVideos', 'pendingSuggestions'], []],
+        ['REJECT_SUGGESTION', { trackId: 's-3' }, ['pendingSuggestions'], []],
+        ['UNBAN_SONG', { videoId: videoId(2) }, ['bannedVideos'], []],
       ]) {
-        await room.handleMessage(people.owner, { type, payload: { trackId } });
+        await room.handleMessage(people.owner, { type, payload });
         const { owner, ...others } = newsOf(people);
-        assert.deepEqual(owner.map((m) => Object.keys(m.payload).sort()), [[...changed, 'pendingSuggestions'].sort()], type);
+        assert.deepEqual(owner.map((m) => Object.keys(m.payload).sort()), [[...everybodys, ...ownersAlone].sort()], type);
         for (const [who, news] of Object.entries(others)) {
-          assert.deepEqual(news.map((m) => Object.keys(m.payload).sort()), changed.length ? [changed] : [], `${type}, ${who}`);
+          assert.deepEqual(news.map((m) => Object.keys(m.payload).sort()), everybodys.length ? [everybodys] : [], `${type}, ${who}`);
         }
         t.mock.timers.tick(QUIET_MS);
       }
@@ -199,7 +200,9 @@ describe('what a room tells whom', () => {
     it('nothing to anybody in a room without an owner', () => {
       for (const owner_id of [undefined, null, '']) {
         const room = newRoom({ pendingSuggestions: [suggestion(1)] }, { owner_id });
-        for (const news of Object.values(newsOf(joinAll(room)))) assert.equal('pendingSuggestions' in news[0].payload, false);
+        for (const [{ payload }] of Object.values(newsOf(joinAll(room)))) {
+          assert.deepEqual(['pendingSuggestions', 'bannedVideos'].filter((list) => list in payload), []);
+        }
       }
     });
   });
@@ -208,7 +211,7 @@ describe('what a room tells whom', () => {
   it('goes by who is signed in at the time', { timeout: 90_000 }, async () => {
     const roomId = 'audience-over-the-wire';
     db.createRoom({ id: roomId, name: roomId, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null });
-    db.saveRoomState(roomId, { suggestionMode: 'manual', pendingSuggestions: [suggestion(1)] });
+    db.saveRoomState(roomId, { suggestionMode: 'manual', pendingSuggestions: [suggestion(1)], bannedVideos: [{ videoId: videoId(3), bannedAt: Date.now() }] });
     const session = (user, token) => {
       db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
       return token;
@@ -239,6 +242,7 @@ describe('what a room tells whom', () => {
       await signIn(laptop, tokens.borrowed);
       await waitFor(() => states(laptop).length === 2, { what: 'the state after the sign-in' });
       assert.deepEqual(waitingIn(states(laptop)[1]), [first]);
+      assert.deepEqual(states(laptop)[1].payload.bannedVideos.map((b) => b.videoId), [videoId(3)]);
       laptop.send(JSON.stringify({ type: 'LOGOUT', payload: { token: tokens.borrowed } }));
       await waitFor(() => states(laptop).length === 3, { what: 'the state after the sign-out' });
       const signedOut = laptop.heard.indexOf(states(laptop)[2]);
@@ -259,10 +263,10 @@ describe('what a room tells whom', () => {
       assert.deepEqual(waitingIn(states(host).at(-1)).map(([id]) => id), [videoId(1), videoId(2)]);
       assert.equal(waitingIn(states(host).at(-1))[0][1], '[deleted]');
 
-      // Whoever was not the owner at the time was never sent the list.
+      // Whoever was not the owner at the time was never sent the lists.
       for (const [who, messages] of Object.entries({ laptop: laptop.heard.slice(signedOut), guest: guest.heard, leaver: leaver.heard })) {
         assert.equal(messages.filter((m) => m.type === 'state').at(-1).payload.isOwner, false, who);
-        assert.equal(JSON.stringify(messages).includes('pendingSuggestions'), false, who);
+        assert.doesNotMatch(JSON.stringify(messages), /pendingSuggestions|bannedVideos/, who);
       }
     } finally {
       for (const ws of sockets) ws.terminate();

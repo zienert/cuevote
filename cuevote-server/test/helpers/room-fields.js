@@ -15,11 +15,10 @@ const EVERYBODY = [
   'suggestionsEnabled', 'suggestionMode', 'autoApproveKnown', 'musicOnly', 'maxDuration', 'maxQueueSize', 'duplicateCooldown',
   'smartQueue', 'autoRefill', 'votesEnabled', 'requireLogin', 'allowPrelisten', 'playlistViewMode', 'captionsEnabled',
   'ownerBypass', 'ownerQueueBypass', 'ownerPopups',
-  'bannedVideos',
 ];
 
 const FIELDS = {
-  owner: [...EVERYBODY, 'ownerId', 'pendingSuggestions'],
+  owner: [...EVERYBODY, 'ownerId', 'pendingSuggestions', 'bannedVideos'],
   member: EVERYBODY, // has an account
   guest: EVERYBODY, // has none
   visitor: EVERYBODY, // never signed in

@@ -173,11 +173,15 @@ function projectTrack(track, viewerId) {
 // the owner alone, so that clients from before `isOwner` keep working for them.
 //
 // `roomOwnerId` is the room's owner (metadata.owner_id): a delta carries no
-// `ownerId`. What waits for approval goes to the owner alone, who decides on it.
+// `ownerId`. What waits for approval and what is banned goes to the owner
+// alone, who decides on it.
 function projectState(state, viewerId, roomOwnerId) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
-    if (!viewerId || viewerId !== roomOwnerId) delete out.pendingSuggestions;
+    if (!viewerId || viewerId !== roomOwnerId) {
+        delete out.pendingSuggestions;
+        delete out.bannedVideos;
+    }
     if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
     for (const key of TRACK_COLLECTIONS) {
         if (Array.isArray(out[key])) out[key] = out[key].map(t => projectTrack(t, viewerId));

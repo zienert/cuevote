@@ -127,11 +127,11 @@ describe('a room over a restart of the server', () => {
       waiting: state.pendingSuggestions,
       banned: state.bannedVideos,
     });
-    await waitFor(() => owner.state.pendingSuggestions.length === 1 && [owner, guest].every(({ state }) => state.bannedVideos.length === 1), { what: 'the ban and the approval' });
+    await waitFor(() => owner.state.pendingSuggestions.length === 1 && owner.state.bannedVideos.length === 1, { what: 'the ban and the approval' });
     const left = { owner: kept(owner), guest: kept(guest) };
     assert.deepEqual(left.owner.settings, SETTINGS);
     assert.deepEqual([left.owner.waiting[0].videoId, left.owner.banned[0].videoId], [WAITING, BANNED]);
-    assert.equal(left.guest.waiting, undefined, 'the owner alone is sent what waits');
+    assert.deepEqual([left.guest.waiting, left.guest.banned], [undefined, undefined], 'the owner alone is sent what waits and what is banned');
 
     await server.stop();
     await start();
