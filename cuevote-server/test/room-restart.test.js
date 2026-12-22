@@ -374,6 +374,16 @@ describe('what a room keeps', () => {
       assert.deepEqual(JSON.parse(savedJson(recent)), state);
     });
 
+    it('a ban is saved without what came from YouTube, also in a room that is in use', () => {
+      const daysAgo = (days) => Date.now() - days * 24 * 60 * 60 * 1000;
+      const [old, recent] = [ban(1, daysAgo(29)), ban(2, daysAgo(27))];
+      const room = load();
+      room.state.bannedVideos = [old, recent];
+      room.saveState();
+      assert.deepEqual(JSON.parse(savedJson(room.id)).bannedVideos, [{ videoId: videoId(1), bannedAt: old.bannedAt }, recent]);
+      assert.deepEqual(room.state.bannedVideos, [old, recent], 'the room itself still has it');
+    });
+
     // A room as it wakes after that, and what YouTube is asked: `answers` maps
     // an id to its data, to null (could not be checked), or has none (gone).
     const nameless = (track) => ({ ...track, title: null, artist: null, thumbnail: null });

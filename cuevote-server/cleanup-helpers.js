@@ -52,6 +52,17 @@ function stripStateMetadata(stateJson) {
 }
 
 /**
+ * A ban as it is saved. It has no end, but the title that came from YouTube
+ * with it does: after 28 days only the id and the date are left, and the next
+ * join asks for the title again. stripStateMetadata goes by the last save,
+ * which never gets that old in a room that is in use.
+ */
+function banToSave(ban) {
+  const days = (Date.now() - ban.bannedAt) / (24 * 60 * 60 * 1000);
+  return days > 28 ? { videoId: ban.videoId, bannedAt: ban.bannedAt } : ban;
+}
+
+/**
  * GDPR: remove a deleted user's PII (voters entry, suggestedBy id,
  * suggestedByUsername) from a persisted room_state JSON blob. DB-side twin of
  * Room.scrubDeletedUser, which only reaches rooms currently loaded in memory —
@@ -85,4 +96,4 @@ function scrubUserFromState(stateJson, userId) {
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
 
-module.exports = { stripStateMetadata, scrubUserFromState };
+module.exports = { stripStateMetadata, banToSave, scrubUserFromState };

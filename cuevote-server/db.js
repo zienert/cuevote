@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState } = require('./cleanup-helpers');
+const { stripStateMetadata, banToSave, scrubUserFromState } = require('./cleanup-helpers');
 const { keptSettings } = require('./room-settings');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
@@ -484,7 +484,7 @@ module.exports = {
       // At most the newest of these two; the room itself may hold more.
       pendingSuggestions: (state.pendingSuggestions || []).slice(-200),
       knownVideos: [...knownVideos].slice(-500),
-      bannedVideos: state.bannedVideos || [],
+      bannedVideos: (state.bannedVideos || []).map(banToSave),
     };
     const json = JSON.stringify(minimal);
     db.prepare(`
