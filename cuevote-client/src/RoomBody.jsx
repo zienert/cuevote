@@ -81,6 +81,16 @@ const patience = (failed, tries, limit) => {
   return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
 };
 
+// A device that could not play tries again after this long, with a new player:
+// one that is built while YouTube is out of reach never gets ready, and a guest's
+// gives up on a song after a few tries. The trouble often lasts only seconds.
+const NEW_PLAYER_AFTER_MS = 20 * 1000;
+
+// Where nothing says that the player failed, it gets this long to be ready. On
+// a very slow line the first load takes longer, so the next two get twice and
+// three times as long.
+const READY_WITHIN_MS = 60 * 1000;
+
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
 const ANSWER_MS = 2 * 1000;
@@ -1032,8 +1042,9 @@ function RoomBody() {
   // after the page's last call. Every call that starts or stops it goes
   // through here.
   const calledAtRef = useRef(0);
-  // What the viewer did: { timer } until that is certain, then { plays, at }. Old
-  // with the next news of the player, and with the page's next call.
+  // What the viewer did: { timer } until that is certain, then { plays, at,
+  // roomPlayed }. Old with the next news of the player, and with the page's next
+  // call.
   const viewerDidRef = useRef({});
   const [viewerActs, setViewerActs] = useState(0);
   const forgetViewerDid = useCallback(() => {
@@ -1042,7 +1053,10 @@ function RoomBody() {
   }, []);
   // A block's entry stays still on a device nobody switched on.
   const entryIsOff = programmeEntry && !switchedOn;
-  const wantsPlay = !!previewTrack || ((isPlaying || isLocallyPlaying) && !isLocallyPaused && !entryIsOff);
+  const [isPreviewPaused, setIsPreviewPaused] = useState(false);
+  const wantsPlay = previewTrack
+    ? !isPreviewPaused
+    : !!currentTrack && (isPlaying || isLocallyPlaying) && !isLocallyPaused && !entryIsOff;
   const wantsPlayRef = useLatestRef(wantsPlay);
   const callPlayer = useCallback((method, ...args) => {
     calledAtRef.current = Date.now();
@@ -1061,11 +1075,22 @@ function RoomBody() {
     placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
     callPlayer('pauseVideo');
   }, [callPlayer]);
-  // The video the player was last given. It names that one itself only once it
-  // has answered: asked before, the page would start the same load again.
-  const givenVideoRef = useRef(null);
+  const viewerPlays = useCallback((plays, roomPlayed) => {
+    if (previewTrackRef.current) { // Says nothing about the room's song.
+      setIsPreviewPaused(!plays);
+      return;
+    }
+    // Against the room as it was then. If it has changed since, the device
+    // follows it.
+    setIsLocallyPaused(!plays && roomPlayed);
+    setIsLocallyPlaying(plays && !roomPlayed && !isPlayingRef.current);
+  }, [isPlayingRef]);
+  // The entry the player was last given: the same video can come twice in a row.
+  // The player names its video only once it has answered: asked before, the page
+  // would start the same load again.
+  const songId = previewTrack?.id ?? currentTrack?.id;
+  const givenSongRef = useRef(null);
   const loadVideo = useCallback((video, start) => {
-    givenVideoRef.current = video;
     loadRef.current = { since: Date.now(), failed: false };
     callPlayer('loadVideoById', video, start);
   }, [callPlayer]);
@@ -1073,7 +1098,7 @@ function RoomBody() {
   // after it loads anew, also when it is the same video.
   const holdEntry = useCallback((entry) => {
     loadedEntryRef.current = entry;
-    givenVideoRef.current = null;
+    givenSongRef.current = null;
   }, []);
   // Whether the player's news are about the room's track. With two changes close
   // together, the first song can still start after the second was given. While
@@ -1126,7 +1151,7 @@ function RoomBody() {
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   // The apps do not play in the background: the phone stops the video itself
   // when one is left. The song goes on once the viewer is back.
-  const [isAway, setIsAway] = useState(false);
+  const [isAway, setIsAway] = useState(() => document.hidden && deviceDetection.isNativeApp());
   // A phone turned on its side shows no header, and no QR code with it.
   const hasFullscreenOverlay = isAway || (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
@@ -1155,6 +1180,7 @@ function RoomBody() {
   useEffect(() => {
     previewTrackRef.current = previewTrack;
     setPlaybackError(null);
+    setIsPreviewPaused(false);
   }, [previewTrack]);
 
   useEffect(() => {
@@ -1198,9 +1224,12 @@ function RoomBody() {
   }, [hasConsent]);
 
   // Player Initialization
+  const [playerFailed, setPlayerFailed] = useState(false); // Counts until one is ready.
   const initializePlayer = useCallback((container) => {
     if (!hasConsent) return;
     const initId = ++playerInitIdRef.current;
+    const failed = () => { if (initId === playerInitIdRef.current) setPlayerFailed(true); };
+    setPlayerFailed(false);
     loadYouTubeAPI().then((YT) => {
       if (initId !== playerInitIdRef.current) return;
       if (playerRef.current && typeof playerRef.current.destroy === 'function') {
@@ -1292,19 +1321,17 @@ function RoomBody() {
             // YouTube's own start button on a block's entry nobody switched on.
             const tapped = plays && programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current;
             const roomPlayed = tapped ? tappedInPauseRef.current === false : isPlayingRef.current;
+            const at = Date.now();
             viewerDidRef.current.timer = setTimeout(() => {
-              // The viewer clicked on the video itself. In a preview, that says
-              // nothing about the room's song. Nor is it their pause when a
-              // page over the player stops it: the song goes on once it closes.
-              if (previewTrackRef.current || (!plays && hasFullscreenOverlayRef.current)) return;
+              // The viewer clicked on the video itself. It is not their pause
+              // when a page over the player stops it, or when Chrome stops a
+              // muted video in a hidden tab: the song goes on once they are back.
+              if (!plays && (hasFullscreenOverlayRef.current || (document.hidden && isMutedRef.current))) return;
               const isEntry = entryLoaded(currentTrackRef.current);
               if (tapped && !isEntry) return;
-              viewerDidRef.current = { plays, at: Date.now() };
+              viewerDidRef.current = { plays, at, roomPlayed };
               if (!plays) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
-              // Against the room as it was then. If it has changed since, the
-              // device follows it.
-              setIsLocallyPaused(!plays && roomPlayed);
-              setIsLocallyPlaying(plays && !roomPlayed && !isPlayingRef.current);
+              viewerPlays(plays, roomPlayed);
               setViewerActs((acts) => acts + 1);
               // The tap switched this device on, as the Play button does.
               if (tapped) {
@@ -1392,9 +1419,14 @@ function RoomBody() {
           },
         },
       });
-    });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, holdEntry]);
+      // The frame has loaded. If no player answers from it now, it holds the
+      // browser's error page.
+      playerRef.current.getIframe?.()?.addEventListener('load', failed);
+    }, failed);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, holdEntry, viewerPlays]);
 
+  const [playerNumber, setPlayerNumber] = useState(1); // A new number builds a new player.
+  const [awaitsPlayer, setAwaitsPlayer] = useState(false); // One is being built, or is there.
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
     if (node !== null) {
@@ -1402,8 +1434,10 @@ function RoomBody() {
       // Apple track keys as YouTube ids and report the failures.
       if (isAppleRoom) return;
       initializePlayer(node);
+      setAwaitsPlayer(true);
     } else {
       playerInitIdRef.current++;
+      setAwaitsPlayer(false);
       if (playerRef.current && typeof playerRef.current.destroy === 'function') {
         try {
           playerRef.current.destroy();
@@ -1421,6 +1455,16 @@ function RoomBody() {
     }
   }, [initializePlayer, hasConsent, isAppleRoom, forgetViewerDid, holdEntry]);
 
+  useEffect(() => {
+    if (!awaitsPlayer || isPlayerReady) return;
+    const again = setTimeout(() => {
+      // Half a load of YouTube's script would keep the next one from starting.
+      if (!window.YT?.Player) window.YT = undefined;
+      setPlayerNumber((number) => number + 1);
+    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS * Math.min(playerNumber, 3));
+    return () => clearTimeout(again);
+  }, [awaitsPlayer, isPlayerReady, playerFailed, playerNumber]);
+
   // Main playback logic. The player starts muted by default (isMuted=true),
   // which lets the browser allow muted autoplay even before any user
   // interaction — so loadVideoById both loads and starts playing immediately,
@@ -1431,7 +1475,9 @@ function RoomBody() {
     if (isPlayerReady && playerRef.current && targetTrack) {
       // A block's entries load in the effect below.
       if (!previewTrack && isProgrammeEntry(targetTrack)) return;
-      if (targetTrack.videoId !== givenVideoRef.current) {
+      const song = `${songId} ${targetTrack.videoId}`;
+      if (song !== givenSongRef.current) {
+        givenSongRef.current = song;
         const startTime = previewTrack ? 0 : progressRef.current;
         loadedEntryRef.current = null;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
@@ -1442,7 +1488,7 @@ function RoomBody() {
       holdEntry(null);
       callPlayer('stopVideo');
     }
-  }, [isPlayerReady, currentTrack, previewTrack, progressRef, loadVideo, callPlayer, holdEntry]);
+  }, [isPlayerReady, currentTrack, previewTrack, songId, progressRef, loadVideo, callPlayer, holdEntry]);
 
   // Tells the server that the owner's player plays the current track, as every
   // start does (onStateChange), for the cases in which nothing starts anew.
@@ -1578,7 +1624,6 @@ function RoomBody() {
   // Once for every song, for every wish and after what the viewer did on the
   // video. Not with each piece of news about the same song: until the page
   // knows of the viewer's doing, that would undo it.
-  const songId = previewTrack?.id ?? currentTrack?.id;
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current) return;
     const entry = programmeEntry && !previewTrack;
@@ -1643,8 +1688,8 @@ function RoomBody() {
       if (document.hidden) {
         if (!deviceDetection.isNativeApp()) return;
         // A pause of a moment ago was the phone's, not the viewer's.
-        const { plays, at } = viewerDidRef.current;
-        if (plays === false && Date.now() - at < LEAVING_MS) setIsLocallyPaused(false);
+        const { plays, at, roomPlayed } = viewerDidRef.current;
+        if (plays === false && Date.now() - at < LEAVING_MS) viewerPlays(true, roomPlayed);
         forgetViewerDid();
         setIsAway(true);
       } else {
@@ -1686,11 +1731,13 @@ function RoomBody() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded, followRoom, callPlayer, forgetViewerDid]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded, followRoom, callPlayer, forgetViewerDid, viewerPlays]);
 
   // Infinite Load Guard (Stall Detection)
   useEffect(() => {
     if (!isPlaying || !isPlayerReady || !playerRef.current) return;
+    // While the room stood still, a load had nothing to end for.
+    if (loadRef.current && !loadRef.current.failed) loadRef.current.since = Date.now();
 
     const checkInterval = setInterval(() => {
       // A buffering preview is not a stalled room track — don't force-load
@@ -1755,6 +1802,14 @@ function RoomBody() {
 
     return () => clearInterval(checkInterval);
   }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, loadEntry, wantsPlayRef, hasFullscreenOverlayRef, switchedOnRef, playerVisibleRef]);
+
+  // The notice takes the player's place. Without it, a new player starts where
+  // the room is. (In a preview, error 5 is YouTube's own.)
+  useEffect(() => {
+    if (playbackError !== 5 || previewTrack) return;
+    const again = setTimeout(() => setPlaybackError(null), NEW_PLAYER_AFTER_MS);
+    return () => clearTimeout(again);
+  }, [playbackError, previewTrack]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
@@ -1981,8 +2036,9 @@ function RoomBody() {
     } else {
       // Guest: Local Toggle Only
       if (isEffectivelyPlaying) {
-        // User wants to PAUSE
-        setIsLocallyPaused(true);
+        // User wants to PAUSE. Alone in a paused room, that ends only their own
+        // playing: they follow the room when it plays again.
+        setIsLocallyPaused(isPlaying);
         setIsLocallyPlaying(false);
         pausePlayer();
       } else {
@@ -2547,6 +2603,7 @@ function RoomBody() {
                   </div>
                 ) : (
                   <Player
+                    key={playerNumber}
                     playerContainerRef={playerContainerRef}
                   />
                 )
@@ -2718,6 +2775,7 @@ function RoomBody() {
                           </div>
                         ) : (
                           <Player
+                            key={playerNumber}
                             playerContainerRef={playerContainerRef}
                           />
                         )}
