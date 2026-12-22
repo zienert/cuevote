@@ -101,6 +101,9 @@ export function WebSocketProvider({ children }) {
   const joinedRoomRef = useRef(false);
   // Mirrors `user` for code that runs outside React's render (sendMessage).
   const userRef = useRef(null);
+  // The account this page is or was last signed in with. A session that runs
+  // out leaves it, signing out does not.
+  const accountRef = useRef(null);
   const [clientId] = useState(() => {
     let id = localStorage.getItem("cuevote_client_id");
     if (!id) {
@@ -116,9 +119,10 @@ export function WebSocketProvider({ children }) {
   const ws = useRef(null);
   const messageQueue = useRef([]);
   // ROOM_QUEUEABLE_TYPES without an ACK yet, oldest first: { message, roomId,
-  // socket, sentAt, resends }, where socket is the one it last went out on
-  // (null: not yet), sentAt when (performance.now()), and resends how often
-  // it went out on that socket again (ROOM_CHANGE_RESEND_MS).
+  // account, socket, sentAt, resends }, where account is whose change it is,
+  // socket the one it last went out on (null: not yet), sentAt when
+  // (performance.now()), and resends how often it went out on that socket
+  // again (ROOM_CHANGE_RESEND_MS).
   const roomChanges = useRef([]);
   // The room of the last full state, and whether this socket has had it.
   const roomIdRef = useRef(null);
@@ -144,6 +148,12 @@ export function WebSocketProvider({ children }) {
   // following message can overwrite before anyone reads it.
   const [applePlayerLease, setApplePlayerLease] = useState(null);
   const leaseRoomRef = useRef(null);
+
+  // A room change goes out only while this page is signed in with the account
+  // that made it. Once a session has run out the page goes on as a guest, and
+  // the server would take a guest's change nowhere: it waits for the host to
+  // sign in again.
+  const mayGoOut = useCallback((change) => !change.account || change.account === userRef.current?.id, []);
 
   const sendMessage = useCallback((message) => {
     if (message.type === "JOIN_ROOM") {
@@ -171,7 +181,7 @@ export function WebSocketProvider({ children }) {
       const inRoom = ws.current && ws.current.readyState === WebSocket.OPEN && inRoomRef.current;
       if (inRoom || roomIdRef.current) {
         const moot = SUPERSEDES[message.type];
-        const change = { message, roomId: roomIdRef.current, socket: null, sentAt: 0, resends: 0 };
+        const change = { message, roomId: roomIdRef.current, account: accountRef.current, socket: null, sentAt: 0, resends: 0 };
         let waiting = roomChanges.current.filter(earlier => !moot.includes(earlier.message.type));
         if (message.type === "PROGRAMME_STOP") {
           // The saves left plan a later block, which the stop leaves. They go
@@ -185,7 +195,7 @@ export function WebSocketProvider({ children }) {
         } else {
           roomChanges.current = [...waiting, change];
         }
-        if (inRoom) {
+        if (inRoom && mayGoOut(change)) {
           // The room's changes before it that went out on this socket
           // without an answer go out again first, in their order: the room
           // may not have taken them yet, and this one must not come first.
@@ -210,7 +220,7 @@ export function WebSocketProvider({ children }) {
         messageQueue.current.push(message);
       }
     }
-  }, []);
+  }, [mayGoOut]);
 
   const handleLoginSuccess = useCallback((tokenResponse) => {
     if (import.meta.env.DEV) {
@@ -228,6 +238,8 @@ export function WebSocketProvider({ children }) {
     }
     setUser(null);
     userRef.current = null;
+    accountRef.current = null;
+    roomChanges.current = [];
     // Signing out drops the account, not the ability to take part: pick the
     // guest identity back up so voting keeps working in an open room.
     if (joinedRoomRef.current) {
@@ -377,7 +389,7 @@ export function WebSocketProvider({ children }) {
             // on login, logout and resume too.
             roomChanges.current = roomChanges.current.filter(change => sameRoom(change.roomId, roomIdRef.current));
             for (const change of roomChanges.current) {
-              if (change.socket !== socket && socket.readyState === WebSocket.OPEN) {
+              if (change.socket !== socket && socket.readyState === WebSocket.OPEN && mayGoOut(change)) {
                 socket.send(JSON.stringify(change.message));
                 change.socket = socket;
                 change.sentAt = performance.now();
@@ -416,6 +428,7 @@ export function WebSocketProvider({ children }) {
             }
             setUser(message.payload.user);
             userRef.current = message.payload.user;
+            accountRef.current = message.payload.user?.id ?? null;
             if (message.payload.sessionToken) {
               sessionTokenRef.current = message.payload.sessionToken;
               localStorage.setItem(SESSION_KEY, message.payload.sessionToken);
@@ -488,7 +501,7 @@ export function WebSocketProvider({ children }) {
           // read its programme.
           if (ws.current === socket && inRoomRef.current) {
             const at = performance.now();
-            const unanswered = roomChanges.current.filter(change => change.socket === socket && sameRoom(change.roomId, roomIdRef.current));
+            const unanswered = roomChanges.current.filter(change => change.socket === socket && sameRoom(change.roomId, roomIdRef.current) && mayGoOut(change));
             const due = unanswered.some(change =>
               change.sentAt <= at - (change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS));
             if (due) {
@@ -575,7 +588,7 @@ export function WebSocketProvider({ children }) {
         try { ws.current.close(); } catch { /* already closed */ }
       }
     };
-  }, [clientId]);
+  }, [clientId, mayGoOut]);
 
   // The newest change of this type for this room that has no ACK yet: the
   // programme editor, opened again, goes on from a save still on its way.
