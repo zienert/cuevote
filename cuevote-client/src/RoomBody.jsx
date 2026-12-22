@@ -16,6 +16,7 @@ import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { NEW_IN_PLAYER, placeInRoom, roomPositionNow } from "./utils/roomPosition";
+import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -351,6 +352,25 @@ function RoomBody() {
       root.style.removeProperty('--bar-safe-bottom');
     };
   }, [isPhoneLayout]);
+
+  // On a small phone the room does not fit above the keyboard, and the field
+  // at the bottom would be cut off. The header and the playback controls then
+  // make way (data-tight) for the player and the field.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const room = bottomBar?.parentElement;
+    if (!isPhoneLayout || !viewport || !room) return undefined;
+    const fit = () => {
+      room.toggleAttribute('data-tight', false);
+      room.toggleAttribute('data-tight', isTyping() && bottomBar.offsetTop + bottomBar.offsetHeight > room.clientHeight);
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      room.removeAttribute('data-tight');
+    };
+  }, [isPhoneLayout, bottomBar]);
 
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
@@ -713,6 +733,9 @@ function RoomBody() {
 
   useEffect(() => {
     const handleResize = () => {
+      // Above an open keyboard a small phone would count as too small, and the
+      // field being typed into would go.
+      if (isKeyboardUp()) return;
       setWindowHeight(window.innerHeight);
 
       let tooSmall = false;
@@ -740,29 +763,30 @@ function RoomBody() {
 
     const mediaQuery = window.matchMedia("(orientation: landscape)");
 
-    const handleOrientationChange = (e) => {
-      const isLandscape = e.matches;
-
-      // Auto-Enter Cinema Mode in Landscape
-      if (isLandscape) {
-        setIsCinemaMode(true);
-      }
-      // Auto-Exit Cinema Mode in Portrait
-      else {
-        setIsCinemaMode(false);
-      }
-    };
+    // Above an open keyboard a small phone matches landscape, too.
+    const inLandscape = () => mediaQuery.matches && !isKeyboardUp();
 
     // Check initially
-    // We manually trigger it based on current matches to set initial state correctly
-    if (mediaQuery.matches && !isCinemaMode) {
+    let isLandscape = inLandscape();
+    if (isLandscape && !isCinemaMode) {
       setIsCinemaMode(true);
     }
 
-    // Add Listener
-    mediaQuery.addEventListener("change", handleOrientationChange);
-    return () => mediaQuery.removeEventListener("change", handleOrientationChange);
-  }, [isCinemaMode]); // Dependency mainly for access to current state if needed, though media query is robust
+    // Auto-Enter Cinema Mode in Landscape, Auto-Exit in Portrait
+    const handleTurn = () => {
+      if (inLandscape() === isLandscape) return;
+      isLandscape = !isLandscape;
+      setIsCinemaMode(isLandscape);
+    };
+
+    mediaQuery.addEventListener("change", handleTurn);
+    // Turned with the keyboard open, the query matches before and after.
+    window.addEventListener("resize", handleTurn);
+    return () => {
+      mediaQuery.removeEventListener("change", handleTurn);
+      window.removeEventListener("resize", handleTurn);
+    };
+  }, [isCinemaMode]);
 
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
@@ -1824,7 +1848,7 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`group/room text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
       // parts share that height; elsewhere the playback controls float over
       // the bottom edge and the room leaves them room.
@@ -1875,7 +1899,7 @@ function RoomBody() {
         <div className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
       )}
       {!isCinemaMode && (
-        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line">
+        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
           <Header
             showYouTubeAttribution={!isAppleRoom}
             onGoHome={() => navigate("/")}
