@@ -43,13 +43,6 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
-// How long a request to YouTube waits for its answer. After that it fails as
-// one that cannot reach YouTube. Node's fetch has no limit for the whole
-// request: it waits five minutes for the headers and five for each pause in
-// the body, so a request that hangs can take five minutes or longer (found
-// 12.12.2026).
-const YOUTUBE_TIMEOUT_MS = 10 * 1000;
-
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -57,6 +50,13 @@ function isOwner(room, ws) {
     // For now, strict owner check
     return room.metadata.owner_id === ws.user.id;
 }
+
+// How long a request to YouTube waits for its answer. After that it fails as
+// one that cannot reach YouTube. Node's fetch has no limit for the whole
+// request: it waits five minutes for the headers and five for each pause in
+// the body, so a request that hangs can take five minutes or longer (found
+// 12.12.2026).
+const YOUTUBE_TIMEOUT_MS = 10 * 1000;
 
 // Helper to parse ISO 8601 duration (PT1H2M10S) into seconds.
 // Anchored regex so we don't accept "PT1H...garbage" or "garbagePT1H";
