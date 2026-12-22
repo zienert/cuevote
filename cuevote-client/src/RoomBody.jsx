@@ -1258,8 +1258,11 @@ function RoomBody() {
       script.src = "https://www.youtube.com/iframe_api";
       script.onload = () => {
         // An older request may have been answered first.
-        if (window.YT?.Player) resolve(window.YT);
-        else window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+        if (window.YT?.Player) return resolve(window.YT);
+        const earlier = window.onYouTubeIframeAPIReady; // Of a request that still waits.
+        window.onYouTubeIframeAPIReady = () => { earlier?.(); resolve(window.YT); };
+        // This script loads a second one. Without that, nothing would come.
+        document.getElementById('www-widgetapi-script')?.addEventListener('error', reject);
       };
       script.onerror = (error) => { script.remove(); reject(error); };
       document.head.appendChild(script);
@@ -1836,14 +1839,15 @@ function RoomBody() {
         console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
       }
 
-      if (stallRetriesRef.current > stallLimit && !isOwner) {
+      if (stallRetriesRef.current > stallLimit && !isOwner && !document.hidden) {
         // Guests just surface a local indicator; the overlay is driven by
         // the stuck-deadline detector below, which already escalates a
-        // guest-side total stuck condition.
+        // guest-side total stuck condition. In a hidden tab the tries go on:
+        // nobody sees the notice, and Chrome lets no new player start there.
         setPlaybackError(5);
         return;
       }
-      if (stallRetriesRef.current === stallLimit + 1) {
+      if (stallRetriesRef.current === stallLimit + 1 && isOwner) {
         // The room gives the song a while after this, so the tries go on.
         sendMessage({
           type: "PLAYBACK_ERROR",
