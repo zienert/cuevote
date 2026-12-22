@@ -1170,14 +1170,18 @@ function RoomBody() {
               setPlaybackError(errorCode);
               return;
             }
+            // Nor does the news of one entry say anything about the next: it
+            // can come late, once that one is asked for.
+            const entry = currentTrackRef.current;
+            const refused = event.target.getVideoData?.()?.video_id;
+            if (isProgrammeEntry(entry) && (loadedEntryRef.current !== entry.id
+              || (refused && refused !== entry.videoId))) return;
             if ([100, 101, 150, 153].includes(errorCode)) {
               if (isOwnerRef.current) {
                 // A block plays where the owner switched it on. A device that
                 // only shows its entry, still, says nothing about it: the
-                // block would go on early for everyone who hears it. Nor does
-                // the entry before, whose error comes late.
-                const entry = currentTrackRef.current;
-                if (isProgrammeEntry(entry) && (!switchedOnRef.current || loadedEntryRef.current !== entry.id)) return;
+                // block would go on early for everyone who hears it.
+                if (isProgrammeEntry(entry) && !switchedOnRef.current) return;
                 if (import.meta.env.DEV) {
                   console.warn("[Player] Video error. Sending to server for verification...", currentTrackRef.current?.title);
                 }
