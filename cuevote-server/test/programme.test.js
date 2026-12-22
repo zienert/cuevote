@@ -3342,6 +3342,30 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('brings a device on a slow line its change before the answer as well, with all it missed', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    room.addClient(phone);
+    try {
+      await save(room, phone, plan([item('aaaaaaaaaaa')], { id: 'slow-save-00001' }));
+      keepWindow = true;
+      phone.bufferedAmount = 64 * 1024 + 1;
+      room.updateState({ captionsEnabled: true });
+      room.flushBroadcast();
+      assert.equal(room.missed.has(phone), true, 'too much unread for the change');
+      const before = phone._messages.length;
+      await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'slow-1', payload: plan([item('bbbbbbbbbbb')], { id: 'slow-save-00002' }) });
+      const got = phone._messages.slice(before);
+      const told = Object.assign({}, ...got.slice(0, got.findIndex(m => m.type === 'ACK')).map(m => m.payload));
+      assert.equal(told.programme.id, 'slow-save-00002');
+      assert.equal(told.captionsEnabled, true, 'what it missed comes along');
+      assert.equal(room.missed.has(phone), false);
+    } finally {
+      keepWindow = false;
+      room.destroy();
+    }
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();
