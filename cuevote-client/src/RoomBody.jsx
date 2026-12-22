@@ -845,6 +845,9 @@ function RoomBody() {
   const playerRef = useRef(null);
   const playerInitIdRef = useRef(0);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
+  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
+  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
+  const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   const volumeRef = useLatestRef(volume);
   const isMutedRef = useLatestRef(isMuted);
   const isPlayingRef = useLatestRef(isPlaying); // Latest server state, for event handlers bound once
@@ -855,6 +858,18 @@ function RoomBody() {
   // video for seconds, and for good while the page was in the background.
   const changingVideoRef = useRef(false);
   const loadingSinceRef = useRef(null); // null while it is not loading
+  // Every pause this page makes itself goes into the player here. YouTube
+  // answers up to 60 ms later (one that loads: seconds), and what comes first
+  // can be old news: a start from before the pause, or the pause itself while
+  // the page plays again. Taken for the viewer's own, it kept a device silent
+  // in a room that plays, or playing in one that is paused.
+  const pausingRef = useRef(false);
+  const wantsPlayRef = useLatestRef(!!previewTrack || ((isPlaying || isLocallyPlaying) && !isLocallyPaused));
+  const pausePlayer = useCallback(() => {
+    const player = playerRef.current;
+    pausingRef.current = [YouTubeState.PLAYING, YouTubeState.BUFFERING].includes(player?.getPlayerState?.());
+    player?.pauseVideo?.();
+  }, []);
   const placeInRoomRef = useRef(NEW_DEVICE);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
@@ -976,11 +991,19 @@ function RoomBody() {
           },
           onStateChange: (event) => {
             const state = event.data;
-            if (state === YouTubeState.UNSTARTED) changingVideoRef.current = false;
+            if (state === YouTubeState.UNSTARTED) {
+              changingVideoRef.current = false;
+              pausingRef.current = false;
+            }
             if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadingSinceRef.current = null;
             else loadingSinceRef.current ??= Date.now();
             // What stood still is behind for that, not for a slow jump.
             if (state === YouTubeState.PAUSED && !changingVideoRef.current) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
+            if (state === YouTubeState.PLAYING || state === YouTubeState.PAUSED) {
+              const old = pausingRef.current && (state === YouTubeState.PLAYING) !== wantsPlayRef.current;
+              pausingRef.current = false;
+              if (old) return;
+            }
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
@@ -1016,10 +1039,11 @@ function RoomBody() {
                 const audible = !isMutedRef.current && volumeRef.current > 0;
                 sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
               }
-            } else if (state === YouTubeState.PAUSED && !changingVideoRef.current) {
+            } else if (state === YouTubeState.PAUSED && !changingVideoRef.current && !hasFullscreenOverlayRef.current) {
               // If user pauses manually in the iframe, respect it locally
               // BUT: if this pause comes from a server sync (i.e. server is paused), we shouldn't treat it as a local override.
               // We only want to set isLocallyPaused=true if we are pausing *against* the server state (i.e. server is playing).
+              // Nor is it the viewer's pause when a page over the player stops it: the song goes on once that is closed.
               setIsLocallyPaused(isPlayingRef.current);
               setIsLocallyPlaying(false);
             }
@@ -1082,7 +1106,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1144,22 +1168,19 @@ function RoomBody() {
     sendMessage({ type: "UPDATE_DURATION", payload: { duration, trackId, audible } });
   }, [isMuted, volume, isOwner, previewTrack, isPlayerReady, sendMessage]);
 
-  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
-
   useEffect(() => {
     if (isPlayerReady && playerRef.current) {
       if (hasFullscreenOverlay) {
-        playerRef.current.pauseVideo?.();
+        pausePlayer();
       } else if (previewTrack) {
         playerRef.current.playVideo?.();
       } else if ((isPlaying || isLocallyPlaying) && !isLocallyPaused) {
         playerRef.current.playVideo?.();
       } else {
-        playerRef.current.pauseVideo?.();
+        pausePlayer();
       }
     }
-  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay]);
+  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay, pausePlayer]);
 
   // Takes the player to where the room is, if it is too far away from it. The
   // server tells the position every five seconds, so it is counted on from
@@ -1475,7 +1496,7 @@ function RoomBody() {
         // User wants to PAUSE
         setIsLocallyPaused(true);
         setIsLocallyPlaying(false);
-        playerRef.current?.pauseVideo?.();
+        pausePlayer();
       } else {
         // User wants to PLAY
         setIsLocallyPaused(false);
