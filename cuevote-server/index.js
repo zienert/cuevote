@@ -189,17 +189,22 @@ function loadRooms() {
 loadRooms();
 
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
-// needs it before letting anyone in. Ids match in any case, for typed links.
-function findRoom(roomId) {
+// needs it before letting anyone in, or null. Ids match in any case, for typed
+// links. Throws when the database cannot answer.
+function readRoom(roomId) {
     const loaded = rooms.get(roomId) || rooms.get(roomId.toLowerCase()) || rooms.get(roomId.toUpperCase());
     if (loaded) return { id: loaded.id, ownerId: loaded.metadata.owner_id, passwordHash: loaded.metadata.password };
+    const row = db.getRoom(roomId) || db.getRoom(roomId.toLowerCase()) || db.getRoom(roomId.toUpperCase());
+    return row ? { id: row.id, ownerId: row.owner_id, passwordHash: row.password } : null;
+}
+
+function findRoom(roomId) {
     try {
-        const row = db.getRoom(roomId) || db.getRoom(roomId.toLowerCase()) || db.getRoom(roomId.toUpperCase());
-        if (row) return { id: row.id, ownerId: row.owner_id, passwordHash: row.password };
+        return readRoom(roomId);
     } catch (e) {
         logger.error({ err: e }, 'DB Lookup failed');
+        return null;
     }
-    return null;
 }
 
 // Loads a sleeping room so it runs again: its timer starts and a queue saved
@@ -244,14 +249,21 @@ function adoptGuestIdentity(ws, previousIdentity) {
 // never per network, and right ones do not count. bcrypt runs asynchronously,
 // at most two at a time. Every minute the guard forgets what it no longer
 // needs, also the right passwords of rooms that are gone or have another
-// password now.
+// password now. A room the database cannot answer for just then is kept.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
-const currentPasswordHash = (roomId) => {
-    const target = findRoom(roomId);
-    return target ? target.passwordHash : null;
-};
-setInterval(() => roomPasswords.prune(currentPasswordHash), 60 * 1000).unref();
+setInterval(() => roomPasswords.prune((roomId) => readRoom(roomId)?.passwordHash ?? null), 60 * 1000).unref();
 let passwordBusyLoggedAt = 0;
+
+// Someone in a password room under the identity their socket has now (just
+// joined, signed in, or a guest again after signing out): their next reconnect
+// gets in at once, also while somebody is guessing at the room. Only for a
+// socket that got in with the password: the owner needs none, and whoever uses
+// that page after the owner signs out has not shown that they know it.
+function rememberInside(ws) {
+    const room = rooms.get(ws.roomId);
+    if (!ws.user || !ws.gotInWith || ws.gotInWith !== room?.metadata.password || !room.clients.has(ws)) return;
+    roomPasswords.rememberInside(room.id, ws.gotInWith, ws.user.id);
+}
 
 // Logs a refused room password attempt, never the password: each wrong one,
 // but not one that was known to be wrong, and a run of attempts over a budget
@@ -437,6 +449,7 @@ wss.on("connection", (ws, req) => {
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
+                        rememberInside(ws);
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we
                         // know who they are.
@@ -493,6 +506,7 @@ wss.on("connection", (ws, req) => {
 
                     ws.user = guest.userFromId(guestId);
                     ws.guestToken = guestToken;
+                    rememberInside(ws);
                     ws.send(JSON.stringify({
                         type: "GUEST_SESSION_OK",
                         payload: { user: ws.user, guestToken }
@@ -519,6 +533,7 @@ wss.on("connection", (ws, req) => {
                             const previousIdentity = ws.user;
                             ws.user = user;
                             adoptGuestIdentity(ws, previousIdentity);
+                            rememberInside(ws);
                             const resumePayload = { user: ws.user, sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
@@ -687,7 +702,10 @@ wss.on("connection", (ws, req) => {
                     }
                     logger.info(`Client ${ws.id} joining room: ${room.id}`);
                     ws.roomId = room.id;
+                    // The hash of the password it got in with (rememberInside).
+                    ws.gotInWith = isOwner ? null : target.passwordHash;
                     room.addClient(ws);
+                    rememberInside(ws);
                     db.updateRoomActivity(room.id);
                     sendAck();
                     return;
