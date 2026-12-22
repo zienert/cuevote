@@ -1417,7 +1417,10 @@ function RoomBody() {
       } else if (previewTrack) {
         playerRef.current.playVideo?.();
       } else if ((isPlaying || isLocallyPlaying) && !isLocallyPaused) {
-        playerRef.current.playVideo?.();
+        // An entry that ended here waits for the room's next one: Play would
+        // start its video from the top (measured), also where the host cut it.
+        const ended = programmeEntry && !changingVideoRef.current && playerRef.current.getPlayerState?.() === YouTubeState.ENDED;
+        if (!ended) playerRef.current.playVideo?.();
       } else {
         pausePlayer();
       }
