@@ -166,10 +166,6 @@ function getReportKeySecret() {
 const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
   target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at, expires_at`;
 
-// How long the reporters of a dismissed report cannot raise the same target
-// for the same reason again (report_dismissals).
-const REPORT_QUIET_DAYS = 30;
-
 // A short stable label from a keyed hash: 8 hex characters after a prefix.
 function tag(prefix, label, value) {
   return `${prefix}-${crypto.createHmac('sha256', getReportKeySecret()).update(`${label}:${value}`).digest('hex').slice(0, 8)}`;
@@ -830,7 +826,7 @@ module.exports = {
           INSERT INTO report_dismissals (reporter, target_key, reason, until) VALUES (?, ?, ?, ?)
           ON CONFLICT(reporter, target_key, reason) DO UPDATE SET until = MAX(until, excluded.until)
         `);
-        for (const { reporter, reason } of dismissed) quiet.run(reporter, report.target_key, reason, now + REPORT_QUIET_DAYS * DAY_S);
+        for (const { reporter, reason } of dismissed) quiet.run(reporter, report.target_key, reason, now + MODERATION_RETENTION_DAYS.dismissal * DAY_S);
       }
       let changes = gone;
       if (scope === 'target') {

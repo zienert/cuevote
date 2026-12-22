@@ -148,7 +148,7 @@ describe('moderation storage', () => {
     const DAY_S = 24 * 60 * 60;
     const about = (reporter, over = {}) => report({ target_key: 'room:quiet', room_id: 'r1', reporter: db.reporterKey(reporter), ...over });
 
-    it('takes the same reporters\' next report about the target for the same reason like a repeat for 30 days', () => {
+    it('takes the same reporters\' next report about the target for the same reason like a repeat', () => {
       const first = db.insertReport(about('q1'));
       db.insertReport(about('q2', { reason: 'hateful' }));
       assert.equal(db.resolveReports({ id: first.id, status: 'dismissed' }), 2);
@@ -165,7 +165,9 @@ describe('moderation storage', () => {
       db.resolveReports({ id: later.id, status: 'resolved', scope: 'report' });
     });
 
-    it('keeps the quiet time after the decided report is gone, and ends it after 30 days', () => {
+    it('keeps the quiet time after the decided report is gone, and ends it within 30 days', () => {
+      const [{ until }] = raw.prepare("SELECT until FROM report_dismissals WHERE target_key = 'room:quiet'").all();
+      assert.ok(Math.abs(until - (now() + 29 * DAY_S)) <= 5, 'the daily cleanup takes it on day 30 at the latest');
       raw.prepare("UPDATE reports SET resolved_at = ? WHERE target_key = 'room:quiet' AND status = 'dismissed'").run(now() - 31 * DAY_S);
       purgeModerationData(raw);
       assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM reports WHERE target_key = 'room:quiet' AND status = 'dismissed'").get().n, 0);
@@ -292,11 +294,12 @@ describe('moderation storage', () => {
       raw.exec("DELETE FROM reports; DELETE FROM user_bans; DELETE FROM report_dismissals;");
       const decidedOld = db.insertReport(report({ target_key: 'person:x1', kind: 'person', reporter: db.reporterKey('a') }));
       db.resolveReports({ id: decidedOld.id, status: 'resolved', scope: 'report' });
-      age('reports', 'resolved_at', `id = ${decidedOld.id}`, now() - 31 * DAY);
+      age('reports', 'resolved_at', `id = ${decidedOld.id}`, now() - 29 * DAY - 60);
       const decidedNew = db.insertReport(report({ target_key: 'person:x2', kind: 'person', reporter: db.reporterKey('a') }));
       db.resolveReports({ id: decidedNew.id, status: 'dismissed', scope: 'report' });
+      age('reports', 'resolved_at', `id = ${decidedNew.id}`, now() - 28 * DAY);
       const openOld = db.insertReport(report({ target_key: 'person:x3', kind: 'person', reporter: db.reporterKey('a') }));
-      age('reports', 'created_at', `id = ${openOld.id}`, now() - 91 * DAY);
+      age('reports', 'created_at', `id = ${openOld.id}`, now() - 89 * DAY - 60);
       const openNew = db.insertReport(report({ target_key: 'person:x4', kind: 'person', reporter: db.reporterKey('a') }));
       age('reports', 'created_at', `id = ${openNew.id}`, now() - 88 * DAY);
       // About accounts that were deleted: one 30 days ago, one just now.
@@ -307,7 +310,8 @@ describe('moderation storage', () => {
       db.addBan('guest:old', {});
       db.addBan('guest:new', {});
       db.addBan('user-c', {});
-      age('user_bans', 'created_at', "user_id IN ('guest:old', 'user-c')", now() - 91 * DAY);
+      age('user_bans', 'created_at', "user_id IN ('guest:old', 'user-c')", now() - 89 * DAY - 60);
+      age('user_bans', 'created_at', "user_id = 'guest:new'", now() - 88 * DAY);
       return { kept: [decidedNew.id, openNew.id, goneNew.id].sort((a, b) => a - b) };
     };
 

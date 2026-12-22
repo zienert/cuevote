@@ -173,13 +173,12 @@ function deleteEmptyRooms(db, nowSeconds) {
 }
 
 // How long moderation data is kept (migration 013). The privacy policy names
-// these periods; change both together. The cleanup runs once a day, so a row
-// can stay a day longer than its period: where the policy says "at most", the
-// period here is a day shorter.
+// these periods; change both together. Each is a day shorter here, because the
+// cleanup runs once a day and a row can stay that much longer.
 const MODERATION_RETENTION_DAYS = Object.freeze({
   // A report the operator has decided: long enough to see a pattern when the
   // same person or channel is reported again.
-  decidedReport: 30,
+  decidedReport: 29,
   // A report nobody decided. Reports are reviewed within 24 hours, so one this
   // old was missed; it is not kept for ever because of that.
   openReport: 89,
@@ -188,7 +187,10 @@ const MODERATION_RETENTION_DAYS = Object.freeze({
   // it goes as soon as it is decided, and the period above still applies.
   deletedTarget: 29,
   // A guest id is free to replace, so a ban on one is only worth so much.
-  guestBan: 90,
+  guestBan: 89,
+  // How long the reporters of a dismissed report cannot raise the same target
+  // for the same reason again (report_dismissals).
+  dismissal: 29,
 });
 
 /**
