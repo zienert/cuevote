@@ -212,11 +212,11 @@ Help.propTypes = {
 	open: PropTypes.bool,
 };
 
-function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onStop, onDelete, onClose, links, setLinks, errorCode, errorAt, isConnected }) {
+function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onOver, onStop, onDelete, onClose, links, setLinks, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
 	const ended = programme?.phase === 'ended';
-	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced });
+	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced, onOver });
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
@@ -726,6 +726,8 @@ ProgrammeEditor.propTypes = {
 	onItsWay: PropTypes.func,
 	replaced: PropTypes.func,
 	unanswered: PropTypes.func,
+	// The block is over without this editor having seen it run.
+	onOver: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
@@ -756,6 +758,7 @@ export function ProgrammePage({ programme, isConnected = true, roomId, onDelete,
 	const phase = programme?.phase;
 	const [seen, setSeen] = useState(phase);
 	const [round, setRound] = useState(0);
+	const startOver = () => setRound(n => n + 1);
 	const [links, setLinks] = useState(() => pastedLinks.get(roomId) ?? '');
 	const keepLinks = (text) => {
 		setLinks(text);
@@ -797,7 +800,7 @@ export function ProgrammePage({ programme, isConnected = true, roomId, onDelete,
 	}, [opener]);
 	if (phase !== seen) {
 		setSeen(phase);
-		if (seen === 'running' && phase === 'ended') setRound(round + 1);
+		if (seen === 'running' && phase === 'ended') startOver();
 	}
 	const deleteBlock = () => {
 		deleted.current = true;
@@ -809,6 +812,7 @@ export function ProgrammePage({ programme, isConnected = true, roomId, onDelete,
 			programme={programme}
 			isConnected={isConnected}
 			onDelete={deleteBlock}
+			onOver={startOver}
 			links={links}
 			setLinks={keepLinks}
 			{...props}

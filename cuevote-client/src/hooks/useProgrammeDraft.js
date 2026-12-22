@@ -7,19 +7,20 @@ import { useLatestRef } from './useLatestRef';
 let nextKey = 0;
 const newKey = () => `entry-${++nextKey}`;
 
-function draftFrom(programme) {
-	if (!programme || programme.phase === 'ended') {
-		// A block that is over is the start of the next one: same list, new time.
-		return {
-			title: programme?.title || '',
-			startsAt: firstStart(),
-			entries: (programme?.items || []).map(item => ({ key: newKey(), videoId: item.videoId, start: item.start, end: item.end })),
-		};
-	}
+// The room's plan as a draft. `rows` are the rows the editor shows until now:
+// one the plan holds unchanged keeps its key, so it stays open, with the
+// focus in it, and moves to its place instead of being drawn anew.
+function draftFrom(programme, rows = []) {
+	const left = rows.filter(row => !row.typed);
+	const keyOf = ({ videoId, start, end }) => {
+		const at = left.findIndex(row => row.videoId === videoId && row.start === start && (row.end ?? null) === (end ?? null));
+		return at < 0 ? newKey() : left.splice(at, 1)[0].key;
+	};
 	return {
-		title: programme.title || '',
-		startsAt: programme.startsAt,
-		entries: programme.items.map(item => ({ key: newKey(), videoId: item.videoId, start: item.start, end: item.end })),
+		title: programme?.title || '',
+		// A block that is over is the start of the next one: same list, new time.
+		startsAt: !programme || programme.phase === 'ended' ? firstStart() : programme.startsAt,
+		entries: (programme?.items || []).map(item => ({ key: keyOf(item), videoId: item.videoId, start: item.start, end: item.end })),
 	};
 }
 
@@ -69,10 +70,13 @@ function draftProblem(draft, now) {
  * another device of the owner saved meanwhile replaces the copy, unless a
  * change made here still waits to go out, could not go out or is on its way:
  * that one wins.
+ * A block that is over while the editor is open is the start of the next one:
+ * the editor starts anew (`onOver`), as it does when it opens then, unless it
+ * holds such a change.
  *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
- * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null, replaced?: (plan: object) => boolean }} options
+ * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null, replaced?: (plan: object) => boolean, onOver?: () => void }} options
  *   editable is false while the block runs: the server refuses changes then.
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
@@ -81,7 +85,7 @@ function draftProblem(draft, now) {
  *   or answered it as replaced: the editor opens on the room's plan then, and
  *   one open on that save goes on from it.
  */
-export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null } = {}) {
+export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null, onOver = null } = {}) {
 	const [opening] = useState(() => {
 		const waiting = onItsWay ? onItsWay() : null;
 		const plan = waiting && !(replaced && replaced(waiting)) ? waiting : null;
@@ -120,7 +124,14 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		return () => clearInterval(id);
 	}, []);
 
-	const problem = stuck ?? draftProblem(draft, now);
+	const serverKey = useMemo(() => (programme ? planKey(programme) : null), [programme]);
+	const programmeId = programme?.id ?? null;
+	const phase = programme?.phase;
+	const draftKey = useMemo(() => planKey(planOf(draft)), [draft]);
+	// A start that passed by itself is no mistake in the plan the room holds:
+	// without a connection the device does not see the block begin.
+	const inRoom = phase === 'upcoming' && serverKey === draftKey;
+	const problem = stuck ?? (inRoom ? null : draftProblem(draft, now));
 
 	const send = useCallback(() => {
 		clearTimeout(timerRef.current);
@@ -186,15 +197,17 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		if (timerRef.current) send();
 	}, [send]);
 
-	const serverKey = useMemo(() => (programme ? planKey(programme) : null), [programme]);
-	const programmeId = programme?.id ?? null;
-	const seenIdRef = useRef(programmeId);
+	const seenRef = useRef({ id: programmeId, phase });
+	const onOverRef = useLatestRef(onOver);
 	useEffect(() => {
-		if (programmeId === seenIdRef.current) return;
-		seenIdRef.current = programmeId;
-		if (serverKey != null && serverKey === sentKeyRef.current) {
+		const seen = seenRef.current;
+		seenRef.current = { id: programmeId, phase };
+		const other = programmeId !== seen.id;
+		const over = phase === 'ended' && (other || seen.phase !== 'ended');
+		if (!other && !over) return;
+		if (other && serverKey != null && serverKey === sentKeyRef.current) {
 			answeredRef.current = true;
-			return;
+			if (!over) return;
 		}
 		if (timerRef.current || !answeredRef.current) return;
 		if (!programme) {
@@ -203,7 +216,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			setSentKey(null);
 			return;
 		}
-		if (programme.phase !== 'upcoming' || !editable) return;
+		if (phase === 'running') return;
 		// A change here that could not go out (a start in the past, say) stays
 		// in view until the host fixes it, and so does a part typed into a row
 		// that leaves nothing to play, while the block it is for can still be
@@ -215,15 +228,21 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			setSentKey(sentKeyRef.current);
 			return;
 		}
+		// Over without this editor having seen it run, as on a device that
+		// slept through it.
+		if (over) {
+			onOverRef.current?.();
+			return;
+		}
 		// The plan as it stands here, saved once more: the rows stay as they are.
 		if (planKey(planOf(current)) !== serverKey) {
-			const next = draftFrom(programme);
+			const next = draftFrom(programme, current.entries);
 			latestRef.current = next;
 			setDraft(next);
 		}
 		sentKeyRef.current = serverKey;
 		setSentKey(serverKey);
-	}, [programmeId]); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [programmeId, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// The save this editor opened on, once the room answered it as replaced:
 	// a room woken after an unload never showed it to this tab, took it
@@ -240,7 +259,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	useEffect(() => {
 		if (!following || answeredRef.current || editedRef.current) return;
 		answeredRef.current = true;
-		const next = draftFrom(programme);
+		const next = draftFrom(programme, latestRef.current.entries);
 		latestRef.current = next;
 		setDraft(next);
 		sentKeyRef.current = serverKey;
