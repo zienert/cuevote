@@ -1320,6 +1320,7 @@ function RoomBody() {
         setIsAway(true);
       } else {
         setIsAway(false);
+        if (!loadRef.current?.failed) loadRef.current = null; // It gets the full time again.
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
@@ -1372,10 +1373,11 @@ function RoomBody() {
       const failed = !!loadRef.current?.failed;
       // Silent on purpose: paused here, or under a page that stops the player.
       const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current;
-      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
-      // would falsely flag an IP block. Same for the slow first-load before any track has played.
+      // Chrome holds a muted player back in a hidden tab — counting that as a stall would falsely
+      // flag an IP block. Same for the slow first-load before any track has played. With sound, a
+      // hidden tab plays like one in front, and somebody listens to it.
       // A player that failed is not slow, and starts again only here.
-      const excused = !failed && (document.hidden || !hasEverPlayedRef.current);
+      const excused = !failed && ((document.hidden && isMutedRef.current) || !hasEverPlayedRef.current);
       if (silenced || excused) {
         if (!failed) loadRef.current = null; // It gets the full time afterwards.
         return;
