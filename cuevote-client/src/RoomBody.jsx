@@ -20,6 +20,7 @@ import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
 import { programmeMoment } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
+import { isUnfinished } from "./hooks/useProgrammeDraft";
 import { useProgrammeSaves } from "./hooks/useProgrammeSaves";
 import { ProgrammePage } from "./components/ProgrammePage";
 import { useApplePreview } from "./hooks/useApplePreview";
@@ -113,6 +114,13 @@ const SEEK_AFTER_CHANGE_MS = 2000;
 const BESIDE_FROM = 1200;
 const columnWidth = (width) => Math.round(Math.min(440, Math.max(380, 0.28 * width)));
 const fitsBeside = (width, height) => width >= BESIDE_FROM && width - columnWidth(width) >= 0.6 * height * 16 / 9;
+
+// What the programme editor of a channel held and had not saved when it was
+// taken off the page (useProgrammeDraft), as long as the tab is open: a host
+// whose session ran out may sign in on the start page and come back. Only the
+// channel's owner has its editor.
+const unsavedProgrammes = new Map();
+const roomKey = (id) => String(id ?? '').trim().toLowerCase();
 
 function RoomBody() {
   const [CookieBlockedPlaceholderComponent, setCookieBlockedPlaceholder] = useState(null);
@@ -296,15 +304,39 @@ function RoomBody() {
   const isOwner = isSignedIn(user) && (typeof isOwnerFromServer === 'boolean'
     ? isOwnerFromServer
     : !!ownerId && user.id === ownerId);
+  // The state is this channel's, not still the last one's.
+  const inThisRoom = roomKey(serverRoomId) === roomKey(activeRoomId);
   // Whether the programme page covers the room, the player included.
-  const programmeOpen = showProgrammePage && isOwner && programmeAvailable;
+  const programmeOpen = showProgrammePage && isOwner && programmeAvailable && inThisRoom;
   // The page also closes when the owner's session runs out, and is there again
-  // after the sign-in. What it had not saved waits here. Closed by the owner,
-  // it leaves nothing.
-  const unsavedProgramme = useRef(null);
+  // after the sign-in, here or on the start page. What it had not saved waits
+  // meanwhile (unsavedProgrammes). Closed by the owner, it leaves nothing.
+  const unsavedProgramme = useMemo(() => ({
+    get current() { return unsavedProgrammes.get(roomKey(activeRoomId)) ?? null; },
+    set current(draft) {
+      if (draft) unsavedProgrammes.set(roomKey(activeRoomId), draft);
+      else unsavedProgrammes.delete(roomKey(activeRoomId));
+    },
+  }), [activeRoomId]);
+  const programmeClosed = useRef(false);
+  const closeProgrammePage = useCallback(() => {
+    programmeClosed.current = true;
+    setShowProgrammePage(false);
+  }, []);
   useEffect(() => {
-    if (!showProgrammePage) unsavedProgramme.current = null;
-  }, [showProgrammePage]);
+    if (!programmeClosed.current) return;
+    programmeClosed.current = false;
+    unsavedProgramme.current = null;
+  }, [showProgrammePage, unsavedProgramme]);
+  // A change that only waited to go out when the host left the channel waits
+  // with the connection, not here.
+  useEffect(() => {
+    if (!isUnfinished(unsavedProgramme.current)) unsavedProgramme.current = null;
+  }, [unsavedProgramme]);
+  const editsProgramme = isOwner && programmeAvailable && inThisRoom;
+  useEffect(() => {
+    if (editsProgramme && unsavedProgramme.current) setShowProgrammePage(true);
+  }, [editsProgramme, unsavedProgramme]);
   // The owner of an Apple Music channel asked for Apple Music by creating it:
   // MusicKit and Apple's cover art need no further consent on their side.
   // Guests load nothing from Apple until they turn it on (AppleContentNotice).
@@ -743,19 +775,23 @@ function RoomBody() {
   );
   // The owner's session ran out: a change of the programme that has not gone
   // in waits for the next sign-in, and the programme page is gone. The room
-  // says so, after a prompt for its password too. With nothing left to save
-  // the page stays closed: back with the sign-in, it would stop the music that
-  // plays here by then.
+  // says so, after a prompt for its password too, until the owner closes the
+  // message or signs in. With nothing left to save the page stays closed: back
+  // with the sign-in, it would stop the music that plays here by then.
   const signedOut = !isSignedIn(user);
   useEffect(() => {
-    if (!signedOut || showPasswordModal) return;
+    if (!signedOut) {
+      setToast(shown => (shown?.signedOut ? null : shown));
+      return;
+    }
+    if (showPasswordModal) return;
     if (unsavedProgramme.current || programmeUnanswered()) {
-      setToast({ message: t('programme.signedOutUnsaved'), type: "error", duration: 10000 });
+      setToast({ message: t('programme.signedOutUnsaved'), type: "error", duration: null, signedOut: true });
     } else if (showProgrammePage) {
-      setToast({ message: t('programme.signedOut'), type: "error", duration: 10000 });
+      setToast({ message: t('programme.signedOut'), type: "error", duration: 10000, signedOut: true });
       setShowProgrammePage(false);
     }
-  }, [signedOut, showPasswordModal, showProgrammePage, programmeUnanswered, t]);
+  }, [signedOut, showPasswordModal, showProgrammePage, programmeUnanswered, unsavedProgramme, t]);
 
   // A refusal the server sent, in this viewer's language where it has a code.
   // "Suggestions open at 20:21" takes its time from the programme, through a
@@ -981,7 +1017,7 @@ function RoomBody() {
         // a slip of the finger, not the way out. Escape closes it, and on a
         // TV the Back key.
         if (programmeOpen) {
-          if (e.key !== 'Backspace' || deviceDetection.isTV()) setShowProgrammePage(false);
+          if (e.key !== 'Backspace' || deviceDetection.isTV()) closeProgrammePage();
         }
         else if (showPendingPage) setShowPendingPage(false);
         else if (showBannedPage) setShowBannedPage(false);
@@ -996,7 +1032,7 @@ function RoomBody() {
 
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [programmeOpen, showPendingPage, showBannedPage, showSuggest, showQRModal, showPasswordModal, isCinemaMode]);
+  }, [programmeOpen, closeProgrammePage, showPendingPage, showBannedPage, showSuggest, showQRModal, showPasswordModal, isCinemaMode]);
 
   // Auth: Resume Session logic moved to Provider
 
@@ -2637,7 +2673,7 @@ function RoomBody() {
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target("PROGRAMME_STOP") })}
           onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: programmeSaves.target("PROGRAMME_DELETE") })}
           kept={unsavedProgramme}
-          onClose={() => setShowProgrammePage(false)}
+          onClose={closeProgrammePage}
           openedFrom={programmeOpener}
           errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
           errorAt={lastErrorTimestamp}

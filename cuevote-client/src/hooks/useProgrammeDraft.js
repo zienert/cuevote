@@ -7,6 +7,13 @@ import { useLatestRef } from './useLatestRef';
 let nextKey = 0;
 const newKey = () => `entry-${++nextKey}`;
 
+/**
+ * Whether what an editor left behind (`kept`) needs its host: a change that
+ * could not go out, or a part typed into a row that leaves nothing to play.
+ * Any other goes out by itself.
+ */
+export const isUnfinished = (left) => !!left && (!!left.stuck || left.draft.entries.some(entry => entry.typed));
+
 // The room's plan as a draft. `rows` are the rows the editor shows until now:
 // one the plan holds unchanged keeps its key, so it stays open, with the
 // focus in it, and moves to its place instead of being drawn anew.

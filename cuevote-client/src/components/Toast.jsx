@@ -17,6 +17,7 @@ export function Toast({ message, type = 'info', onClose, duration = 3000 }) {
 	const { t } = Language.useLanguage();
 
 	useEffect(() => {
+		if (duration === null) return undefined; // it stays until it is closed
 		const timer = setTimeout(onClose, duration);
 		return () => clearTimeout(timer);
 	}, [duration, onClose]);
