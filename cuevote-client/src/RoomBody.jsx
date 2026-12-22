@@ -901,6 +901,10 @@ function RoomBody() {
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
   // video for seconds, and a block that began meanwhile stayed silent.
   const changingVideoRef = useRef(false);
+  // Whether the room was paused when someone tapped YouTube's own start button
+  // on a cued entry here (null: nobody has yet). A slow device plays seconds
+  // later, and a pause may be newer than the tap by then.
+  const tappedInPauseRef = useRef(null);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
     playerRef.current?.loadVideoById?.(...video);
@@ -1067,6 +1071,8 @@ function RoomBody() {
               if (state === YouTubeState.PLAYING) event.target.pauseVideo?.();
               return;
             }
+            if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
+            if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
@@ -1094,6 +1100,13 @@ function RoomBody() {
                 setIsMuted(false);
                 event.target.unMute?.();
                 event.target.setVolume?.(volumeRef.current);
+                // The owner paused the room after the tap, while the video
+                // still loaded here. The pause holds: this device is on now,
+                // and plays with the room.
+                if (!isPlayingRef.current && tappedInPauseRef.current === false) {
+                  event.target.pauseVideo?.();
+                  return;
+                }
                 event.target.seekTo?.(entrySeekPosition(currentTrackRef.current, livePositionRef.current()), true);
                 if (isOwnerRef.current && !isPlayingRef.current) sendMessage({ type: "PLAY_PAUSE", payload: true });
               }
