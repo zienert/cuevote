@@ -1926,6 +1926,403 @@ describe('Room with a programme', () => {
     }
   });
 
+  // Lets the time pass with the room's clock, and YouTube's answers come in.
+  async function run(room, seconds) {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1000);
+      room.tick();
+      for (let j = 0; j < 5; j++) await settle();
+    }
+  }
+
+  // Videos YouTube knows, as entries of a list.
+  function known(prefix, count) {
+    return Array.from({ length: count }, (_, i) => {
+      const id = `${prefix}${String(i + 1).padStart(11 - prefix.length, '0')}`;
+      youtube[id] = { seconds: 240, title: `Nummer ${i + 1}` };
+      return item(id);
+    });
+  }
+
+  it('plays every video of a list the host built link by link and then starts at once', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('byLink', 50);
+    const startsAt = Date.now() + 60 * MIN;
+    try {
+      for (let i = 1; i <= list.length; i++) {
+        await save(room, host, plan(list.slice(0, i), { startsAt }));
+        await run(room, 5);
+      }
+      await save(room, host, plan(list, { startsAt: Date.now() }));
+      await run(room, 1);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal(room.programme.lengths.filter(length => length > 0).length, 50, 'none is left out');
+      // 250 seconds: twenty calls at once, one more every half a minute, and
+      // the one at the start.
+      assert.ok(apiCalls.length <= 20 + 8 + 1, `${apiCalls.length} calls`);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('shows a video whose check waits for its turn as being checked, and asks about all of them together', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('waitsTurn', 23);
+    db.upsertVideo({ id: list[22].videoId, title: 'Cached title', artist: 'Cached', thumbnail: null, duration: 200, category_id: '10', language: null });
+    try {
+      for (let i = 1; i <= list.length; i++) await save(room, host, plan(list.slice(0, i), { startsAt: T0 + 60 * MIN }));
+      assert.equal(apiCalls.length, 20, 'no more at once');
+      let shown = room.state.programme;
+      assert.deepEqual(shown.items.slice(19).map(i => i.status), ['ok', null, null, 'ok'], 'nothing says the two cannot play; the videos cache knows the last one');
+      assert.equal(shown.checking, true);
+      await run(room, 29);
+      assert.equal(apiCalls.length, 20);
+      await run(room, 1);
+      assert.equal(apiCalls.length, 21, 'one call for all three');
+      assert.ok(list.slice(20).every(entry => apiCalls[20].includes(entry.videoId)));
+      shown = room.state.programme;
+      assert.ok(shown.items.every(i => i.status === 'ok'));
+      assert.equal(shown.items[22].title, 'Nummer 23');
+      assert.equal(shown.checking, false);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('asks no more for a video that waited for its turn once the host took it out', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('takenOut', 21);
+    try {
+      for (let i = 1; i <= list.length; i++) await save(room, host, plan(list.slice(0, i), { startsAt: T0 + 60 * MIN }));
+      assert.equal(room.state.programme.checking, true);
+      await save(room, host, plan(list.slice(0, 20), { startsAt: T0 + 60 * MIN }));
+      assert.equal(room.state.programme.checking, false);
+      await run(room, 90);
+      assert.equal(apiCalls.length, 20);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('asks at the start about what still waits for its turn, and shows the block as coming until then', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const tablet = owner();
+    const list = known('waitsStart', 1);
+    try {
+      mock.timers.tick(29 * MIN + 50 * 1000); // ten seconds before the start
+      // Twenty calls for videos that are gone.
+      for (let i = 0; i < 20; i++) await save(room, host, plan([item(`goneBefore${String.fromCharCode(97 + i)}`)]));
+      await save(room, host, plan(list));
+      assert.equal(apiCalls.length, 20);
+      await run(room, 9);
+      assert.equal(apiCalls.length, 20, 'no call came back yet');
+      mock.timers.tick(1000);
+      room.addClient(tablet);
+      const first = tablet._messages.find(m => m.type === 'state').payload.programme;
+      assert.equal(first.phase, 'upcoming', 'not over: nobody has asked about its video');
+      room.tick();
+      assert.equal(apiCalls.length, 21);
+      assert.equal(room.isProgrammePlaying(), false, 'the block waits for the answer');
+      for (let i = 0; i < 5; i++) await settle();
+      await run(room, 1);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.deepEqual(shownPhases(tablet), ['upcoming', 'running']);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('takes a change at the start of a block of which a video still waits for its turn', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('changeAtT', 2);
+    try {
+      mock.timers.tick(29 * MIN + 55 * 1000); // five seconds before the start
+      for (let i = 0; i < 19; i++) await save(room, host, plan([item(`goneSooner${String.fromCharCode(97 + i)}`)]));
+      await save(room, host, plan(list.slice(0, 1)));
+      await save(room, host, plan(list));
+      assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', null]);
+      await run(room, 4);
+      // The start has come, the room's clock has not ticked yet.
+      mock.timers.tick(1000);
+      host._messages.length = 0;
+      await save(room, host, plan(list, { title: 'Neuer Name' }));
+      assert.deepEqual(host._messages.filter(m => m.type === 'error'), [], 'nothing of it plays yet');
+      await run(room, 1);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.deepEqual(room.programme.lengths, [240, 240]);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('makes no more than ten calls ahead for blocks that start, and then starts without an answer', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const gone = (i) => item(`goneAlso${String(i).padStart(3, '0')}`);
+    try {
+      mock.timers.tick(30 * MIN);
+      for (let i = 0; i < 40; i++) await save(room, host, plan([gone(i)], { startsAt: Date.now() }));
+      assert.equal(apiCalls.length, 30);
+      assert.equal(room.state.programme.checking, true);
+      await run(room, 1);
+      assert.equal(room.state.programme.phase, 'ended', 'the block does not wait for a call to come back');
+      assert.equal(room.state.programme.checking, false);
+      await run(room, 120);
+      assert.equal(apiCalls.length, 30, 'nothing to ask about a block that is over');
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('plays a list the host kept changing while YouTube did not answer, right after YouTube is back', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('changed', 12);
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(25 * MIN); // five minutes before the start
+      await save(room, host, plan(list));
+      // 48 changes in four minutes; YouTube fails every question at once.
+      for (let i = 0; i < 48; i++) {
+        await outage.timeOut();
+        await run(room, 5);
+        list.push(list.shift());
+        await save(room, host, plan(list));
+      }
+      await run(room, 59);
+      outage.back();
+      await outage.timeOut();
+      await run(room, 2);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal(room.programme.lengths.filter(length => length > 0).length, 12);
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  for (const [label, count, setAfter, waits] of [
+    ['a short list', 12, 4, 6],
+    ['the first fifty of a long list', 60, 12, 8],
+  ]) {
+    it(`asks again about ${label} when the question from before the start was set to now stays without an answer`, async () => {
+      const room = makeRoom();
+      const host = owner();
+      const list = known(count === 12 ? 'askShort' : 'askLong', count);
+      const answer = globalThis.fetch;
+      const pending = [];
+      // The first question runs into its time limit after ten seconds, the
+      // next ones get their answer after ten.
+      globalThis.fetch = (url) => new Promise((resolve, reject) => {
+        const late = pending.length === 0 && apiCalls.length === 0;
+        apiCalls.push(String(url));
+        const at = Date.now() + 10 * 1000;
+        const asked = [...new URL(url).searchParams.get('id').split(',')];
+        pending.push({ at, end: () => (late
+          ? reject(new Error('The operation was aborted due to timeout'))
+          : resolve({ ok: true, json: async () => ({ items: asked.map(id => ytItem(id, youtube[id])) }) })) });
+      });
+      const go = async (seconds) => {
+        for (let i = 0; i < seconds; i++) {
+          mock.timers.tick(1000);
+          for (const question of pending.filter(q => q.at === Date.now())) question.end();
+          for (let j = 0; j < 10; j++) await settle();
+          room.tick();
+        }
+      };
+      try {
+        await save(room, host, plan(list, { startsAt: T0 + 60 * MIN }));
+        await go(setAfter);
+        await save(room, host, plan(list, { startsAt: Date.now() }));
+        // The question on its way ends; the block waits for one more.
+        await go(waits);
+        assert.equal(room.isProgrammePlaying(), false);
+        assert.equal(room.state.programme.phase, 'upcoming');
+        await go(10);
+        assert.equal(room.isProgrammePlaying(), true);
+        assert.equal(room.programme.lengths.filter(length => length > 0).length, count, 'none is left out');
+        assert.equal(apiCalls.length, count === 12 ? 2 : 3);
+      } finally {
+        globalThis.fetch = answer;
+        for (const question of pending) question.end();
+        room.destroy();
+      }
+    });
+  }
+
+  it('does not ask once more for a rename in the second between a check without an answer and the start', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const outage = hangYouTube();
+    try {
+      await save(room, host, plan(known('renamed', 2), { startsAt: Date.now() }));
+      await outage.timeOut();
+      await save(room, host, plan(known('renamed', 2), { startsAt: Date.now(), title: 'Neuer Name' }));
+      assert.equal(room.programme.title, 'Neuer Name');
+      assert.equal(apiCalls.length, 1, 'YouTube was just asked');
+      room.tick();
+      assert.deepEqual(room.programme.lengths, [0, 0], 'the block does not wait once more');
+    } finally {
+      outage.back();
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('asks at the start about a video YouTube did not answer for until the calls ran out', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('ranOut', 2);
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(29 * MIN + 50 * 1000); // ten seconds before the start
+      for (let i = 0; i < 21; i++) {
+        await save(room, host, plan([...list].reverse()));
+        await outage.timeOut();
+      }
+      assert.equal(apiCalls.length, 20);
+      outage.back();
+      await run(room, 11);
+      assert.equal(apiCalls.length, 21);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.deepEqual(room.programme.lengths, [240, 240]);
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('asks again when the host saves a block once more that is over because YouTube did not answer', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('overAgain', 1);
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(30 * MIN);
+      await save(room, host, plan(list));
+      await outage.timeOut();
+      await run(room, 1);
+      assert.equal(room.state.programme.phase, 'ended');
+      outage.back();
+      await save(room, host, plan(list));
+      await run(room, 1);
+      assert.equal(apiCalls.length, 2);
+      assert.equal(room.isProgrammePlaying(), true);
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('asks again when the host stops a block that waits at its start and plans it again for the same time', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('sameStart', 1);
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(30 * MIN);
+      await save(room, host, plan(list));
+      await run(room, 3);
+      await room.handleMessage(host, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
+      await run(room, 3);
+      await save(room, host, plan(list));
+      outage.back();
+      await outage.timeOut();
+      await run(room, 1);
+      assert.equal(apiCalls.length, 2);
+      assert.equal(room.isProgrammePlaying(), true);
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('goes on with the queue when the host plans the next block in the second one ends', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('justEnded', 2);
+    let outage = null;
+    try {
+      mock.timers.tick(30 * MIN);
+      queueTrack(room);
+      await save(room, host, plan(list.slice(0, 1)));
+      await run(room, 239);
+      assert.equal(room.isProgrammePlaying(), true);
+      // The block is over, and the room's clock has not ticked yet.
+      outage = hangYouTube();
+      mock.timers.tick(1000);
+      await save(room, host, plan(list, { startsAt: Date.now() + 60 * MIN }));
+      await run(room, 1);
+      assert.equal(room.programmeChecking, true, 'YouTube has not answered yet');
+      assert.equal(room.state.currentTrack.id, 'queued-1');
+      assert.equal(room.state.programme.phase, 'upcoming');
+      await run(room, 5);
+      assert.equal(room.state.currentTrack.id, 'queued-1', 'the clock goes on');
+    } finally {
+      if (outage) await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('does not bring back an entry of the block before after a restart while YouTube is asked', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('olderBlock', 1);
+    try {
+      mock.timers.tick(30 * MIN);
+      queueTrack(room);
+      await save(room, host, plan(list));
+      await run(room, 3);
+      assert.equal(room.isProgrammePlaying(), true);
+    } finally {
+      room.destroy();
+    }
+    // The database holds the entry, and by now another block.
+    db.saveRoomProgramme({ ...db.getRoomProgramme(room.id), id: 'the-next-block', starts_at: Date.now() + 60 * MIN, lengths_json: null });
+    const outage = hangYouTube();
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      assert.equal(again.isProgrammePlaying(), true, 'as the room last saved itself');
+      await run(again, 1);
+      assert.equal(again.programmeChecking, true);
+      assert.equal(again.state.currentTrack.id, 'queued-1');
+    } finally {
+      await outage.timeOut();
+      again.destroy();
+    }
+  });
+
+  it('plays its entry on after a restart while YouTube is asked for lengths the database does not hold', async () => {
+    const room = makeRoom();
+    const host = owner();
+    try {
+      mock.timers.tick(30 * MIN);
+      queueTrack(room);
+      await save(room, host, plan(known('noLengths', 1)));
+      await run(room, 3);
+      assert.equal(room.isProgrammePlaying(), true);
+    } finally {
+      room.destroy();
+    }
+    db.saveRoomProgramme({ ...db.getRoomProgramme(room.id), lengths_json: null });
+    const outage = hangYouTube();
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      await run(again, 5);
+      assert.equal(again.programmeChecking, true);
+      assert.equal(again.isProgrammePlaying(), true);
+      assert.equal(again.state.queue[0].id, 'queued-1');
+    } finally {
+      await outage.timeOut();
+      again.destroy();
+    }
+  });
+
   it('keeps a block over that could not be checked by its start, also after a restart', async () => {
     const room = makeRoom();
     youtube.jjjjjjjjjjj = { seconds: 240, title: 'Freed from Desire' };
