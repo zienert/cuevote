@@ -145,6 +145,7 @@ parentPort.on('message', (msg) => {
           currentTrack: msg.state.currentTrack || null,
           progress: msg.state.progress || 0,
           isPlaying: msg.state.isPlaying || false,
+          nextTrackWaits: msg.state.nextTrackWaits || false,
         };
         saveRoomStateAndActivityTx(msg.roomId, JSON.stringify(minimal));
         break;
@@ -155,6 +156,7 @@ parentPort.on('message', (msg) => {
           currentTrack: msg.state.currentTrack || null,
           progress: msg.state.progress || 0,
           isPlaying: msg.state.isPlaying || false,
+          nextTrackWaits: msg.state.nextTrackWaits || false,
         };
         saveRoomStateStmt.run(msg.roomId, JSON.stringify(minimal));
         break;

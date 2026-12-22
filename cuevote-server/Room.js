@@ -428,8 +428,8 @@ class Room {
 
         this.stateSaveCounter = 0;
         this.stateSaveInterval = setInterval(() => {
-            if (this.state.currentTrack || this.state.queue.length > 0) {
-                dbAsync.saveRoomStateAndActivity(this.id, this.state);
+            if (this.state.currentTrack || this.state.queue.length > 0 || this.nextTrackWaits) {
+                dbAsync.saveRoomStateAndActivity(this.id, this.savedState());
             }
         }, 30000);
 
@@ -472,6 +472,7 @@ class Room {
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
                 if (saved.isPlaying) this.state.isPlaying = saved.isPlaying;
+                if (saved.nextTrackWaits) this.nextTrackWaits = true;
                 // Recalculate startedAt from saved progress so tick() doesn't
                 // see a stale timestamp and immediately advance past the track,
                 // also at progress 0.
@@ -500,6 +501,12 @@ class Room {
         }
 
         this.loadProgramme();
+    }
+
+    // What the database keeps of the playback. Viewers get no word of a pause
+    // that waits for the next track (nextTrackWaits), so it is not in `state`.
+    savedState() {
+        return { ...this.state, nextTrackWaits: this.nextTrackWaits };
     }
 
     // A programme is for private YouTube rooms only. Apple Music forbids
@@ -3813,7 +3820,7 @@ class Room {
         // A programme change the database has not taken yet gets one more
         // try (tick tries every 30 s): the room that wakes next reads the row.
         if (this.programmeUnsaved) this.persistProgramme({ retry: true });
-        try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
+        try { db.saveRoomState(this.id, this.savedState()); } catch (e) { /* ignore */ }
     }
 }
 
