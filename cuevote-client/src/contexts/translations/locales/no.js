@@ -367,6 +367,8 @@ export default {
 		"saved": "Lagret",
 		"notSaved": "Ikke lagret",
 		"offline": "Ingen tilkobling. Du kan gjøre endringer igjen når den er tilbake.",
+		"signedOut": "Innloggingen din er utløpt. Logg inn igjen for å endre programmet.",
+		"signedOutUnsaved": "Innloggingen din er utløpt, og den siste endringen din er ikke lagret ennå. Logg inn igjen for å lagre den.",
 		"runningTitle": "Blokken pågår",
 		"runningText": "Den slutter kl. {time}. Til da forblir den som den er.",
 		"runningTextOpen": "Til den slutter, forblir den som den er.",

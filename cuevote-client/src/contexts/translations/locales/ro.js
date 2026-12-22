@@ -370,6 +370,8 @@ export default {
 		"saved": "Salvat",
 		"notSaved": "Nesalvat",
 		"offline": "Fără conexiune. Poți face din nou modificări când revine.",
+		"signedOut": "Sesiunea ta a expirat. Conectează-te din nou ca să modifici programul.",
+		"signedOutUnsaved": "Sesiunea ta a expirat, iar ultima ta modificare nu este încă salvată. Conectează-te din nou ca să fie salvată.",
 		"runningTitle": "Blocul rulează",
 		"runningText": "Se încheie la {time}. Până atunci rămâne așa cum este.",
 		"runningTextOpen": "Până se încheie, rămâne așa cum este.",

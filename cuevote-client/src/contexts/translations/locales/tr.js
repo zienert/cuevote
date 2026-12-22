@@ -367,6 +367,8 @@ export default {
 		"saved": "Kaydedildi",
 		"notSaved": "Kaydedilmedi",
 		"offline": "Bağlantı yok. Bağlantı geri gelince yeniden değişiklik yapabilirsiniz.",
+		"signedOut": "Oturumunuzun süresi doldu. Programı değiştirmek için yeniden oturum açın.",
+		"signedOutUnsaved": "Oturumunuzun süresi doldu ve son değişikliğiniz henüz kaydedilmedi. Kaydetmek için yeniden oturum açın.",
 		"runningTitle": "Blok sürüyor",
 		"runningText": "{time} saatinde biter. O zamana kadar olduğu gibi kalır.",
 		"runningTextOpen": "Bitene kadar olduğu gibi kalır.",

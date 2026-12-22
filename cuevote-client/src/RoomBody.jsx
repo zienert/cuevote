@@ -637,6 +637,27 @@ function RoomBody() {
   const programmeOpenRef = useLatestRef(programmeOpen);
 
   const [toast, setToast] = useState(null);
+  const closeToast = useCallback(() => setToast(null), []);
+
+  const programmeUnanswered = useCallback(
+    () => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type)),
+    [waitingRoomChange]
+  );
+  // The owner's session ran out: a change of the programme that has not gone
+  // in waits for the next sign-in, and the programme page is gone. The room
+  // says so, after a prompt for its password too. With nothing left to save
+  // the page stays closed: back with the sign-in, it would stop the music that
+  // plays here by then.
+  const signedOut = !isSignedIn(user);
+  useEffect(() => {
+    if (!signedOut || showPasswordModal) return;
+    if (unsavedProgramme.current || programmeUnanswered()) {
+      setToast({ message: t('programme.signedOutUnsaved'), type: "error", duration: 10000 });
+    } else if (showProgrammePage) {
+      setToast({ message: t('programme.signedOut'), type: "error", duration: 10000 });
+      setShowProgrammePage(false);
+    }
+  }, [signedOut, showPasswordModal, showProgrammePage, programmeUnanswered, t]);
 
   // A refusal the server sent, in this viewer's language where it has a code.
   // "Suggestions open at 20:21" takes its time from the programme, through a
@@ -2481,7 +2502,7 @@ function RoomBody() {
           // A save the room took and replaced since went in: the editor goes
           // on from the newer plan the room shows (useProgrammeDraft).
           replaced={(save) => save.id !== programme?.id && roomTookSave(save.id)}
-          unanswered={() => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type))}
+          unanswered={programmeUnanswered}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target("PROGRAMME_STOP") })}
@@ -2788,7 +2809,8 @@ function RoomBody() {
         <Toast
           message={toast.message}
           type={toast.type}
-          onClose={() => setToast(null)}
+          duration={toast.duration}
+          onClose={closeToast}
         />
       )}
       {showSettings && (

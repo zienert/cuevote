@@ -364,6 +364,8 @@ export default {
 		"saved": "Đã lưu",
 		"notSaved": "Chưa lưu",
 		"offline": "Không có kết nối. Bạn có thể thay đổi tiếp khi có kết nối trở lại.",
+		"signedOut": "Phiên đăng nhập của bạn đã hết hạn. Đăng nhập lại để thay đổi chương trình.",
+		"signedOutUnsaved": "Phiên đăng nhập của bạn đã hết hạn và thay đổi gần nhất của bạn chưa được lưu. Đăng nhập lại để lưu.",
 		"runningTitle": "Phần này đang diễn ra",
 		"runningText": "Phần này kết thúc lúc {time}. Đến lúc đó, nó vẫn giữ nguyên.",
 		"runningTextOpen": "Cho đến khi kết thúc, phần này vẫn giữ nguyên.",

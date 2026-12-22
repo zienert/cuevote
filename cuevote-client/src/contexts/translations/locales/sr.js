@@ -370,6 +370,8 @@ export default {
 		"saved": "Sačuvano",
 		"notSaved": "Nije sačuvano",
 		"offline": "Nema veze. Kada se vrati, ponovo možete da pravite izmene.",
+		"signedOut": "Vaša prijava je istekla. Prijavite se ponovo da biste izmenili program.",
+		"signedOutUnsaved": "Vaša prijava je istekla, a vaša poslednja izmena još nije sačuvana. Prijavite se ponovo da bi se sačuvala.",
 		"runningTitle": "Blok je u toku",
 		"runningText": "Završava se u {time}. Do tada ostaje kakav jeste.",
 		"runningTextOpen": "Dok se ne završi, ostaje kakav jeste.",

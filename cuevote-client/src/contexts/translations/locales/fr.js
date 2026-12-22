@@ -370,6 +370,8 @@ export default {
 		"saved": "Enregistré",
 		"notSaved": "Non enregistré",
 		"offline": "Pas de connexion. Vous pourrez à nouveau faire des modifications dès son retour.",
+		"signedOut": "Votre session a expiré. Reconnectez-vous pour modifier le programme.",
+		"signedOutUnsaved": "Votre session a expiré et votre dernière modification n'est pas encore enregistrée. Reconnectez-vous pour l'enregistrer.",
 		"runningTitle": "Le bloc est en cours",
 		"runningText": "Il se termine à {time}. D'ici là, il reste tel quel.",
 		"runningTextOpen": "Jusqu'à sa fin, il reste tel quel.",

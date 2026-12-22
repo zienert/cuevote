@@ -367,6 +367,8 @@ export default {
 		"saved": "Mentve",
 		"notSaved": "Nincs mentve",
 		"offline": "Nincs kapcsolat. Ha visszajön, újra módosíthatsz.",
+		"signedOut": "A bejelentkezésed lejárt. Jelentkezz be újra a műsor módosításához.",
+		"signedOutUnsaved": "A bejelentkezésed lejárt, és az utolsó módosításod még nincs mentve. Jelentkezz be újra a mentéséhez.",
 		"runningTitle": "A blokk fut",
 		"runningText": "{time}-kor ér véget. Addig úgy marad, ahogy van.",
 		"runningTextOpen": "Amíg véget nem ér, úgy marad, ahogy van.",

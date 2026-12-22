@@ -364,6 +364,8 @@ export default {
 		"saved": "已保存",
 		"notSaved": "未保存",
 		"offline": "没有连接。连接恢复后，你可以再次修改。",
+		"signedOut": "你的登录已过期。请重新登录以修改节目单。",
+		"signedOutUnsaved": "你的登录已过期，上次的修改还没有保存。请重新登录以保存。",
 		"runningTitle": "时段正在进行",
 		"runningText": "将在 {time} 结束。在此之前保持不变。",
 		"runningTextOpen": "结束之前保持不变。",

@@ -373,6 +373,8 @@ export default {
 		"saved": "Uloženo",
 		"notSaved": "Neuloženo",
 		"offline": "Žádné připojení. Až se obnoví, můžete zase provádět změny.",
+		"signedOut": "Vaše přihlášení vypršelo. Přihlaste se znovu, abyste mohli program změnit.",
+		"signedOutUnsaved": "Vaše přihlášení vypršelo a vaše poslední změna ještě není uložená. Přihlaste se znovu, aby se uložila.",
 		"runningTitle": "Blok běží",
 		"runningText": "Končí v {time}. Do té doby zůstane, jak je.",
 		"runningTextOpen": "Dokud neskončí, zůstane, jak je.",

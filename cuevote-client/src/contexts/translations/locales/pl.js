@@ -373,6 +373,8 @@ export default {
 		"saved": "Zapisano",
 		"notSaved": "Nie zapisano",
 		"offline": "Brak połączenia. Gdy wróci, znów możesz wprowadzać zmiany.",
+		"signedOut": "Twoja sesja wygasła. Zaloguj się ponownie, aby zmienić program.",
+		"signedOutUnsaved": "Twoja sesja wygasła, a Twoja ostatnia zmiana nie jest jeszcze zapisana. Zaloguj się ponownie, aby ją zapisać.",
 		"runningTitle": "Blok trwa",
 		"runningText": "Kończy się o {time}. Do tego czasu zostaje bez zmian.",
 		"runningTextOpen": "Dopóki się nie skończy, zostaje bez zmian.",

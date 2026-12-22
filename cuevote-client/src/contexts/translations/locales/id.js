@@ -364,6 +364,8 @@ export default {
 		"saved": "Tersimpan",
 		"notSaved": "Tidak tersimpan",
 		"offline": "Tidak ada koneksi. Anda bisa membuat perubahan lagi setelah koneksi kembali.",
+		"signedOut": "Sesi masuk Anda telah berakhir. Masuk lagi untuk mengubah acara.",
+		"signedOutUnsaved": "Sesi masuk Anda telah berakhir, dan perubahan terakhir Anda belum tersimpan. Masuk lagi untuk menyimpannya.",
 		"runningTitle": "Blok sedang berjalan",
 		"runningText": "Berakhir pukul {time}. Sampai saat itu, blok tetap seperti sekarang.",
 		"runningTextOpen": "Sampai berakhir, blok tetap seperti sekarang.",

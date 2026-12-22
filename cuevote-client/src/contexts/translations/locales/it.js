@@ -370,6 +370,8 @@ export default {
 		"saved": "Salvato",
 		"notSaved": "Non salvato",
 		"offline": "Nessuna connessione. Potrai di nuovo fare modifiche quando torna.",
+		"signedOut": "La tua sessione è scaduta. Accedi di nuovo per modificare il programma.",
+		"signedOutUnsaved": "La tua sessione è scaduta e la tua ultima modifica non è ancora salvata. Accedi di nuovo per salvarla.",
 		"runningTitle": "Il blocco è in corso",
 		"runningText": "Finisce alle {time}. Fino ad allora resta così com'è.",
 		"runningTextOpen": "Finché non finisce, resta così com'è.",

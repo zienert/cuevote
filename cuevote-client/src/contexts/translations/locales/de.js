@@ -367,6 +367,8 @@ export default {
 		"saved": "Gespeichert",
 		"notSaved": "Nicht gespeichert",
 		"offline": "Keine Verbindung. Du kannst wieder ändern, sobald sie steht.",
+		"signedOut": "Deine Anmeldung ist abgelaufen. Melde dich wieder an, um das Programm zu ändern.",
+		"signedOutUnsaved": "Deine Anmeldung ist abgelaufen, und deine letzte Änderung ist noch nicht gespeichert. Melde dich wieder an, um sie zu speichern.",
 		"runningTitle": "Der Block läuft",
 		"runningText": "Er endet um {time}. Bis dahin bleibt er, wie er ist.",
 		"runningTextOpen": "Bis er endet, bleibt er, wie er ist.",

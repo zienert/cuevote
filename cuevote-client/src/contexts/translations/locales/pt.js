@@ -370,6 +370,8 @@ export default {
 		"saved": "Salvo",
 		"notSaved": "Não salvo",
 		"offline": "Sem conexão. Você poderá fazer alterações de novo quando ela voltar.",
+		"signedOut": "Sua sessão expirou. Entre novamente para alterar o programa.",
+		"signedOutUnsaved": "Sua sessão expirou e sua última alteração ainda não foi salva. Entre novamente para salvá-la.",
 		"runningTitle": "O bloco está em andamento",
 		"runningText": "Termina às {time}. Até lá, fica como está.",
 		"runningTextOpen": "Até terminar, fica como está.",

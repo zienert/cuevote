@@ -367,6 +367,8 @@ export default {
 		"saved": "Saved",
 		"notSaved": "Not saved",
 		"offline": "No connection. You can make changes again once it is back.",
+		"signedOut": "Your sign-in has expired. Sign in again to change the programme.",
+		"signedOutUnsaved": "Your sign-in has expired, and your last change is not saved yet. Sign in again to save it.",
 		"runningTitle": "The block is running",
 		"runningText": "It ends at {time}. Until then it stays as it is.",
 		"runningTextOpen": "Until it ends it stays as it is.",

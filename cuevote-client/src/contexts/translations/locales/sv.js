@@ -367,6 +367,8 @@ export default {
 		"saved": "Sparat",
 		"notSaved": "Inte sparat",
 		"offline": "Ingen anslutning. Du kan göra ändringar igen när den är tillbaka.",
+		"signedOut": "Din inloggning har gått ut. Logga in igen för att ändra programmet.",
+		"signedOutUnsaved": "Din inloggning har gått ut, och din senaste ändring är inte sparad än. Logga in igen för att spara den.",
 		"runningTitle": "Blocket pågår",
 		"runningText": "Det slutar kl. {time}. Till dess förblir det som det är.",
 		"runningTextOpen": "Tills det slutar förblir det som det är.",
