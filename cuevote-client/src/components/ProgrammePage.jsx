@@ -117,7 +117,7 @@ SaveState.propTypes = {
 
 // What the check says about the whole list, in one line: twelve times
 // "playable" down a column would say less.
-function CheckSummary({ checking, skipped, total }) {
+function CheckSummary({ checking, skipped, unchecked, total }) {
 	const { t, language } = Language.useLanguage();
 	if (checking) {
 		return (
@@ -135,6 +135,8 @@ function CheckSummary({ checking, skipped, total }) {
 			</p>
 		);
 	}
+	// Videos nobody has asked YouTube about yet: their rows say so.
+	if (unchecked > 0) return null;
 	return (
 		<p role="status" className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-3">
 			<Check size={14} aria-hidden="true" />
@@ -146,6 +148,7 @@ function CheckSummary({ checking, skipped, total }) {
 CheckSummary.propTypes = {
 	checking: PropTypes.bool,
 	skipped: PropTypes.number.isRequired,
+	unchecked: PropTypes.number.isRequired,
 	total: PropTypes.number.isRequired,
 };
 
@@ -302,9 +305,17 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const total = running
 		? Math.max(0, Math.round((programme.endsAt - programme.startsAt) / 1000))
 		: editor.totalSeconds;
+	// A video without an answer is being checked while the plan it is in is on
+	// its way to the room, and while the room asks YouTube about it. One in a
+	// plan that cannot go out is not checked yet, however long it stands there.
+	const onWay = !running && ((editor.pending && !editor.problem)
+		|| (!!editor.sentKey && !editor.confirmed && !refused && !lost));
+	const asked = useMemo(() => new Set((programme?.checking ? programme.items : [])
+		.filter(item => item.status == null).map(item => item.videoId)), [programme]);
+	const isChecking = (row) => !row.info && (onWay || asked.has(row.videoId));
 	const unchecked = rows.filter(row => !row.info).length;
+	const awaited = rows.some(isChecking);
 	const skipped = rows.filter(row => row.info && row.length === 0).length;
-	const checking = unchecked > 0 || !!programme?.checking;
 
 	// The begin times stand in one column, as wide as the longest of them
 	// ("20:04" here, "10:04 PM" elsewhere). So do the lengths ("3:56", or
@@ -643,7 +654,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 									{t('programme.list')}
 									<Count value={rows.length} />
 								</h2>
-								{!running && <CheckSummary checking={checking} skipped={skipped} total={rows.length} />}
+								{!running && <CheckSummary checking={awaited || !!programme?.checking} skipped={skipped} unchecked={unchecked} total={rows.length} />}
 							</div>
 
 							{/* The heads of the run sheet's columns. A phone has no room for
@@ -669,6 +680,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 											count={rows.length}
 											compact={compact}
 											editable={editor.editable}
+											checking={isChecking(row)}
 											playing={running && index === programme.current}
 											past={running && programme.current >= 0 && index < programme.current}
 											onMove={(delta, button) => move(row.key, delta, button)}
@@ -682,11 +694,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 
 							{/* The last line of the run sheet: when the block ends, in the
 							    column of the begin times, the lengths added up in theirs,
-							    and what the room plays after it. */}
-							{(total > 0 || unchecked > 0) && (
+							    and what the room plays after it. A video nobody has the
+							    length of leaves the end open. */}
+							{(awaited || (total > 0 && unchecked === 0)) && (
 								<div className={`flex px-3 pt-3 ${compact ? 'items-start gap-2.5' : 'items-center gap-3'}`}>
 									<span className="w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2">
-										{unchecked > 0 ? <Skeleton className="my-1 h-3 w-9" /> : endTime}
+										{awaited ? <Skeleton className="my-1 h-3 w-9" /> : endTime}
 									</span>
 									{!compact && <span className="w-16 flex-none" aria-hidden="true" />}
 									<div className="min-w-0 flex-1">
@@ -694,7 +707,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 										<p className="text-[13px] leading-5 text-ink-3">{t('programme.thenQueue')}</p>
 									</div>
 									<span className="w-[var(--len)] flex-none text-right text-[13px] leading-5 tabular-nums text-ink-2">
-										{unchecked > 0 ? <Skeleton className="my-1 ml-auto h-3 w-7" /> : (
+										{awaited ? <Skeleton className="my-1 ml-auto h-3 w-7" /> : (
 											<>
 												<span className="sr-only">{t('programme.total')} </span>
 												{formatTime(total)}

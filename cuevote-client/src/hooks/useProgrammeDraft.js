@@ -59,6 +59,18 @@ function draftProblem(draft, now) {
 	return null;
 }
 
+// What YouTube said about each video: what was known before, and what the
+// room's programme says now. A video the room asks about again is open until
+// the answer is in; one its plan no longer holds stays known here, so a list
+// another device replaced or deleted keeps its titles and its lengths.
+function withAnswers(known, programme) {
+	const info = new Map([...known, ...infoByVideo(programme)]);
+	for (const { videoId, status } of programme?.items || []) {
+		if (status == null) info.delete(videoId);
+	}
+	return info;
+}
+
 /**
  * The plan the owner edits in the programme editor. The editor works on its
  * own copy, taken when it opens, and sends the whole plan to the server a
@@ -266,8 +278,9 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		setSentKey(serverKey);
 	}, [following]); // eslint-disable-line react-hooks/exhaustive-deps
 
-	const info = useMemo(() => infoByVideo(programme), [programme]);
-	const plan = useMemo(() => planEntries(draft.startsAt, draft.entries, info), [draft, info]);
+	const [checked, setChecked] = useState(() => ({ programme, info: withAnswers(new Map(), programme) }));
+	if (checked.programme !== programme) setChecked({ programme, info: withAnswers(checked.info, programme) });
+	const plan = useMemo(() => planEntries(draft.startsAt, draft.entries, checked.info), [draft, checked.info]);
 	const totalSeconds = plan.entries.reduce((sum, entry) => sum + entry.length, 0);
 
 	return {

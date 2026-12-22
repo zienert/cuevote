@@ -112,16 +112,16 @@ function partOf(entry, t) {
 	return null;
 }
 
-function Still({ entry, dimmed }) {
+function Still({ entry, checking, dimmed }) {
 	const { hasConsent } = Consent.useConsent();
 	const info = entry.info;
 	const shape = 'h-9 w-16 flex-none rounded-md';
 	// Until YouTube has answered nothing says whether there is a video to show.
-	if (!info) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
-	// No picture: the video is gone, has lost its title for now, or this
-	// device has not agreed to load anything from YouTube.
-	if (!info.title || !hasConsent) {
-		const Icon = info.status === 'ok' ? Video : VideoOff;
+	if (checking) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
+	// No picture: the video is not checked yet, is gone, has lost its title
+	// for now, or this device has not agreed to load anything from YouTube.
+	if (!info?.title || !hasConsent) {
+		const Icon = !info || info.status === 'ok' ? Video : VideoOff;
 		return (
 			<div className={`flex items-center justify-center bg-raised ${shape}`} aria-hidden="true">
 				<Icon size={16} className="text-ink-3" />
@@ -139,6 +139,7 @@ function Still({ entry, dimmed }) {
 
 Still.propTypes = {
 	entry: PropTypes.object.isRequired,
+	checking: PropTypes.bool,
 	dimmed: PropTypes.bool,
 };
 
@@ -235,6 +236,8 @@ RowButton.propTypes = {
  * that part runs, and, where a video does not play, why not.
  *
  * `time` is the begin time as text, null for an entry that does not play.
+ * `checking`: YouTube has yet to answer for this video. One without an answer
+ * that nobody waits for is not checked yet: its plan has not reached the room.
  * `compact` is the phone: no still, the part and the row's buttons open under
  * the row with a tap, as in the room's playlist.
  */
@@ -245,6 +248,7 @@ export function ProgrammeEntry({
 	count,
 	compact = false,
 	editable = false,
+	checking = false,
 	playing = false,
 	past = false,
 	onMove,
@@ -258,20 +262,18 @@ export function ProgrammeEntry({
 	// the row's title, so a screen reader says which video they change.
 	const titleId = useId();
 	const info = entry.info;
-	const status = info ? info.status : null;
-	const checking = status == null;
 	const duration = info && info.duration > 0 ? info.duration : null;
 	const cut = useCut(entry, duration, onCut, onHold);
 	const plays = entry.length > 0;
 	// Out of the block: the check is in, and nothing of this video plays.
-	const skipped = !checking && !plays;
+	const skipped = !!info && !plays;
 	const name = info?.title || `youtu.be/${entry.videoId}`;
 	const part = partOf(entry, t);
 
 	// Why the entry does not play, in the order the host can do something
 	// about it: the check's answer first, then the part chosen here.
 	let problem = null;
-	if (!checking && status !== 'ok') problem = t(`programme.status.${REASONS.has(status) ? status : 'unknown'}`);
+	if (info && info.status !== 'ok') problem = t(`programme.status.${REASONS.has(info.status) ? info.status : 'unknown'}`);
 	else if (cut.problem === 'ends') problem = t('programme.cutEnds');
 	else if (cut.problem === 'outside') problem = t('programme.cutOutside', { length: formatTime(duration) });
 	// Nothing plays and nothing above says why: no row stays without a word.
@@ -296,16 +298,18 @@ export function ProgrammeEntry({
 		<span id={titleId} dir="ltr" className="block truncate text-left text-[15px] leading-5 text-ink-2">{name}</span>
 	);
 
-	const note = checking ? (
-		<span className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
-			<Spinner className="h-3 w-3" />
-			{t('programme.checking')}
-		</span>
-	) : problem ? (
+	const note = problem ? (
 		<span className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 			<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
 			<span dir={textDirection(language)} className="min-w-0">{problem}</span>
 		</span>
+	) : checking ? (
+		<span className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
+			<Spinner className="h-3 w-3" />
+			{t('programme.checking')}
+		</span>
+	) : !info ? (
+		<span className="block text-[13px] leading-5 text-ink-2">{t('programme.status.unknown')}</span>
 	) : (
 		<span className="flex min-w-0 items-center gap-x-2 text-[13px] leading-5 text-ink-2">
 			{info?.artist && <span dir="auto" className="cv-bidi min-w-0 truncate">{info.artist}</span>}
@@ -347,13 +351,13 @@ export function ProgrammeEntry({
 		return (
 			<div role="listitem" aria-current={playing || undefined} data-reorder-id={entry.key} className={`${surface} flex items-center gap-3 px-3 py-2`}>
 				{begins}
-				<Still entry={entry} dimmed={skipped} />
+				<Still entry={entry} checking={checking} dimmed={skipped} />
 				<div className="min-w-0 flex-1">
 					{title}
 					{note}
 				</div>
 				{/* A video that does not play has no part to choose. */}
-				{editable && (checking || status === 'ok')
+				{editable && (!info || info.status === 'ok')
 					? <CutFields cut={cut} name={name} describedBy={titleId} />
 					: <span className="w-44 flex-none text-[13px] leading-5 tabular-nums text-ink-2">{editable ? null : part}</span>}
 				{runs}
@@ -448,6 +452,7 @@ ProgrammeEntry.propTypes = {
 	count: PropTypes.number.isRequired,
 	compact: PropTypes.bool,
 	editable: PropTypes.bool,
+	checking: PropTypes.bool,
 	playing: PropTypes.bool,
 	past: PropTypes.bool,
 	onMove: PropTypes.func,
