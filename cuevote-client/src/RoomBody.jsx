@@ -1286,10 +1286,9 @@ function RoomBody() {
     if (state === YouTubeState.ENDED) return;
     // A seek on a cued video starts it: a block's entry nobody switched on, or
     // one the viewer paused here, stays still, and one still waiting to load
-    // is not this video. One that buffers would only begin that again.
+    // is not this video.
     const track = currentTrackRef.current;
-    if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track)
-      || state === YouTubeState.BUFFERING)) return;
+    if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
     // A block's entry goes by the room's clock, counted on from what the
     // server told last: the told position itself is up to five seconds old,
     // and seeking to it pulled the entry back.
@@ -1376,7 +1375,12 @@ function RoomBody() {
 
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
-    const interval = setInterval(followRoom, 5000);
+    const interval = setInterval(() => {
+      // A block's entry that still starts: a jump would only begin that again.
+      const state = playerRef.current?.getPlayerState?.();
+      const starts = state === YouTubeState.UNSTARTED || state === YouTubeState.BUFFERING;
+      if (!(starts && isProgrammeEntry(currentTrackRef.current))) followRoom();
+    }, 5000);
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, followRoom]);
 
