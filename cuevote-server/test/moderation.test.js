@@ -205,6 +205,21 @@ describe('moderation', () => {
       assert.equal([...note].length, 300);
     });
 
+    it('takes a report about a song that a slow line still shows as playing', () => {
+      const room = openRoom('rep-slow', 'owner', [track('sl0', 'bob'), track('sl1', 'alice')]);
+      const ws = socket(oldAccount('lena'), { roomId: 'rep-slow' });
+      room.addClient(ws);
+      ws._messages.length = 0;
+      ws.bufferedAmount = HOLD_BACK_BYTES + 1;
+      room.handleNextTrack();
+      room.flushBroadcast();
+      assert.deepEqual(ws._messages, [], 'it does not know yet that the song is over');
+      assert.equal(moderation.fileReport(ws, { kind: 'track', trackId: 'sl0', reason: 'spam' }).ok, true);
+      assert.equal(lastReport().target_key, 'track:rep-slow:vid-sl0');
+      assert.equal(moderation.fileReport(ws, { kind: 'person', trackId: 'sl0', reason: 'harassment' }).ok, true);
+      assert.equal(lastReport().target_key, 'person:bob');
+    });
+
     it('limits reports per reporter, and a repeat costs nothing', () => {
       const queue = [track('r0', 'owner')];
       for (let i = 1; i <= 7; i++) queue.push(track(`r${i}`, 'owner'));
