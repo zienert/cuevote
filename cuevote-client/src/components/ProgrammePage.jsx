@@ -280,7 +280,9 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	// The block was deleted on another device: what stands here is on no server.
 	const gone = !programme && !editor.sentKey && !editor.pending && (!!draft.title || draft.entries.length > 0);
 	let saveState;
-	if (running) saveState = undefined;
+	// While the block runs the page shows the block. A change that could not go
+	// out before it began waits behind it.
+	if (running) saveState = editor.stuck ? 'notSaved' : undefined;
 	else if (refused || lost || gone || editor.stuck || (editor.problem && changedAt > 0)) saveState = 'notSaved';
 	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered
 		|| (editor.sentKey && programme?.unsaved)) saveState = 'saving';
@@ -761,7 +763,7 @@ ProgrammeEditor.propTypes = {
 	replaced: PropTypes.func,
 	unanswered: PropTypes.func,
 	kept: PropTypes.object,
-	// The block is over without this editor having seen it run.
+	// The block is over, and the editor holds nothing that is not saved.
 	onOver: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
@@ -788,10 +790,9 @@ const pastedLinks = new Map();
  */
 export function ProgrammePage({ programme, isConnected = true, roomId, onDelete, openedFrom = null, ...props }) {
 	// A block that ends while the page is open leaves a plan with a start in
-	// the past. The editor starts over then, as it does when it opens on a
-	// block that is over: the same list, the next full hour.
-	const phase = programme?.phase;
-	const [seen, setSeen] = useState(phase);
+	// the past. The editor starts over then (`onOver` in useProgrammeDraft), as
+	// it does when it opens on a block that is over: the same list, the next
+	// full hour.
 	const [round, setRound] = useState(0);
 	const startOver = () => setRound(n => n + 1);
 	const [links, setLinks] = useState(() => pastedLinks.get(roomId) ?? '');
@@ -833,10 +834,6 @@ export function ProgrammePage({ programme, isConnected = true, roomId, onDelete,
 		}
 		[...document.querySelectorAll('[data-room-settings]')].find(button => button.offsetParent !== null)?.focus({ preventScroll: true });
 	}, [opener]);
-	if (phase !== seen) {
-		setSeen(phase);
-		if (seen === 'running' && phase === 'ended') startOver();
-	}
 	const deleteBlock = () => {
 		deleted.current = true;
 		onDelete();

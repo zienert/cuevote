@@ -269,7 +269,10 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			answeredRef.current = true;
 			if (!over) return;
 		}
-		if (timerRef.current || !answeredRef.current) return;
+		// A block this editor saw run: the room refused what went out from here
+		// meanwhile, so nothing is on its way any more.
+		const ran = over && seen.phase === 'running';
+		if (!ran && (timerRef.current || !answeredRef.current)) return;
 		goOn(over);
 	}, [programmeId, phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -309,8 +312,6 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			setSentKey(sentKeyRef.current);
 			return;
 		}
-		// Over without this editor having seen it run, as on a device that
-		// slept through it.
 		if (over) {
 			onOverRef.current?.();
 			return;
