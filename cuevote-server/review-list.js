@@ -3,9 +3,14 @@
 //
 // The suggestions that wait for the owner's approval (pendingSuggestions).
 
-// The most that wait in a room: one more, and the oldest drops out. Without a
-// limit, guests could fill the server with them.
-const MAX_WAITING = 200;
+// The most that wait in a room. Without a limit, guests could fill the server
+// with them. One more, and the oldest drop out until KEPT_WAITING are left: if
+// one went with each that comes, the list would keep moving under the owner's
+// finger, and they would approve the wrong song.
+const MAX_WAITING = 250;
+const KEPT_WAITING = 200;
+
+const withOneMore = (list, track) => [...list, track].slice(list.length < MAX_WAITING ? 0 : -KEPT_WAITING);
 
 // The most of one person, so that nobody fills the list and pushes out what
 // others suggested.
@@ -18,4 +23,4 @@ const MAX_WAIT_MS = 27 * 24 * 60 * 60 * 1000;
 
 const stillWaits = (track) => Date.now() - track?.suggestedAt < MAX_WAIT_MS;
 
-module.exports = { MAX_WAITING, MAX_PER_PERSON, stillWaits };
+module.exports = { MAX_WAITING, KEPT_WAITING, withOneMore, MAX_PER_PERSON, stillWaits };

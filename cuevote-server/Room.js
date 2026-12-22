@@ -8,7 +8,7 @@ const schemas = require("./schemas");
 const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const { MAX_METADATA_AGE_S } = require("./cleanup-helpers");
 const { keptSettings } = require("./room-settings");
-const { MAX_WAITING, MAX_PER_PERSON, stillWaits } = require("./review-list");
+const { withOneMore, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
@@ -2128,10 +2128,10 @@ class Room {
                 if (this.hasEnoughWaiting(ws, track.videoId)) return;
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
-                // Once the list is full, the oldest makes way.
+                // Once the list is full, the oldest make way.
                 const pending = this.state.pendingSuggestions;
                 const isNew = !pending.some(t => t.videoId === track.videoId);
-                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }].slice(-MAX_WAITING) : pending;
+                const newPending = isNew ? withOneMore(pending, { ...track, suggestedAt: Date.now() }) : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;
