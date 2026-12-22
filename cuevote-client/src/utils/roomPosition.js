@@ -21,8 +21,8 @@ const AWAY_S = 3;
 // No jump counts as slower than this: a lost connection is no slow device.
 const SLOWEST_S = 10;
 
-/** A device that has not jumped yet. A jump counts as free until one shows its cost. */
-export const NEW_DEVICE = { cost: 0, from: null, jump: false };
+/** A device that has not jumped yet. A jump counts as free until two show their cost. */
+export const NEW_DEVICE = { cost: 0, last: 0, from: null, jump: false };
 
 /**
  * The player was told to play from a position. The next look at it tells how
@@ -33,15 +33,17 @@ export const NEW_DEVICE = { cost: 0, from: null, jump: false };
  * @param {boolean} jumped within its video, not into a new one
  */
 export function sentTo(device, to, jumped) {
-	return { cost: device.cost, from: { to, jumped, at: Date.now() }, jump: jumped };
+	return { ...device, from: { to, jumped, at: Date.now() }, jump: jumped };
 }
 
 /**
  * Whether a device should jump to where the room is. A jump has to load, as a
  * start does: a slow device is silent for seconds and ends as far behind the
  * room. Held to the room too closely, it would jump on and on instead of
- * playing. So a jump has to win more than the last one cost. A start counts
- * only where it was quicker: a slow one may have been an advertisement.
+ * playing. So a jump has to win more than it costs. One slow jump alone shows
+ * no slow device: it may have met a gap in the connection. The time before it
+ * must have been slow as well, be it a jump or a start. A start never raises
+ * the cost: a slow one may have been an advertisement.
  *
  * @param {typeof NEW_DEVICE} device what the last look returned
  * @param {number} room where the room is, in seconds
@@ -50,13 +52,14 @@ export function sentTo(device, to, jumped) {
  *   that it goes on near it
  * @returns {typeof NEW_DEVICE} to keep for the next look; jump: do it now
  */
-export function placeInRoom({ cost, from }, room, here, paused) {
-	if (paused) return { cost, from: null, jump: Math.abs(room - here) > AWAY_S };
+export function placeInRoom({ cost, last, from }, room, here, paused) {
+	if (paused) return { cost, last, from: null, jump: Math.abs(room - here) > AWAY_S };
 	if (from) {
 		// By the clock, not by the room: it may have been moved by hand since.
-		const took = (Date.now() - from.at) / 1000 - (here - from.to);
-		cost = Math.min(Math.max(took, 0), from.jumped ? SLOWEST_S : cost);
+		const took = Math.min(Math.max((Date.now() - from.at) / 1000 - (here - from.to), 0), SLOWEST_S);
+		cost = Math.min(took, from.jumped ? last : cost);
+		last = took;
 	}
 	const jump = room - here > 2 * cost + AWAY_S || here - room > AWAY_S;
-	return jump ? sentTo({ cost }, room, true) : { cost, from: null, jump };
+	return jump ? sentTo({ cost, last }, room, true) : { cost, last, from: null, jump };
 }
