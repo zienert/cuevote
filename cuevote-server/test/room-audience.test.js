@@ -8,6 +8,7 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
+const { FIELDS, APPLE_FIELDS } = require('./helpers/room-fields');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const MEMBER = { id: 'member-sub', email: 'member@example.test', name: 'Room Member', picture: '' };
@@ -72,6 +73,33 @@ describe('what a room tells whom', () => {
 
   const joinAll = (room) => ({ owner: join(room, OWNER), member: join(room, MEMBER), guest: join(room, GUEST), visitor: join(room, null) });
   const newsOf = (people) => Object.fromEntries(Object.entries(people).map(([who, ws]) => [who, ws.news()]));
+
+  for (const provider of ['youtube', 'apple']) {
+    it(`these fields and no others, in a ${provider} room`, () => {
+      const room = newRoom({ isRefilling: false }, { provider }); // set by the first refill
+      const people = joinAll(room);
+      const expected = Object.fromEntries(Object.entries(FIELDS).map(([who, fields]) => (
+        [who, [...fields, ...(provider === 'apple' ? APPLE_FIELDS : [])].sort()]
+      )));
+      const joining = Object.entries(newsOf(people)).map(([who, [{ payload }]]) => [who, Object.keys(payload).sort()]);
+      assert.deepEqual(Object.fromEntries(joining), expected, 'on joining');
+
+      // Each field changes on its own, so that one with nothing for a viewer shows.
+      const told = { owner: [], member: [], guest: [], visitor: [] };
+      for (const field of Object.keys(room.state)) {
+        room.updateState({ [field]: room.state[field] });
+        room.flushBroadcast();
+        for (const [who, news] of Object.entries(newsOf(people))) {
+          for (const { type, payload } of news) {
+            assert.equal(type, 'state_delta');
+            told[who].push(...Object.keys(payload));
+          }
+        }
+      }
+      for (const fields of Object.values(told)) fields.sort();
+      assert.deepEqual(told, expected, 'in updates');
+    });
+  }
 
   describe('of the suggestions that wait for approval', () => {
     it('all of them to the owner on joining, nothing to the others', () => {

@@ -4,9 +4,11 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
+const { unknownFields } = require('./helpers/room-fields');
 
 let Room;
 let db;
+const newFields = new Set(); // sent to a client in any of these tests, but on no list
 
 function mockWs(user = null) {
   const messages = [];
@@ -14,7 +16,11 @@ function mockWs(user = null) {
     id: 'mock-' + Math.random().toString(36).slice(2),
     readyState: 1,
     user,
-    send(data) { messages.push(JSON.parse(data)); },
+    send(data) {
+      const message = JSON.parse(data);
+      for (const field of unknownFields(message)) newFields.add(field);
+      messages.push(message);
+    },
     close() { this.readyState = 3; },
     _messages: messages,
   };
@@ -2879,5 +2885,11 @@ describe('Room', () => {
       assert.equal(room.state.currentTrack && room.state.currentTrack.videoId, 'am:video:1');
       room.destroy();
     });
+  });
+
+  // Last, after everything above: also a field that no new room has, but that
+  // comes with an update.
+  it('sends no field that nobody has decided about', () => {
+    assert.deepEqual([...newFields], [], 'decide who may see it: test/helpers/room-fields.js');
   });
 });
