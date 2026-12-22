@@ -473,13 +473,18 @@ module.exports = {
     return result.changes;
   },
 
-  saveRoomState: (roomId, state) => {
+  // `knownVideos`: the ids of the videos approved in the room, newest last.
+  saveRoomState: (roomId, state, knownVideos = []) => {
     const minimal = {
       queue: state.queue || [],
       currentTrack: state.currentTrack || null,
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
       ...keptSettings(state),
+      // At most the newest of these two; the room itself may hold more.
+      pendingSuggestions: (state.pendingSuggestions || []).slice(-200),
+      knownVideos: [...knownVideos].slice(-500),
+      bannedVideos: state.bannedVideos || [],
     };
     const json = JSON.stringify(minimal);
     db.prepare(`
@@ -506,9 +511,9 @@ module.exports = {
   },
 
   // Atomic room checkpoint: save state + update activity in one transaction
-  saveRoomStateAndActivity: (roomId, state) => {
+  saveRoomStateAndActivity: (roomId, state, knownVideos) => {
     const transaction = db.transaction(() => {
-      module.exports.saveRoomState(roomId, state);
+      module.exports.saveRoomState(roomId, state, knownVideos);
       module.exports.updateRoomActivity(roomId);
     });
     transaction();

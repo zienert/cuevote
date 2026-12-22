@@ -328,7 +328,8 @@ class Room {
 
         this.stateSaveCounter = 0;
         this.stateSaveInterval = setInterval(() => {
-            if (this.state.currentTrack || this.state.queue.length > 0) this.saveState();
+            const { currentTrack, queue, pendingSuggestions } = this.state;
+            if (currentTrack || queue.length > 0 || pendingSuggestions.length > 0) this.saveState();
         }, 30000);
 
         // Periodic cleanup of in-memory caches (every 10 minutes)
@@ -367,6 +368,9 @@ class Room {
             const saved = db.loadRoomState(this.id);
             if (saved) {
                 Object.assign(this.state, keptSettings(saved));
+                if (Array.isArray(saved.pendingSuggestions)) this.state.pendingSuggestions = saved.pendingSuggestions;
+                if (Array.isArray(saved.bannedVideos)) this.state.bannedVideos = saved.bannedVideos;
+                if (Array.isArray(saved.knownVideos)) this.knownVideos = new Set(saved.knownVideos);
                 if (saved.queue && saved.queue.length > 0) this.state.queue = saved.queue;
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
@@ -2680,6 +2684,7 @@ class Room {
             } else {
                 this.updateState({ pendingSuggestions: newPending });
             }
+            this.saveState();
         }
     }
 
@@ -2687,6 +2692,7 @@ class Room {
         const banned = this.state.bannedVideos || [];
         const newBanned = banned.filter(t => t.videoId !== videoId);
         this.updateState({ bannedVideos: newBanned });
+        this.saveState();
     }
 
     handleRemoveFromLibrary({ videoId }) {
@@ -2910,7 +2916,7 @@ class Room {
         // been loaded again: the row is the new room's.
         if (this.deleted || this.destroyed) return;
         try {
-            db.saveRoomStateAndActivity(this.id, this.state);
+            db.saveRoomStateAndActivity(this.id, this.state, this.knownVideos);
         } catch (error) {
             logger.error(`[Room ${this.id}] Failed to save the state:`, error);
         }
@@ -2924,7 +2930,7 @@ class Room {
         // No state broadcast waits or starts from here on.
         this.destroyed = true;
         this.cancelBroadcast();
-        try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
+        try { db.saveRoomState(this.id, this.state, this.knownVideos); } catch (e) { /* ignore */ }
     }
 }
 
