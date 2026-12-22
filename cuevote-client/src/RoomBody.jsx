@@ -57,6 +57,11 @@ const YouTubeState = {
 // triggers — it only fires when the player genuinely never reaches PLAYING.
 const STUCK_DEADLINE_MS = 15 * 1000;
 
+// A player that loads for this long is started again, and once more each time
+// it passes. A shorter load is left alone: on a slow network it takes seconds,
+// and begun again each time, it would never end.
+const STALLED_AFTER_MS = 8 * 1000;
+
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
 const SEEK_AFTER_CHANGE_MS = 2000;
@@ -849,9 +854,11 @@ function RoomBody() {
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
   // video for seconds, and for good while the page was in the background.
   const changingVideoRef = useRef(false);
+  const loadingSinceRef = useRef(null); // null while it is not loading
   const placeInRoomRef = useRef(NEW_DEVICE);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
+    loadingSinceRef.current = Date.now();
     playerRef.current?.loadVideoById?.(...video);
   }, []);
 
@@ -970,6 +977,8 @@ function RoomBody() {
           onStateChange: (event) => {
             const state = event.data;
             if (state === YouTubeState.UNSTARTED) changingVideoRef.current = false;
+            if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadingSinceRef.current = null;
+            else loadingSinceRef.current ??= Date.now();
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
@@ -1231,13 +1240,19 @@ function RoomBody() {
     const checkInterval = setInterval(() => {
       // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
       // would falsely flag an IP block. Same for the slow first-load before any track has played.
-      if (document.hidden) return;
+      if (document.hidden) {
+        loadingSinceRef.current = null; // Seen again, it gets the full time.
+        return;
+      }
       if (!hasEverPlayedRef.current) return;
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
       const state = playerRef.current.getPlayerState?.();
       if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
+        loadingSinceRef.current ??= Date.now();
+        if (Date.now() - loadingSinceRef.current < STALLED_AFTER_MS) return;
+        loadingSinceRef.current = Date.now();
         stallRetriesRef.current += 1;
         if (import.meta.env.DEV) {
           console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}).`);
@@ -1281,7 +1296,7 @@ function RoomBody() {
           stallRetriesRef.current = 0;
         }
       }
-    }, 8000);
+    }, 2000);
 
     return () => clearInterval(checkInterval);
   }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo]);
