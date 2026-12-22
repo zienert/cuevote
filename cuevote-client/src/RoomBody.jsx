@@ -935,7 +935,7 @@ function RoomBody() {
   // The entry the player was last given: the same video can come twice in a row.
   // The player names its video only once it has answered: asked before, the page
   // would start the same load again.
-  const songId = previewTrack?.id ?? currentTrack?.id;
+  const songId = previewTrack ? previewTrack.id ?? previewTrack.videoId : currentTrack?.id; // A search result has no id.
   const givenSongRef = useRef(null);
   const loadVideo = useCallback((videoId, start) => {
     loadRef.current = { since: Date.now(), failed: false };
