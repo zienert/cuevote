@@ -1099,9 +1099,9 @@ function RoomBody() {
                 setPlaybackError(errorCode);
               }
             } else {
-              if (!isOwnerRef.current) {
-                setPlaybackError(errorCode);
-              }
+              // The player failed, not the video: the stall check loads it
+              // again at its next look.
+              loadingSinceRef.current = 0;
             }
           },
         },
