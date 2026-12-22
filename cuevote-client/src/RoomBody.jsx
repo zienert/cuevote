@@ -903,9 +903,12 @@ function RoomBody() {
               // Never report a preview's duration: the server writes the
               // payload into currentTrack.duration and would cut the room's
               // track short (or hold it open) for everyone.
+              // The entry travels along, so a late report cannot count for
+              // the next entry: the server stays with a track that plays.
               const duration = event.target.getDuration();
               if (duration && duration > 0 && !previewTrackRef.current) {
-                sendMessage({ type: "UPDATE_DURATION", payload: duration });
+                const trackId = currentTrackRef.current?.id;
+                sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId } : duration });
               }
             } else if (state === YouTubeState.PAUSED) {
               // If user pauses manually in the iframe, respect it locally
@@ -937,10 +940,9 @@ function RoomBody() {
             //
             // Errors while a prelisten is loaded belong to the preview video,
             // not the room's current track. Reporting them as PLAYBACK_ERROR
-            // would make the server API-check the (perfectly fine) current
-            // track and conclude "IP block" — pausing the whole room under a
-            // 6h network throttle. Surface them locally in the preview
-            // overlay instead.
+            // would make the server move on from the (perfectly fine)
+            // current track. Surface them locally in the preview overlay
+            // instead.
             if (previewTrackRef.current) {
               setPlaybackError(errorCode);
               return;
@@ -954,6 +956,7 @@ function RoomBody() {
                   type: "PLAYBACK_ERROR",
                   payload: {
                     videoId: currentTrackRef.current?.videoId,
+                    trackId: currentTrackRef.current?.id,
                     errorCode
                   }
                 });
@@ -1126,6 +1129,7 @@ function RoomBody() {
               type: "PLAYBACK_ERROR",
               payload: {
                 videoId: currentTrackRef.current?.videoId,
+                trackId: currentTrackRef.current?.id,
                 errorCode: 'stall'
               }
             });
@@ -1236,6 +1240,7 @@ function RoomBody() {
           type: "PLAYBACK_ERROR",
           payload: {
             videoId: currentTrackRef.current?.videoId,
+            trackId: currentTrackRef.current?.id,
             errorCode: 'stuck_on_load',
           },
         });
