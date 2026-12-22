@@ -13,7 +13,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { makeWorkDir, startServer, connect, request, waitFor } = require('./helpers/server');
+const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
 const { sha256Hex } = require('../apple-sign-in');
 
 const BUNDLE_ID = 'com.cuevote.app';
@@ -183,6 +183,24 @@ describe('Apple server notifications', () => {
     assert.equal((await signIn('203.apple')).userId, userId);
   });
 
+  it('leaves somebody who stopped using Sign in with Apple in the channel they are in, as nobody', async () => {
+    const host = await signIn('206.apple');
+    const created = await request(host.ws, { type: 'CREATE_ROOM', payload: { name: 'Still Open' } }, (m) => m.type === 'ROOM_CREATED' || m.type === 'error');
+    assert.equal(created.type, 'ROOM_CREATED');
+    const { ws } = await signIn('207.apple');
+    assert.equal((await joinRoom(ws, created.payload.id)).type, 'state');
+    const seen = messages.get(ws).length;
+
+    assert.equal(await notify('consent-revoked', '207.apple'), 200);
+    // The state it holds was made for the account, so it gets another one.
+    const told = () => messages.get(ws).slice(seen).map((m) => m.type).filter((type) => type === 'SESSION_INVALID' || type === 'state');
+    await waitFor(() => told().length === 2, { what: 'the sign-out and a new state' });
+    assert.deepEqual(told(), ['SESSION_INVALID', 'state']);
+    const refused = await request(ws, { type: 'SUGGEST_SONG', payload: { query: 'https://youtu.be/dQw4w9WgXcQ' } }, (m) => m.type === 'error');
+    assert.equal(refused.code, 'NO_IDENTITY');
+    assert.ok(!received(host.ws, 'SESSION_INVALID'), 'the host stays signed in');
+  });
+
   it('keeps whether Apple forwards mail to a private relay address', async () => {
     await signIn('204.apple', { email: 'k7x2@privaterelay.appleid.com' });
     const state = () => read("SELECT relay_email FROM user_identities WHERE subject = '204.apple'")[0].relay_email;
@@ -209,7 +227,7 @@ describe('Apple server notifications', () => {
 
   it('writes no Apple ID and no address to the log', () => {
     const output = server.output();
-    for (const sub of ['200.apple', '201.apple', '202.apple', '203.apple', '204.apple', '205.apple']) {
+    for (const sub of ['200.apple', '201.apple', '202.apple', '203.apple', '204.apple', '205.apple', '206.apple', '207.apple']) {
       assert.ok(!output.includes(sub), `${sub} is in the log`);
     }
     assert.ok(!output.includes('privaterelay'));

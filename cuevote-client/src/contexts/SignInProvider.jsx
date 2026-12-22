@@ -29,10 +29,13 @@ export function SignInProvider({ children }) {
 	const [open, setOpen] = useState(false);
 	const mode = signInMode(serverFeatures);
 	const offersApple = mode === 'choice';
+	// Whether the sheet lies over the page: a channel's player stops under it
+	// (RoomBody).
+	const sheetOpen = offersApple && open;
 
 	const openSignIn = useCallback(() => setOpen(true), []);
 	const close = useCallback(() => setOpen(false), []);
-	const value = useMemo(() => ({ mode, offersApple, openSignIn }), [mode, offersApple, openSignIn]);
+	const value = useMemo(() => ({ mode, offersApple, sheetOpen, openSignIn }), [mode, offersApple, sheetOpen, openSignIn]);
 
 	return (
 		<SignInContext.Provider value={value}>

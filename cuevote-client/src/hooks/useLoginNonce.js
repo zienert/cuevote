@@ -7,9 +7,8 @@ import { useWebSocketContext } from './useWebSocketContext';
 // login-nonce.js). The app opens Google's sign-in only within a few seconds
 // of a tap (Bridge.swift), and asking the server at the tap can take longer
 // on a slow network. So the nonce is fetched ahead, when the sign-in sheet
-// opens. Not on every page load: the guests of a party share one network,
-// and one network gets 200 nonces at once, then one every 3 seconds
-// (limits.js).
+// opens. Not on every page load: a nonce is good for a few minutes only, and
+// a guest never needs one.
 //
 // The server keeps a nonce for 10 minutes, and the sign-in itself takes part
 // of that (choosing the account, a password, a second step). So a nonce is
@@ -85,8 +84,8 @@ export function useLoginNonce(active) {
 					// The old one still counts for a little while.
 					timer = setTimeout(keepReady, Math.max(0, USABLE_MS - (Date.now() - current.at)));
 				}
-				// None at all (the network has used up its nonces, or no
-				// answer): no new request on its own, the tap asks once more.
+				// None at all (no answer): no new request on its own, the
+				// tap asks once more.
 			});
 		};
 		keepReady();

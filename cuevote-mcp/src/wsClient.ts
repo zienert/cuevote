@@ -235,9 +235,9 @@ export class CueVoteBridge {
   }
 
   /**
-   * Separate, much tighter cap on the EXPENSIVE server-side title search
-   * fallback (≈100× the quota of a direct URL lookup). This bounds the
-   * worst-case YouTube Search-API spend per user regardless of how the AI
+   * Separate, much tighter cap on the SCARCE server-side title search
+   * fallback (YouTube allows all of CueVote 100 searches a day). This bounds
+   * the worst-case YouTube search spend per user regardless of how the AI
    * behaves — the hard ceiling that does not depend on the model cooperating.
    */
   allowSearchFallback(): boolean {

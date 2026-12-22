@@ -540,6 +540,12 @@ module.exports = {
     return module.exports.getConfig(key);
   },
 
+  // Insert or replace, for a value that changes while the server runs (the
+  // day's YouTube searches and units, see youtube-quota.js).
+  setConfig: (key, value) => {
+    db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+  },
+
   // Video Caching
   upsertVideo: (video) => {
     const stmt = db.prepare(`

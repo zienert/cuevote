@@ -56,27 +56,40 @@ function purgeUserFromMemory(rooms, userId) {
 }
 
 /**
- * Every open socket of an account is signed out, as after LOGOUT, and its page
- * hears that the session is gone (SESSION_INVALID; a page in a channel goes on
- * as a guest). Otherwise a second tab or device, or a connected AI assistant,
- * would keep acting as an account that was deleted, or whose sessions Apple's
- * consent-revoked ended: its id would go back into the queues, and a ban on it
- * would not reach them. `except`: a socket answered on its own
- * (DELETE_ACCOUNT's). Returns how many were signed out.
+ * Signs an account out of every socket that still carries it: the person's
+ * other tabs and devices, and the remote DJ. Otherwise they go on voting and
+ * suggesting under an account that was deleted, or whose sessions Apple's
+ * consent-revoked ended; its id and name go back into the rooms and their
+ * saved state, and a ban on it does not reach them.
+ *
+ * Each of them is signed out as after LOGOUT: the rules it accepted and the
+ * people it blocks were the account's. It is told SESSION_INVALID, as it would
+ * be on its next reconnect; the web client then goes on as a guest. A socket
+ * in one of `rooms` gets its state again, which was made for the account.
+ * `except` is the socket that asked for the deletion: index.js answers it with
+ * DELETE_ACCOUNT_SUCCESS.
+ * A deletion does this after purgeUserFromMemory (eraseAccount), so that no
+ * state sent here still names the account. A guest id has no session to end:
+ * its device comes back with it.
+ *
+ * @returns {number} how many sockets were signed out
  */
-function signOutSockets({ rooms, clients }, userId, except = null) {
+function signOutSockets(clients, userId, { except = null, rooms = null } = {}) {
+    const targetId = String(userId).trim();
     let signedOut = 0;
-    for (const ws of clients || []) {
-        if (ws === except || !ws.user || ws.user.isGuest || ws.user.id !== userId) continue;
+    for (const ws of clients) {
+        if (!ws.user || ws.user.isGuest || ws.user.id !== targetId) continue;
         ws.user = null;
         moderation.forgetTerms(ws);
         moderation.setSocketBlocks(ws, []);
         signedOut++;
+        if (ws === except || ws.readyState !== 1) continue; // 1: OPEN
         try {
-            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'SESSION_INVALID' }));
-            if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
+            ws.send(JSON.stringify({ type: "SESSION_INVALID" }));
+            const room = rooms && ws.roomId ? rooms.get(ws.roomId) : null;
+            if (room) room.sendStateTo(ws);
         } catch (err) {
-            logger.warn(`[GDPR] Could not tell a signed-out socket: ${err.message}`);
+            logger.error('[GDPR] Failed to tell a socket that its session has ended:', err);
         }
     }
     return signedOut;
@@ -85,24 +98,26 @@ function signOutSockets({ rooms, clients }, userId, except = null) {
 /**
  * Erases an account: its rows (db.deleteUser, which also keeps the ban, block
  * and removal markers and puts Apple refresh tokens into the revocation
- * queue), what the loaded rooms hold of it, its other open sockets, and
- * CueVote's access at Apple. DELETE_ACCOUNT, the admin GDPR delete and Apple's
+ * queue), what the loaded rooms hold of it, its open sockets, and CueVote's
+ * access at Apple. DELETE_ACCOUNT, the admin GDPR delete and Apple's
  * account-delete notification all go through here, so they erase the same.
- * `found` is false when nothing was erased under the id; then nothing else is
- * touched. Open reports about the account outlast it until they are decided
- * (`reportsKept`, `reportsKeptUntil`), also when it went earlier.
+ *
+ * `found` is false when the database had nothing under the id. The rooms and
+ * the sockets are cleared all the same: an account that went earlier may still
+ * act on an open socket. `signedOut` is null, not a count, for a caller
+ * without the open sockets (`clients`). Open reports about the account outlast
+ * it until they are decided (`reportsKept`, `reportsKeptUntil`), also when it
+ * went earlier.
  */
 function eraseAccount({ rooms, clients = null, appleSignIn = null }, userId, { except = null } = {}) {
     // Read before the rows go: whether there is a token to revoke at Apple.
     const appleIdentities = db.appleIdentitiesOf(userId);
     const { reportsKept, reportsKeptUntil, ...deleted } = db.deleteUser(userId);
-    const kept = { reportsKept, reportsKeptUntil };
     const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
-    if (!found) return { found: false, deleted, ...kept, purge: { destroyedRooms: [], scrubbedRooms: 0 }, signedOut: 0 };
     const purge = purgeUserFromMemory(rooms, userId);
-    const signedOut = signOutSockets({ rooms, clients }, userId, except);
-    if (appleSignIn) appleSignIn.accountDeleted(appleIdentities);
-    return { found: true, deleted, ...kept, purge, signedOut };
+    const signedOut = clients ? signOutSockets(clients, userId, { except, rooms }) : null;
+    if (found && appleSignIn) appleSignIn.accountDeleted(appleIdentities);
+    return { found, deleted, reportsKept, reportsKeptUntil, purge, signedOut };
 }
 
 module.exports = { purgeUserFromMemory, signOutSockets, eraseAccount };

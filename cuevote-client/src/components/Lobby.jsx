@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from "react-router-dom";
 import { Users, Sparkles, UserRound, AlertCircle, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown, Flag } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
+import { useLatestRef } from "../hooks/useLatestRef";
+import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
 import { dangerousHtml } from '../utils/sanitizeHtml';
@@ -48,7 +50,7 @@ function useLocalizedCountries(uiLanguage) {
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, lastMessage, isConnected, lastError, lastErrorCode, lastErrorTimestamp, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, lastErrorTimestamp, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
     const { mode: signInMode, openSignIn } = useSignIn();
     // The iOS app without Sign in with Apple offers no sign-in (SignInProvider.jsx).
     const appOffersNoSignIn = signInMode === 'none' || signInMode === 'pending';
@@ -147,9 +149,6 @@ export function Lobby() {
     // into the dialog, with the reason under it.
     const refusedNameRef = useRef("");
     const [nameRefused, setNameRefused] = useState(false);
-    // When this dialog last sent a password: an answer that came before it
-    // belongs to an earlier try and must not mark the new one wrong.
-    const passwordSentAtRef = useRef(Number.POSITIVE_INFINITY);
     const safety = useSafety();
     const [isPrivate, setIsPrivate] = useState(true);
     const [createPassword, setCreatePassword] = useState("");
@@ -178,6 +177,8 @@ export function Lobby() {
     const [passwordRoomId, setPasswordRoomId] = useState(null);
     const [passwordInput, setPasswordInput] = useState("");
     const [passwordError, setPasswordError] = useState("");
+    const sentPasswordRef = useRef(undefined); // The password of this prompt's latest join, undefined before its first
+    const joinRetry = useJoinRetry();
 
     // Profile Modal State (GDPR)
     const [showProfileModal, setShowProfileModal] = useState(false);
@@ -288,9 +289,9 @@ export function Lobby() {
             // Carry the verified password along: RoomBody re-sends JOIN_ROOM on
             // mount and on reconnects, and the server re-checks it every time —
             // navigating without it bounced the user straight back to the modal.
-            navigate(`/room/${passwordRoomId}`, { state: { alreadyJoined: true, password: passwordInput } });
+            navigate(`/room/${passwordRoomId}`, { state: { alreadyJoined: true, password: sentPasswordRef.current } });
         }
-    }, [state, passwordRoomId, showPasswordModal, passwordInput, navigate]);
+    }, [state, passwordRoomId, showPasswordModal, navigate]);
 
 
     // Handle column resize
@@ -383,11 +384,11 @@ export function Lobby() {
 
     const handleRoomClick = (room) => {
         if (room.is_protected) {
+            sentPasswordRef.current = undefined; // the last prompt's was for another room, or refused
             setPasswordRoomId(room.id);
             setShowPasswordModal(true);
             setPasswordInput("");
             setPasswordError("");
-            passwordSentAtRef.current = Number.POSITIVE_INFINITY;
         } else {
             navigate(`/room/${room.id}`);
         }
@@ -653,13 +654,30 @@ export function Lobby() {
         return () => window.removeEventListener('keydown', handleEscape);
     }, [isCreatingRoom, showPasswordModal, showProfileModal, showDeleteConfirm]);
 
-    // Handle Password Required Error. The timestamp makes a second refusal
-    // within the 5 s the code stays set count as a new one.
+    // The password prompt was closed: nothing goes out for it any more.
     useEffect(() => {
-        if (lastErrorCode === "PASSWORD_REQUIRED" && showPasswordModal && lastErrorTimestamp >= passwordSentAtRef.current) {
-            setPasswordError("wrong");
-        }
-    }, [lastErrorCode, lastErrorTimestamp, showPasswordModal]);
+        if (!showPasswordModal) joinRetry.reset();
+    }, [showPasswordModal, joinRetry]);
+
+    const sendPasswordJoin = () => {
+        sendMessage({ type: "JOIN_ROOM", payload: { roomId: passwordRoomId, password: sentPasswordRef.current } });
+    };
+
+    // A refused join from the prompt, as in a room (RoomBody.jsx): 'busy' says
+    // nothing about the password, so the same one goes again, for a while. Any
+    // other reason shows in the prompt, which covers the toast. Before this
+    // prompt has sent a password, the answer belongs to an earlier one.
+    const handleJoinRefusalRef = useLatestRef((refusal) => {
+        if (!showPasswordModal || sentPasswordRef.current === undefined) return;
+        const again = refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin);
+        const errorKey = participationErrorKey(refusal.code);
+        if (again) setPasswordError("retrying");
+        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : errorKey ? t(errorKey) : refusal.message || "");
+    });
+    useEffect(() => subscribe((message) => {
+        // Somebody the owner removed is told so here, too.
+        if (message.type === "error" && (JOIN_REFUSALS.includes(message.code) || message.code === "REMOVED_FROM_ROOM")) handleJoinRefusalRef.current(message);
+    }), [subscribe, handleJoinRefusalRef]);
 
     useEffect(() => {
         if (lastErrorCode === "TEXT_NOT_ALLOWED" && refusedNameRef.current) {
@@ -706,9 +724,10 @@ export function Lobby() {
     const submitPasswordJoin = (e) => {
         e.preventDefault();
         setPasswordError("");
-        passwordSentAtRef.current = Date.now();
+        joinRetry.reset();
         // Attempt to join directly from Lobby
-        sendMessage({ type: "JOIN_ROOM", payload: { roomId: passwordRoomId, password: passwordInput } });
+        sentPasswordRef.current = passwordInput;
+        sendPasswordJoin();
     };
 
     const handleDeleteAccount = () => {
@@ -1289,12 +1308,12 @@ export function Lobby() {
                                         value={passwordInput}
                                         onChange={(e) => setPasswordInput(e.target.value)}
                                         placeholder={t('lobby.passwordInputPlaceholder')}
-                                        className={`w-full bg-page border ${passwordError ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-accent'} rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none transition-colors duration-150`}
+                                        className={`w-full bg-page border ${passwordError && passwordError !== "retrying" ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-accent'} rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none transition-colors duration-150`}
                                         autoFocus
                                     />
                                     {passwordError && (
-                                        <div className="text-red-500 text-sm mt-2 font-medium animate-in slide-in-from-top-1">
-                                            {t('lobby.wrongPassword')}
+                                        <div className={`${passwordError === "retrying" ? 'text-ink-2' : 'text-red-500'} text-sm mt-2 font-medium animate-in slide-in-from-top-1`}>
+                                            {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError === "retrying" ? t('app.retrying') : passwordError}
                                         </div>
                                     )}
                                 </div>

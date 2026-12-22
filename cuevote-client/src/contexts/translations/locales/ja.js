@@ -195,7 +195,6 @@ export default {
 		"unmuteAndPlay": "ミュート解除して再生",
 		"reconnecting": "再接続中",
 		"attempt": "試行",
-		"networkThrottle": "YouTube がこのネットワークの IP をブロックしました。再生を一時停止しています。モバイルホットスポットに切り替えてみてください。",
 		"retryPlayback": "再試行",
 		"tapToUnmute": "タップしてミュート解除"
 	},

@@ -92,7 +92,7 @@ function setup({ appleSignIn, db, rooms, clients, logger }) {
       // A sign-in after the revocation gave consent again.
       if (identity.signed_in_at && eventTime + CLOCK_TOLERANCE_S < identity.signed_in_at) return 'older than the last sign-in, ignored';
       const sessions = db.endAppleConsent(sub, userId);
-      const signedOut = gdpr.signOutSockets({ rooms, clients }, userId);
+      const signedOut = gdpr.signOutSockets(clients, userId, { rooms });
       return `sessions ended: ${sessions}, sockets signed out: ${signedOut}; the account stays`;
     }
 

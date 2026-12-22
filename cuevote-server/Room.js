@@ -6,15 +6,45 @@ const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, withoutParticipants, AUTO_DJ } = require("./queue-order");
+const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
 const moderation = require("./moderation");
 const { publicName } = require("./content-filter");
+const { createYouTubeQuota, isQuotaExceeded } = require("./youtube-quota");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
 let appleCatalog = null;
+
+// The day's YouTube quota, shared by all rooms (youtube-quota.js). index.js
+// sets one that keeps its count in the database (Room.setYouTubeQuota).
+let youtubeQuota = createYouTubeQuota();
+
+// What the sender of a search hears when the quota turns it away: 'paused'
+// (the day's searches are spent) or 'identity' (too fast, with retryAfter).
+// Only the sender; the room goes on. The suggest field takes YouTube links,
+// which need no search.
+function searchRefusal({ reason, retryAfter }, { forSuggestion }) {
+    if (reason === 'paused') {
+        return {
+            type: "error",
+            code: "SEARCH_PAUSED",
+            message: forSuggestion
+                ? "Search is paused until YouTube's daily limit resets. Paste a YouTube link instead, links still work."
+                : "Suggestions are paused until YouTube's daily limit resets. You can still add songs by YouTube link.",
+        };
+    }
+    return {
+        type: "error",
+        code: "SEARCH_RATE_LIMITED",
+        retryAfter,
+        message: forSuggestion
+            ? `You are searching too fast. Please try again in ${retryAfter} seconds, or paste a YouTube link.`
+            : `Please wait ${retryAfter} seconds before fetching more suggestions.`,
+    };
+}
 
 // MusicKit errors that concern only the item being played. Every other error
 // (sign-in, subscription, DRM, another device streaming, blocked autoplay, a
@@ -26,9 +56,32 @@ const APPLE_ITEM_ERRORS = new Set([
     'CONTENT_UNSUPPORTED',
     'NOT_FOUND',
 ]);
-// The third item error within a minute pauses instead of skipping.
-const APPLE_ITEM_ERROR_LIMIT = 3;
-const APPLE_ITEM_ERROR_WINDOW_MS = 60 * 1000;
+// A track that cannot play gives way to the next one, and the room never
+// pauses for it: a block in one country, a slow start on a crowded Wi-Fi or a
+// check that fails is no reason to stop a party. Only tracks that fail one
+// after another make the room wait before the next try, longer each time,
+// so a host who can play nothing goes through the queue step by step
+// instead of racing through it.
+const FAILED_TRACK_FIRST_WAIT_MS = 2 * 1000;
+const FAILED_TRACK_MAX_WAIT_MS = 30 * 1000;
+// A slow start or a stall is no proof that a track cannot play: the host's
+// player keeps trying. The room gives it this long after the report, and
+// stays with the track if it starts meanwhile.
+const SLOW_TRACK_GRACE_MS = 15 * 1000;
+const SLOW_TRACK_CODES = new Set(['stuck_on_load', 'stall']);
+// From this many failures in a row on, the cause is most likely the host's
+// player and not the songs. A wish people asked for then gets one more try,
+// last in the queue, instead of getting lost; the Auto-DJ's picks get none.
+// And the room stops asking YouTube about each song (handlePlaybackError).
+const REQUEUE_FROM_STREAK = 3;
+
+// How long the room waits before it moves on from the `streak`-th track in a
+// row that could not play: not at all for the first, then 2 s, 4 s, 8 s and
+// so on, never more than half a minute.
+function failedTrackWaitMs(streak) {
+    if (streak <= 1) return 0;
+    return Math.min(FAILED_TRACK_MAX_WAIT_MS, FAILED_TRACK_FIRST_WAIT_MS * 2 ** (streak - 2));
+}
 // An Apple room plays on one owner device, its "player". The player reports
 // its state about every 10 s (APPLE_PLAYER_STATUS); silent this long, it
 // counts as gone.
@@ -44,6 +97,32 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // one, whose progress bar was still on screen. Clicking the end of the bar to
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
+
+// A room sends its state to all its sockets at most once in this window. Every
+// vote changed the state of every socket in the room, so a burst of votes cost
+// sockets × votes sends: one guest on 300 sockets, 60 votes each, held the
+// server for 17 s (20.12.2026). The first change after a quiet window goes out
+// at once; the changes inside the window go out together at its end, with the
+// state as it is then. Messages to one socket are never held back.
+const BROADCAST_WINDOW_MS = 100;
+// What only the lists show waits longer, and longer still in a full room. Fifty
+// titles are 17 KB for every socket: at ten votes a second a guest on a slow
+// line could not read them as fast as they came, and 500 such guests took more
+// memory than the server has (22.12.2026).
+const LIST_WINDOW_MS = 500;
+const LIST_WINDOW_PER_SOCKET_MS = 2;
+const LIST_WINDOW_MAX_MS = 2000;
+const LISTS = new Set(['queue', 'history', 'pendingSuggestions', 'bannedVideos']);
+// Whoever sends one of these changes a list and sees the change at once.
+const LIST_MESSAGES = new Set(['VOTE', 'SUGGEST_SONG', 'APPROVE_SUGGESTION', 'REJECT_SUGGESTION',
+    'BAN_SUGGESTION', 'UNBAN_SONG', 'DELETE_SONG', 'REMOVE_FROM_LIBRARY', 'REMOVE_PARTICIPANT']);
+// Adds changes to those still to be told: the keys, or null for the whole state.
+function addChanges(changes, keys) {
+    const all = changes || { whole: false, keys: new Set() };
+    if (keys === null) all.whole = true;
+    else for (const key of keys) all.keys.add(key);
+    return all;
+}
 
 // Helper to check ownership
 function isOwner(room, ws) {
@@ -145,6 +224,36 @@ function viewerOf(ws) {
     };
 }
 
+// Who makes a suggestion: the socket's user and, for an account, when the
+// account was made. Taken before YouTube or Apple is asked (speaksFor).
+function suggester(ws) {
+    const account = guest.hasAccount(ws) ? db.getUser(ws.user.id) : null;
+    return { id: ws.user.id, since: account ? account.created_at : null };
+}
+
+// Whether `ws` still speaks for `who`, who suggested before YouTube or Apple
+// was asked. Not once the socket has signed out or in as someone else, and
+// not once the account is deleted: gdpr.js signs a deleted account out of its
+// open sockets, but a socket that closed meanwhile keeps its user. So the
+// account must still be there, and be the same one, not one made anew under
+// the same Google id since.
+function speaksFor(ws, who) {
+    if (!ws.user || ws.user.id !== who.id) return false;
+    if (!guest.hasAccount(ws)) return true;
+    const account = db.getUser(who.id);
+    return !!account && account.created_at === who.since;
+}
+
+// A suggestion stops because its socket no longer speaks for whoever made it.
+// The socket, if still open, hears why, so that its form stops waiting; the
+// answer names no one. It asks for the suggestion again, so that may come at
+// once.
+function endSuggestion(ws) {
+    if (ws.readyState !== 1) return; // 1: OPEN
+    ws.lastSuggestionTime = null;
+    ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
+}
+
 // Fisher-Yates shuffle for unbiased randomization
 function shuffleArray(array) {
     for (let i = array.length - 1; i > 0; i--) {
@@ -174,10 +283,27 @@ class Room {
             apple_storefront: isStorefront(metadata.apple_storefront) ? metadata.apple_storefront : null
         };
         this.clients = new Set();
+        // State changes not yet broadcast (BROADCAST_WINDOW_MS): the keys that
+        // changed, or the whole state. The timer sends them at the window's end.
+        this.pendingBroadcast = null;
+        this.broadcastTimer = null;
+        this.broadcastWaitsForLists = false; // The timer runs for the longer window of the lists
+        this.lastBroadcastAt = 0;
+        this.missed = new Map(); // socket -> the changes it was not told, with too much still unread
         this.knownVideos = new Set(); // Stores videoIds of approved videos
         this.ipBlockedVideos = new Map(); // videoId -> { failCount, lastFailedAt } for IP-blocked cooldown
-        this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
-        this.networkThrottleUntil = 0;   // Timestamp: suppress API calls and pause queue during throttle window
+        // Tracks in a row that could not play here, and the move on from the
+        // current one while it waits its turn (moveOnFromFailedTrack).
+        this.failedTrackStreak = 0;
+        this.failedTrackMove = null; // { trackId, requeue, notice, onDrop, from, timer }
+        // The songs the Auto-DJ was told to leave alone since music last
+        // played, and whether the run of failures grew long enough to blame
+        // the host (endFailedRun).
+        this.failedRun = { marks: new Set(), long: false };
+        // The owner devices the room can hear (not muted) that report the
+        // current entry as playing (UPDATE_DURATION), how often the room heard
+        // it play, and how often each device reported it playing.
+        this.playingOn = { trackId: null, sockets: new Set(), reports: 0, by: new Map() };
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
@@ -383,14 +509,7 @@ class Room {
             this.setAppleStorefront(ws.country, { guessed: true });
         }
 
-        try {
-            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerOf(ws)) });
-            if (ws.readyState === 1) {
-                ws.send(payload);
-            }
-        } catch (e) {
-            logger.error(`ERROR sending state to client ${ws.id}:`, e);
-        }
+        this.sendStateTo(ws);
 
         // TV station: refill queue with API-validated content when a viewer joins an idle station
         if (this.state.autoRefill && !this.state.isRefilling
@@ -484,6 +603,11 @@ class Room {
 
     removeClient(ws) {
         this.clients.delete(ws);
+        this.missed.delete(ws);
+        this.playingOn.sockets.delete(ws);
+        this.playingOn.by.delete(ws);
+        // Nobody left to tell; whoever joins gets the whole state (addClient).
+        if (this.clients.size === 0) this.cancelBroadcast();
         // The player left: another owner device on standby takes over.
         if (this.applePlayer && this.applePlayer.ws === ws) {
             this.applePlayer = null;
@@ -601,40 +725,75 @@ class Room {
         this.setTrackPosition(at);
         this.state.progress = Math.floor(at);
         this._lastProgressBroadcast = Date.now();
-        this.broadcast({ type: "progress", payload: Math.round(at * 10) / 10 });
+        this.broadcastProgress(Math.round(at * 10) / 10);
     }
 
-    // Send one socket the state as that viewer may see it. Used when ws.user
-    // changes mid-session (login / resume) — the copy the client already holds
-    // was projected for whoever it was at the time.
+    // Send one socket the state as that viewer may see it. Used when it joins,
+    // and when ws.user changes mid-session (login / resume) — the copy the
+    // client already holds was projected for whoever it was at the time. Not
+    // once it has left: on a slow line it would hear of this room in the next.
     sendStateTo(ws) {
-        if (!ws || ws.readyState !== 1) return;
-        try {
-            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerOf(ws)) }));
-        } catch (e) {
-            logger.error(`ERROR sending state to client ${ws.id}:`, e);
-        }
+        if (this.clients.has(ws)) this.sendChanges([ws], { whole: true });
     }
 
+    // Sends sockets what changed, with the values the state holds now. Those
+    // with too much unread are told later: with the next change after they
+    // have read everything, or on the next tick (catchUp).
+    //
     // Serialize once per distinct viewer, not once per socket: sockets without
     // an identity share one projection, and so do a user's several tabs, as
     // long as they block the same people.
-    broadcastProjected(type, payload) {
+    sendChanges(clients, { whole, keys }) {
+        const payload = {};
+        if (!whole) for (const key of keys) payload[key] = this.state[key];
         const byViewer = new Map();
-        for (const client of this.clients) {
+        for (const client of clients) {
             if (client.readyState !== 1) continue;
-            const viewer = viewerOf(client);
-            let message = byViewer.get(viewer.key);
-            if (message === undefined) {
-                message = JSON.stringify({ type, payload: projectState(payload, viewer) });
-                byViewer.set(viewer.key, message);
+            const owed = this.missed.get(client);
+            if (client.bufferedAmount > (owed ? 0 : HOLD_BACK_BYTES)) {
+                this.missed.set(client, addChanges(owed, whole ? null : keys));
+                continue;
             }
+            if (owed) {
+                this.missed.delete(client);
+                this.sendChanges([client], addChanges(owed, whole ? null : keys));
+                continue;
+            }
+            const viewer = viewerOf(client);
+            let news = byViewer.get(viewer.key);
+            if (news === undefined) {
+                const message = JSON.stringify(whole
+                    ? { type: "state", payload: projectState(this.state, viewer) }
+                    : { type: "state_delta", payload: projectState(payload, viewer) });
+                news = { message, bytes: Buffer.byteLength(message) };
+                byViewer.set(viewer.key, news);
+            }
+            client.largestNews = Math.max(client.largestNews || 0, news.bytes); // unread.js
+            client.send(news.message);
+        }
+    }
+
+    // Tells the sockets that have read everything by now what they missed, in
+    // one message. What still waits for the others goes with it: a new list
+    // without the track that plays would not fit together.
+    catchUp() {
+        if (this.deleted || this.missed.size === 0) return;
+        this.sendChanges([...this.missed.keys()], this.pendingBroadcast || { whole: false, keys: [] });
+    }
+
+    // Where the track is now. A socket with much unread would read it late and
+    // take it for now, and one that has not heard of the track yet would take
+    // it for the one before. Both wait for the next one.
+    broadcastProgress(seconds) {
+        const message = JSON.stringify({ type: "progress", payload: seconds });
+        for (const client of this.clients) {
+            if (client.readyState !== 1 || this.missed.has(client) || client.bufferedAmount > HOLD_BACK_BYTES) continue;
             client.send(message);
         }
     }
 
     broadcastState() {
-        this.broadcastProjected("state", this.state);
+        this.queueBroadcast(null);
     }
 
     broadcast(message) {
@@ -699,7 +858,61 @@ class Room {
     }
 
     broadcastDelta(delta) {
-        this.broadcastProjected("state_delta", delta);
+        this.queueBroadcast(Object.keys(delta));
+    }
+
+    // How long the lists wait: longer the more sockets are told.
+    listWindowMs() {
+        return Math.min(LIST_WINDOW_MAX_MS, Math.max(LIST_WINDOW_MS, this.clients.size * LIST_WINDOW_PER_SOCKET_MS));
+    }
+
+    // Broadcasts a state change: the keys that changed, or null for the whole
+    // state (names and votes in the lists). At once after a quiet window, else
+    // merged into the broadcast at the window's end (BROADCAST_WINDOW_MS, or
+    // listWindowMs for the lists). A change that cannot wait that long takes
+    // along what waits.
+    queueBroadcast(keys) {
+        if (this.destroyed || this.deleted || this.clients.size === 0) {
+            this.cancelBroadcast();
+            return;
+        }
+        this.pendingBroadcast = addChanges(this.pendingBroadcast, keys);
+        const listsOnly = keys === null || keys.every((key) => LISTS.has(key));
+        if (this.broadcastTimer && (listsOnly || !this.broadcastWaitsForLists)) return;
+        const window = listsOnly ? this.listWindowMs() : BROADCAST_WINDOW_MS;
+        // At most one window: a clock that steps back must not hold it longer.
+        const wait = Math.min(window, this.lastBroadcastAt + window - Date.now());
+        if (wait <= 0) {
+            this.flushBroadcast();
+            return;
+        }
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastWaitsForLists = listsOnly;
+        this.broadcastTimer = setTimeout(() => this.flushBroadcast(), wait);
+    }
+
+    // Sends what is pending, with the values the state holds now: what the
+    // clients end up with is the same as if every change had gone out.
+    flushBroadcast() {
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastTimer = null;
+        const pending = this.pendingBroadcast;
+        this.pendingBroadcast = null;
+        if (!pending || this.destroyed || this.deleted) return;
+        this.lastBroadcastAt = Date.now();
+        this.sendChanges(this.clients, pending);
+    }
+
+    // The lists wait, but whoever changed one sees it at once: a vote that
+    // shows nothing is pressed again, and the second press takes it back.
+    showOwnChange(ws) {
+        if (this.pendingBroadcast && this.clients.has(ws)) this.sendChanges([ws], this.pendingBroadcast);
+    }
+
+    cancelBroadcast() {
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastTimer = null;
+        this.pendingBroadcast = null;
     }
 
     persistLobbyPreview() {
@@ -721,6 +934,7 @@ class Room {
     }
 
     tick() {
+        this.catchUp();
         // An Apple room holds still while no host player can play.
         this.followApplePlayer();
         if (this.state.waitingForHost) return;
@@ -737,7 +951,12 @@ class Room {
             const newProgress = elapsed >= 0 ? elapsed : 0;
             const duration = this.state.currentTrack.duration || 200;
 
-            if (newProgress >= duration) {
+            if (newProgress >= duration && this.failedTrackMove
+                && this.failedTrackMove.trackId === this.state.currentTrack.id) {
+                // The track could not play and waits for its move on: the
+                // clock moves on now, by the same rules (handleNextTrack).
+                this.handleNextTrack({ auto: true });
+            } else if (newProgress >= duration) {
                 // Auto-Advance
                 const newQueue = [...this.state.queue];
 
@@ -792,7 +1011,7 @@ class Room {
                         // Apple rooms to the tenth of a second: the owner's
                         // devices count on from it and show where the player is.
                         const told = this.metadata.provider === 'apple' ? Math.round(this.exactPosition() * 10) / 10 : newProgress;
-                        this.broadcast({ type: "progress", payload: told });
+                        this.broadcastProgress(told);
                     }
                 }
             }
@@ -913,6 +1132,24 @@ class Room {
                 }
             }
 
+            // Last resort: every song left failed here within the last half
+            // hour. The room keeps trying rather than fall silent, the song
+            // that failed longest ago first; the wait between failures
+            // (moveOnFromFailedTrack) keeps the tries slow.
+            if (candidates.length === 0) {
+                const failedAt = (track) => this.ipBlockedVideos.get(track.videoId)?.lastFailedAt ?? 0;
+                const again = uniqueHistory
+                    .filter(track => track.videoId && !isBanned(track.videoId)
+                        && !(maxDuration > 0 && track.duration && track.duration > maxDuration))
+                    .sort((a, b) => failedAt(a) - failedAt(b))
+                    .slice(0, needed);
+                for (const track of again) {
+                    candidates.push(track);
+                    videoIdsToCheck.push(track.videoId);
+                }
+                if (again.length > 0) logger.info(`[AutoRefill] Every song failed here lately. Trying ${again.length} again.`);
+            }
+
             if (candidates.length === 0) {
                 logger.info("[AutoRefill] No valid candidates found after filtering.");
                 this.updateState({ isRefilling: false });
@@ -927,7 +1164,11 @@ class Room {
             // the gaps on join. Full API validation also runs here when viewers are present.
             // Apple's catalog has no daily quota, and an Apple pick that the
             // host's country does not offer would fail on the host: always check.
-            const validVideos = (this.hasViewers() || this.metadata.provider === 'apple')
+            // While a run of failures points to the host, YouTube is not asked
+            // either: the Auto-DJ would ask about the same few songs all day
+            // (see handlePlaybackError).
+            const hostFailing = this.failedTrackStreak >= REQUEUE_FROM_STREAK;
+            const validVideos = ((this.hasViewers() && !hostFailing) || this.metadata.provider === 'apple')
                 ? await this.checkVideoAvailability(videoIdsToCheck)
                 : new Map(videoIdsToCheck.map(id => [id, null]));
 
@@ -943,6 +1184,7 @@ class Room {
                         id: crypto.randomUUID(),
                         score: 0,
                         voters: {},
+                        retried: undefined, // a second try does not carry over
                         suggestedBy: AUTO_DJ,
                         suggestedByUsername: 'Channel Mix'
                     });
@@ -1088,6 +1330,7 @@ class Room {
         const chunkSize = 50;
         for (let i = 0; i < videoIds.length; i += chunkSize) {
             const chunk = videoIds.slice(i, i + chunkSize);
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=status,snippet,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl);
@@ -1150,6 +1393,7 @@ class Room {
                 ws.send(JSON.stringify({ type: "ACK", msgId: message.msgId }));
             }
         };
+        const before = this.state;
 
         switch (message.type) {
             case "SUGGEST_SONG": {
@@ -1169,13 +1413,7 @@ class Room {
             case "PLAY_PAUSE": {
                 const r = schemas.PlayPausePayload.safeParse(message.payload);
                 if (!r.success) break;
-                if (isOwner(this, ws)) {
-                    if (r.data === true) {
-                        this.networkThrottleUntil = 0;
-                        this.consecutiveIPErrors = 0;
-                    }
-                    this.updateState({ isPlaying: r.data });
-                }
+                if (isOwner(this, ws)) this.setPlayingByHand(r.data);
                 break;
             }
             case "NEXT_TRACK":
@@ -1226,11 +1464,10 @@ class Room {
                 if (!r.success) break;
                 if (isOwner(this, ws) && this.state.currentTrack
                     && (this.metadata.provider !== 'apple' || this.isApplePlayerSocket(ws))) {
-                    const { duration, trackId } = typeof r.data === 'number' ? { duration: r.data } : r.data;
+                    const { duration, trackId, audible } = typeof r.data === 'number' ? { duration: r.data } : r.data;
                     // A late report for an entry that is no longer current.
                     if (trackId && trackId !== this.state.currentTrack.id) break;
-                    this.consecutiveIPErrors = 0;
-                    this.networkThrottleUntil = 0;
+                    this.notePlaying(ws, { audible: audible !== false });
                     // Apple's catalog gives the exact length. The player's report
                     // only fills a gap: a stale one ended the next track early.
                     if (this.metadata.provider === 'apple' && this.state.currentTrack.duration > 0) break;
@@ -1337,6 +1574,7 @@ class Room {
                 break;
             }
         }
+        if (LIST_MESSAGES.has(message.type) && this.state !== before) this.showOwnChange(ws);
     }
 
     // A queue entry by its id, wherever it is: playing, queued, waiting for
@@ -1374,10 +1612,11 @@ class Room {
         // "More from this artist" is a YouTube search; Apple rooms do not offer it.
         if (this.metadata.provider === 'apple') return;
 
-        // The most expensive call in the room: a cache miss is a Search at ~100
-        // of the 10.000 daily quota units. Suggesting and voting were opened to
-        // guests deliberately; this was not, and `!ws.user` stopped meaning
-        // "signed in" the moment guests got an identity.
+        // The scarcest call in the room: a cache miss is a Search, out of a pot
+        // of 100 a day for the whole service (youtube-quota.js). Suggesting and
+        // voting were opened to guests deliberately; this was not, and
+        // `!ws.user` stopped meaning "signed in" the moment guests got an
+        // identity.
         if (!guest.hasAccount(ws)) {
             ws.send(JSON.stringify({ type: "error", code: "ACCOUNT_REQUIRED", message: "You must be logged in to fetch suggestions." }));
             return;
@@ -1413,6 +1652,12 @@ class Room {
                 return;
             }
 
+            const quota = youtubeQuota.startSearch(ws.user.id);
+            if (!quota.ok) {
+                ws.send(JSON.stringify(searchRefusal(quota, { forSuggestion: false })));
+                return;
+            }
+
             // 2. Fetch from API (Search by keyword)
             // Strategy: Search for the ARTIST to get "More from this artist".
             //Searching for "Title + Artist" mostly returns covers/versions of the same video.
@@ -1431,6 +1676,11 @@ class Room {
             });
             const data = await response.json();
             logger.info("[Suggestions] YouTube Response: items:", data.items?.length ?? 0);
+            if (isQuotaExceeded(data)) {
+                youtubeQuota.searchesRanOut();
+                ws.send(JSON.stringify(searchRefusal({ reason: 'paused' }, { forSuggestion: false })));
+                return;
+            }
 
             if (data.items) {
                 const suggestions = data.items
@@ -1469,11 +1719,14 @@ class Room {
             ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
             return;
         }
+        // Who suggests, and for an account since when it exists. After each
+        // answer from YouTube or Apple, the suggestion goes on only while the
+        // socket still speaks for them.
+        const who = suggester(ws);
+        const userId = who.id; // Trust server-side user object
 
         const isUserOwner = isOwner(this, ws);
         const canBypass = isUserOwner && this.state.ownerBypass;
-        // Who suggests, before the lookups below await (queueSuggestion).
-        const userId = ws.user.id; // Trust server-side user object
 
         if (!this.state.suggestionsEnabled && !canBypass) {
             ws.send(JSON.stringify({ type: "error", message: "Suggestions are currently disabled by the room owner." }));
@@ -1529,17 +1782,23 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "Please wait before suggesting another video." }));
             return;
         }
+        // A suggestion turned away for the YouTube quota below gives this back,
+        // so the guest can paste a link straight away.
+        const previousSuggestionTime = ws.lastSuggestionTime;
         ws.lastSuggestionTime = now;
 
         // Apple Music rooms resolve suggestions in Apple's catalog, never on YouTube.
         if (this.metadata.provider === 'apple') {
-            const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass);
-            if (appleTrack) this.queueSuggestion(ws, appleTrack, { canBypass, isUserOwner, trackToReplaceId, userId });
+            const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass, who);
+            if (appleTrack) this.queueSuggestion(ws, appleTrack, { canBypass, isUserOwner, trackToReplaceId });
             return;
         }
 
         // const { query } = payload; // Already destructured above
         let videoId = null;
+        // A search term can only be cached once its video is in the videos
+        // table (foreign key): for a new video, after the lookup below.
+        let searchedTerm = null;
 
         // 1. Resolve Video ID (URL or Search)
         const urlMatch = query.match(/(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/);
@@ -1553,6 +1812,12 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
+                const quota = youtubeQuota.startSearch(userId);
+                if (!quota.ok) {
+                    ws.lastSuggestionTime = previousSuggestionTime;
+                    ws.send(JSON.stringify(searchRefusal(quota, { forSuggestion: true })));
+                    return;
+                }
                 // Search via API
                 try {
                     // Fetch up to 5 results to find a non-livestream
@@ -1563,6 +1828,15 @@ class Room {
                         }
                     });
                     const searchData = await searchRes.json();
+                    // An empty quota holds for everyone, whoever asked.
+                    const ranOut = isQuotaExceeded(searchData);
+                    if (ranOut) youtubeQuota.searchesRanOut();
+                    if (!speaksFor(ws, who)) return endSuggestion(ws);
+                    if (ranOut) {
+                        ws.lastSuggestionTime = previousSuggestionTime;
+                        ws.send(JSON.stringify(searchRefusal({ reason: 'paused' }, { forSuggestion: true })));
+                        return;
+                    }
 
                     if (searchData.items && searchData.items.length > 0) {
                         // Find first non-livestream
@@ -1577,6 +1851,7 @@ class Room {
                         // Cache the result
                         if (videoId) {
                             db.cacheSearchTerm(query, videoId);
+                            searchedTerm = query;
                         }
                     }
                 } catch (err) {
@@ -1643,6 +1918,7 @@ class Room {
             };
 
         } else if (this.apiKey) {
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=contentDetails,snippet,status&key=${this.apiKey}`;
                 const response = await fetch(apiUrl, {
@@ -1651,6 +1927,7 @@ class Room {
                     }
                 });
                 const data = await response.json();
+                if (!speaksFor(ws, who)) return endSuggestion(ws);
 
                 if (data.items && data.items.length > 0) {
                     const videoData = data.items[0];
@@ -1721,6 +1998,7 @@ class Room {
                         category_id: videoData.snippet.categoryId,
                         language: track.language
                     });
+                    if (searchedTerm) db.cacheSearchTerm(searchedTerm, videoId);
                 } else {
                     logger.info(`[DEBUG API] Video Details Response Missing Items. Status: ${response.status}. Error: ${data.error?.message || 'no items'}.`);
                 }
@@ -1736,14 +2014,14 @@ class Room {
             return;
         }
 
-        this.queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId, userId });
+        this.queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId });
     }
 
     // Finds what a suggestion in an Apple Music room means: a music.apple.com
     // link, or a search in the host's country that prefers the original music
     // video (bestMatch). Sends the error itself and returns null when there is
-    // nothing to queue.
-    async resolveAppleSuggestion(ws, query, canBypass) {
+    // nothing to queue, also when the socket no longer speaks for `who`.
+    async resolveAppleSuggestion(ws, query, canBypass, who) {
         const fail = (message, code) => {
             ws.send(JSON.stringify(code ? { type: "error", code, message } : { type: "error", message }));
             return null;
@@ -1779,6 +2057,7 @@ class Room {
             logger.error(`[Room ${this.id}] Apple Music catalog: ${e && e.code} ${e && e.message}`);
             return fail("Apple Music did not answer. Please try again.", "APPLE_MUSIC_CATALOG_ERROR");
         }
+        if (!speaksFor(ws, who)) { endSuggestion(ws); return null; }
 
         if (isBanned(found.videoId)) return fail("This video has been banned from this channel.");
         if (this.state.maxDuration > 0 && !canBypass && found.duration > this.state.maxDuration) {
@@ -1804,17 +2083,17 @@ class Room {
 
     // What every suggestion goes through once it is resolved, whatever the
     // provider: the duplicate check, smart replacement, manual review, the queue.
-    queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId, userId }) {
+    queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId }) {
         // The lookup before this waited for YouTube or Apple. Meanwhile the
         // person may have been banned or taken out of this channel, after
-        // their entries were cleared, or this socket may have signed in as
-        // someone else. Then nothing joins the queue.
-        if (!this.clients.has(ws) || !ws.user || ws.user.id !== userId) return;
+        // their entries were cleared. Then nothing joins the queue. Whoever
+        // only left, or closed the page, still gets their song.
         const access = this.canParticipate(ws);
         if (!access.ok) {
             ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
             return;
         }
+        if (this.isShutOut(track.suggestedBy)) return; // ejectUser told them
         // Duplicate Title Check (After we have track details)
         if (track.title && this.state.duplicateCooldown > 0 && !canBypass) {
             const cooldown = this.state.duplicateCooldown;
@@ -1841,14 +2120,6 @@ class Room {
             }
         }
 
-        // Apply Smart Replacement if needed. Never index 0, the track playing now.
-        if (trackToReplaceId) {
-            const replaceIndex = this.state.queue.findIndex((t, i) => i > 0 && t.id === trackToReplaceId);
-            if (replaceIndex > 0) {
-                this.state.queue.splice(replaceIndex, 1);
-            }
-        }
-
         // Manual Review Check
         if (this.state.suggestionMode === 'manual' && !canBypass) {
             // Check if video is known and auto-approve is enabled
@@ -1870,7 +2141,10 @@ class Room {
             track.isOwnerPriority = true;
         }
 
-        const newQueue = [...this.state.queue, track];
+        // Apply Smart Replacement if needed. Never index 0, the track playing
+        // now, and never for a suggestion that still waits for its review.
+        const kept = this.state.queue.filter((t, i) => i === 0 || t.id !== trackToReplaceId);
+        const newQueue = [...kept, track];
         const newState = { queue: newQueue };
         if (newQueue.length === 1) {
             newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
@@ -1934,7 +2208,26 @@ class Room {
 
     // saveToHistory: false for a track that never played (an Apple item the
     // host's storefront does not offer): history feeds the library and Auto-DJ.
-    handleNextTrack({ saveToHistory = true } = {}) {
+    handleNextTrack({ saveToHistory = true, auto = false } = {}) {
+        // Whoever moves on (the host, the clock, or the wait in
+        // moveOnFromFailedTrack), a track that could not play stays out of
+        // the history. When the room moves on by itself (auto) and the host
+        // seems to be the cause, a wish gets its one more try at the end of
+        // the queue, but never straight back, and not once whoever asked for
+        // it is shut out. Otherwise, and on a skip by hand, the track is
+        // dropped.
+        const failed = this.settleFailedMove(this.state.currentTrack);
+        let requeued = null;
+        if (failed) {
+            saveToHistory = false;
+            if (failed.notice) this.broadcast({ type: "VIDEO_STATUS", payload: failed.notice });
+            if (auto && failed.requeue && this.state.queue.length > 1
+                && !this.isShutOut(this.state.currentTrack.suggestedBy)) {
+                requeued = this.requeueEntry(this.state.currentTrack);
+            } else if (failed.onDrop) {
+                failed.onDrop();
+            }
+        }
         const newQueue = [...this.state.queue];
 
         // Move current track to history
@@ -1952,6 +2245,7 @@ class Room {
         }
 
         newQueue.shift();
+        if (requeued) newQueue.push(requeued);
         const newCurrentTrack = newQueue[0] || null;
 
         if (newCurrentTrack) {
@@ -1979,32 +2273,38 @@ class Room {
 
     // Apple playback fails on the host's side far more often than per item:
     // sign-in, subscription, DRM, another device streaming on the account. The
-    // next track would fail the same way, so the room pauses and tells the host,
-    // and skips only when this one item cannot be played.
+    // next track would fail the same way, so for those the room pauses and
+    // tells the host. An item that cannot be played gives way to the next one,
+    // and the room never stops for it (moveOnFromFailedTrack).
     handleApplePlaybackError({ videoId, errorCode, trackId }) {
         const current = this.state.currentTrack;
         if (!current || current.videoId !== videoId) return;
         // A late error for an earlier entry of the same song.
         if (trackId && current.id !== trackId) return;
         const code = typeof errorCode === 'string' && errorCode ? errorCode : 'UNKNOWN_ERROR';
-        // Item errors one after another point at the host (a browser without
-        // video support, a VPN) rather than at the songs: stop before the
-        // whole queue is thrown away.
-        const now = Date.now();
-        this.appleItemErrors = (this.appleItemErrors || []).filter(at => now - at < APPLE_ITEM_ERROR_WINDOW_MS);
-        if (APPLE_ITEM_ERRORS.has(code) && this.appleItemErrors.length < APPLE_ITEM_ERROR_LIMIT - 1) {
-            this.appleItemErrors.push(now);
-            logger.info(`[PlaybackError] Apple item ${videoId} cannot be played (${code}). Skipping.`);
-            this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: 'unavailable', title: current.title || null } });
+        if (APPLE_ITEM_ERRORS.has(code)) {
+            // A paused room waits for the host: playing again tries the item again.
+            if (!this.state.isPlaying) return;
+            // The move on from this entry is already waiting its turn.
+            if (this.failedTrackMove && this.failedTrackMove.trackId === current.id) return;
+            logger.info(`[PlaybackError] Apple item ${videoId} cannot be played (${code}). Moving on.`);
             // It never played here: keep it out of history and the library, or
-            // the Auto-DJ queues it straight back (13.11.2026).
-            const history = this.state.history.filter(t => t.videoId !== videoId);
-            if (history.length !== this.state.history.length) this.updateState({ history });
-            this.forgetInHistoryDb([videoId]);
-            this.handleNextTrack({ saveToHistory: false });
+            // the Auto-DJ queues it straight back (13.11.2026). Only a failure
+            // after a track that played is surely this item's own; in a run of
+            // failures the cause may be the host (a browser without video
+            // support, a VPN), and the library must not lose its songs to that:
+            // the Auto-DJ only leaves such an item alone for a while.
+            const drop = this.failedTrackStreak === 0 ? () => {
+                const history = this.state.history.filter(t => t.videoId !== videoId);
+                if (history.length !== this.state.history.length) this.updateState({ history });
+                this.forgetInHistoryDb([videoId]);
+            } : () => this.markFailedHere(videoId);
+            this.moveOnFromFailedTrack(current, {
+                notice: { videoId, status: 'unavailable', title: current.title || null },
+                onDrop: drop,
+            });
             return;
         }
-        this.appleItemErrors = [];
         logger.warn(`[PlaybackError] Apple playback stopped on the host's side (${code}). Pausing.`);
         this.updateState({ isPlaying: false });
         for (const client of this.clients) {
@@ -2079,27 +2379,41 @@ class Room {
         }
     }
 
-    async handlePlaybackError(ws, { videoId, errorCode, trackId }) {
+    async handlePlaybackError(ws, { videoId, errorCode, trackId, audible }) {
         if (this.metadata.provider === 'apple') {
             this.handleApplePlaybackError({ videoId, errorCode, trackId });
             return;
         }
-        if (!videoId || !this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
+        const track = this.state.currentTrack;
+        if (!videoId || !track || track.videoId !== videoId) return;
+        // A late error for an earlier entry of the same video.
+        if (trackId && track.id !== trackId) return;
+        // A paused room waits for the host: playing again tries the track again.
+        if (!this.state.isPlaying) return;
+        // This device does not play the entry, whatever comes next.
+        if (this.playingOn.trackId === track.id) this.playingOn.sockets.delete(ws);
+        // The move on from this track is already waiting its turn. A device
+        // the room hears that fails too becomes the one whose playing report
+        // calls the move off (notePlaying); a muted phone no longer can.
+        const waiting = this.failedTrackMove;
+        if (waiting && waiting.trackId === track.id) {
+            if (audible !== false) waiting.from = ws;
+            return;
+        }
+        // Another owner device plays this entry right now: the error is this
+        // device's own (a phone on a network that blocks the video).
+        if (this.playsElsewhere(ws, track)) {
+            logger.info(`[PlaybackError] ${videoId} failed on one owner device but plays on another. The room stays with it.`);
+            return;
+        }
+        const heardBefore = this.playingOn.trackId === track.id ? this.playingOn.reports : 0;
+        const ownBefore = this.playingOn.trackId === track.id ? (this.playingOn.by.get(ws) || 0) : 0;
 
         const now = Date.now();
-        const THROTTLE_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours — IP blocks typically last hours, not minutes
         const CACHE_TTL_MS = 5 * 60 * 1000;            // Re-check same video after 5 min
 
         let isGenuinelyUnavailable = true;
         let reason = 'unavailable';
-
-        // If the network is already in throttle mode, skip the API call entirely and pause.
-        if (now < this.networkThrottleUntil) {
-            logger.info(`[PlaybackError] Network throttle active. Pausing playback instead of skipping.`);
-            this.updateState({ isPlaying: false });
-            this.broadcast({ type: "NETWORK_THROTTLE", payload: { until: this.networkThrottleUntil } });
-            return;
-        }
 
         // Check per-video cache to avoid burning quota for the same video
         const cached = this.videoStatusCache.get(videoId);
@@ -2107,12 +2421,19 @@ class Room {
             reason = cached.reason;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
+        } else if (this.apiKey && this.failedTrackStreak >= REQUEUE_FROM_STREAK) {
+            // A long run of failures points to the host, and each check costs
+            // YouTube quota that search needs too: a host who can play nothing
+            // would ask about every song, all day long.
+            isGenuinelyUnavailable = false;
+            reason = 'check_skipped';
         } else if (this.apiKey) {
             // The cache above is only written after the fetch resolves, so a
             // second PLAYBACK_ERROR for the same video arriving mid-check
             // passes the entry guard again and would skip twice.
             if (this.videoStatusChecksInFlight.has(videoId)) return;
             this.videoStatusChecksInFlight.add(videoId);
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl);
@@ -2155,33 +2476,195 @@ class Room {
         }
 
         // Re-validate after the awaits above: tick() or a manual skip may have
-        // advanced the queue during the API check — acting on the stale error
-        // now would skip a track that never failed.
-        if (!this.state.currentTrack || this.state.currentTrack.videoId !== videoId) return;
+        // advanced the queue during the API check, or the host paused. Acting
+        // on the stale error now would skip a track that never failed.
+        const current = this.state.currentTrack;
+        if (!current || current.id !== track.id || !this.state.isPlaying) return;
+        // The track started playing during the check, for the room or on
+        // this very device: the error is out of date.
+        if (this.playingOn.trackId === track.id && (this.playingOn.reports !== heardBefore
+            || (this.playingOn.by.get(ws) || 0) !== ownBefore)) return;
 
         // The title travels along: by the time clients show the notice, the
         // next track may already be current.
-        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: reason, title: this.state.currentTrack.title || null } });
-
+        const notice = { videoId, status: reason, title: current.title || null };
         if (isGenuinelyUnavailable) {
+            // The video itself is gone: that says nothing about the host, so
+            // the next track comes at once.
             logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
-            this.consecutiveIPErrors = 0;
+            this.broadcast({ type: "VIDEO_STATUS", payload: notice });
+            this.failedTrackStreak = 0;
             this.handleNextTrack();
-        } else {
-            logger.info(`[PlaybackError] Video ${videoId} likely IP-blocked (${reason}). Consecutive: ${this.consecutiveIPErrors + 1}`);
-            this.ipBlockedVideos.set(videoId, {
-                failCount: (this.ipBlockedVideos.get(videoId)?.failCount || 0) + 1,
-                lastFailedAt: now
-            });
-            this.consecutiveIPErrors += 1;
-
-            // Any confirmed IP block: stop immediately and warn. IP blocks are all-or-nothing —
-            // every subsequent video on the same network will also fail.
-            this.networkThrottleUntil = now + THROTTLE_WINDOW_MS;
-            logger.warn(`[PlaybackError] IP block confirmed. Entering network throttle mode (6h). Consecutive: ${this.consecutiveIPErrors}`);
-            this.updateState({ isPlaying: false });
-            this.broadcast({ type: "NETWORK_THROTTLE", payload: { until: this.networkThrottleUntil } });
+            return;
         }
+        // Playable as far as YouTube says, yet not here: blocked in the
+        // host's country, too slow to start on a crowded Wi-Fi, or the check
+        // failed. A slow start may still turn into music, and an error on a
+        // muted device (an owner's phone, while the room listens to another
+        // device) may say nothing about what the room hears: both get time
+        // before the room moves on.
+        const slow = SLOW_TRACK_CODES.has(errorCode) || audible === false;
+        logger.info(`[PlaybackError] Video ${videoId} cannot play here (${reason}, ${errorCode}). Moving on.`);
+        this.moveOnFromFailedTrack(current, {
+            minWaitMs: slow ? SLOW_TRACK_GRACE_MS : 0,
+            notice,
+            onDrop: () => this.markFailedHere(videoId),
+            from: ws,
+        });
+    }
+
+    // Moves on from the current track, which could not play. The first
+    // failure in a row moves on at once, and each further one waits longer
+    // (failedTrackWaitMs); a slow start waits at least minWaitMs. A track
+    // that plays meanwhile stays (notePlaying), a pause calls the move off
+    // (setPlayingByHand), and handleNextTrack settles it, whoever moves on.
+    moveOnFromFailedTrack(track, { minWaitMs = 0, notice = null, onDrop = null, from = null } = {}) {
+        // Paused meanwhile: playing again tries the track again.
+        if (!this.state.isPlaying) return;
+        const pending = this.failedTrackMove;
+        if (pending && pending.trackId === track.id) return;
+        if (pending) clearTimeout(pending.timer);
+        this.failedTrackStreak += 1;
+        if (this.failedTrackStreak >= REQUEUE_FROM_STREAK) this.failedRun.long = true;
+        const move = {
+            trackId: track.id,
+            // A wish on its first try, from a run long enough to blame the host.
+            requeue: this.failedTrackStreak >= REQUEUE_FROM_STREAK
+                && track.suggestedBy !== AUTO_DJ && !track.retried,
+            notice,
+            onDrop,
+            // The device that reported the failure: if it plays the track
+            // after all, the room stays, muted or not (notePlaying).
+            from,
+            timer: null,
+        };
+        this.failedTrackMove = move;
+        const waitMs = Math.max(minWaitMs, failedTrackWaitMs(this.failedTrackStreak));
+        if (waitMs === 0) {
+            this.handleNextTrack({ auto: true });
+            return;
+        }
+        logger.info(`[PlaybackError] ${this.failedTrackStreak} tracks in a row could not play. Next try in ${waitMs / 1000} s.`);
+        move.timer = setTimeout(() => {
+            if (this.failedTrackMove !== move) return;
+            const current = this.state.currentTrack;
+            if (!current || current.id !== track.id || !this.state.isPlaying) {
+                this.failedTrackMove = null;
+                return;
+            }
+            this.handleNextTrack({ auto: true });
+        }, waitMs);
+    }
+
+    // Calls off the waiting move on from a failed track, and hands it back
+    // when it belongs to this entry.
+    settleFailedMove(track) {
+        const failed = this.failedTrackMove;
+        if (!failed) return null;
+        clearTimeout(failed.timer);
+        this.failedTrackMove = null;
+        return track && failed.trackId === track.id ? failed : null;
+    }
+
+    // A wish that could not play, as a new entry at the end of the queue for
+    // its one more try; it sorts after everything else (compareUpcoming).
+    // Its votes and who asked for it stay.
+    requeueEntry(track) {
+        const entry = { ...track, id: crypto.randomUUID(), retried: true };
+        delete entry.startedAt;
+        return entry;
+    }
+
+    // Music plays again, so the run of failures was the host's doing: the
+    // wishes waiting for their second try go back to their place by votes,
+    // and one that plays now is an ordinary track again.
+    clearSecondTries() {
+        const current = this.state.currentTrack;
+        if (current?.retried) delete current.retried;
+        if (!this.state.queue.some(t => t.retried)) return;
+        const queue = this.state.queue.map(t => {
+            if (!t.retried) return t;
+            const entry = { ...t };
+            delete entry.retried;
+            return entry;
+        });
+        this.updateState({ queue: sortUpcoming(queue) });
+    }
+
+    // The Auto-DJ leaves a song that could not play here alone for half an
+    // hour, unless nothing else is left (populateQueueFromHistory).
+    markFailedHere(videoId) {
+        this.ipBlockedVideos.set(videoId, {
+            failCount: (this.ipBlockedVideos.get(videoId)?.failCount || 0) + 1,
+            lastFailedAt: Date.now(),
+        });
+        this.failedRun.marks.add(videoId);
+    }
+
+    // Music plays again. After a long run of failures the host was the cause,
+    // not the songs: the Auto-DJ may pick them again at once, or it would
+    // play the few songs left unmarked over and over for half an hour.
+    endFailedRun() {
+        if (this.failedRun.long) {
+            for (const videoId of this.failedRun.marks) this.ipBlockedVideos.delete(videoId);
+        }
+        if (this.failedRun.long || this.failedRun.marks.size > 0) {
+            this.failedRun = { marks: new Set(), long: false };
+        }
+    }
+
+    // An owner device plays the current entry. A device the room hears, or
+    // the device whose failure the room is about to act on, shows that the
+    // track plays: the tracks that failed before count no more, and the move
+    // on from this one is off. A muted device (an owner's phone) shows
+    // nothing about the speakers: it only stops shielding the entry from the
+    // errors of other devices (playsElsewhere). Every player starts muted.
+    notePlaying(ws, { audible = true } = {}) {
+        const current = this.state.currentTrack;
+        if (!current) return;
+        if (this.playingOn.trackId !== current.id) {
+            this.playingOn = { trackId: current.id, sockets: new Set(), reports: 0, by: new Map() };
+        }
+        this.playingOn.by.set(ws, (this.playingOn.by.get(ws) || 0) + 1);
+        const pending = this.failedTrackMove;
+        const waiting = !!pending && pending.trackId === current.id;
+        if (audible) {
+            this.playingOn.sockets.add(ws);
+            this.playingOn.reports += 1;
+        } else {
+            this.playingOn.sockets.delete(ws);
+            if (!waiting || pending.from !== ws) return;
+        }
+        this.failedTrackStreak = 0;
+        this.endFailedRun();
+        this.clearSecondTries();
+        if (waiting) {
+            clearTimeout(pending.timer);
+            this.failedTrackMove = null;
+            logger.info(`[PlaybackError] ${current.videoId} plays after all. The room stays with it.`);
+        }
+    }
+
+    // True when another owner device that the room can hear plays this entry
+    // right now.
+    playsElsewhere(ws, track) {
+        if (this.playingOn.trackId !== track.id) return false;
+        for (const other of this.playingOn.sockets) {
+            if (other !== ws && this.clients.has(other) && other.readyState === 1) return true;
+        }
+        return false;
+    }
+
+    // The host, or the admin console, starts or stops the music by hand. A
+    // pause calls off a move on that waits its turn: playing again tries the
+    // track again. Starting forgets the tracks that failed before.
+    setPlayingByHand(playing) {
+        if (!playing && this.failedTrackMove) {
+            clearTimeout(this.failedTrackMove.timer);
+            this.failedTrackMove = null;
+        }
+        if (playing) this.failedTrackStreak = 0;
+        this.updateState({ isPlaying: playing });
     }
 
     handleUpdateSettings({ suggestionsEnabled, musicOnly, maxDuration, allowPrelisten, ownerBypass, maxQueueSize, smartQueue, playlistViewMode, suggestionMode, ownerPopups, duplicateCooldown, ownerQueueBypass, votesEnabled, autoApproveKnown, autoRefill, captionsEnabled, requireLogin }) {
@@ -2253,7 +2736,7 @@ class Room {
                 pendingSuggestions: newPending
             };
 
-            if (newQueue.length === 1 && !this.state.isPlaying) {
+            if (newQueue.length === 1) {
                 newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
                 newQueue[0] = newState.currentTrack;
                 newState.queue = newQueue;
@@ -2347,9 +2830,11 @@ class Room {
             newQueue.splice(index, 1);
 
             if (index === 0) {
-                // Preserve deleted current track in history for Auto-DJ pool
+                // Preserve deleted current track in history for Auto-DJ pool,
+                // unless it could not play here.
+                const failed = this.settleFailedMove(this.state.currentTrack);
                 let newHistory = [...this.state.history];
-                if (this.state.currentTrack) {
+                if (this.state.currentTrack && !failed) {
                     const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
                     newHistory.push(trackToSave);
                     dbAsync.addToRoomHistory(this.id, trackToSave);
@@ -2394,6 +2879,19 @@ class Room {
         if (!next) return 0;
         this.updateState({ queue: next.queue, pendingSuggestions: next.pendingSuggestions });
         return next.removed;
+    }
+
+    // Banned from CueVote, or taken out of this channel by its owner: nothing
+    // of theirs joins the queue any more.
+    isShutOut(userId) {
+        if (!userId) return false;
+        if (moderation.isBanned(userId)) return true;
+        try {
+            return db.isRemovedFromRoom(this.id, userId);
+        } catch (err) {
+            logger.error(`[Room ${this.id}] Could not read who was removed: ${err && err.message}`);
+            return false;
+        }
     }
 
     // The owner takes someone out of this channel and keeps them out: their
@@ -2589,14 +3087,20 @@ class Room {
     }
 
     destroy() {
+        if (this.failedTrackMove) clearTimeout(this.failedTrackMove.timer);
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);
+        // No state broadcast waits or starts from here on.
+        this.destroyed = true;
+        this.cancelBroadcast();
         try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
     }
 }
 
 // index.js hands over the Apple Music catalog when MusicKit is configured.
 Room.setAppleCatalog = (catalog) => { appleCatalog = catalog || null; };
+// index.js hands over the YouTube quota that keeps its count in the database.
+Room.setYouTubeQuota = (quota) => { youtubeQuota = quota || createYouTubeQuota(); };
 
 module.exports = Room;

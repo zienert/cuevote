@@ -103,11 +103,7 @@ function roomAction(room, action, body, _rooms, _roomId) {
             return { ok: true, action, nowPlaying: nowPlaying(room) };
         case 'pause': {
             const playing = !!body.playing;
-            if (playing) {
-                room.networkThrottleUntil = 0;
-                room.consecutiveIPErrors = 0;
-            }
-            room.updateState({ isPlaying: playing });
+            room.setPlayingByHand(playing);
             return { ok: true, action, isPlaying: playing };
         }
         case 'ban':
@@ -159,25 +155,29 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
-// Erases an account (or the traces of a guest id) like DELETE_ACCOUNT does
-// (gdpr.eraseAccount). Null when the database had nothing under that id: no
-// account row and nothing about it. Open reports about the person outlast the
-// deletion until they are decided or their date; the answer names them, also
-// when the account itself went earlier.
-function gdprDelete(rooms, userId) {
-    const erased = eraseAccount({ rooms, clients: clientsRef, appleSignIn: appleSignInRef }, userId);
-    const { deleted, purge, reportsKept, reportsKeptUntil } = erased;
-    if (!erased.found && !reportsKept) {
+// Erases an account (or the traces of a guest id) as DELETE_ACCOUNT does
+// (gdpr.eraseAccount). Null when nothing was there under that id: no account
+// row and nothing about it in the database, and no open socket. Open reports
+// about the person outlast the deletion until they are decided or their date;
+// the answer names them, also when the account itself went earlier.
+function gdprDelete({ rooms, clients, appleSignIn }, userId) {
+    // Started without index.js's list of the open sockets, as a test may start
+    // it, this server can sign out none: `signedOut` is then null, not a count.
+    if (!clients) logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
+    const erased = eraseAccount({ rooms, clients, appleSignIn }, userId);
+    const { deleted, purge, signedOut, reportsKept, reportsKeptUntil } = erased;
+    if (!erased.found && !reportsKept && !signedOut) {
         logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
         return null;
     }
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}, sockets signed out: ${erased.signedOut}. Open reports about them kept: ${reportsKept}.`);
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}, sockets signed out: ${signedOut}. Open reports about them kept: ${reportsKept}.`);
     // dbDeleted, destroyedRooms, scrubbedRooms and the kept reports are what
     // the operator tool prints; `deleted` counts the rows per kind.
     return {
         ok: true,
         dbDeleted: erased.found,
         deleted,
+        signedOut,
         reportsKept,
         reportsKeptUntil,
         destroyedRooms: purge.destroyedRooms.length,
@@ -262,7 +262,7 @@ function mintSession(userId) {
     return { ok: true, token, expiresAt };
 }
 
-async function handle(req, res, rooms, secrets) {
+async function handle(req, res, { rooms, clients, appleSignIn }, secrets) {
     const url = new URL(req.url, 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // e.g. ['admin','rooms','id','skip']
     const M = req.method;
@@ -433,7 +433,7 @@ async function handle(req, res, rooms, secrets) {
         const userId = segment(parts[2]);
         if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
         try {
-            const result = gdprDelete(rooms, userId);
+            const result = gdprDelete({ rooms, clients, appleSignIn }, userId);
             if (!result) return sendJson(res, 404, { error: 'user_not_found' });
             return sendJson(res, 200, result);
         } catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
@@ -467,17 +467,15 @@ async function handle(req, res, rooms, secrets) {
     return sendJson(res, 404, { error: 'not_found' });
 }
 
-let appleSignInRef = null;
-let clientsRef = null;
-
 /**
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
- * so existing deployments are unaffected until they opt in. `clients`: the open
- * sockets, of which an account deletion signs out the account's.
+ * so existing deployments are unaffected until they opt in. `clients` are
+ * index.js's open sockets: a GDPR deletion signs the account out of them.
+ * Without them, a deletion signs out none and says so (gdprDelete).
+ * `appleSignIn` (apple-sign-in.js) ends CueVote's access at Apple for an
+ * account that signed in with Apple.
  */
 function start({ rooms, clients = null, appleSignIn = null }) {
-    appleSignInRef = appleSignIn;
-    clientsRef = clients;
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {
@@ -497,7 +495,7 @@ function start({ rooms, clients = null, appleSignIn = null }) {
     }
 
     const server = http.createServer((req, res) => {
-        handle(req, res, rooms, { adminToken, mcpSecret }).catch((err) => {
+        handle(req, res, { rooms, clients, appleSignIn }, { adminToken, mcpSecret }).catch((err) => {
             logger.error('[Admin] handler error:', err);
             try { sendJson(res, 500, { error: 'internal_error' }); } catch { /* ignore */ }
         });

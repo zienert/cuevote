@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Masalah sambungan",
 		"takingTooLong": "Mengambil masa lebih lama daripada biasa...",
 		"checkConnection": "Sila semak sambungan internet anda.",
-		"networkThrottle": "YouTube telah menyekat IP rangkaian ini. Main balik dijeda. Cuba bertukar ke hotspot mudah alih.",
 		"retryPlayback": "Cuba lagi",
 		"tapToUnmute": "Ketik untuk hidupkan bunyi"
 	},
