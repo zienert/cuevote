@@ -189,17 +189,22 @@ function loadRooms() {
 loadRooms();
 
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
-// needs it before letting anyone in. Ids match in any case, for typed links.
-function findRoom(roomId) {
+// needs it before letting anyone in, or null. Ids match in any case, for typed
+// links. Throws when the database cannot answer.
+function readRoom(roomId) {
     const loaded = rooms.get(roomId) || rooms.get(roomId.toLowerCase()) || rooms.get(roomId.toUpperCase());
     if (loaded) return { id: loaded.id, ownerId: loaded.metadata.owner_id, passwordHash: loaded.metadata.password };
+    const row = db.getRoom(roomId) || db.getRoom(roomId.toLowerCase()) || db.getRoom(roomId.toUpperCase());
+    return row ? { id: row.id, ownerId: row.owner_id, passwordHash: row.password } : null;
+}
+
+function findRoom(roomId) {
     try {
-        const row = db.getRoom(roomId) || db.getRoom(roomId.toLowerCase()) || db.getRoom(roomId.toUpperCase());
-        if (row) return { id: row.id, ownerId: row.owner_id, passwordHash: row.password };
+        return readRoom(roomId);
     } catch (e) {
         logger.error({ err: e }, 'DB Lookup failed');
+        return null;
     }
-    return null;
 }
 
 // Loads a sleeping room so it runs again: its timer starts and a queue saved
@@ -244,13 +249,9 @@ function adoptGuestIdentity(ws, previousIdentity) {
 // never per network, and right ones do not count. bcrypt runs asynchronously,
 // at most two at a time. Every minute the guard forgets what it no longer
 // needs, also the right passwords of rooms that are gone or have another
-// password now.
+// password now. A room the database cannot answer for just then is kept.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
-const currentPasswordHash = (roomId) => {
-    const target = findRoom(roomId);
-    return target ? target.passwordHash : null;
-};
-setInterval(() => roomPasswords.prune(currentPasswordHash), 60 * 1000).unref();
+setInterval(() => roomPasswords.prune((roomId) => readRoom(roomId)?.passwordHash ?? null), 60 * 1000).unref();
 let passwordBusyLoggedAt = 0;
 
 // Logs a refused room password attempt, never the password: each wrong one,
