@@ -910,6 +910,9 @@ function RoomBody() {
   const entryLoaded = useCallback((track) => !!track
     && loadedEntryRef.current === track.id
     && playerRef.current?.getVideoData?.()?.video_id === track.videoId, []);
+  // The entry the player only shows so far, still, as in a paused room. It has
+  // not played here: with the room's next Play it starts by script.
+  const shownEntryRef = useRef(null);
   // Every video the page starts goes into the player here. While one plays,
   // YouTube answers with a pause first and the new video (UNSTARTED) right
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
@@ -1113,6 +1116,7 @@ function RoomBody() {
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
             if (state === YouTubeState.PLAYING) {
+              if (entryLoaded(currentTrackRef.current)) shownEntryRef.current = null;
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
               stallRetriesRef.current = 0;
@@ -1307,6 +1311,7 @@ function RoomBody() {
   const loadEntry = useCallback((track) => {
     if (!playerRef.current || !isProgrammeEntry(track)) return;
     loadedEntryRef.current = track.id;
+    shownEntryRef.current = null;
     setWaitingEntryId(null);
     loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition, loadVideo]);
@@ -1326,6 +1331,8 @@ function RoomBody() {
     // is not this video.
     const track = currentTrackRef.current;
     if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
+    // Nor does it start one out of view: the effect below lets it wait.
+    if (isProgrammeEntry(track) && shownEntryRef.current === track.id && !playerVisibleRef.current) return;
     // A block's entry goes by the room's clock, counted on from what the
     // server told last: the told position itself is up to five seconds old,
     // and seeking to it pulled the entry back.
@@ -1345,7 +1352,7 @@ function RoomBody() {
     if (away <= jumps.allowed) return;
     jumps.jumped = true;
     playerRef.current?.seekTo?.(wanted);
-  }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
+  }, [progressRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
   // over the player here. As the room plays again the server tells where the
@@ -1362,21 +1369,29 @@ function RoomBody() {
   // (resumeLive). Switched on, the next entry starts by script, so only with
   // the player in view (see playerVisible) and no page over it. Until then it
   // waits, and what played here is over: an entry the owner skipped, or the
-  // song a block interrupts, does not play on without the room.
+  // song a block interrupts, does not play on without the room. One that was
+  // only shown while the room was paused waits just the same.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
     const player = playerRef.current;
-    if (entryLoaded(currentTrack)) return;
-    if (!switchedOn || isLocallyPaused || !(isPlaying || isLocallyPlaying)) {
+    const starts = switchedOn && !isLocallyPaused && (isPlaying || isLocallyPlaying);
+    const inView = playerVisible && !hasFullscreenOverlay;
+    const onlyShown = loadedEntryRef.current === currentTrack.id && shownEntryRef.current === currentTrack.id;
+    if (entryLoaded(currentTrack) && !(onlyShown && starts && !inView)) {
+      if (starts) shownEntryRef.current = null;
+      return;
+    }
+    if (!starts) {
       loadedEntryRef.current = currentTrack.id;
+      shownEntryRef.current = currentTrack.id;
       setWaitingEntryId(null);
       changingVideoRef.current = true;
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
-    if (!playerVisible || hasFullscreenOverlay) {
+    if (!inView) {
       // Asked for already, and on its way into the player.
-      if (loadedEntryRef.current === currentTrack.id) return;
+      if (loadedEntryRef.current === currentTrack.id && !onlyShown) return;
       if (import.meta.env.DEV) console.log("[Programme] The next entry waits until the player is in view:", currentTrack.videoId);
       loadedEntryRef.current = OVER;
       setWaitingEntryId(currentTrack.id);
@@ -1451,7 +1466,8 @@ function RoomBody() {
         const pausedByPhone = pausedByPhoneRef.current;
         pausedByPhoneRef.current = false;
         if (pausedByPhone && programmeEntry && switchedOn && !previewTrack && !hasFullscreenOverlay) {
-          if (isPlaying) resumeLive();
+          const mayStart = playerInView || shownEntryRef.current !== currentTrack?.id;
+          if (isPlaying && mayStart) resumeLive();
           else setIsLocallyPaused(false);
           return;
         }
@@ -1489,7 +1505,7 @@ function RoomBody() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded, resumeLive, followRoom]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, playerInView, entryLoaded, resumeLive, followRoom]);
 
   useEffect(() => {
     // Reset retries when track changes
@@ -1760,6 +1776,8 @@ function RoomBody() {
   };
 
   const handlePlayPause = () => {
+    // What a press on this page starts is no start by script.
+    shownEntryRef.current = null;
     // The play button on a device nobody switched on switches it on.
     if (programmeEntry && !switchedOn) {
       switchOn();
