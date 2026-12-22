@@ -1351,6 +1351,7 @@ function RoomBody() {
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (!document.hidden) setIsAway(false); // It can have come to the front since the first look.
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, callPlayer, forgetViewerDid, viewerPlays]);
 
