@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { createYouTubeQuota } = require('../youtube-quota');
 
 const OWNER = { id: 'owner-1', name: 'Room Owner' };
 const OTHER = { id: 'other-1', name: 'Someone Else' };
@@ -386,6 +387,34 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
     assert.deepEqual(refusals(did), ['IDENTITY_CHANGED']);
     assert.equal(await done, null, 'the suggestion ends without throwing');
+  });
+
+  it('YouTube, the quota ran out and the socket signed out during the search: the next search does not go out', TIME_LIMIT, async () => {
+    const quota = createYouTubeQuota();
+    Room.setYouTubeQuota(quota);
+    try {
+      const s = scene();
+      const { done, pending } = await suggest(s.room, s.phone, 'a song when nothing is left', 'fetch');
+      s.phone.user = null;
+      const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, reply({ error: { errors: [{ reason: 'quotaExceeded' }] } }));
+      assert.deepEqual(refusals(did), ['IDENTITY_CHANGED']);
+      assert.equal(await done, null, 'the suggestion ends without throwing');
+      assert.deepEqual(quota.startSearch(OTHER.id), { ok: false, reason: 'paused' });
+    } finally {
+      Room.setYouTubeQuota(null);
+    }
+  });
+
+  it('YouTube, the socket signed in as someone else during the lookup: they may suggest it again at once', TIME_LIMIT, async () => {
+    const s = scene();
+    const first = await suggest(s.room, s.phone, 'https://youtu.be/latevideo09', 'fetch');
+    s.phone.user = { ...OTHER };
+    first.pending.resolve(reply({ items: [ytVideo('latevideo09')] }));
+    assert.equal(await first.done, null, 'the suggestion ends without throwing');
+    const again = await suggest(s.room, s.phone, 'https://youtu.be/latevideo09', 'fetch');
+    again.pending.resolve(reply({ items: [ytVideo('latevideo09')] }));
+    assert.equal(await again.done, null, 'the suggestion ends without throwing');
+    assert.ok(s.room.state.queue.some((t) => t.videoId === 'latevideo09' && t.suggestedBy === OTHER.id), 'queued for them');
   });
 
   // Controls: the same late answers for someone the socket still speaks for
