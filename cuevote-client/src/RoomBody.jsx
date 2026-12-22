@@ -268,7 +268,7 @@ function RoomBody() {
   // Whether the programme page covers the room, the player included.
   const programmeOpen = showProgrammePage && isOwner && programmeAvailable;
   // The page also closes when the owner's session runs out, and is there again
-  // after the sign-in. What it could not save waits here. Closed by the owner,
+  // after the sign-in. What it had not saved waits here. Closed by the owner,
   // it leaves nothing.
   const unsavedProgramme = useRef(null);
   useEffect(() => {

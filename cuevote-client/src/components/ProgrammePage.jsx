@@ -237,7 +237,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 
 	// Where the last change stands: on its way (until the server's programme
 	// is the plan this editor sent, editor.confirmed), saved, or refused.
-	const [changedAt, setChangedAt] = useState(() => (editor.restored ? Date.now() : 0));
+	const [changedAt, setChangedAt] = useState(0);
 	const changing = useRef(false); // a change waits to go out
 	useEffect(() => {
 		if (!editor.pending) {
@@ -281,7 +281,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	const gone = !programme && !editor.sentKey && !editor.pending && (!!draft.title || draft.entries.length > 0);
 	let saveState;
 	if (running) saveState = undefined;
-	else if (refused || lost || gone || (editor.problem && changedAt > 0)) saveState = 'notSaved';
+	else if (refused || lost || gone || editor.stuck || (editor.problem && changedAt > 0)) saveState = 'notSaved';
 	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered
 		|| (editor.sentKey && programme?.unsaved)) saveState = 'saving';
 	else if (editor.sentKey) saveState = 'saved';
@@ -867,7 +867,7 @@ ProgrammePage.propTypes = {
 	replaced: PropTypes.func,
 	// Whether a programme change from this device waits for the room's answer.
 	unanswered: PropTypes.func,
-	// What an editor that closed held and could not save (useProgrammeDraft).
+	// What an editor that closed held and had not saved (useProgrammeDraft).
 	kept: PropTypes.object,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
