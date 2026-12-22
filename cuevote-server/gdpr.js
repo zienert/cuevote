@@ -56,9 +56,10 @@ function purgeUserFromMemory(rooms, userId) {
  * Otherwise they go on voting and suggesting under the deleted account, and
  * its id and name go back into the rooms and their saved state.
  *
- * Each of them is told SESSION_INVALID, as it would be on its next reconnect;
- * the web client then goes on as a guest. `except` is the socket that asked
- * for the deletion: index.js answers it with DELETE_ACCOUNT_SUCCESS.
+ * Each open one is told SESSION_INVALID, as it would be on its next reconnect;
+ * the web client then signs out, and in a room it goes on as a guest. `except`
+ * is the socket that asked for the deletion: index.js answers it with
+ * DELETE_ACCOUNT_SUCCESS. `clients` must hold a socket until it has closed.
  * Shared by the WebSocket DELETE_ACCOUNT handler and the admin GDPR endpoint.
  *
  * @returns {number} how many sockets were signed out
@@ -74,7 +75,7 @@ function signOutSockets(clients, userId, { except = null } = {}) {
         try {
             ws.send(JSON.stringify({ type: "SESSION_INVALID" }));
         } catch (err) {
-            logger.error('[GDPR] Failed to tell a socket that its session has ended:', err);
+            logger.error(`[GDPR] Failed to tell a socket that its session has ended: ${err.message}`);
         }
     }
     return signedOut;
