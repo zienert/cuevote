@@ -6,6 +6,7 @@ const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, AUTO_DJ } = require("./queue-order");
+const { keptSettings } = require("./room-settings");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
@@ -361,10 +362,11 @@ class Room {
             logger.error(`[Room ${this.id}] Failed to load history from DB:`, error);
         }
 
-        // Restore saved playback state (crash recovery / dormant resume)
+        // Restore what the room saved (crash recovery / dormant resume)
         try {
             const saved = db.loadRoomState(this.id);
             if (saved) {
+                Object.assign(this.state, keptSettings(saved));
                 if (saved.queue && saved.queue.length > 0) this.state.queue = saved.queue;
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
@@ -2569,28 +2571,16 @@ class Room {
         this.updateState({ isPlaying: playing });
     }
 
-    handleUpdateSettings({ suggestionsEnabled, musicOnly, maxDuration, allowPrelisten, ownerBypass, maxQueueSize, smartQueue, playlistViewMode, suggestionMode, ownerPopups, duplicateCooldown, ownerQueueBypass, votesEnabled, autoApproveKnown, autoRefill, captionsEnabled, requireLogin }) {
-        const updates = {};
-        if (typeof suggestionsEnabled === 'boolean') updates.suggestionsEnabled = suggestionsEnabled;
-        if (typeof musicOnly === 'boolean') updates.musicOnly = musicOnly;
-        if (typeof maxDuration === 'number') updates.maxDuration = maxDuration;
-        if (typeof allowPrelisten === 'boolean') updates.allowPrelisten = allowPrelisten;
-        if (typeof ownerBypass === 'boolean') updates.ownerBypass = ownerBypass;
-        if (typeof smartQueue === 'boolean') updates.smartQueue = smartQueue;
-        if (typeof playlistViewMode === 'boolean') updates.playlistViewMode = playlistViewMode;
-        if (typeof maxQueueSize === 'number') updates.maxQueueSize = maxQueueSize;
-        if (typeof ownerPopups === 'boolean') updates.ownerPopups = ownerPopups;
-        if (suggestionMode === 'auto' || suggestionMode === 'manual') updates.suggestionMode = suggestionMode;
-        if (typeof duplicateCooldown === 'number') updates.duplicateCooldown = duplicateCooldown;
-        if (typeof ownerQueueBypass === 'boolean') updates.ownerQueueBypass = ownerQueueBypass;
-        if (typeof votesEnabled === 'boolean') updates.votesEnabled = votesEnabled;
-        if (typeof autoApproveKnown === 'boolean') updates.autoApproveKnown = autoApproveKnown;
-        if (typeof autoRefill === 'boolean') updates.autoRefill = autoRefill;
-        if (typeof captionsEnabled === 'boolean') updates.captionsEnabled = captionsEnabled;
-        if (typeof requireLogin === 'boolean') updates.requireLogin = requireLogin;
+    handleUpdateSettings(settings) {
+        const updates = keptSettings(settings);
+        // These have columns in `rooms`, written below.
+        for (const name of ['autoRefill', 'captionsEnabled', 'requireLogin']) {
+            if (typeof settings[name] === 'boolean') updates[name] = settings[name];
+        }
 
         if (Object.keys(updates).length > 0) {
             this.updateState(updates);
+            this.saveState();
 
             // Persist DB Settings (captions_enabled)
             if (updates.captionsEnabled !== undefined) {

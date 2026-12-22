@@ -9,6 +9,7 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
+const schemas = require('../schemas');
 const { makeWorkDir } = require('./helpers/server');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -26,6 +27,15 @@ const suggestion = (n, by = OTHER) => ({
 const ban = (n, bannedAt = Date.now()) => ({
   videoId: videoId(n), title: `Song ${n}`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}.jpg`, bannedAt,
 });
+
+// Every setting an owner can change, away from its default.
+const CHANGED = {
+  suggestionsEnabled: false, musicOnly: true, maxDuration: 300, allowPrelisten: false, ownerBypass: false,
+  ownerQueueBypass: true, votesEnabled: false, smartQueue: false, ownerPopups: false, playlistViewMode: true,
+  maxQueueSize: 20, suggestionMode: 'manual', duplicateCooldown: 3, autoApproveKnown: false,
+  autoRefill: false, captionsEnabled: true, requireLogin: true,
+};
+const settingsOf = (state) => Object.fromEntries(Object.keys(CHANGED).map((name) => [name, state[name]]));
 
 describe('what a room keeps', () => {
   let dir;
@@ -71,6 +81,12 @@ describe('what a room keeps', () => {
     return room;
   }
 
+  // As index.js does once nobody is left, and again when somebody joins.
+  function reload(room) {
+    room.destroy();
+    return load(room.id);
+  }
+
   // A member of their own, to delete.
   function newMember() {
     const n = ++count;
@@ -114,6 +130,66 @@ describe('what a room keeps', () => {
     room.state.queue = [suggestion(1)];
     t.mock.method(db, 'saveRoomStateAndActivity', () => { throw new Error('database is locked'); });
     t.mock.timers.tick(30_000); // throws what the save throws
+  });
+
+  describe('of its settings', () => {
+    it('all that the owner can change', () => {
+      assert.deepEqual(Object.keys(CHANGED).sort(), Object.keys(schemas.UpdateSettingsPayload.shape).sort());
+      const room = load();
+      for (const name of Object.keys(CHANGED)) assert.notEqual(room.state[name], CHANGED[name], `${name} is not at its default`);
+      room.handleUpdateSettings(CHANGED);
+      assert.deepEqual(settingsOf(reload(room).state), CHANGED);
+    });
+
+    it('each from the moment it changes: a server that crashes loses nothing', () => {
+      for (const [name, value] of Object.entries(CHANGED)) {
+        const room = load();
+        const before = settingsOf(room.state);
+        room.handleUpdateSettings({ [name]: value });
+        assert.deepEqual(settingsOf(load(room.id).state), { ...before, [name]: value }, name);
+      }
+    });
+
+    it('none of the wrong type, neither from the owner nor from the table', () => {
+      const wrong = Object.fromEntries(Object.entries(CHANGED).map(([name, value]) => [name, typeof value === 'boolean' ? 'yes' : true]));
+      const room = load();
+      const defaults = settingsOf(room.state);
+      room.handleUpdateSettings(wrong);
+      assert.deepEqual(settingsOf(room.state), defaults);
+
+      const id = newRoomId();
+      putState(id, { ...wrong, suggestionMode: 'sometimes', votesEnabled: null, playlistViewMode: true });
+      assert.deepEqual(settingsOf(load(id).state), { ...defaults, playlistViewMode: true }, 'the one that fits is taken');
+    });
+
+    it('nothing else that stands in the table', () => {
+      const id = newRoomId();
+      const { ownerId, isRefilling, ...rest } = load(id).state;
+      putState(id, { ownerId: OTHER.id, isRefilling: true, roomId: 'another' });
+      assert.deepEqual(load(id).state, { ownerId, ...rest });
+      assert.equal(isRefilling, undefined);
+    });
+  });
+
+  it('is written on no vote and no progress', (t) => {
+    const room = load();
+    room.state.queue = [suggestion(1), suggestion(2)];
+    room.state.currentTrack = { ...suggestion(1), startedAt: Date.now() - 5000 };
+    room.state.isPlaying = true;
+    const saves = ['saveRoomState', 'saveRoomStateAndActivity'].map((name) => t.mock.method(db, name));
+    room.handleVote({ user: OTHER, send() {} }, { trackId: 's-2', voteType: 'up' });
+    room.tick();
+    assert.deepEqual([room.state.queue[1].score, room.state.progress], [1, 5]);
+    assert.deepEqual(saves.map((save) => save.mock.callCount()), [0, 0]);
+  });
+
+  it('starts from the defaults where the saved state is from before', () => {
+    const defaults = settingsOf(load().state);
+    const id = newRoomId();
+    putState(id, { queue: [suggestion(1)], currentTrack: suggestion(1), progress: 12, isPlaying: false });
+    const { state } = load(id);
+    assert.deepEqual(settingsOf(state), defaults);
+    assert.deepEqual([state.queue, state.currentTrack.id, state.progress], [[suggestion(1)], 's-1', 12]);
   });
 
   describe('after an account is deleted', () => {

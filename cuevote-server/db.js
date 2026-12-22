@@ -3,6 +3,7 @@
 const Database = require('better-sqlite3');
 const logger = require('./logger');
 const { stripStateMetadata, scrubUserFromState } = require('./cleanup-helpers');
+const { keptSettings } = require('./room-settings');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -478,6 +479,7 @@ module.exports = {
       currentTrack: state.currentTrack || null,
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
+      ...keptSettings(state),
     };
     const json = JSON.stringify(minimal);
     db.prepare(`
