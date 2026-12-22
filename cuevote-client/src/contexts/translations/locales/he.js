@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "בעיית חיבור",
 		"takingTooLong": "לוקח יותר זמן מהרגיל...",
 		"checkConnection": "אנא בדוק את חיבור האינטרנט שלך.",
-		"networkThrottle": "YouTube חסם את ה-IP של הרשת הזו. הנגינה הושהתה. נסה לעבור לנקודת חמה ניידת.",
 		"retryPlayback": "נסה שוב",
 		"tapToUnmute": "הקש להפעלת קול"
 	},

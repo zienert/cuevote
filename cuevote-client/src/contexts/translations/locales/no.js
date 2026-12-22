@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "Tilkoblingsproblem",
 		"takingTooLong": "Tar lengre tid enn vanlig...",
 		"checkConnection": "Sjekk internettforbindelsen din.",
-		"networkThrottle": "YouTube har blokkert IP-en til dette nettverket. Avspilling stoppet. Prøv å bytte til en mobil hotspot.",
 		"retryPlayback": "Prøv igjen",
 		"tapToUnmute": "Trykk for å slå på lyd"
 	},

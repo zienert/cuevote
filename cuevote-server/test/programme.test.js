@@ -2129,97 +2129,223 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('skips an entry that fails while YouTube cannot be asked, and pauses at a second failure', async () => {
-    db.upsertVideo({ id: 'vvvvvvvvvvv', title: 'Cached one', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-    db.upsertVideo({ id: 'wwwwwwwwwww', title: 'Cached two', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-    const working = globalThis.fetch;
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+  // From here on the waits before the next track run on mocked timers.
+  function useMockedTimeouts() {
+    const at = Date.now();
+    mock.timers.reset();
+    mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
+  }
+
+  // The owner's player cannot play the current track.
+  async function refuse(room, ws, errorCode = 150) {
+    const { id, videoId } = room.state.currentTrack;
+    await room.handleMessage(ws, { type: 'PLAYBACK_ERROR', payload: { videoId, trackId: id, errorCode, audible: true } });
+    for (let i = 0; i < 5; i++) await settle();
+  }
+
+  // The owner's player plays the current track.
+  const plays = (room, ws) => room.handleMessage(ws, {
+    type: 'UPDATE_DURATION', payload: { duration: 999, trackId: room.state.currentTrack.id, audible: true },
+  });
+
+  // The videos a client was told could not play.
+  const notices = (ws) => ws._messages.filter(m => m.type === 'VIDEO_STATUS').map(m => m.payload.videoId);
+
+  it('moves on from entries that cannot play, more slowly each time, and never pauses', async () => {
+    const ids = ['refused0001', 'refused0002', 'refused0003', 'refused0004'];
+    for (const id of ids) youtube[id] = { seconds: 240 };
     const room = makeRoom();
     const host = owner();
     room.addClient(host);
     try {
-      await save(room, host, plan([item('vvvvvvvvvvv'), item('wwwwwwwwwww')]));
-      mock.timers.tick(30 * MIN + 5 * 1000);
-      room.tick();
-      assert.equal(room.state.currentTrack.videoId, 'vvvvvvvvvvv', 'plays unchecked');
+      await save(room, host, plan([...ids, 'aaaaaaaaaaa'].map(id => item(id))));
+      useMockedTimeouts();
+      pass(room, 30 * 60);
+      const waits = [];
+      for (const id of ids) {
+        assert.equal(room.state.currentTrack.videoId, id);
+        await refuse(room, host);
+        let waited = 0;
+        for (; waited < 60 && room.state.currentTrack.videoId === id; waited++) pass(room, 1);
+        waits.push(waited);
+        assert.equal(room.state.isPlaying, true, 'the room plays on');
+      }
+      assert.deepEqual(waits, [0, 2, 4, 8]);
+      assert.deepEqual(notices(host), ids, 'each is told once');
+      assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa');
+      assert.deepEqual(room.programme.lengths, [0, 2, 4, 8, 240], 'the rest of the block moves up');
+      // This one plays: a failure after it is a first one again.
+      await plays(room, host);
+      assert.equal(room.failedTrackStreak, 0);
+      pass(room, 60);
+      assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa');
+    } finally {
+      room.destroy();
+    }
+  });
 
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'vvvvvvvvvvv', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'wwwwwwwwwww', 'the next entry plays');
+  it('gives an entry that starts slowly fifteen seconds, and stays with it when it plays', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa', 60, 200), item('bbbbbbbbbbb')]));
+      useMockedTimeouts();
+      pass(room, 30 * 60);
+      const entry = room.state.currentTrack.id;
+      await refuse(room, host, 'stuck_on_load');
+      pass(room, 10);
+      await plays(room, host);
+      pass(room, 20);
+      assert.equal(room.state.currentTrack.id, entry, 'the room stays with it');
+      assert.equal(room.state.currentTrack.duration, 200, 'it ends at its own end point, not at the video\'s');
+      assert.deepEqual(room.programme.lengths, [140, 245]);
+      assert.deepEqual(notices(host), []);
+      // Now it stops for good.
+      await refuse(room, host, 'stall');
+      pass(room, 14);
+      assert.equal(room.state.currentTrack.id, entry);
+      pass(room, 1);
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
       assert.equal(room.state.isPlaying, true);
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'));
-      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'vvvvvvvvvvv' && m.payload.status === 'unavailable'),
-        'the owner learns why it ended');
+      assert.deepEqual(notices(host), ['aaaaaaaaaaa']);
+    } finally {
+      room.destroy();
+    }
+  });
 
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'wwwwwwwwwww', errorCode: 150 } });
+  it('ends an entry that waits for its move on when its time is over, and leaves the next one alone', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa', 0, 10), item('bbbbbbbbbbb')]));
+      useMockedTimeouts();
+      pass(room, 30 * 60);
+      await refuse(room, host, 'stuck_on_load');
+      pass(room, 10);
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the block goes by its clock');
+      assert.deepEqual(notices(host), ['aaaaaaaaaaa'], 'the owner learns why it stayed silent');
+      pass(room, 30);
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+      assert.deepEqual(room.programme.lengths, [10, 245], 'nothing is cut');
+      assert.deepEqual(notices(host), ['aaaaaaaaaaa']);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('tries a queue track again after the block that began while it waited for its move on', async () => {
+    youtube.qqqqqqqqqqq = { seconds: 200 };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa', 0, 8)]));
+      useMockedTimeouts();
+      pass(room, 30 * 60 - 3);
+      const track = queueTrack(room);
+      await refuse(room, host, 'stuck_on_load');
+      pass(room, 4);
+      assert.equal(room.isProgrammePlaying(), true);
+      pass(room, 8);
+      assert.equal(room.state.currentTrack.id, track.id, 'it comes back after the block');
+      pass(room, 30);
+      assert.equal(room.state.currentTrack.id, track.id, 'its wait from before the block is off');
+      assert.deepEqual(notices(host), []);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('leaves the queue track alone when the owner stops the block while an entry waits for its move on', async () => {
+    for (const type of ['PROGRAMME_STOP', 'PROGRAMME_DELETE']) {
+      const room = makeRoom();
+      const host = owner();
+      room.addClient(host);
+      try {
+        await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: Date.now() + 5 * MIN }));
+        useMockedTimeouts();
+        const track = queueTrack(room, 'queued-stop');
+        track.duration = 3600;
+        pass(room, 5 * 60);
+        await refuse(room, host, 'stuck_on_load');
+        await room.handleMessage(host, { type, payload: { id: room.programme.id } });
+        assert.equal(room.state.currentTrack.id, track.id, type);
+        assert.equal(room.failedTrackMove, null, 'nothing waits any more');
+        pass(room, 30);
+        assert.equal(room.state.currentTrack.id, track.id, type);
+        assert.equal(room.state.isPlaying, true);
+        assert.deepEqual(notices(host), ['aaaaaaaaaaa']);
+      } finally {
+        room.destroy();
+        const at = Date.now();
+        mock.timers.reset();
+        mock.timers.enable({ apis: ['Date'], now: at });
+      }
+    }
+  });
+
+  it('asks YouTube about the second part of a video while the question about the first is out', async () => {
+    youtube.twoparts001 = { seconds: 300 };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      await save(room, host, plan([item('twoparts001', 0, 5), item('twoparts001', 100, 200), item('bbbbbbbbbbb')]));
+      pass(room, 30 * 60 + 1);
+      const held = [];
+      globalThis.fetch = () => new Promise(resolve => held.push(resolve));
+      const first = refuse(room, host);
+      await settle();
+      pass(room, 6);
+      assert.equal(room.state.currentTrack.start, 100, 'the second part plays');
+      const second = refuse(room, host);
+      const again = refuse(room, host);
+      await settle();
+      assert.equal(held.length, 2, 'one question for each part, however often it is refused');
+      for (const resolve of held) resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
+      await Promise.all([first, second, again]);
       for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.isPlaying, false, 'a second failure pauses');
-      assert.ok(host._messages.some(m => m.type === 'NETWORK_THROTTLE'));
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the second part gives way as well');
+      assert.equal(room.state.isPlaying, true);
     } finally {
       globalThis.fetch = working;
       room.destroy();
     }
   });
 
-  it('pauses instead of cutting an entry YouTube checked, or one the device only stalls on, while YouTube cannot be asked', async () => {
-    db.upsertVideo({ id: 'stallentry1', title: 'Cached three', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-    const working = globalThis.fetch;
-    const quota = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    async function failOnce(items, videoId, errorCode, quotaFromTheStart) {
-      if (quotaFromTheStart) globalThis.fetch = quota;
-      const room = makeRoom();
-      const host = owner();
-      room.addClient(host);
-      try {
-        await save(room, host, plan(items));
-        mock.timers.tick(30 * MIN + 30 * 1000);
-        room.tick();
-        const lengths = [...room.programme.lengths];
-        globalThis.fetch = quota;
-        await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode } });
-        for (let i = 0; i < 5; i++) await settle();
-        return { current: room.state.currentTrack.videoId, isPlaying: room.state.isPlaying, cut: JSON.stringify(room.programme.lengths) !== JSON.stringify(lengths),
-          throttle: host._messages.some(m => m.type === 'NETWORK_THROTTLE') };
-      } finally {
-        globalThis.fetch = working;
-        room.destroy();
-        mock.timers.reset();
-        mock.timers.enable({ apis: ['Date'], now: T0 - 30 * MIN });
-      }
-    }
-    const checked = await failOnce([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], 'aaaaaaaaaaa', 150, false);
-    assert.deepEqual(checked, { current: 'aaaaaaaaaaa', isPlaying: false, cut: false, throttle: true }, 'an entry YouTube checked');
-    const stalled = await failOnce([item('stallentry1'), item('bbbbbbbbbbb')], 'stallentry1', 'stall', true);
-    assert.deepEqual(stalled, { current: 'stallentry1', isPlaying: false, cut: false, throttle: true }, 'a stall on an unchecked entry');
-  });
-
-  it('skips a failing unchecked entry again once an entry between them played to its end', async () => {
-    for (const [id, title] of [['longa000001', 'A'], ['longb000002', 'B'], ['longc000003', 'C']]) {
-      db.upsertVideo({ id, title, artist: 'C', thumbnail: null, duration: 1200, category_id: '10', language: null });
-    }
-    const working = globalThis.fetch;
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+  it('starts a block with a clean count of failures', async () => {
     const room = makeRoom();
     const host = owner();
     room.addClient(host);
     try {
-      await save(room, host, plan([item('longa000001'), item('longb000002'), item('longc000003')]));
-      mock.timers.tick(30 * MIN + 5 * 1000);
-      room.tick();
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'longa000001', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'longb000002', 'A is skipped');
-      for (let second = 0; second < 20 * 60; second += 10) {
-        mock.timers.tick(10 * 1000);
-        room.tick();
-      }
-      assert.equal(room.state.currentTrack.videoId, 'longc000003', 'B played to its end');
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'longc000003', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[2] < 1200, 'C is skipped like A');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
+      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+      room.failedTrackStreak = 6;
+      pass(room, 30 * 60);
+      const asked = apiCalls.length;
+      await refuse(room, host);
+      assert.equal(apiCalls.length, asked + 1, 'YouTube is asked about it');
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the first entry gives way at once');
     } finally {
-      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('puts the wishes waiting for a second try back by their votes while a block plays', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    try {
+      await save(room, host, plan([item('aaaaaaaaaaa')]));
+      pass(room, 30 * 60);
+      const wish = (id, extra) => ({ id, videoId: `${id}00000000`.slice(0, 11), title: id, artist: 'A', duration: 200, voters: {}, suggestedBy: 'guest-1', ...extra });
+      // Both came in during the block; none of them plays.
+      room.state.queue = [wish('added', { score: 0 }), wish('again', { score: 5, retried: true })];
+      await plays(room, host);
+      assert.deepEqual(room.state.queue.map(track => [track.id, !!track.retried]), [['again', false], ['added', false]]);
+    } finally {
       room.destroy();
     }
   });
@@ -2261,188 +2387,6 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('decides the next entry of the same video on the answer still on its way about the first', async () => {
-    db.upsertVideo({ id: 'samevideo02', title: 'Twice again', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-    const working = globalThis.fetch;
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('samevideo02', 0, 8), item('samevideo02', 100, 200)]));
-      mock.timers.tick(30 * MIN + 2 * 1000);
-      room.tick();
-      const held = [];
-      globalThis.fetch = (url) => new Promise(resolve => {
-        apiCalls.push(String(url));
-        held.push(() => resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) }));
-      });
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo02', errorCode: 150 } });
-      await settle();
-      // The first entry plays to its end; the question is younger than the
-      // ten seconds an entry waits.
-      for (let second = 0; second < 9; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      assert.equal(room.programme.lengths[1], 100, 'the second entry plays');
-      // The player refuses the second entry too, while the first answer is still out.
-      const next = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo02', errorCode: 150 } });
-      await settle();
-      assert.equal(held.length, 1, 'the second entry waits for the same answer');
-      for (const release of held) release();
-      await first;
-      await next;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[1] < 100, 'the second entry is skipped');
-      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'samevideo02' && m.payload.status === 'unavailable'));
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('starts the next block with a clean count of failures', async () => {
-    for (const id of ['lastblk0001', 'lastblk0002', 'nextblk0001', 'nextblk0002']) {
-      db.upsertVideo({ id, title: id, artist: 'C', thumbnail: null, duration: 120, category_id: '10', language: null });
-    }
-    const working = globalThis.fetch;
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('lastblk0001'), item('lastblk0002')]));
-      mock.timers.tick(30 * MIN + 3 * 1000);
-      room.tick();
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'lastblk0001', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'lastblk0002', 'the first entry is skipped');
-      for (let second = 0; second < 130; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      assert.equal(room.state.programme.phase, 'ended', 'the last entry played to its end');
-
-      // A later block in the same room, nothing played in between.
-      mock.timers.tick(60 * MIN);
-      await save(room, host, plan([item('nextblk0001'), item('nextblk0002')], { startsAt: Date.now() + 5 * MIN }));
-      mock.timers.tick(5 * MIN + 3 * 1000);
-      room.tick();
-      const lengths = [...room.programme.lengths];
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'nextblk0001', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[0] < lengths[0], 'its first failing entry is skipped too');
-      assert.equal(room.state.isPlaying, true);
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('skips an entry YouTube later finds blocked where the owner is, and tells guests no country', async () => {
-    const working = globalThis.fetch;
-    const quota = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    for (const [id, answer] of [['regionlate1', { region: { blocked: ['NL'] } }], ['agelimited1', { age: true }]]) {
-      for (const video of [id, 'afterwards1']) {
-        db.upsertVideo({ id: video, title: 'Cached', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-      }
-      globalThis.fetch = quota;
-      const room = makeRoom();
-      const host = owner();
-      const visitor = guest();
-      room.addClient(host);
-      room.addClient(visitor);
-      try {
-        await save(room, host, plan([item(id), item('afterwards1')]));
-        mock.timers.tick(30 * MIN + 3 * 1000);
-        room.tick();
-        const lengths = [...room.programme.lengths];
-        // YouTube answers again when the player refuses the entry.
-        youtube[id] = { seconds: 240, ...answer };
-        globalThis.fetch = working;
-        await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: id, errorCode: 150 } });
-        for (let i = 0; i < 5; i++) await settle();
-        assert.ok(room.programme.lengths[0] < lengths[0], `${id} is skipped`);
-        assert.equal(room.state.currentTrack.videoId, 'afterwards1');
-        assert.equal(room.state.isPlaying, true);
-        assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-        assert.ok(visitor._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === id && m.payload.status === 'unavailable'));
-        assert.ok(!JSON.stringify(visitor._messages).includes('region_blocked'), 'no country for guests');
-      } finally {
-        globalThis.fetch = working;
-        room.destroy();
-        mock.timers.reset();
-        mock.timers.enable({ apis: ['Date'], now: T0 - 30 * MIN });
-      }
-    }
-  });
-
-  it('lifts a network throttle from before the block at its start, so a refused entry gets its answer', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
-      // Before the block the player refused a queue track YouTube called fine.
-      youtube.qqqqqqqqqqq = { seconds: 200 };
-      queueTrack(room);
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'qqqqqqqqqqq', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.networkThrottleUntil > Date.now(), 'the room is throttled');
-      assert.equal(room.state.isPlaying, false);
-
-      mock.timers.tick(30 * MIN + 10 * 1000);
-      room.tick();
-      assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa', 'the block starts');
-      assert.equal(room.state.isPlaying, true);
-      // The first entry can no longer be embedded.
-      youtube.aaaaaaaaaaa = { seconds: 240, embeddable: false };
-      const lengths = [...room.programme.lengths];
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'aaaaaaaaaaa', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[0] < lengths[0], 'the entry is skipped');
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
-      assert.equal(room.state.isPlaying, true, 'the block goes on');
-    } finally {
-      room.destroy();
-    }
-  });
-
-  it('reads a region block the block\'s way only for its entries, not for a queue track of the same video', async () => {
-    const working = globalThis.fetch;
-    for (const video of ['regionloop1', 'afterloop01']) {
-      db.upsertVideo({ id: video, title: 'Cached', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-    }
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('regionloop1'), item('afterloop01')]));
-      mock.timers.tick(30 * MIN + 3 * 1000);
-      room.tick();
-      youtube.regionloop1 = { seconds: 240, region: { blocked: ['NL'] } };
-      globalThis.fetch = working;
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'regionloop1', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'afterloop01', 'the entry is skipped');
-
-      // After the block a guest's suggestion of the same video plays.
-      await room.handleMessage(host, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
-      const queued = queueTrack(room, 'queued-region', 'regionloop1');
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'regionloop1', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.id, queued.id, 'the queue track is not skipped as the entry was');
-      assert.equal(room.state.isPlaying, false, 'it pauses as before');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
   it('drops a late error report for an entry that is no longer current, also of the same video', async () => {
     youtube.latereport1 = { seconds: 300 };
     const room = makeRoom();
@@ -2465,7 +2409,7 @@ describe('Room with a programme', () => {
       assert.equal(apiCalls.length, asked, 'YouTube is not asked');
       assert.equal(room.state.currentTrack.id, next);
       assert.equal(room.state.isPlaying, true, 'the second entry keeps playing');
-      assert.ok(!host._messages.some(m => m.type === 'VIDEO_STATUS' || m.type === 'NETWORK_THROTTLE'));
+      assert.ok(!host._messages.some(m => m.type === 'VIDEO_STATUS'));
 
       // A report for the entry that plays still counts.
       await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'latereport1', trackId: next, errorCode: 'stuck_on_load' } });
@@ -2508,152 +2452,6 @@ describe('Room with a programme', () => {
       for (let i = 0; i < 5; i++) await settle();
       assert.equal(room.state.currentTrack.id, track.id);
       assert.equal(room.state.isPlaying, true, 'the room keeps playing');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('asks YouTube once about a video whose cuts the player refuses, and each refused cut goes by that answer', async () => {
-    const working = globalThis.fetch;
-    db.upsertVideo({ id: 'onequest001', title: 'Cached', artist: 'C', thumbnail: null, duration: 300, category_id: '10', language: null });
-    // YouTube cannot be asked before the start: the cuts play unverified.
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('onequest001', 0, 8), item('onequest001', 100, 120), item('onequest001', 200, 260)]));
-      mock.timers.tick(30 * MIN + 2 * 1000);
-      room.tick();
-      assert.ok(room.programmeChecks.get('onequest001').unverified, 'the cuts play unverified');
-      const held = [];
-      globalThis.fetch = (url, options) => new Promise(resolve => {
-        held.push(() => resolve(working(url, options)));
-      });
-      youtube.onequest001 = { seconds: 300, embeddable: false };
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'onequest001', errorCode: 150 } });
-      await settle();
-      for (let second = 0; second < 9; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      assert.equal(room.programme.lengths[1], 20, 'the second cut plays');
-      const next = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'onequest001', errorCode: 150 } });
-      await settle();
-      assert.equal(held.length, 1, 'the second cut waits for the answer on its way');
-      held[0]();
-      await first;
-      await next;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[1] < 20, 'the second cut is skipped');
-      mock.timers.tick(2000);
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'onequest001', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[2] < 60, 'the third cut is skipped on the same answer');
-      assert.equal(held.length, 1, 'YouTube is asked once');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('decides a queue track on the answer still on its way about an earlier track of the same video', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      youtube.twicequeue1 = { seconds: 200, embeddable: false };
-      queueTrack(room, 'queued-a', 'twicequeue1');
-      let release = null;
-      let calls = 0;
-      globalThis.fetch = (url, options) => {
-        calls += 1;
-        // The first question is slow; a second one would fail at once.
-        if (calls === 1) return new Promise(resolve => { release = () => resolve(working(url, options)); });
-        return Promise.resolve({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
-      };
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicequeue1', errorCode: 150 } });
-      await settle();
-      // The host moves on to the same song, queued once more, and the player refuses it too.
-      const again = queueTrack(room, 'queued-b', 'twicequeue1');
-      const second = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicequeue1', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(calls, 1, 'it waits for the answer on its way');
-      release();
-      await first;
-      await second;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.notEqual(room.state.currentTrack?.id, again.id, 'the second track is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a block entry wait at most ten seconds for YouTube\'s answer', async () => {
-    const working = globalThis.fetch;
-    for (const video of ['waitlimit01', 'waitlimit02']) {
-      db.upsertVideo({ id: video, title: 'Cached', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
-    }
-    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('waitlimit01'), item('waitlimit02')]));
-      mock.timers.tick(30 * MIN + 2 * 1000);
-      room.tick();
-      // YouTube does not answer.
-      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise(() => {}); };
-      const at = Date.now();
-      mock.timers.reset();
-      mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'waitlimit01', errorCode: 150 } });
-      await settle();
-      mock.timers.tick(9 * 1000);
-      await settle();
-      assert.equal(room.state.currentTrack.videoId, 'waitlimit01', 'the entry waits for the answer');
-      mock.timers.tick(1000);
-      await refused;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'waitlimit02', 'after ten seconds it is skipped as if YouTube could not be asked');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a queue track wait for YouTube\'s answer as long as it takes, as before', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const track = queueTrack(room);
-      let release = null;
-      globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise(resolve => { release = () => resolve({ ok: true, json: async () => ({ items: [] }) }); }); };
-      const at = Date.now();
-      mock.timers.reset();
-      mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'qqqqqqqqqqq', errorCode: 150 } });
-      await settle();
-      mock.timers.tick(60 * 1000);
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.id, track.id, 'the track waits for the answer');
-      assert.ok(!host._messages.some(m => m.type === 'VIDEO_STATUS' || m.type === 'NETWORK_THROTTLE'));
-      // YouTube no longer knows the video: the track is skipped.
-      release();
-      await refused;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.notEqual(room.state.currentTrack?.id, track.id, 'the track is skipped');
-      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.status === 'unavailable'));
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
     } finally {
       globalThis.fetch = working;
       room.destroy();
@@ -2708,688 +2506,6 @@ describe('Room with a programme', () => {
       release();
       for (let i = 0; i < 10; i++) await settle();
       assert.equal(host._messages.length, sent, 'nothing goes to the clients the room had');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  // The question about a refused track, as handlePlaybackError asks it.
-  const isRefusalQuestion = (url) => String(url).includes('&part=status,contentDetails&');
-
-  // A queue track of the video is refused shortly before the block, and
-  // YouTube answers that question only when `release` is called (never, if
-  // it is not). The block's first entry, checked by YouTube, plays then.
-  async function blockAfterHungQuestion(room, host, working, videoId, firstAnswer) {
-    youtube[videoId] = { seconds: 240 };
-    await save(room, host, plan([item(videoId), item('bbbbbbbbbbb')]));
-    assert.ok(!room.programmeChecks.get(videoId).unverified, 'YouTube checked the entry');
-    const asked = { count: 0, release: null };
-    globalThis.fetch = (url, options) => {
-      if (!isRefusalQuestion(url)) return working(url, options);
-      apiCalls.push(String(url));
-      asked.count += 1;
-      if (asked.count > 1) return working(url, options);
-      return new Promise(resolve => { asked.release = () => resolve(firstAnswer()); });
-    };
-    mock.timers.tick(30 * MIN - 20 * 1000);
-    queueTrack(room, 'queued-hung', videoId);
-    room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150 } });
-    await settle();
-    for (let second = 0; second < 21; second++) {
-      mock.timers.tick(1000);
-      room.tick();
-    }
-    assert.ok(room.state.currentTrack.programmeId, 'the block plays its first entry');
-    return asked;
-  }
-
-  // From here on, the ten seconds an entry waits run on mocked timers.
-  function useMockedTimeouts() {
-    const at = Date.now();
-    mock.timers.reset();
-    mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at });
-  }
-
-  // From here on, YouTube answers no question about a refused video after
-  // the first one; each waits for its function in the list returned.
-  function holdLaterQuestions(asked) {
-    const answering = globalThis.fetch;
-    const held = [];
-    globalThis.fetch = (url, options) => {
-      if (!isRefusalQuestion(url)) return answering(url, options);
-      asked.count += 1;
-      return new Promise(resolve => held.push(resolve));
-    };
-    return held;
-  }
-
-  // The player refuses the playing entry; the ten seconds run on mocked timers.
-  async function refuseEntry(room, host, videoId) {
-    useMockedTimeouts();
-    const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150 } });
-    await settle();
-    mock.timers.tick(10 * 1000);
-    await refused;
-    for (let i = 0; i < 5; i++) await settle();
-  }
-
-  const failure = () => ({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
-
-  it('gives a block entry a question of its own when the one about its video hangs', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo01', failure);
-      youtube.hungvideo01 = { seconds: 240, embeddable: false };
-      await refuseEntry(room, host, 'hungvideo01');
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the refused entry is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('keeps the entry\'s answer when the question that hung fails later', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo02', failure);
-      youtube.hungvideo02 = { seconds: 240, embeddable: false };
-      await refuseEntry(room, host, 'hungvideo02');
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      asked.release();
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.videoStatusCache.get('hungvideo02').reason, 'not_embeddable', 'the newer answer stays');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('takes a real answer from the question that hung over a failed one of the entry', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo03', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo03&part=status,contentDetails&key=test-key'));
-      youtube.hungvideo03 = { seconds: 240, embeddable: false };
-      // YouTube fails the entry's own question.
-      const answering = globalThis.fetch;
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) && asked.count >= 1 ? (asked.count += 1, Promise.resolve(failure())) : answering(url, options));
-      await refuseEntry(room, host, 'hungvideo03');
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      assert.equal(room.videoStatusCache.get('hungvideo03').reason, 'check_failed');
-      asked.release();
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.videoStatusCache.get('hungvideo03').reason, 'not_embeddable', 'the real answer replaces the failure');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('keeps a real answer from the question that hung when the entry\'s own question fails after it', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo04', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo04&part=status,contentDetails&key=test-key'));
-      youtube.hungvideo04 = { seconds: 240, embeddable: false };
-      // The entry's own question is slow too.
-      let failOwn = null;
-      const answering = globalThis.fetch;
-      globalThis.fetch = (url, options) => {
-        if (!isRefusalQuestion(url) || asked.count < 1) return answering(url, options);
-        asked.count += 1;
-        return new Promise(resolve => { failOwn = () => resolve(failure()); });
-      };
-      await refuseEntry(room, host, 'hungvideo04');
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      // The question that hung answers first, then the entry's own one fails.
-      asked.release();
-      for (let i = 0; i < 5; i++) await settle();
-      failOwn();
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.videoStatusCache.get('hungvideo04').reason, 'not_embeddable', 'the real answer stays');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('decides the next entry of the same video by a real answer about the first that comes after its ten seconds', async () => {
-    youtube.samevideo03 = { seconds: 240 };
-    const working = globalThis.fetch;
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    try {
-      await save(room, host, plan([item('samevideo03', 0, 8), item('samevideo03', 100, 200)]));
-      assert.ok(!room.programmeChecks.get('samevideo03').unverified, 'YouTube checked the entries');
-      mock.timers.tick(30 * MIN + 2 * 1000);
-      room.tick();
-      useMockedTimeouts();
-      const held = [];
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo03', errorCode: 150 } });
-      await settle();
-      for (let second = 0; second < 12; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      await first;
-      assert.equal(room.programme.lengths[1], 100, 'the second entry plays');
-      // The question about the first entry is twelve seconds old: the second
-      // entry asks for itself.
-      const next = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'samevideo03', errorCode: 150 } });
-      await settle();
-      assert.equal(held.length, 2, 'the second entry asks for itself');
-      // The answer about the first entry comes while the second one waits.
-      youtube.samevideo03 = { seconds: 240, embeddable: false };
-      mock.timers.tick(3 * 1000);
-      held[0](working('https://www.googleapis.com/youtube/v3/videos?id=samevideo03&part=status,contentDetails&key=test-key'));
-      for (let i = 0; i < 5; i++) await settle();
-      mock.timers.tick(7 * 1000);
-      await next;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(room.programme.lengths[1] < 100, 'the second entry is skipped');
-      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'samevideo03' && m.payload.status === 'not_embeddable'));
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('decides a block entry by the real answer the question that hung brought when its own question fails', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo05', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo05&part=status,contentDetails&key=test-key'));
-      youtube.hungvideo05 = { seconds: 240, embeddable: false };
-      const held = holdLaterQuestions(asked);
-      useMockedTimeouts();
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'hungvideo05', errorCode: 150 } });
-      await settle();
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      asked.release();
-      for (let i = 0; i < 5; i++) await settle();
-      held[0](failure());
-      await refused;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the refused entry is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('goes by the real answer at hand when the player refuses an entry again while its own question hangs', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo06', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo06&part=status,contentDetails&key=test-key'));
-      youtube.hungvideo06 = { seconds: 240, embeddable: false };
-      holdLaterQuestions(asked);
-      await refuseEntry(room, host, 'hungvideo06');
-      assert.ok(host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'nothing is known yet: the room pauses');
-      // The question that hung answers now; the owner plays on.
-      asked.release();
-      for (let i = 0; i < 5; i++) await settle();
-      await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: true });
-      const before = host._messages.length;
-      const questions = asked.count;
-      await refuseEntry(room, host, 'hungvideo06');
-      assert.equal(asked.count, questions, 'no new question');
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the refused entry is skipped');
-      assert.ok(!host._messages.slice(before).some(m => m.type === 'NETWORK_THROTTLE'), 'no second pause');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('asks YouTube anew for a block entry rather than going by a failure from before the block', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    let questions = 0;
-    let down = true;
-    try {
-      youtube.stalefail01 = { seconds: 240 };
-      await save(room, host, plan([item('stalefail01'), item('bbbbbbbbbbb')]));
-      assert.ok(!room.programmeChecks.get('stalefail01').unverified, 'YouTube checked the entry');
-      globalThis.fetch = (url, options) => {
-        if (!isRefusalQuestion(url)) return working(url, options);
-        questions += 1;
-        return down ? Promise.resolve(failure()) : working(url, options);
-      };
-      // Two minutes before the block, YouTube fails on a queue track of the video.
-      mock.timers.tick(28 * MIN);
-      queueTrack(room, 'queued-stale', 'stalefail01');
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'stalefail01', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.isPlaying, false, 'the queue track pauses the room');
-      down = false;
-      youtube.stalefail01 = { seconds: 240, embeddable: false };
-      for (let second = 0; second < 121; second++) {
-        mock.timers.tick(1000);
-        room.tick();
-      }
-      assert.ok(room.state.currentTrack.programmeId, 'the block plays its first entry');
-      const before = host._messages.length;
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'stalefail01', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(questions, 2, 'the entry asks YouTube');
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the refused entry is skipped');
-      assert.ok(!host._messages.slice(before).some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('decides one play of an entry once when the player reports it twice while it waits', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      // YouTube lets the video play: an answer reads as the owner's network.
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo07', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo07&part=status,contentDetails&key=test-key'));
-      holdLaterQuestions(asked);
-      useMockedTimeouts();
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'hungvideo07', errorCode: 150 } });
-      await settle();
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      // A second device reports the same play while the entry waits.
-      mock.timers.tick(1000);
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'hungvideo07', errorCode: 150 } });
-      for (let i = 0; i < 10; i++) await settle();
-      assert.equal(asked.count, 2, 'the second report asks nothing');
-      assert.equal(room.state.isPlaying, true, 'and decides nothing');
-      // The question that hung brings YouTube's answer: the entry goes by it.
-      mock.timers.tick(1000);
-      asked.release();
-      for (let i = 0; i < 10; i++) await settle();
-      assert.equal(host._messages.filter(m => m.type === 'VIDEO_STATUS').length, 1, 'decided at once');
-      mock.timers.tick(8 * 1000);
-      await first;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(host._messages.filter(m => m.type === 'VIDEO_STATUS').length, 1, 'one decision');
-      assert.equal(host._messages.filter(m => m.type === 'NETWORK_THROTTLE').length, 1, 'one pause');
-      // The owner plays on: nothing pauses the room again.
-      await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: true });
-      mock.timers.tick(10 * 1000);
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(room.state.isPlaying, true, 'the owner\'s Play stands');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a block entry go by the real answer the question that hung brings after its own question failed', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      const asked = await blockAfterHungQuestion(room, host, working, 'hungvideo08', () => working('https://www.googleapis.com/youtube/v3/videos?id=hungvideo08&part=status,contentDetails&key=test-key'));
-      youtube.hungvideo08 = { seconds: 240, embeddable: false };
-      const held = holdLaterQuestions(asked);
-      useMockedTimeouts();
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'hungvideo08', errorCode: 150 } });
-      await settle();
-      assert.equal(asked.count, 2, 'the entry asks for itself');
-      // Its own question fails at once; three seconds later the one that hung
-      // brings YouTube's answer, inside the entry's ten seconds.
-      held[0](failure());
-      for (let i = 0; i < 10; i++) await settle();
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'the entry waits for the other question');
-      mock.timers.tick(3 * 1000);
-      asked.release();
-      for (let i = 0; i < 10; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the refused entry is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-      mock.timers.tick(10 * 1000);
-      await refused;
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  // Two queue tracks of one video: the first one's question hangs, the owner
-  // skips to the second, which the player refuses eleven seconds later.
-  async function secondTrackPastHungQuestion(room, host, videoId, held) {
-    // No refill from the history: it asks YouTube too.
-    room.state.autoRefill = false;
-    const first = queueTrack(room, `${videoId}-1`, videoId);
-    room.state.queue = [first, { ...first, id: `${videoId}-2` }];
-    const firstRefusal = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150, trackId: `${videoId}-1` } });
-    await settle();
-    await room.handleMessage(host, { type: 'NEXT_TRACK' });
-    assert.equal(room.state.currentTrack.id, `${videoId}-2`);
-    mock.timers.tick(11 * 1000);
-    const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150, trackId: `${videoId}-2` } });
-    await settle();
-    assert.equal(held.length, 2, 'the second track asks for itself past the question that hangs');
-    // Wrapped: an async function would wait for a promise it returns.
-    return { done: Promise.all([firstRefusal, refused]) };
-  }
-
-  it('lets a queue track go by the real answer the question that hung brings while its own one waits', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    const held = [];
-    try {
-      youtube.queueolder1 = { seconds: 240, embeddable: false };
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      const { done } = await secondTrackPastHungQuestion(room, host, 'queueolder1', held);
-      held[0](await working('https://www.googleapis.com/youtube/v3/videos?id=queueolder1&part=status,contentDetails&key=test-key'));
-      for (let i = 0; i < 10; i++) await settle();
-      assert.notEqual(room.state.currentTrack?.id, 'queueolder1-2', 'skipped at once');
-      held[1](failure());
-      await done;
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a queue track go by the real answer the question that hung brings after its own one failed', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    const held = [];
-    try {
-      youtube.queueolder2 = { seconds: 240, embeddable: false };
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      const { done } = await secondTrackPastHungQuestion(room, host, 'queueolder2', held);
-      held[1](failure());
-      for (let i = 0; i < 10; i++) await settle();
-      assert.equal(room.state.currentTrack?.id, 'queueolder2-2', 'it waits for the question that hung');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause meanwhile');
-      mock.timers.tick(20 * 1000);
-      held[0](await working('https://www.googleapis.com/youtube/v3/videos?id=queueolder2&part=status,contentDetails&key=test-key'));
-      await done;
-      assert.notEqual(room.state.currentTrack?.id, 'queueolder2-2', 'skipped by that answer');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('pauses a queue track only when both questions about its video failed', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    const held = [];
-    try {
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      const { done } = await secondTrackPastHungQuestion(room, host, 'queueolder3', held);
-      held[1](failure());
-      for (let i = 0; i < 10; i++) await settle();
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause after one failure');
-      held[0](failure());
-      await done;
-      assert.equal(host._messages.filter(m => m.type === 'NETWORK_THROTTLE').length, 1, 'a pause after both');
-      assert.equal(room.state.isPlaying, false);
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  // The owner skips to a third track of the video, which the player refuses
-  // at once.
-  async function refuseThirdTrack(room, host, videoId) {
-    room.state.queue = [...room.state.queue, { ...room.state.currentTrack, id: `${videoId}-3` }];
-    await room.handleMessage(host, { type: 'NEXT_TRACK' });
-    assert.equal(room.state.currentTrack.id, `${videoId}-3`);
-    const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId, errorCode: 150, trackId: `${videoId}-3` } });
-    await settle();
-    // Wrapped: an async function would wait for a promise it returns.
-    return { refused };
-  }
-
-  it('lets a third queue track of a video go by the answer the question that hung brings when the question it joined fails', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    const held = [];
-    try {
-      youtube.queuethird1 = { seconds: 240, embeddable: false };
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      const { done } = await secondTrackPastHungQuestion(room, host, 'queuethird1', held);
-      const third = await refuseThirdTrack(room, host, 'queuethird1');
-      assert.equal(held.length, 2, 'it joins the young question');
-      held[1](failure());
-      for (let i = 0; i < 10; i++) await settle();
-      assert.equal(room.state.currentTrack?.id, 'queuethird1-3', 'it waits for the question that hung');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause meanwhile');
-      mock.timers.tick(3 * 1000);
-      held[0](await working('https://www.googleapis.com/youtube/v3/videos?id=queuethird1&part=status,contentDetails&key=test-key'));
-      await Promise.all([done, third.refused]);
-      assert.notEqual(room.state.currentTrack?.id, 'queuethird1-3', 'skipped by that answer');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a third queue track of a video go by the answer the question that hung brings after a younger question failed', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    const held = [];
-    try {
-      youtube.queuethird2 = { seconds: 240, embeddable: false };
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      const { done } = await secondTrackPastHungQuestion(room, host, 'queuethird2', held);
-      held[1](failure());
-      for (let i = 0; i < 10; i++) await settle();
-      const third = await refuseThirdTrack(room, host, 'queuethird2');
-      assert.equal(held.length, 3, 'it asks for itself past the question that hangs');
-      for (let i = 0; i < 10; i++) await settle();
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the failure at hand');
-      held[0](await working('https://www.googleapis.com/youtube/v3/videos?id=queuethird2&part=status,contentDetails&key=test-key'));
-      await Promise.all([done, third.refused]);
-      assert.notEqual(room.state.currentTrack?.id, 'queuethird2-3', 'skipped by that answer');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-      held[2](failure());
-      for (let i = 0; i < 5; i++) await settle();
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a block entry that plays its video again go by the answer the question that hung brings when the question it joined fails', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    try {
-      // The block plays one video twice in a row: its first three seconds,
-      // then the rest from the tenth second on.
-      youtube.twicevideo1 = { seconds: 240 };
-      await save(room, host, plan([item('twicevideo1', 0, 3), item('twicevideo1', 10, 200), item('bbbbbbbbbbb')]));
-      assert.ok(!room.programmeChecks.get('twicevideo1').unverified, 'YouTube checked the entries');
-      const held = [];
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      // A queue track of the video is refused shortly before the block, and
-      // that question hangs.
-      mock.timers.tick(30 * MIN - 20 * 1000);
-      queueTrack(room, 'queued-twice', 'twicevideo1');
-      const queued = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicevideo1', errorCode: 150 } });
-      await settle();
-      mock.timers.tick(20 * 1000);
-      room.tick();
-      const firstEntry = room.state.currentTrack.id;
-      assert.ok(room.state.currentTrack.programmeId, 'the block plays its first entry');
-      useMockedTimeouts();
-      mock.timers.tick(500);
-      const first = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicevideo1', errorCode: 150 } });
-      await settle();
-      assert.equal(held.length, 2, 'the first entry asks for itself');
-      // The second entry plays the video again and is refused as well.
-      mock.timers.tick(2500);
-      room.tick();
-      assert.notEqual(room.state.currentTrack.id, firstEntry, 'the second entry plays');
-      assert.equal(room.state.currentTrack.videoId, 'twicevideo1');
-      mock.timers.tick(500);
-      const second = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'twicevideo1', errorCode: 150 } });
-      await settle();
-      assert.equal(held.length, 2, 'it joins the young question');
-      held[1](failure());
-      for (let i = 0; i < 10; i++) await settle();
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause meanwhile');
-      // Two seconds later, inside the entry's ten seconds, the question that
-      // hung brings YouTube's answer.
-      youtube.twicevideo1 = { seconds: 240, embeddable: false };
-      mock.timers.tick(2000);
-      held[0](await working('https://www.googleapis.com/youtube/v3/videos?id=twicevideo1&part=status,contentDetails&key=test-key'));
-      for (let i = 0; i < 10; i++) await settle();
-      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the second entry is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-      mock.timers.tick(10 * 1000);
-      await Promise.all([queued, first, second]);
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-  it('lets a queue track go by a fresh real answer at hand while a question about its video hangs', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    let questions = 0;
-    try {
-      globalThis.fetch = (url, options) => {
-        if (isRefusalQuestion(url)) questions += 1;
-        return working(url, options);
-      };
-      // A question about the video hangs for a minute now; an older one brought
-      // YouTube's answer after it was asked.
-      room.videoStatusQuestions.set('queuefresh1', [{ question: new Promise(() => {}), askedAt: Date.now() - MIN }]);
-      room.videoStatusCache.set('queuefresh1', { reason: 'not_embeddable', item: null, checkedAt: Date.now() - 2 * MIN });
-      queueTrack(room, 'queued-fresh', 'queuefresh1');
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'queuefresh1', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'queuefresh1' && m.payload.status === 'not_embeddable'), 'decided at once');
-      await refused;
-      assert.equal(questions, 0, 'no new question');
-      assert.notEqual(room.state.currentTrack?.id, 'queued-fresh', 'the refused track is skipped');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a queue track ask anew past a question about its video that hangs', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    let questions = 0;
-    try {
-      youtube.queuehung01 = { seconds: 240, embeddable: false };
-      globalThis.fetch = (url, options) => {
-        if (isRefusalQuestion(url)) questions += 1;
-        return working(url, options);
-      };
-      room.videoStatusQuestions.set('queuehung01', [{ question: new Promise(() => {}), askedAt: Date.now() - MIN }]);
-      queueTrack(room, 'queued-hung2', 'queuehung01');
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'queuehung01', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(questions, 1, 'the track asks for itself');
-      await refused;
-      assert.notEqual(room.state.currentTrack?.id, 'queued-hung2', 'the refused track is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('lets a queue track go by a real answer another question brought when its own question fails', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    const held = [];
-    try {
-      globalThis.fetch = (url, options) => (isRefusalQuestion(url) ? new Promise(resolve => held.push(resolve)) : working(url, options));
-      room.videoStatusQuestions.set('queuelate01', [{ question: new Promise(() => {}), askedAt: Date.now() - MIN }]);
-      queueTrack(room, 'queued-late', 'queuelate01');
-      const refused = room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'queuelate01', errorCode: 150 } });
-      await settle();
-      assert.equal(held.length, 1, 'the track asks for itself');
-      // The question that hung brings YouTube's answer, then the track's own one fails.
-      room.videoStatusCache.set('queuelate01', { reason: 'not_embeddable', item: null, checkedAt: Date.now() - MIN });
-      held[0](failure());
-      await refused;
-      for (let i = 0; i < 5; i++) await settle();
-      assert.notEqual(room.state.currentTrack?.id, 'queued-late', 'the refused track is skipped');
-      assert.ok(!host._messages.some(m => m.type === 'NETWORK_THROTTLE'), 'no pause for the network');
-    } finally {
-      globalThis.fetch = working;
-      room.destroy();
-    }
-  });
-
-  it('forgets a question about a refused video that broke, so the next refusal asks anew', async () => {
-    const room = makeRoom();
-    const host = owner();
-    room.addClient(host);
-    const working = globalThis.fetch;
-    let questions = 0;
-    try {
-      youtube.brokenq0001 = { seconds: 240, embeddable: false };
-      globalThis.fetch = (url, options) => {
-        if (isRefusalQuestion(url)) questions += 1;
-        return working(url, options);
-      };
-      queueTrack(room, 'queued-broken', 'brokenq0001');
-      // Writing the answer breaks once.
-      room.videoStatusCache.set = () => {
-        delete room.videoStatusCache.set;
-        throw new Error('cache broke');
-      };
-      await assert.rejects(room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'brokenq0001', errorCode: 150 } }), /cache broke/);
-      for (let i = 0; i < 5; i++) await settle();
-      assert.ok(!room.videoStatusQuestions.has('brokenq0001'), 'the broken question is gone');
-      await room.handleMessage(host, { type: 'PLAYBACK_ERROR', payload: { videoId: 'brokenq0001', errorCode: 150 } });
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(questions, 2, 'the next refusal asks anew');
-      assert.ok(host._messages.some(m => m.type === 'VIDEO_STATUS' && m.payload.videoId === 'brokenq0001' && m.payload.status === 'not_embeddable'));
     } finally {
       globalThis.fetch = working;
       room.destroy();

@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "Bağlantı sorunu",
 		"takingTooLong": "Normalden uzun sürüyor...",
 		"checkConnection": "Lütfen internet bağlantınızı kontrol edin.",
-		"networkThrottle": "YouTube bu ağın IP'sini engelledi. Oynatma duraklatıldı. Mobil etkin noktaya geçmeyi deneyin.",
 		"retryPlayback": "Tekrar dene",
 		"tapToUnmute": "Sesi açmak için dokunun"
 	},

@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "ปัญหาการเชื่อมต่อ",
 		"takingTooLong": "ใช้เวลานานกว่าปกติ...",
 		"checkConnection": "กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตของคุณ",
-		"networkThrottle": "YouTube ได้บล็อก IP ของเครือข่ายนี้แล้ว การเล่นถูกหยุดชั่วคราว ลองสลับไปใช้ฮอตสปอตมือถือ",
 		"retryPlayback": "ลองใหม่",
 		"tapToUnmute": "แตะเพื่อยกเลิกการปิดเสียง"
 	},

@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "Problém s pripojením",
 		"takingTooLong": "Trvá to dlhšie ako zvyčajne...",
 		"checkConnection": "Skontrolujte pripojenie na internet.",
-		"networkThrottle": "YouTube zablokoval IP tejto siete. Prehrávanie pozastavené. Skúste prepnúť na mobilný hotspot.",
 		"retryPlayback": "Skúsiť znova",
 		"tapToUnmute": "Klepnutím zapnite zvuk"
 	},

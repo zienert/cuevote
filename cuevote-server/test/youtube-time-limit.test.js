@@ -226,7 +226,7 @@ const WAYS = [
   },
   {
     name: 'a video the player refused (PLAYBACK_ERROR)',
-    outcome: 'pauses the room as for a blocked network',
+    outcome: 'moves on to the next track',
     start(room) {
       const joined = joinAndPlay(room);
       const message = { type: 'PLAYBACK_ERROR', payload: { videoId: track(1).videoId, errorCode: 150 } };
@@ -236,9 +236,8 @@ const WAYS = [
       const got = since(guest);
       const status = got.find((m) => m.type === 'VIDEO_STATUS');
       assert.equal(status && status.payload.status, 'check_failed');
-      assert.ok(got.some((m) => m.type === 'NETWORK_THROTTLE'), 'the room warns of the network');
-      assert.equal(room.state.isPlaying, false, 'the room pauses');
-      assert.equal(room.state.currentTrack.id, 't1', 'nothing is skipped');
+      assert.equal(room.state.isPlaying, true, 'the room never pauses for it');
+      assert.equal(room.state.currentTrack.id, 't2');
       assert.equal(room.videoStatusCache.get(track(1).videoId).reason, 'check_failed');
       assert.equal(room.videoStatusChecksInFlight.size, 0, 'a later refusal may ask again');
     },

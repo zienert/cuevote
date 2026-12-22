@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "Problem s vezom",
 		"takingTooLong": "Traje duže nego inače...",
 		"checkConnection": "Provjerite internetsku vezu.",
-		"networkThrottle": "YouTube je blokirao IP ove mreže. Reprodukcija je pauzirana. Pokušajte se prebaciti na mobilnu žarišnu točku.",
 		"retryPlayback": "Pokušaj ponovno",
 		"tapToUnmute": "Dodirnite za uključivanje zvuka"
 	},

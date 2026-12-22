@@ -196,7 +196,6 @@ export default {
 		"unmuteAndPlay": "Ativar Som e Tocar",
 		"reconnecting": "Reconectando",
 		"attempt": "Tentativa",
-		"networkThrottle": "O YouTube bloqueou o IP desta rede. Reprodução pausada. Tente mudar para um hotspot móvel.",
 		"retryPlayback": "Tentar novamente",
 		"tapToUnmute": "Toque para ativar o som"
 	},

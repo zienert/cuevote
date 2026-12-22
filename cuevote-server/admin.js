@@ -102,11 +102,7 @@ function roomAction(room, action, body, _rooms, _roomId) {
             return { ok: true, action, nowPlaying: nowPlaying(room) };
         case 'pause': {
             const playing = !!body.playing;
-            if (playing) {
-                room.networkThrottleUntil = 0;
-                room.consecutiveIPErrors = 0;
-            }
-            room.updateState({ isPlaying: playing });
+            room.setPlayingByHand(playing);
             return { ok: true, action, isPlaying: playing };
         }
         case 'ban':

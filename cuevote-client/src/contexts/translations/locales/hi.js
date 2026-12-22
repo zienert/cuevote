@@ -196,7 +196,6 @@ export default {
 		"unmuteAndPlay": "अनम्यूट और बजाएं",
 		"reconnecting": "पुनः कनेक्ट हो रहा है",
 		"attempt": "प्रयास",
-		"networkThrottle": "YouTube ने इस नेटवर्क का IP ब्लॉक कर दिया है। प्लेबैक रोका गया। मोबाइल हॉटस्पॉट पर स्विच करें।",
 		"retryPlayback": "पुनः प्रयास करें",
 		"tapToUnmute": "अनम्यूट करने के लिए टैप करें"
 	},

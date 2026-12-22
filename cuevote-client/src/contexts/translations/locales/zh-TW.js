@@ -196,7 +196,6 @@ export default {
 		"unmuteAndPlay": "取消靜音並播放",
 		"reconnecting": "正在重新連線",
 		"attempt": "嘗試",
-		"networkThrottle": "YouTube 已封鎖此網路的 IP。播放已暫停。請嘗試切換到行動熱點。",
 		"retryPlayback": "重試",
 		"tapToUnmute": "點擊取消靜音"
 	},

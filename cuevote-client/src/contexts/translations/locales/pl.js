@@ -196,7 +196,6 @@ export default {
 		"connectionIssue": "Problem z połączeniem",
 		"takingTooLong": "Trwa dłużej niż zwykle...",
 		"checkConnection": "Sprawdź swoje połączenie internetowe.",
-		"networkThrottle": "YouTube zablokował IP tej sieci. Odtwarzanie wstrzymane. Spróbuj przełączyć się na mobilny hotspot.",
 		"retryPlayback": "Spróbuj ponownie",
 		"tapToUnmute": "Dotknij, aby włączyć dźwięk"
 	},
