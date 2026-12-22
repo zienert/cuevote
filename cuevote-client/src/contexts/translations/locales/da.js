@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Denne kanal kræver en konto, der er logget ind.",
 		"accountRequired": "Log ind for at gøre det.",
 		"sessionNotReady": "Din session er ikke klar endnu. Genindlæs siden.",
-		"guestLimit": "For mange nye gæster på dette netværk. Log ind for at fortsætte.",
 		"appleMusicUnavailable": "Apple Music er ikke tilgængelig på denne server.",
 		"appleMusicNotConnected": "Værten skal først forbinde Apple Music.",
 		"appleMusicRoom": "Denne kanal spiller Apple Music. Indsæt et link fra music.apple.com eller søg efter navn.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Du kan ikke rapportere eller blokere dig selv.",
 		"blockLimit": "Din liste over blokerede personer er fuld.",
 		"termsOutdated": "Reglerne er ændret. Genindlæs siden.",
-		"termsRequired": "Accepter reglerne, og prøv igen."
+		"termsRequired": "Accepter reglerne, og prøv igen.",
+		"searchPaused": "Dagens YouTube-søgninger er brugt op. Du kan stadig tilføje sange med et YouTube-link.",
+		"searchTooFast": "Du søger for hurtigt. Prøv igen om lidt.",
+		"passwordLimit": "For mange forkerte adgangskoder. Prøv igen om et minut.",
+		"passwordBusy": "Mange indtaster adgangskoder lige nu. Prøv igen om lidt."
 	},
 	"connectAi": {
 		"willSendTo": "Godkendelsen sendes til",

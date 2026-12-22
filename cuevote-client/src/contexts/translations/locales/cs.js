@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Tento kanál vyžaduje přihlášený účet.",
 		"accountRequired": "Pro tuto akci se prosím přihlaste.",
 		"sessionNotReady": "Vaše relace ještě není připravena. Načtěte stránku znovu.",
-		"guestLimit": "Příliš mnoho nových hostů v této síti. Pokračujte po přihlášení.",
 		"appleMusicUnavailable": "Apple Music není na tomto serveru k dispozici.",
 		"appleMusicNotConnected": "Hostitel musí nejdřív připojit Apple Music.",
 		"appleMusicRoom": "Tento kanál přehrává Apple Music. Vložte odkaz z music.apple.com nebo hledejte podle názvu.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Nemůžete nahlásit ani zablokovat sami sebe.",
 		"blockLimit": "Váš seznam zablokovaných osob je plný.",
 		"termsOutdated": "Pravidla se změnila. Načtěte stránku znovu.",
-		"termsRequired": "Odsouhlaste prosím pravidla a zkuste to znovu."
+		"termsRequired": "Odsouhlaste prosím pravidla a zkuste to znovu.",
+		"searchPaused": "Limit vyhledávání na YouTube je pro dnešek vyčerpaný. Skladby můžete dál přidávat pomocí odkazu na YouTube.",
+		"searchTooFast": "Vyhledáváte příliš rychle. Zkuste to za chvíli znovu.",
+		"passwordLimit": "Příliš mnoho nesprávných hesel. Zkuste to znovu za minutu.",
+		"passwordBusy": "Právě teď zadává heslo mnoho lidí. Zkuste to za chvíli znovu."
 	},
 	"connectAi": {
 		"willSendTo": "Souhlas bude odeslán na",

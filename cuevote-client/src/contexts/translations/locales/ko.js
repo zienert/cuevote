@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "이 채널은 로그인한 계정이 필요합니다.",
 		"accountRequired": "이 작업을 하려면 로그인하세요.",
 		"sessionNotReady": "세션이 아직 준비되지 않았습니다. 페이지를 새로고침하세요.",
-		"guestLimit": "이 네트워크의 새 게스트가 너무 많습니다. 로그인 후 계속하세요.",
 		"appleMusicUnavailable": "이 서버에서는 Apple Music을 사용할 수 없습니다.",
 		"appleMusicNotConnected": "주최자가 먼저 Apple Music을 연결해야 합니다.",
 		"appleMusicRoom": "이 채널은 Apple Music을 재생합니다. music.apple.com 링크를 붙여넣거나 이름으로 검색하세요.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "자신을 신고하거나 차단할 수 없습니다.",
 		"blockLimit": "차단한 사람 목록이 가득 찼습니다.",
 		"termsOutdated": "규칙이 변경되었습니다. 페이지를 새로고침하세요.",
-		"termsRequired": "규칙에 동의한 후 다시 시도하세요."
+		"termsRequired": "규칙에 동의한 후 다시 시도하세요.",
+		"searchPaused": "오늘의 YouTube 검색 한도를 모두 사용했습니다. YouTube 링크로는 계속 곡을 추가할 수 있습니다.",
+		"searchTooFast": "검색 속도가 너무 빠릅니다. 잠시 후 다시 시도하세요.",
+		"passwordLimit": "틀린 비밀번호를 너무 많이 입력했습니다. 1분 후 다시 시도하세요.",
+		"passwordBusy": "지금 많은 사람이 비밀번호를 입력하고 있습니다. 잠시 후 다시 시도하세요."
 	},
 	"connectAi": {
 		"willSendTo": "승인이 전송될 주소",

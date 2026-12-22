@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Acest canal necesită un cont autentificat.",
 		"accountRequired": "Autentifică-te pentru a face asta.",
 		"sessionNotReady": "Sesiunea ta nu este încă gata. Reîncarcă pagina.",
-		"guestLimit": "Prea mulți invitați noi în această rețea. Autentifică-te pentru a continua.",
 		"appleMusicUnavailable": "Apple Music nu este disponibil pe acest server.",
 		"appleMusicNotConnected": "Gazda trebuie mai întâi să conecteze Apple Music.",
 		"appleMusicRoom": "Acest canal redă Apple Music. Lipește un link de pe music.apple.com sau caută după nume.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Nu te poți raporta sau bloca pe tine.",
 		"blockLimit": "Lista ta de persoane blocate este plină.",
 		"termsOutdated": "Regulile s-au schimbat. Reîncarcă pagina.",
-		"termsRequired": "Acceptă regulile, apoi încearcă din nou."
+		"termsRequired": "Acceptă regulile, apoi încearcă din nou.",
+		"searchPaused": "Limita de căutări pe YouTube a fost atinsă pentru astăzi. Poți adăuga în continuare melodii cu un link YouTube.",
+		"searchTooFast": "Cauți prea repede. Încearcă din nou în câteva momente.",
+		"passwordLimit": "Prea multe parole greșite. Încearcă din nou peste un minut.",
+		"passwordBusy": "Multe persoane introduc parole chiar acum. Încearcă din nou în câteva momente."
 	},
 	"connectAi": {
 		"willSendTo": "Aprobarea va fi trimisă către",

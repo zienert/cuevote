@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Kailangan ng channel na ito ng naka-sign in na account.",
 		"accountRequired": "Mag-sign in para gawin iyon.",
 		"sessionNotReady": "Hindi pa handa ang iyong session. I-reload ang pahina.",
-		"guestLimit": "Masyadong maraming bagong bisita sa network na ito. Mag-log in para magpatuloy.",
 		"appleMusicUnavailable": "Hindi available ang Apple Music sa server na ito.",
 		"appleMusicNotConnected": "Kailangan munang ikonekta ng host ang Apple Music.",
 		"appleMusicRoom": "Apple Music ang tumutugtog sa channel na ito. Mag-paste ng link mula sa music.apple.com o maghanap ayon sa pangalan.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Hindi mo puwedeng i-report o i-block ang sarili mo.",
 		"blockLimit": "Puno na ang listahan mo ng mga na-block na tao.",
 		"termsOutdated": "Nagbago ang mga panuntunan. I-reload ang pahina.",
-		"termsRequired": "Sumang-ayon muna sa mga panuntunan, pagkatapos ay subukan muli."
+		"termsRequired": "Sumang-ayon muna sa mga panuntunan, pagkatapos ay subukan muli.",
+		"searchPaused": "Naabot na ang limit sa paghahanap sa YouTube para sa araw na ito. Puwede ka pa ring magdagdag ng kanta gamit ang link sa YouTube.",
+		"searchTooFast": "Masyadong mabilis ang paghahanap mo. Pakisubukang muli maya-maya.",
+		"passwordLimit": "Masyadong maraming maling password. Pakisubukang muli pagkalipas ng isang minuto.",
+		"passwordBusy": "Maraming tao ang naglalagay ng password ngayon. Pakisubukang muli maya-maya."
 	},
 	"connectAi": {
 		"willSendTo": "Ipapadala ang pag-apruba sa",

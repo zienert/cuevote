@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Ehhez a csatornához bejelentkezett fiók szükséges.",
 		"accountRequired": "Jelentkezz be, hogy ezt megtedd.",
 		"sessionNotReady": "A munkameneted még nem áll készen. Töltsd újra az oldalt.",
-		"guestLimit": "Túl sok új vendég ezen a hálózaton. A folytatáshoz jelentkezz be.",
 		"appleMusicUnavailable": "Az Apple Music nem érhető el ezen a szerveren.",
 		"appleMusicNotConnected": "A házigazdának előbb csatlakoztatnia kell az Apple Musicot.",
 		"appleMusicRoom": "Ez a csatorna az Apple Musicot használja. Illessz be egy music.apple.com linket, vagy keress név alapján.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Saját magadat nem jelentheted és nem tilthatod le.",
 		"blockLimit": "A letiltott személyek listája megtelt.",
 		"termsOutdated": "A szabályok megváltoztak. Töltsd újra az oldalt.",
-		"termsRequired": "Fogadd el a szabályokat, majd próbáld újra."
+		"termsRequired": "Fogadd el a szabályokat, majd próbáld újra.",
+		"searchPaused": "A mai YouTube-keresések elfogytak. YouTube-linkkel továbbra is hozzáadhatsz dalokat.",
+		"searchTooFast": "Túl gyorsan keresel. Próbáld újra egy pillanat múlva.",
+		"passwordLimit": "Túl sok hibás jelszó. Próbáld újra egy perc múlva.",
+		"passwordBusy": "Most sokan írnak be jelszót. Próbáld újra egy pillanat múlva."
 	},
 	"connectAi": {
 		"willSendTo": "A jóváhagyás ide megy",

@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "ערוץ זה מחייב חשבון מחובר.",
 		"accountRequired": "יש להתחבר כדי לעשות זאת.",
 		"sessionNotReady": "ההפעלה שלך עדיין לא מוכנה. יש לרענן את הדף.",
-		"guestLimit": "יותר מדי אורחים חדשים ברשת הזו. יש להתחבר כדי להמשיך.",
 		"appleMusicUnavailable": "Apple Music אינו זמין בשרת הזה.",
 		"appleMusicNotConnected": "על המארח לחבר קודם את Apple Music.",
 		"appleMusicRoom": "הערוץ הזה מנגן Apple Music. יש להדביק קישור מ-music.apple.com או לחפש לפי שם.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "אי אפשר לדווח על עצמך או לחסום את עצמך.",
 		"blockLimit": "רשימת האנשים החסומים שלך מלאה.",
 		"termsOutdated": "הכללים השתנו. יש לרענן את הדף.",
-		"termsRequired": "יש להסכים לכללים ואז לנסות שוב."
+		"termsRequired": "יש להסכים לכללים ואז לנסות שוב.",
+		"searchPaused": "מכסת החיפוש ב-YouTube נוצלה להיום. עדיין אפשר להוסיף שירים באמצעות קישור YouTube.",
+		"searchTooFast": "החיפושים שלך מהירים מדי. יש לנסות שוב בעוד רגע.",
+		"passwordLimit": "יותר מדי סיסמאות שגויות. יש לנסות שוב בעוד דקה.",
+		"passwordBusy": "אנשים רבים מזינים סיסמאות כרגע. יש לנסות שוב בעוד רגע."
 	},
 	"connectAi": {
 		"willSendTo": "האישור יישלח אל",

@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "此频道需要已登录的账号。",
 		"accountRequired": "请登录后再操作。",
 		"sessionNotReady": "你的会话尚未就绪，请刷新页面。",
-		"guestLimit": "此网络上的新访客过多，请登录后继续。",
 		"appleMusicUnavailable": "此服务器上无法使用 Apple Music。",
 		"appleMusicNotConnected": "主持人需要先连接 Apple Music。",
 		"appleMusicRoom": "此频道播放 Apple Music。请粘贴 music.apple.com 链接，或按名称搜索。",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "你不能举报或屏蔽自己。",
 		"blockLimit": "你的屏蔽名单已满。",
 		"termsOutdated": "规则已更新，请刷新页面。",
-		"termsRequired": "请先同意规则，然后重试。"
+		"termsRequired": "请先同意规则，然后重试。",
+		"searchPaused": "今天的 YouTube 搜索次数已用完。你仍可使用 YouTube 链接添加歌曲。",
+		"searchTooFast": "搜索过于频繁，请稍后重试。",
+		"passwordLimit": "密码错误次数过多，请在一分钟后重试。",
+		"passwordBusy": "当前输入密码的人数过多，请稍后重试。"
 	},
 	"connectAi": {
 		"willSendTo": "授权将发送至",

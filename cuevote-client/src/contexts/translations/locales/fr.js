@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Cette chaîne nécessite un compte connecté.",
 		"accountRequired": "Connectez-vous pour faire cela.",
 		"sessionNotReady": "Votre session n'est pas encore prête. Rechargez la page.",
-		"guestLimit": "Trop de nouveaux invités sur ce réseau. Connectez-vous pour continuer.",
 		"appleMusicUnavailable": "Apple Music n'est pas disponible sur ce serveur.",
 		"appleMusicNotConnected": "L'hôte doit d'abord connecter Apple Music.",
 		"appleMusicRoom": "Cette chaîne diffuse Apple Music. Collez un lien music.apple.com ou recherchez par nom.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Vous ne pouvez pas vous signaler ni vous bloquer vous-même.",
 		"blockLimit": "Votre liste de personnes bloquées est pleine.",
 		"termsOutdated": "Les règles ont changé. Rechargez la page.",
-		"termsRequired": "Acceptez les règles, puis réessayez."
+		"termsRequired": "Acceptez les règles, puis réessayez.",
+		"searchPaused": "La limite de recherches YouTube est atteinte pour aujourd'hui. Vous pouvez encore ajouter des titres avec un lien YouTube.",
+		"searchTooFast": "Vous faites des recherches trop vite. Réessayez dans un instant.",
+		"passwordLimit": "Trop de mots de passe incorrects. Réessayez dans une minute.",
+		"passwordBusy": "Beaucoup de personnes saisissent un mot de passe en ce moment. Réessayez dans un instant."
 	},
 	"connectAi": {
 		"willSendTo": "L'autorisation sera envoyée à",

@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Kênh này yêu cầu tài khoản đã đăng nhập.",
 		"accountRequired": "Vui lòng đăng nhập để làm điều đó.",
 		"sessionNotReady": "Phiên của bạn chưa sẵn sàng. Vui lòng tải lại trang.",
-		"guestLimit": "Quá nhiều khách mới trên mạng này. Vui lòng đăng nhập để tiếp tục.",
 		"appleMusicUnavailable": "Apple Music không khả dụng trên máy chủ này.",
 		"appleMusicNotConnected": "Người tổ chức cần kết nối Apple Music trước.",
 		"appleMusicRoom": "Kênh này phát Apple Music. Hãy dán link music.apple.com hoặc tìm theo tên.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Bạn không thể báo cáo hoặc chặn chính mình.",
 		"blockLimit": "Danh sách người bị chặn của bạn đã đầy.",
 		"termsOutdated": "Quy tắc đã thay đổi. Vui lòng tải lại trang.",
-		"termsRequired": "Vui lòng đồng ý với quy tắc rồi thử lại."
+		"termsRequired": "Vui lòng đồng ý với quy tắc rồi thử lại.",
+		"searchPaused": "Hôm nay đã hết lượt tìm kiếm trên YouTube. Bạn vẫn có thể thêm bài hát bằng link YouTube.",
+		"searchTooFast": "Bạn đang tìm kiếm quá nhanh. Vui lòng thử lại sau giây lát.",
+		"passwordLimit": "Nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau một phút.",
+		"passwordBusy": "Hiện có nhiều người đang nhập mật khẩu. Vui lòng thử lại sau giây lát."
 	},
 	"connectAi": {
 		"willSendTo": "Phê duyệt sẽ được gửi tới",

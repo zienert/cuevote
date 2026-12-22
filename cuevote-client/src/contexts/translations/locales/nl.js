@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Dit kanaal vereist een ingelogd account.",
 		"accountRequired": "Log in om dat te doen.",
 		"sessionNotReady": "Je sessie is nog niet klaar. Herlaad de pagina.",
-		"guestLimit": "Te veel nieuwe gasten op dit netwerk. Log in om door te gaan.",
 		"appleMusicUnavailable": "Apple Music is niet beschikbaar op deze server.",
 		"appleMusicNotConnected": "De host moet eerst Apple Music verbinden.",
 		"appleMusicRoom": "Dit kanaal speelt Apple Music. Plak een link van music.apple.com of zoek op naam.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Je kunt jezelf niet rapporteren of blokkeren.",
 		"blockLimit": "Je lijst met geblokkeerde personen is vol.",
 		"termsOutdated": "De regels zijn veranderd. Herlaad de pagina.",
-		"termsRequired": "Ga akkoord met de regels en probeer het opnieuw."
+		"termsRequired": "Ga akkoord met de regels en probeer het opnieuw.",
+		"searchPaused": "De zoeklimiet van YouTube is voor vandaag bereikt. Je kunt nog wel nummers toevoegen met een YouTube-link.",
+		"searchTooFast": "Je zoekt te snel. Probeer het zo meteen opnieuw.",
+		"passwordLimit": "Te veel onjuiste wachtwoorden. Probeer het over een minuut opnieuw.",
+		"passwordBusy": "Er voeren nu veel mensen een wachtwoord in. Probeer het zo meteen opnieuw."
 	},
 	"connectAi": {
 		"willSendTo": "Goedkeuring wordt gestuurd naar",

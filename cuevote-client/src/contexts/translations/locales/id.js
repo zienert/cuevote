@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Kanal ini memerlukan akun yang sudah masuk.",
 		"accountRequired": "Silakan masuk untuk melakukannya.",
 		"sessionNotReady": "Sesi Anda belum siap. Silakan muat ulang halaman.",
-		"guestLimit": "Terlalu banyak tamu baru di jaringan ini. Silakan masuk untuk melanjutkan.",
 		"appleMusicUnavailable": "Apple Music tidak tersedia di server ini.",
 		"appleMusicNotConnected": "Tuan rumah harus menghubungkan Apple Music terlebih dahulu.",
 		"appleMusicRoom": "Kanal ini memutar Apple Music. Tempel link music.apple.com atau cari berdasarkan nama.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Anda tidak dapat melaporkan atau memblokir diri sendiri.",
 		"blockLimit": "Daftar orang yang Anda blokir sudah penuh.",
 		"termsOutdated": "Aturan telah berubah. Silakan muat ulang halaman.",
-		"termsRequired": "Silakan setujui aturan, lalu coba lagi."
+		"termsRequired": "Silakan setujui aturan, lalu coba lagi.",
+		"searchPaused": "Kuota pencarian YouTube untuk hari ini sudah habis. Anda tetap dapat menambahkan lagu dengan link YouTube.",
+		"searchTooFast": "Anda mencari terlalu cepat. Silakan coba beberapa saat lagi.",
+		"passwordLimit": "Terlalu banyak password yang salah. Silakan coba lagi setelah satu menit.",
+		"passwordBusy": "Banyak orang sedang memasukkan password. Silakan coba beberapa saat lagi."
 	},
 	"connectAi": {
 		"willSendTo": "Persetujuan akan dikirim ke",

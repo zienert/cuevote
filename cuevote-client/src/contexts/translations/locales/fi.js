@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Tämä kanava vaatii kirjautuneen tilin.",
 		"accountRequired": "Kirjaudu sisään tehdäksesi tämän.",
 		"sessionNotReady": "Istuntosi ei ole vielä valmis. Lataa sivu uudelleen.",
-		"guestLimit": "Liian monta uutta vierasta tässä verkossa. Kirjaudu sisään jatkaaksesi.",
 		"appleMusicUnavailable": "Apple Music ei ole käytettävissä tällä palvelimella.",
 		"appleMusicNotConnected": "Isännän täytyy ensin yhdistää Apple Music.",
 		"appleMusicRoom": "Tällä kanavalla soi Apple Music. Liitä music.apple.com-linkki tai hae nimellä.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Et voi ilmiantaa tai estää itseäsi.",
 		"blockLimit": "Estettyjen henkilöiden listasi on täynnä.",
 		"termsOutdated": "Säännöt ovat muuttuneet. Lataa sivu uudelleen.",
-		"termsRequired": "Hyväksy säännöt ja yritä uudelleen."
+		"termsRequired": "Hyväksy säännöt ja yritä uudelleen.",
+		"searchPaused": "Tämän päivän YouTube-haut on käytetty. Voit yhä lisätä kappaleita YouTube-linkillä.",
+		"searchTooFast": "Haet liian nopeasti. Yritä hetken päästä uudelleen.",
+		"passwordLimit": "Liian monta väärää salasanaa. Yritä uudelleen minuutin päästä.",
+		"passwordBusy": "Moni syöttää salasanaa juuri nyt. Yritä hetken päästä uudelleen."
 	},
 	"connectAi": {
 		"willSendTo": "Hyväksyntä lähetetään osoitteeseen",

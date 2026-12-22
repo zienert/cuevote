@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "此頻道需要已登入的帳號。",
 		"accountRequired": "請登入後再操作。",
 		"sessionNotReady": "你的工作階段尚未就緒，請重新整理頁面。",
-		"guestLimit": "此網路上的新訪客過多，請登入後繼續。",
 		"appleMusicUnavailable": "此伺服器上無法使用 Apple Music。",
 		"appleMusicNotConnected": "主持人需要先連接 Apple Music。",
 		"appleMusicRoom": "此頻道播放 Apple Music。請貼上 music.apple.com 連結，或依名稱搜尋。",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "你無法檢舉或封鎖自己。",
 		"blockLimit": "你的封鎖名單已滿。",
 		"termsOutdated": "規則已變更，請重新整理頁面。",
-		"termsRequired": "請先同意規則，然後再試一次。"
+		"termsRequired": "請先同意規則，然後再試一次。",
+		"searchPaused": "今天的 YouTube 搜尋次數已用完。你仍可使用 YouTube 連結新增歌曲。",
+		"searchTooFast": "搜尋過於頻繁，請稍後再試。",
+		"passwordLimit": "密碼錯誤次數過多，請在一分鐘後再試。",
+		"passwordBusy": "目前輸入密碼的人數過多，請稍後再試。"
 	},
 	"connectAi": {
 		"willSendTo": "授權將傳送至",

@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "このチャンネルにはログイン済みのアカウントが必要です。",
 		"accountRequired": "実行するにはログインしてください。",
 		"sessionNotReady": "セッションの準備ができていません。ページを再読み込みしてください。",
-		"guestLimit": "このネットワークからの新規ゲストが多すぎます。ログインして続けてください。",
 		"appleMusicUnavailable": "このサーバーではApple Musicを利用できません。",
 		"appleMusicNotConnected": "主催者が先にApple Musicを接続する必要があります。",
 		"appleMusicRoom": "このチャンネルではApple Musicを再生します。music.apple.comのリンクを貼り付けるか、名前で検索してください。",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "自分自身を報告またはブロックすることはできません。",
 		"blockLimit": "ブロックした人のリストがいっぱいです。",
 		"termsOutdated": "ルールが変更されました。ページを再読み込みしてください。",
-		"termsRequired": "ルールに同意してから、もう一度お試しください。"
+		"termsRequired": "ルールに同意してから、もう一度お試しください。",
+		"searchPaused": "本日のYouTube検索は上限に達しました。YouTubeリンクを使えば、引き続き曲を追加できます。",
+		"searchTooFast": "検索の間隔が短すぎます。少し待ってからもう一度お試しください。",
+		"passwordLimit": "間違ったパスワードの入力が多すぎます。1分後にもう一度お試しください。",
+		"passwordBusy": "現在、多くの人がパスワードを入力しています。少し待ってからもう一度お試しください。"
 	},
 	"connectAi": {
 		"willSendTo": "承認の送信先",

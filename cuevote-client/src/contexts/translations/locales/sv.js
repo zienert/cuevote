@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Den här kanalen kräver ett inloggat konto.",
 		"accountRequired": "Logga in för att göra det.",
 		"sessionNotReady": "Din session är inte redo än. Ladda om sidan.",
-		"guestLimit": "För många nya gäster på det här nätverket. Logga in för att fortsätta.",
 		"appleMusicUnavailable": "Apple Music är inte tillgängligt på den här servern.",
 		"appleMusicNotConnected": "Värden måste först ansluta Apple Music.",
 		"appleMusicRoom": "Den här kanalen spelar Apple Music. Klistra in en länk från music.apple.com eller sök på namn.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Du kan inte anmäla eller blockera dig själv.",
 		"blockLimit": "Din lista över blockerade personer är full.",
 		"termsOutdated": "Reglerna har ändrats. Ladda om sidan.",
-		"termsRequired": "Godkänn reglerna och försök igen."
+		"termsRequired": "Godkänn reglerna och försök igen.",
+		"searchPaused": "Dagens YouTube-sökningar är slut. Du kan fortfarande lägga till låtar med en YouTube-länk.",
+		"searchTooFast": "Du söker för snabbt. Försök igen om en liten stund.",
+		"passwordLimit": "För många felaktiga lösenord. Försök igen om en minut.",
+		"passwordBusy": "Många anger lösenord just nu. Försök igen om en liten stund."
 	},
 	"connectAi": {
 		"willSendTo": "Godkännandet skickas till",

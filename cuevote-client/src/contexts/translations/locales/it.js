@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Questo canale richiede un account con accesso effettuato.",
 		"accountRequired": "Accedi per farlo.",
 		"sessionNotReady": "La tua sessione non è ancora pronta. Ricarica la pagina.",
-		"guestLimit": "Troppi nuovi ospiti su questa rete. Accedi per continuare.",
 		"appleMusicUnavailable": "Apple Music non è disponibile su questo server.",
 		"appleMusicNotConnected": "L'host deve prima collegare Apple Music.",
 		"appleMusicRoom": "Questo canale riproduce Apple Music. Incolla un link di music.apple.com o cerca per nome.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Non puoi segnalarti né bloccarti.",
 		"blockLimit": "La tua lista di persone bloccate è piena.",
 		"termsOutdated": "Le regole sono cambiate. Ricarica la pagina.",
-		"termsRequired": "Accetta le regole e riprova."
+		"termsRequired": "Accetta le regole e riprova.",
+		"searchPaused": "Le ricerche su YouTube per oggi sono esaurite. Puoi ancora aggiungere brani con un link di YouTube.",
+		"searchTooFast": "Stai cercando troppo in fretta. Riprova tra poco.",
+		"passwordLimit": "Troppe password errate. Riprova tra un minuto.",
+		"passwordBusy": "Molte persone stanno inserendo password in questo momento. Riprova tra poco."
 	},
 	"connectAi": {
 		"willSendTo": "L'autorizzazione verrà inviata a",

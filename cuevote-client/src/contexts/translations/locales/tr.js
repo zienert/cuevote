@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Bu kanal giriş yapılmış bir hesap gerektirir.",
 		"accountRequired": "Bunu yapmak için lütfen giriş yapın.",
 		"sessionNotReady": "Oturumunuz henüz hazır değil. Lütfen sayfayı yenileyin.",
-		"guestLimit": "Bu ağda çok fazla yeni misafir var. Devam etmek için giriş yapın.",
 		"appleMusicUnavailable": "Apple Music bu sunucuda kullanılamıyor.",
 		"appleMusicNotConnected": "Ev sahibinin önce Apple Music'i bağlaması gerekiyor.",
 		"appleMusicRoom": "Bu kanalda Apple Music çalıyor. Bir music.apple.com bağlantısı yapıştırın veya adıyla arayın.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Kendinizi şikâyet edemez veya engelleyemezsiniz.",
 		"blockLimit": "Engellediğiniz kişilerin listesi dolu.",
 		"termsOutdated": "Kurallar değişti. Lütfen sayfayı yenileyin.",
-		"termsRequired": "Lütfen kuralları kabul edin, ardından tekrar deneyin."
+		"termsRequired": "Lütfen kuralları kabul edin, ardından tekrar deneyin.",
+		"searchPaused": "Bugünlük YouTube arama sınırına ulaşıldı. YouTube bağlantısıyla şarkı eklemeye devam edebilirsiniz.",
+		"searchTooFast": "Çok hızlı arama yapıyorsunuz. Lütfen birazdan tekrar deneyin.",
+		"passwordLimit": "Çok fazla yanlış şifre girildi. Lütfen bir dakika sonra tekrar deneyin.",
+		"passwordBusy": "Şu anda çok sayıda kişi şifre giriyor. Lütfen birazdan tekrar deneyin."
 	},
 	"connectAi": {
 		"willSendTo": "Onay şu adrese gönderilecek",

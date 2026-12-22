@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Saluran ini memerlukan akaun yang telah log masuk.",
 		"accountRequired": "Sila log masuk untuk berbuat demikian.",
 		"sessionNotReady": "Sesi anda belum sedia. Sila muat semula halaman.",
-		"guestLimit": "Terlalu ramai tetamu baharu pada rangkaian ini. Sila log masuk untuk meneruskan.",
 		"appleMusicUnavailable": "Apple Music tidak tersedia pada pelayan ini.",
 		"appleMusicNotConnected": "Hos perlu menyambungkan Apple Music terlebih dahulu.",
 		"appleMusicRoom": "Saluran ini memainkan Apple Music. Tampal pautan music.apple.com atau cari mengikut nama.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Anda tidak boleh melaporkan atau menyekat diri sendiri.",
 		"blockLimit": "Senarai orang yang anda sekat sudah penuh.",
 		"termsOutdated": "Peraturan telah berubah. Sila muat semula halaman.",
-		"termsRequired": "Sila bersetuju dengan peraturan, kemudian cuba lagi."
+		"termsRequired": "Sila bersetuju dengan peraturan, kemudian cuba lagi.",
+		"searchPaused": "Had carian YouTube untuk hari ini telah dicapai. Anda masih boleh menambah lagu dengan pautan YouTube.",
+		"searchTooFast": "Anda mencari terlalu pantas. Sila cuba sebentar lagi.",
+		"passwordLimit": "Terlalu banyak kata laluan yang salah. Sila cuba lagi selepas satu minit.",
+		"passwordBusy": "Ramai orang sedang memasukkan kata laluan. Sila cuba sebentar lagi."
 	},
 	"connectAi": {
 		"willSendTo": "Kebenaran akan dihantar ke",

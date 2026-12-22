@@ -7,7 +7,6 @@ export default {
 		"loginRequired": "Ovaj kanal zahtijeva prijavljeni račun.",
 		"accountRequired": "Prijavite se da biste to učinili.",
 		"sessionNotReady": "Vaša sesija još nije spremna. Ponovno učitajte stranicu.",
-		"guestLimit": "Previše novih gostiju na ovoj mreži. Prijavite se za nastavak.",
 		"appleMusicUnavailable": "Apple Music nije dostupan na ovom poslužitelju.",
 		"appleMusicNotConnected": "Domaćin najprije mora povezati Apple Music.",
 		"appleMusicRoom": "Ovaj kanal reproducira Apple Music. Zalijepite poveznicu s music.apple.com ili pretražujte po nazivu.",
@@ -25,7 +24,11 @@ export default {
 		"cannotTargetSelf": "Ne možete prijaviti ni blokirati sami sebe.",
 		"blockLimit": "Vaš popis blokiranih osoba je pun.",
 		"termsOutdated": "Pravila su se promijenila. Ponovno učitajte stranicu.",
-		"termsRequired": "Prihvatite pravila pa pokušajte ponovno."
+		"termsRequired": "Prihvatite pravila pa pokušajte ponovno.",
+		"searchPaused": "Današnji limit za pretraživanje YouTubea je potrošen. Pjesme i dalje možete dodavati YouTube poveznicom.",
+		"searchTooFast": "Pretražujete prebrzo. Pokušajte ponovno za koji trenutak.",
+		"passwordLimit": "Previše pogrešnih lozinki. Pokušajte ponovno za minutu.",
+		"passwordBusy": "Mnogo ljudi upravo upisuje lozinke. Pokušajte ponovno za koji trenutak."
 	},
 	"connectAi": {
 		"willSendTo": "Odobrenje će biti poslano na",
