@@ -21,8 +21,9 @@ const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner'
 const OWNER_TOKEN = 'f'.repeat(64);
 const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Owner', picture: '' };
 const LEAVER_TOKEN = 'e'.repeat(64);
-// Guests with an account: one signs in at the party, the other signs out.
-const VISITORS = ['in', 'out'].map((name, i) => ({
+// Guests with an account: one signs in at the party, the other signs out. And
+// a host who signs out in their own room.
+const VISITORS = ['in', 'out', 'host'].map((name, i) => ({
   user: { id: `visitor-${name}`, email: `${name}@example.test`, name: `Signs ${name}`, picture: '' },
   token: String(i + 1).repeat(64),
 }));
@@ -35,6 +36,7 @@ const ROOM_CROWD = 'pw-room-crowd';
 const ROOM_GUESSED = 'pw-room-guessed';
 const ROOM_NEXT_DOOR = 'pw-room-next-door';
 const ROOM_GONE = 'pw-room-gone';
+const ROOM_HOSTED = 'pw-room-hosted';
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -97,24 +99,23 @@ describe('JOIN_ROOM with a room password', () => {
       db.upsertUser(user);
       db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
     }
-    const room = (id, password, isPublic = 0) => db.createRoom({
-      id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: isPublic, password,
+    const room = (id, password, { isPublic = 0, owner = OWNER } = {}) => db.createRoom({
+      id, name: id, description: 'test', owner_id: owner.id, color: 'from-gray-700 to-black', is_public: isPublic, password,
     });
     const cheap = bcrypt.hashSync(RIGHT, 4);
     room(ROOM, cheap);
     room(ROOM_GUESSED, cheap);
     room(ROOM_NEXT_DOOR, cheap);
+    room(ROOM_HOSTED, cheap, { owner: VISITORS[2].user });
     // Full cost: the check takes long enough for the client to move on, and
     // for a crowd to arrive while it runs.
     room(ROOM_SLOW, bcrypt.hashSync(RIGHT, 10));
     room(ROOM_CROWD, bcrypt.hashSync(RIGHT, 10));
-    room(OPEN_ROOM, null, 1);
+    room(OPEN_ROOM, null, { isPublic: 1 });
     // Above full cost: bcryptjs lets other messages in at least once per check.
     db.upsertUser(LEAVER);
     db.createSession(LEAVER_TOKEN, LEAVER.id, Math.floor(Date.now() / 1000) + 3600);
-    db.createRoom({
-      id: ROOM_GONE, name: ROOM_GONE, description: 'test', owner_id: LEAVER.id, color: 'from-gray-700 to-black', is_public: 0, password: bcrypt.hashSync(RIGHT, 13),
-    });
+    room(ROOM_GONE, bcrypt.hashSync(RIGHT, 13), { owner: LEAVER });
     // As a room is left when everybody walked out mid-song: saved as playing,
     // so waking it would play the queue to nobody.
     db.saveRoomState(ROOM, { queue: [track(0), track(1)], currentTrack: track(0), progress: 1, isPlaying: true });
@@ -261,6 +262,25 @@ describe('JOIN_ROOM with a room password', () => {
     // And the newcomer gets in when they send it again, as the app does.
     await new Promise((resolve) => setTimeout(resolve, early.retryAfter * 1000));
     assert.equal((await joinRoom(newcomer, ROOM_GUESSED, RIGHT)).type, 'state');
+  });
+
+  it('does not take the page of an owner who signed out there for a guest who knew the password', async () => {
+    const guest = await open();
+    await beGuest(guest);
+    assert.equal((await joinRoom(guest, ROOM_HOSTED, RIGHT)).type, 'state');
+
+    const { token } = VISITORS[2];
+    const page = await open();
+    await signIn(page, token);
+    assert.equal((await joinRoom(page, ROOM_HOSTED)).type, 'state', 'the owner needs no password');
+    page.send(JSON.stringify({ type: 'LOGOUT', payload: { token } }));
+    const guestToken = await beGuest(page);
+    page.terminate();
+
+    const next = await open();
+    await beGuest(next, guestToken);
+    for (let i = 1; i <= 10; i++) assert.equal((await joinRoom(next, ROOM_HOSTED, wrong(i))).code, 'PASSWORD_REQUIRED', `attempt ${i}`);
+    assert.equal((await joinRoom(next, ROOM_HOSTED, RIGHT)).code, 'RATE_LIMITED', 'out of attempts, also for the right password');
   });
 
   it('drops a join the client moved on from while its password was being checked', async () => {

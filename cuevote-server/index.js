@@ -256,11 +256,13 @@ let passwordBusyLoggedAt = 0;
 
 // Someone in a password room under the identity their socket has now (just
 // joined, signed in, or a guest again after signing out): their next reconnect
-// gets in at once, also while somebody is guessing at the room.
+// gets in at once, also while somebody is guessing at the room. Only for a
+// socket that got in with the password: the owner needs none, and whoever uses
+// that page after the owner signs out has not shown that they know it.
 function rememberInside(ws) {
     const room = rooms.get(ws.roomId);
-    if (!ws.user || !room?.metadata.password || !room.clients.has(ws)) return;
-    roomPasswords.rememberInside(room.id, room.metadata.password, ws.user.id);
+    if (!ws.user || !ws.gotInWith || ws.gotInWith !== room?.metadata.password || !room.clients.has(ws)) return;
+    roomPasswords.rememberInside(room.id, ws.gotInWith, ws.user.id);
 }
 
 // Logs a refused room password attempt, never the password: each wrong one,
@@ -700,6 +702,8 @@ wss.on("connection", (ws, req) => {
                     }
                     logger.info(`Client ${ws.id} joining room: ${room.id}`);
                     ws.roomId = room.id;
+                    // The hash of the password it got in with (rememberInside).
+                    ws.gotInWith = isOwner ? null : target.passwordHash;
                     room.addClient(ws);
                     rememberInside(ws);
                     db.updateRoomActivity(room.id);
