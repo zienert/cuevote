@@ -1,4 +1,4 @@
-package com.cuevote.wrapper
+package com.cuevote.app
 
 // After the camera prompt ends without access, only a permission that is
 // blocked for good sends the person to the app settings. Android tells this

@@ -1,4 +1,4 @@
-package com.cuevote.wrapper
+package com.cuevote.app
 
 import java.net.URI
 import java.net.URISyntaxException
@@ -6,7 +6,7 @@ import java.net.URISyntaxException
 // Debug builds can open a web client that runs on the development machine
 // instead of cuevote.com, to test the app against a local server:
 //
-//   adb shell am start -n com.cuevote.wrapper/.MainActivity --es devUrl http://10.0.2.2:5173
+//   adb shell am start -n com.cuevote.app/.MainActivity --es devUrl http://10.0.2.2:5173
 //
 // MainActivity reads the extra in debug builds only; release builds never do.
 // Only the emulator's address for the development machine qualifies, so the

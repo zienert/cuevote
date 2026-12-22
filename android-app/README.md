@@ -54,7 +54,7 @@ Then build the bundle for Play and an APK for direct installs:
 - Fingerprints of the signing key: `./gradlew signingReport`
 
 Sign in with Google needs an **Android** OAuth client in the same Google Cloud
-project as the web client, with package name `com.cuevote.wrapper` and the
+project as the web client, with package name `com.cuevote.app` and the
 SHA-1 of every key that signs the installed app: the upload key, and with Play
 App Signing also Play's app signing key (shown in Play Console on the page
 "App integrity"). The app asks for tokens issued to the web client ID,
@@ -74,5 +74,5 @@ client's `VITE_WS_URL=ws://10.0.2.2:8080` and `http://10.0.2.2:5173` in the
 server's `ALLOWED_ORIGINS`:
 
 ```sh
-adb shell am start -n com.cuevote.wrapper/.MainActivity --es devUrl http://10.0.2.2:5173
+adb shell am start -n com.cuevote.app/.MainActivity --es devUrl http://10.0.2.2:5173
 ```
