@@ -600,9 +600,15 @@ function needsTerms(ws) {
     return !hasAcceptedTerms(ws);
 }
 
-/** The refusal before someone suggests or opens a channel without the current rules. */
-function termsRefusal() {
-    return fail('TERMS_REQUIRED', 'Please accept the community rules first.');
+/**
+ * The refusal before someone suggests or opens a channel without the current
+ * rules. A client that cannot show them (needsTerms) shows this text instead.
+ */
+function termsRefusal(ws) {
+    const canShow = ws.caps instanceof Set && ws.caps.has('rules');
+    return fail('TERMS_REQUIRED', canShow
+        ? 'Please accept the community rules first.'
+        : 'Please reload this page and accept the community rules first.');
 }
 
 /**

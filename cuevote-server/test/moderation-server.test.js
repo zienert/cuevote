@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher', 'outdated', 'leaver'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -84,6 +84,8 @@ describe('user-content safety over the wire', () => {
       raw.prepare('UPDATE users SET created_at = unixepoch() - 8 * 86400').run();
       // Everyone but the newcomers accepted the current community rules.
       raw.prepare("UPDATE users SET terms_version = 1 WHERE id NOT IN ('newbie', 'legacy')").run();
+      // Accepted once, before the rules changed.
+      raw.prepare("UPDATE users SET terms_version = 0 WHERE id = 'outdated'").run();
       raw.close();
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
@@ -149,8 +151,28 @@ describe('user-content safety over the wire', () => {
         (m) => m.type === 'error' || m.type === 'MCP_AUTHORIZE_RESULT',
       );
       assert.equal((await connectAi(await signIn('legacy', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
+      assert.equal((await connectAi(await signIn('outdated', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
+      // A page from before the rules shows this text and nothing else.
+      const older = await connectAi(await signIn('legacy', '192.0.2.81'));
+      assert.equal(older.code, 'TERMS_REQUIRED');
+      assert.match(older.message, /reload this page and accept the community rules/);
       // Accepted: it goes on to the MCP server, which this test does not run.
       assert.equal((await connectAi(await signIn('alice', '192.0.2.82', 'rules'))).message, 'AI connection is not available.');
+      assert.equal((await connectAi(await signIn('alice', '192.0.2.82'))).message, 'AI connection is not available.');
+    });
+
+    it('stops a connected assistant from suggesting when the rules change, until its account accepts them', async () => {
+      // The assistant signs in as the account and says it knows the rules.
+      const assistant = await signIn('outdated', '192.0.2.83', 'rules');
+      await request(assistant, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      const suggest = () => request(assistant, { type: 'SUGGEST_SONG', payload: { query: 'some song' } }, (m) => m.type === 'error');
+      assert.equal((await suggest()).code, 'TERMS_REQUIRED');
+      const voted = await request(assistant, { type: 'VOTE', payload: { trackId: '3', voteType: 'up' } }, (m) => m.type === 'state_delta' || m.type === 'error');
+      assert.equal(voted.type, 'state_delta', 'looking and voting go on');
+      // The person accepts in the browser; the assistant's socket hears of it.
+      const person = await signIn('outdated', '192.0.2.84', 'rules');
+      await request(person, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      assert.notEqual((await suggest()).code, 'TERMS_REQUIRED');
     });
   });
 
