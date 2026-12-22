@@ -171,7 +171,7 @@ describe('a room over a restart of the server', () => {
       createRoom(id);
       raw.prepare('INSERT INTO room_state (room_id, state_json, saved_at) VALUES (?, ?, unixepoch() - ?)').run(id, JSON.stringify(state), days * 24 * 60 * 60);
     };
-    put(dormant, 29, { pendingSuggestions: [long], bannedVideos: [{ videoId: BANNED, ...old, bannedAt: Date.now() }] });
+    put(dormant, 29, { pendingSuggestions: [long], bannedVideos: [{ videoId: BANNED, ...old, bannedAt: Date.now() - 29 * DAY_MS }] });
     put(busy, 0, { pendingSuggestions: [long, waiting(NEW, MEMBER)], bannedVideos: [] });
 
     await start(); // runs the daily clean-up, in the worker
