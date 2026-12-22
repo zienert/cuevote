@@ -591,6 +591,83 @@ describe('Room', () => {
       }
     });
 
+    it("lets a muted phone's report neither call off nor slow down a move on the speakers need", async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-muted-move', 'PB Muted Move', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const speaker = mockWs({ id: 'owner-1' });
+      const phone = mockWs({ id: 'owner-1' });
+      room.addClient(speaker);
+      room.addClient(phone);
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(speaker, { videoId: 'vidA', trackId: 'a', errorCode: 150, audible: true });
+          await room.handlePlaybackError(speaker, { videoId: 'vidB', trackId: 'b', errorCode: 150, audible: true });
+        });
+        await room.handleMessage(phone, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'b', audible: false } });
+        t.mock.timers.tick(2000);
+        assert.equal(room.state.currentTrack.videoId, 'vidC', 'the move on goes ahead after its 2 s');
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('stays with a track that starts late on the muted device that reported it stuck', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-muted-late', 'PB Muted Late', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const host = mockWs({ id: 'owner-1' });
+      room.addClient(host);
+      try {
+        await withFetch(playableResponse, () => room.handlePlaybackError(host, { videoId: 'vidA', trackId: 'a', errorCode: 'stuck_on_load', audible: false }));
+        t.mock.timers.tick(10000);
+        await room.handleMessage(host, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: false } });
+        t.mock.timers.tick(60000);
+        assert.equal(room.state.currentTrack.videoId, 'vidA');
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('drops an error when the muted device that reported it starts playing during the check', async () => {
+      const room = new Room('pberr-muted-check', 'PB Muted Check', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const host = mockWs({ id: 'owner-1' });
+      room.addClient(host);
+      let resolveFetch;
+      const originalFetch = global.fetch;
+      global.fetch = () => new Promise((resolve) => { resolveFetch = resolve; });
+      try {
+        const pending = room.handlePlaybackError(host, { videoId: 'vidA', trackId: 'a', errorCode: 150, audible: false });
+        await room.handleMessage(host, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: false } });
+        resolveFetch(playableResponse);
+        await pending;
+        assert.equal(room.state.currentTrack.videoId, 'vidA');
+        assert.equal(room.failedTrackMove, null);
+      } finally {
+        global.fetch = originalFetch;
+        room.destroy();
+      }
+    });
+
+    it('counts a device as one the room hears from its report after unmuting', async () => {
+      const room = new Room('pberr-unmute', 'PB Unmute', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const speaker = mockWs({ id: 'owner-1' });
+      const phone = mockWs({ id: 'owner-1' });
+      room.addClient(speaker);
+      room.addClient(phone);
+      try {
+        await room.handleMessage(speaker, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: false } });
+        await room.handleMessage(speaker, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: true } });
+        await withFetch(playableResponse, () => room.handlePlaybackError(phone, { videoId: 'vidA', trackId: 'a', errorCode: 'stuck_on_load', audible: false }));
+        assert.equal(room.failedTrackMove, null, "the phone's error is its own");
+        assert.equal(room.state.currentTrack.videoId, 'vidA');
+      } finally {
+        room.destroy();
+      }
+    });
+
     it('drops a wish that fails on its second try, so nothing loops', async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const room = new Room('pberr-loop', 'PB Loop', 'test-key', { owner_id: 'owner-1' });

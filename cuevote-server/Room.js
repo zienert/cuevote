@@ -166,11 +166,11 @@ class Room {
         // Tracks in a row that could not play here, and the move on from the
         // current one while it waits its turn (moveOnFromFailedTrack).
         this.failedTrackStreak = 0;
-        this.failedTrackMove = null; // { trackId, requeue, notice, onDrop, timer }
+        this.failedTrackMove = null; // { trackId, requeue, notice, onDrop, from, timer }
         // The owner devices the room can hear (not muted) that report the
-        // current entry as playing (UPDATE_DURATION), and how often the entry
-        // was reported playing at all.
-        this.playingOn = { trackId: null, sockets: new Set(), reports: 0 };
+        // current entry as playing (UPDATE_DURATION), how often the room heard
+        // it play, and how often each device reported it playing.
+        this.playingOn = { trackId: null, sockets: new Set(), reports: 0, by: new Map() };
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
@@ -468,6 +468,7 @@ class Room {
     removeClient(ws) {
         this.clients.delete(ws);
         this.playingOn.sockets.delete(ws);
+        this.playingOn.by.delete(ws);
         // The player left: another owner device on standby takes over.
         if (this.applePlayer && this.applePlayer.ws === ws) {
             this.applePlayer = null;
@@ -2075,7 +2076,8 @@ class Room {
             logger.info(`[PlaybackError] ${videoId} failed on one owner device but plays on another. The room stays with it.`);
             return;
         }
-        const playingReportsBefore = this.playingOn.trackId === track.id ? this.playingOn.reports : 0;
+        const heardBefore = this.playingOn.trackId === track.id ? this.playingOn.reports : 0;
+        const ownBefore = this.playingOn.trackId === track.id ? (this.playingOn.by.get(ws) || 0) : 0;
 
         const now = Date.now();
         const CACHE_TTL_MS = 5 * 60 * 1000;            // Re-check same video after 5 min
@@ -2147,8 +2149,10 @@ class Room {
         // on the stale error now would skip a track that never failed.
         const current = this.state.currentTrack;
         if (!current || current.id !== track.id || !this.state.isPlaying) return;
-        // The track started playing during the check: the error is out of date.
-        if (this.playingOn.trackId === track.id && this.playingOn.reports !== playingReportsBefore) return;
+        // The track started playing during the check, for the room or on
+        // this very device: the error is out of date.
+        if (this.playingOn.trackId === track.id && (this.playingOn.reports !== heardBefore
+            || (this.playingOn.by.get(ws) || 0) !== ownBefore)) return;
 
         // The title travels along: by the time clients show the notice, the
         // next track may already be current.
@@ -2174,6 +2178,7 @@ class Room {
             minWaitMs: slow ? SLOW_TRACK_GRACE_MS : 0,
             notice,
             onDrop: () => this.markFailedHere(videoId),
+            from: ws,
         });
     }
 
@@ -2182,7 +2187,7 @@ class Room {
     // (failedTrackWaitMs); a slow start waits at least minWaitMs. A track
     // that plays meanwhile stays (notePlaying), a pause calls the move off
     // (setPlayingByHand), and handleNextTrack settles it, whoever moves on.
-    moveOnFromFailedTrack(track, { minWaitMs = 0, notice = null, onDrop = null } = {}) {
+    moveOnFromFailedTrack(track, { minWaitMs = 0, notice = null, onDrop = null, from = null } = {}) {
         // Paused meanwhile: playing again tries the track again.
         if (!this.state.isPlaying) return;
         const pending = this.failedTrackMove;
@@ -2196,6 +2201,9 @@ class Room {
                 && track.suggestedBy !== AUTO_DJ && !track.retried,
             notice,
             onDrop,
+            // The device that reported the failure: if it plays the track
+            // after all, the room stays, muted or not (notePlaying).
+            from,
             timer: null,
         };
         this.failedTrackMove = move;
@@ -2260,23 +2268,31 @@ class Room {
         });
     }
 
-    // An owner device plays the current entry: the tracks that failed before
-    // count no more, and a move on from this one, waiting its turn, is off.
-    // Only a device the room can hear shields the entry from the errors of
-    // other devices (playsElsewhere): every player starts muted.
+    // An owner device plays the current entry. A device the room hears, or
+    // the device whose failure the room is about to act on, shows that the
+    // track plays: the tracks that failed before count no more, and the move
+    // on from this one is off. A muted device (an owner's phone) shows
+    // nothing about the speakers: it only stops shielding the entry from the
+    // errors of other devices (playsElsewhere). Every player starts muted.
     notePlaying(ws, { audible = true } = {}) {
         const current = this.state.currentTrack;
         if (!current) return;
         if (this.playingOn.trackId !== current.id) {
-            this.playingOn = { trackId: current.id, sockets: new Set(), reports: 0 };
+            this.playingOn = { trackId: current.id, sockets: new Set(), reports: 0, by: new Map() };
         }
-        if (audible) this.playingOn.sockets.add(ws);
-        else this.playingOn.sockets.delete(ws);
-        this.playingOn.reports += 1;
+        this.playingOn.by.set(ws, (this.playingOn.by.get(ws) || 0) + 1);
+        const pending = this.failedTrackMove;
+        const waiting = !!pending && pending.trackId === current.id;
+        if (audible) {
+            this.playingOn.sockets.add(ws);
+            this.playingOn.reports += 1;
+        } else {
+            this.playingOn.sockets.delete(ws);
+            if (!waiting || pending.from !== ws) return;
+        }
         this.failedTrackStreak = 0;
         this.clearSecondTries();
-        const pending = this.failedTrackMove;
-        if (pending && pending.trackId === current.id) {
+        if (waiting) {
             clearTimeout(pending.timer);
             this.failedTrackMove = null;
             logger.info(`[PlaybackError] ${current.videoId} plays after all. The room stays with it.`);
