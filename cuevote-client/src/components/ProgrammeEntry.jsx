@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, Video, VideoOff, X } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
@@ -17,11 +17,25 @@ const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 // What the check can say about a video that does not play in a block.
 const REASONS = new Set(['missing', 'not_embeddable', 'age_restricted', 'region_blocked', 'live', 'unknown']);
 
+const isDigit = (code) => /\p{Nd}/u.test(String.fromCodePoint(code));
+
+// Keyboards of some languages type digits of their own ("٣٠", "３０").
+// Unicode keeps the digits of every script in rows of ten from their zero on,
+// so a digit's value is the count of digits right before it.
+function latinDigits(text) {
+	return text.replace(/\p{Nd}/gu, (char) => {
+		const code = char.codePointAt(0);
+		let value = 0;
+		while (isDigit(code - value - 1)) value += 1;
+		return String(value % 10);
+	});
+}
+
 // What the host types for a start or an end. The digits fill from the right,
 // as on a kitchen timer ("130" is 1:30), so the number pad of a phone, which
 // has no colon, is enough. Six digits reach the twelve hours the server takes.
 function maskTime(text) {
-	const digits = String(text).replace(/\D/g, '').replace(/^0+/, '').slice(0, 6);
+	const digits = latinDigits(String(text)).replace(/\D/g, '').replace(/^0+/, '').slice(0, 6);
 	if (!digits) return '';
 	const padded = digits.padStart(3, '0');
 	const seconds = padded.slice(-2);
@@ -45,6 +59,12 @@ function cutProblem(start, end, duration) {
 	return null;
 }
 
+// A field's time the way the app writes one ("0:90" becomes "1:30").
+const tidyTime = (text) => (text ? formatTime(secondsOf(text)) : '');
+
+// A pause this long in a field ends one change and begins the next.
+const TYPING_PAUSE_MS = 3000;
+
 // The two fields of an entry's part. What is typed goes to the plan as soon
 // as it makes a part (onCut); what does not stays in the fields (onHold, and
 // `entry.typed` from then on), and says why once the host has left them, not
@@ -54,34 +74,35 @@ function useCut(entry, duration, onCut, onHold) {
 	const [from, setFrom] = useState(shown.start > 0 ? formatTime(shown.start) : '');
 	const [to, setTo] = useState(shown.end != null ? formatTime(shown.end) : '');
 	const [inside, setInside] = useState(false);
-	const start = secondsOf(from) ?? 0;
-	const end = secondsOf(to);
+	// The entry's part when the host began to type: with the first key in a
+	// field, or after a pause in it. And when they last typed.
+	const before = useRef(null);
+	const typedAt = useRef(-Infinity);
 
 	const type = (field, raw) => {
+		const at = performance.now();
+		if (at - typedAt.current > TYPING_PAUSE_MS) before.current = { start: entry.start, end: entry.end ?? null };
+		typedAt.current = at;
 		const text = maskTime(raw);
 		const nextFrom = field === 'from' ? text : from;
 		const nextTo = field === 'to' ? text : to;
 		setFrom(nextFrom);
 		setTo(nextTo);
-		const nextStart = secondsOf(nextFrom) ?? 0;
-		const nextEnd = secondsOf(nextTo);
-		const report = cutProblem(nextStart, nextEnd, duration) ? onHold : onCut;
-		report({ start: nextStart, end: nextEnd });
+		const typed = { start: secondsOf(nextFrom) ?? 0, end: secondsOf(nextTo) };
+		if (cutProblem(typed.start, typed.end, duration)) onHold(typed, before.current);
+		else onCut(typed);
 	};
+	const enter = useCallback(() => {
+		typedAt.current = -Infinity;
+		setInside(true);
+	}, []);
+	const leave = useCallback(() => {
+		setInside(false);
+		setFrom(tidyTime);
+		setTo(tidyTime);
+	}, []);
 
-	return {
-		from,
-		to,
-		type,
-		problem: inside ? null : cutProblem(start, end, duration),
-		enter: () => setInside(true),
-		// Leaving writes both times the way the app writes a time.
-		leave: () => {
-			setInside(false);
-			setFrom(start > 0 ? formatTime(start) : '');
-			setTo(end != null ? formatTime(end) : '');
-		},
-	};
+	return { from, to, type, enter, leave, problem: inside ? null : cutProblem(secondsOf(from) ?? 0, secondsOf(to), duration) };
 }
 
 // The part of the video that plays, in words, or null for the whole video.
@@ -91,16 +112,16 @@ function partOf(entry, t) {
 	return null;
 }
 
-function Still({ entry, dimmed }) {
+function Still({ entry, checking, dimmed }) {
 	const { hasConsent } = Consent.useConsent();
 	const info = entry.info;
 	const shape = 'h-9 w-16 flex-none rounded-md';
 	// Until YouTube has answered nothing says whether there is a video to show.
-	if (!info) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
-	// No picture: the video is gone, has lost its title for now, or this
-	// device has not agreed to load anything from YouTube.
-	if (!info.title || !hasConsent) {
-		const Icon = info.status === 'ok' ? Video : VideoOff;
+	if (checking) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
+	// No picture: the video is not checked yet, is gone, has lost its title
+	// for now, or this device has not agreed to load anything from YouTube.
+	if (!info?.title || !hasConsent) {
+		const Icon = !info || info.status === 'ok' ? Video : VideoOff;
 		return (
 			<div className={`flex items-center justify-center bg-raised ${shape}`} aria-hidden="true">
 				<Icon size={16} className="text-ink-3" />
@@ -118,6 +139,7 @@ function Still({ entry, dimmed }) {
 
 Still.propTypes = {
 	entry: PropTypes.object.isRequired,
+	checking: PropTypes.bool,
 	dimmed: PropTypes.bool,
 };
 
@@ -126,6 +148,10 @@ Still.propTypes = {
 // reaches them; on a phone they are two full fields under the row.
 function CutFields({ cut, compact, name, describedBy }) {
 	const { t } = Language.useLanguage();
+	const { enter, leave } = cut;
+	// Fields that go while the host is in them (the connection drops, the
+	// block begins, the phone is turned) send no blur.
+	useEffect(() => leave, [leave]);
 	const field = compact
 		? 'h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70'
 		// A tablet shows the run sheet too: under a finger the fields are taller.
@@ -137,8 +163,8 @@ function CutFields({ cut, compact, name, describedBy }) {
 		<div
 			role="group"
 			aria-label={`${t('programme.cut')}: ${name}`}
-			onFocus={cut.enter}
-			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) cut.leave(); }}
+			onFocus={enter}
+			onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) leave(); }}
 			className={compact ? 'grid grid-cols-2 gap-3' : 'flex w-44 flex-none items-center gap-1'}
 		>
 			<label className={label}>
@@ -210,6 +236,8 @@ RowButton.propTypes = {
  * that part runs, and, where a video does not play, why not.
  *
  * `time` is the begin time as text, null for an entry that does not play.
+ * `checking`: YouTube has yet to answer for this video. One without an answer
+ * that nobody waits for is not checked yet: its plan has not reached the room.
  * `compact` is the phone: no still, the part and the row's buttons open under
  * the row with a tap, as in the room's playlist.
  */
@@ -220,6 +248,7 @@ export function ProgrammeEntry({
 	count,
 	compact = false,
 	editable = false,
+	checking = false,
 	playing = false,
 	past = false,
 	onMove,
@@ -233,20 +262,18 @@ export function ProgrammeEntry({
 	// the row's title, so a screen reader says which video they change.
 	const titleId = useId();
 	const info = entry.info;
-	const status = info ? info.status : null;
-	const checking = status == null;
 	const duration = info && info.duration > 0 ? info.duration : null;
 	const cut = useCut(entry, duration, onCut, onHold);
 	const plays = entry.length > 0;
 	// Out of the block: the check is in, and nothing of this video plays.
-	const skipped = !checking && !plays;
+	const skipped = !!info && !plays;
 	const name = info?.title || `youtu.be/${entry.videoId}`;
 	const part = partOf(entry, t);
 
 	// Why the entry does not play, in the order the host can do something
 	// about it: the check's answer first, then the part chosen here.
 	let problem = null;
-	if (!checking && status !== 'ok') problem = t(`programme.status.${REASONS.has(status) ? status : 'unknown'}`);
+	if (info && info.status !== 'ok') problem = t(`programme.status.${REASONS.has(info.status) ? info.status : 'unknown'}`);
 	else if (cut.problem === 'ends') problem = t('programme.cutEnds');
 	else if (cut.problem === 'outside') problem = t('programme.cutOutside', { length: formatTime(duration) });
 	// Nothing plays and nothing above says why: no row stays without a word.
@@ -271,16 +298,18 @@ export function ProgrammeEntry({
 		<span id={titleId} dir="ltr" className="block truncate text-left text-[15px] leading-5 text-ink-2">{name}</span>
 	);
 
-	const note = checking ? (
-		<span className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
-			<Spinner className="h-3 w-3" />
-			{t('programme.checking')}
-		</span>
-	) : problem ? (
+	const note = problem ? (
 		<span className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 			<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
 			<span dir={textDirection(language)} className="min-w-0">{problem}</span>
 		</span>
+	) : checking ? (
+		<span className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-2">
+			<Spinner className="h-3 w-3" />
+			{t('programme.checking')}
+		</span>
+	) : !info ? (
+		<span className="block text-[13px] leading-5 text-ink-2">{t('programme.status.unknown')}</span>
 	) : (
 		<span className="flex min-w-0 items-center gap-x-2 text-[13px] leading-5 text-ink-2">
 			{info?.artist && <span dir="auto" className="cv-bidi min-w-0 truncate">{info.artist}</span>}
@@ -322,13 +351,13 @@ export function ProgrammeEntry({
 		return (
 			<div role="listitem" aria-current={playing || undefined} data-reorder-id={entry.key} className={`${surface} flex items-center gap-3 px-3 py-2`}>
 				{begins}
-				<Still entry={entry} dimmed={skipped} />
+				<Still entry={entry} checking={checking} dimmed={skipped} />
 				<div className="min-w-0 flex-1">
 					{title}
 					{note}
 				</div>
 				{/* A video that does not play has no part to choose. */}
-				{editable && (checking || status === 'ok')
+				{editable && (!info || info.status === 'ok')
 					? <CutFields cut={cut} name={name} describedBy={titleId} />
 					: <span className="w-44 flex-none text-[13px] leading-5 tabular-nums text-ink-2">{editable ? null : part}</span>}
 				{runs}
@@ -423,6 +452,7 @@ ProgrammeEntry.propTypes = {
 	count: PropTypes.number.isRequired,
 	compact: PropTypes.bool,
 	editable: PropTypes.bool,
+	checking: PropTypes.bool,
 	playing: PropTypes.bool,
 	past: PropTypes.bool,
 	onMove: PropTypes.func,

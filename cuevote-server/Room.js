@@ -3394,6 +3394,9 @@ class Room {
         }
         if (playing) this.failedTrackStreak = 0;
         this.updateState({ isPlaying: playing });
+        // A block went on during the pause: the room joins it with the play,
+        // not up to a second later.
+        if (playing && this.isProgrammePlaying()) this.tickProgramme();
     }
 
     handleUpdateSettings({ suggestionsEnabled, musicOnly, maxDuration, allowPrelisten, ownerBypass, maxQueueSize, smartQueue, playlistViewMode, suggestionMode, ownerPopups, duplicateCooldown, ownerQueueBypass, votesEnabled, autoApproveKnown, autoRefill, captionsEnabled, requireLogin }) {

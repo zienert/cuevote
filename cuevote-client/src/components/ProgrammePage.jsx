@@ -117,7 +117,7 @@ SaveState.propTypes = {
 
 // What the check says about the whole list, in one line: twelve times
 // "playable" down a column would say less.
-function CheckSummary({ checking, skipped, total }) {
+function CheckSummary({ checking, skipped, unchecked, total }) {
 	const { t, language } = Language.useLanguage();
 	if (checking) {
 		return (
@@ -135,6 +135,8 @@ function CheckSummary({ checking, skipped, total }) {
 			</p>
 		);
 	}
+	// Videos nobody has asked YouTube about yet: their rows say so.
+	if (unchecked > 0) return null;
 	return (
 		<p role="status" className="flex items-center gap-1.5 text-[13px] leading-5 text-ink-3">
 			<Check size={14} aria-hidden="true" />
@@ -146,6 +148,7 @@ function CheckSummary({ checking, skipped, total }) {
 CheckSummary.propTypes = {
 	checking: PropTypes.bool,
 	skipped: PropTypes.number.isRequired,
+	unchecked: PropTypes.number.isRequired,
 	total: PropTypes.number.isRequired,
 };
 
@@ -212,15 +215,14 @@ Help.propTypes = {
 	open: PropTypes.bool,
 };
 
-function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onStop, onDelete, onClose, errorCode, errorAt, isConnected }) {
+function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onOver, onStop, onDelete, onClose, links, setLinks, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
 	const ended = programme?.phase === 'ended';
-	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced });
+	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced, onOver });
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
-	const [links, setLinks] = useState('');
 	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest' | 'full'
 	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
 	const [helpOpen, setHelpOpen] = useState(false);
@@ -277,9 +279,11 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	// says so with its plan (`unsaved`), for the owner's other devices that
 	// show it.
 	const answered = !unanswered || !unanswered();
+	// The block was deleted on another device: what stands here is on no server.
+	const gone = !programme && !editor.sentKey && !editor.pending && (!!draft.title || draft.entries.length > 0);
 	let saveState;
 	if (running) saveState = undefined;
-	else if (refused || lost || (editor.problem && changedAt > 0)) saveState = 'notSaved';
+	else if (refused || lost || gone || (editor.problem && changedAt > 0)) saveState = 'notSaved';
 	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered
 		|| (editor.sentKey && programme?.unsaved)) saveState = 'saving';
 	else if (editor.sentKey) saveState = 'saved';
@@ -303,9 +307,17 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const total = running
 		? Math.max(0, Math.round((programme.endsAt - programme.startsAt) / 1000))
 		: editor.totalSeconds;
+	// A video without an answer is being checked while the plan it is in is on
+	// its way to the room, and while the room asks YouTube about it. One in a
+	// plan that cannot go out is not checked yet, however long it stands there.
+	const onWay = !running && ((editor.pending && !editor.problem)
+		|| (!!editor.sentKey && !editor.confirmed && !refused && !lost));
+	const asked = useMemo(() => new Set((programme?.checking ? programme.items : [])
+		.filter(item => item.status == null).map(item => item.videoId)), [programme]);
+	const isChecking = (row) => !row.info && (onWay || asked.has(row.videoId));
 	const unchecked = rows.filter(row => !row.info).length;
+	const awaited = rows.some(isChecking);
 	const skipped = rows.filter(row => row.info && row.length === 0).length;
-	const checking = unchecked > 0 || !!programme?.checking;
 
 	// The begin times stand in one column, as wide as the longest of them
 	// ("20:04" here, "10:04 PM" elsewhere). So do the lengths ("3:56", or
@@ -315,8 +327,22 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const railWidth = Math.max(5, ...[...times, endTime].map(time => (time ? time.length : 0)));
 	const lengthWidth = Math.max(4, formatTime(total).length, ...rows.map(row => formatTime(row.length).length));
 
+	// Straight from a field whose part leaves nothing to play, "Back" only
+	// leaves the field: the row says then what is wrong, and the plan keeps the
+	// part from before. The tap takes the focus out of the field before it is a
+	// click, so the button looks where the focus is as the tap begins.
+	const leavesBadPart = useRef(false);
+	const noteBadPart = () => {
+		const key = document.activeElement?.closest('[data-reorder-id]')?.dataset.reorderId;
+		leavesBadPart.current = !!key && draft.entries.some(entry => entry.key === key && entry.typed);
+	};
 	const close = () => {
 		editor.flush();
+		if (leavesBadPart.current) {
+			leavesBadPart.current = false;
+			page.current?.focus({ preventScroll: true });
+			return;
+		}
 		onClose();
 	};
 
@@ -346,6 +372,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	// would undo the typing.
 	const [typedDate, setTypedDate] = useState(null);
 	const [typedTime, setTypedTime] = useState(null);
+	// A field switched off while someone types in it (the block begins, the
+	// connection drops) sends no blur: it shows the plan again.
+	if (!editor.editable && (typedDate !== null || typedTime !== null)) {
+		setTypedDate(null);
+		setTypedTime(null);
+	}
 	// While the block runs, the fields show it as the server runs it, like the
 	// list: a change that did not reach the server before the start is no
 	// part of it.
@@ -414,6 +446,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 			<div className="flex items-center gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
 				<button
 					type="button"
+					onPointerDown={noteBadPart}
 					onClick={close}
 					className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
 				>
@@ -623,7 +656,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 									{t('programme.list')}
 									<Count value={rows.length} />
 								</h2>
-								{!running && <CheckSummary checking={checking} skipped={skipped} total={rows.length} />}
+								{!running && <CheckSummary checking={awaited || !!programme?.checking} skipped={skipped} unchecked={unchecked} total={rows.length} />}
 							</div>
 
 							{/* The heads of the run sheet's columns. A phone has no room for
@@ -649,12 +682,13 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 											count={rows.length}
 											compact={compact}
 											editable={editor.editable}
+											checking={isChecking(row)}
 											playing={running && index === programme.current}
 											past={running && programme.current >= 0 && index < programme.current}
 											onMove={(delta, button) => move(row.key, delta, button)}
 											onRemove={() => editor.remove(row.key)}
 											onCut={(cut) => editor.setCut(row.key, cut)}
-											onHold={(cut) => editor.holdCut(row.key, cut)}
+											onHold={(cut, before) => editor.holdCut(row.key, cut, before)}
 										/>
 									))}
 								</ReorderList>
@@ -662,11 +696,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 
 							{/* The last line of the run sheet: when the block ends, in the
 							    column of the begin times, the lengths added up in theirs,
-							    and what the room plays after it. */}
-							{(total > 0 || unchecked > 0) && (
+							    and what the room plays after it. A video nobody has the
+							    length of leaves the end open. */}
+							{(awaited || (total > 0 && unchecked === 0)) && (
 								<div className={`flex px-3 pt-3 ${compact ? 'items-start gap-2.5' : 'items-center gap-3'}`}>
 									<span className="w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2">
-										{unchecked > 0 ? <Skeleton className="my-1 h-3 w-9" /> : endTime}
+										{awaited ? <Skeleton className="my-1 h-3 w-9" /> : endTime}
 									</span>
 									{!compact && <span className="w-16 flex-none" aria-hidden="true" />}
 									<div className="min-w-0 flex-1">
@@ -674,7 +709,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 										<p className="text-[13px] leading-5 text-ink-3">{t('programme.thenQueue')}</p>
 									</div>
 									<span className="w-[var(--len)] flex-none text-right text-[13px] leading-5 tabular-nums text-ink-2">
-										{unchecked > 0 ? <Skeleton className="my-1 ml-auto h-3 w-7" /> : (
+										{awaited ? <Skeleton className="my-1 ml-auto h-3 w-7" /> : (
 											<>
 												<span className="sr-only">{t('programme.total')} </span>
 												{formatTime(total)}
@@ -727,13 +762,23 @@ ProgrammeEditor.propTypes = {
 	onItsWay: PropTypes.func,
 	replaced: PropTypes.func,
 	unanswered: PropTypes.func,
+	// The block is over without this editor having seen it run.
+	onOver: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
+	// What stands in the field for links.
+	links: PropTypes.string.isRequired,
+	setLinks: PropTypes.func.isRequired,
 	errorCode: PropTypes.string,
 	errorAt: PropTypes.number,
 	isConnected: PropTypes.bool,
 };
+
+// What stands in the field for links and is not in the list yet, by room. The
+// host leaves the page to copy the next link, and a block that is over starts
+// the editor anew: what was pasted stays, as long as the tab is open.
+const pastedLinks = new Map();
 
 /**
  * The programme editor, for the owner of a private YouTube channel: one list
@@ -742,13 +787,20 @@ ProgrammeEditor.propTypes = {
  * change goes to the server a moment later (useProgrammeDraft); the server
  * checks each video with YouTube and sends back what it found.
  */
-export function ProgrammePage({ programme, isConnected = true, onDelete, openedFrom = null, ...props }) {
+export function ProgrammePage({ programme, isConnected = true, roomId, onDelete, openedFrom = null, ...props }) {
 	// A block that ends while the page is open leaves a plan with a start in
 	// the past. The editor starts over then, as it does when it opens on a
 	// block that is over: the same list, the next full hour.
 	const phase = programme?.phase;
 	const [seen, setSeen] = useState(phase);
 	const [round, setRound] = useState(0);
+	const startOver = () => setRound(n => n + 1);
+	const [links, setLinks] = useState(() => pastedLinks.get(roomId) ?? '');
+	const keepLinks = (text) => {
+		setLinks(text);
+		if (text) pastedLinks.set(roomId, text);
+		else pastedLinks.delete(roomId);
+	};
 	// The button that opened the page, or what had the focus then, gets the
 	// focus back when the page closes, if it is still there: a keyboard user
 	// goes on where they were. Closed by deleting the block, whose line goes
@@ -784,17 +836,29 @@ export function ProgrammePage({ programme, isConnected = true, onDelete, openedF
 	}, [opener]);
 	if (phase !== seen) {
 		setSeen(phase);
-		if (seen === 'running' && phase === 'ended') setRound(round + 1);
+		if (seen === 'running' && phase === 'ended') startOver();
 	}
 	const deleteBlock = () => {
 		deleted.current = true;
 		onDelete();
 	};
-	return <ProgrammeEditor key={round} programme={programme} isConnected={isConnected} onDelete={deleteBlock} {...props} />;
+	return (
+		<ProgrammeEditor
+			key={round}
+			programme={programme}
+			isConnected={isConnected}
+			onDelete={deleteBlock}
+			onOver={startOver}
+			links={links}
+			setLinks={keepLinks}
+			{...props}
+		/>
+	);
 }
 
 ProgrammePage.propTypes = {
 	programme: PropTypes.object,
+	roomId: PropTypes.string,
 	// The button the page was opened with, if any.
 	openedFrom: PropTypes.object,
 	onSave: PropTypes.func.isRequired,
