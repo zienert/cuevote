@@ -1,44 +1,74 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-// Shared, pure cleanup helpers used by both the main DB module (db.js) and the
-// write-worker (db-worker.js), so the daily-cleanup logic can't diverge.
+// Shared helpers used by both the main DB module (db.js) and the write-worker
+// (db-worker.js), so the daily-cleanup logic can't diverge: how long the
+// metadata of a video is kept, and what else has to leave a saved state.
 const { stillWaits } = require('./review-list');
 
 // YouTube-derived fields subject to the API's metadata retention limit. App data
 // (id, videoId, score, voters, suggestedBy, timestamps, …) is intentionally kept.
 const YT_METADATA_FIELDS = ['title', 'artist', 'thumbnail', 'duration', 'category_id', 'language'];
+const MAX_METADATA_AGE_S = 28 * 24 * 60 * 60;
+
+const TRACK_LISTS = ['queue', 'history', 'pendingSuggestions', 'bannedVideos'];
 
 // Every track in a parsed state, whichever list it is in: the metadata limit
 // and an account deletion go for all of them.
 function tracksOf(state) {
-  return [state.currentTrack, state.queue, state.history, state.pendingSuggestions, state.bannedVideos]
+  return [state.currentTrack, ...TRACK_LISTS.map((list) => state[list])]
     .flat().filter((track) => track && typeof track === 'object');
 }
 
-/**
- * Takes out of a saved room state (room_state) what may not stay in it any
- * longer: the cached YouTube metadata (title, artist, thumbnail, …) once the
- * state has not been saved for 28 days, and the suggestions nobody decided on
- * in time. Video IDs and all application data stay, so that the Auto-DJ and
- * the on-join rehydrate can refill the real metadata.
- *
- * @returns {string} the JSON, the same one if nothing had to go.
- */
-function cleanStateJson(stateJson, savedAt) {
-  let state;
-  try {
-    state = JSON.parse(stateJson);
-  } catch {
-    return stateJson;
-  }
+// When YouTube or Apple gave a track its title: `fetched_at`, in unix seconds
+// as in the videos table. One saved before tracks carried it counts from its
+// ban or, if it is none, from when the state was saved.
+function fetchedAt(track, savedAt) {
+  return track.fetched_at ?? (track.bannedAt ? Math.floor(track.bannedAt / 1000) : savedAt);
+}
 
-  if (Date.now() / 1000 - savedAt > 28 * 24 * 60 * 60) {
-    for (const track of tracksOf(state)) {
-      for (const field of YT_METADATA_FIELDS) if (track[field] != null) track[field] = null;
-    }
-  }
-  if (Array.isArray(state.pendingSuggestions)) state.pendingSuggestions = state.pendingSuggestions.filter(stillWaits);
-  return JSON.stringify(state);
+/**
+ * A room state without what may not be saved any longer: what YouTube or Apple
+ * told about a track (title, artist, thumbnail, …) more than 28 days ago, and
+ * the suggestions nobody decided on in time. Video IDs and all application data
+ * stay, so that the Auto-DJ and the on-join rehydrate can refill the metadata.
+ */
+function cleanState(state, savedAt) {
+  const clean = (track) => {
+    if (!track || Date.now() / 1000 - fetchedAt(track, savedAt) <= MAX_METADATA_AGE_S) return track;
+    const kept = { ...track };
+    for (const field of YT_METADATA_FIELDS) if (kept[field] != null) kept[field] = null;
+    return kept;
+  };
+  const cleaned = { ...state, currentTrack: clean(state.currentTrack) };
+  for (const list of TRACK_LISTS) if (Array.isArray(state[list])) cleaned[list] = state[list].map(clean);
+  if (Array.isArray(cleaned.pendingSuggestions)) cleaned.pendingSuggestions = cleaned.pendingSuggestions.filter(stillWaits);
+  return cleaned;
+}
+
+/**
+ * Puts a played track into the videos table, which room_history refers to, for
+ * db.js and db-worker.js. Its title is as old as the track says and never takes
+ * the place of a newer one: playing a song does not make its title fresh.
+ */
+function storePlayedVideo(db, track) {
+  db.prepare(`
+    INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
+    VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, @fetched_at)
+    ON CONFLICT(id) DO UPDATE SET
+      title = excluded.title, artist = excluded.artist, thumbnail = excluded.thumbnail,
+      duration = excluded.duration, category_id = excluded.category_id, language = excluded.language,
+      fetched_at = excluded.fetched_at
+    WHERE excluded.fetched_at > videos.fetched_at
+  `).run({
+    id: track.videoId,
+    title: track.title || null,
+    artist: track.artist || null,
+    thumbnail: track.thumbnail || null,
+    duration: track.duration || null,
+    category_id: track.category_id || '10',
+    language: track.language || null,
+    fetched_at: track.fetched_at || 0, // Unknown: too old for the next clean-up
+  });
 }
 
 /**
@@ -55,22 +85,15 @@ function cleanRoomStates(db) {
   let cleaned = 0;
   for (const roomId of db.prepare('SELECT room_id FROM room_state').pluck().all()) {
     const row = read.get(roomId);
-    if (!row) continue; // deleted meanwhile
-    const json = cleanStateJson(row.state_json, row.saved_at);
+    let json;
+    try {
+      json = JSON.stringify(cleanState(JSON.parse(row.state_json), row.saved_at));
+    } catch {
+      continue; // Deleted meanwhile, or not readable: the room starts anew when it loads.
+    }
     if (json !== row.state_json) cleaned += write.run(json, roomId, row.state_json).changes;
   }
   return cleaned;
-}
-
-/**
- * A ban as it is saved. It has no end, but the title that came from YouTube
- * with it does: after 28 days only the id and the date are left, and the next
- * join asks for the title again. cleanStateJson goes by the last save, which
- * never gets that old in a room that is in use.
- */
-function banToSave(ban) {
-  const days = (Date.now() - ban.bannedAt) / (24 * 60 * 60 * 1000);
-  return days > 28 ? { videoId: ban.videoId, bannedAt: ban.bannedAt } : ban;
 }
 
 /**
@@ -133,4 +156,7 @@ const CLEAR_PAST_PROGRAMME_DATA_SQL = `
   WHERE (lengths_json IS NOT NULL OR region IS NOT NULL) AND starts_at < ?
 `;
 
-module.exports = { cleanRoomStates, banToSave, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL };
+module.exports = {
+  MAX_METADATA_AGE_S, tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState,
+  DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL,
+};

@@ -6,23 +6,17 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { cleanRoomStates, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
+const {
+  cleanRoomStates, storePlayedVideo, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL,
+} = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
 db.pragma('foreign_keys = ON');
+db.pragma('secure_delete = ON'); // see db.js
 
 // Pre-compiled prepared statements for hot-path operations
-const upsertVideoStmt = db.prepare(`
-  INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
-  VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, unixepoch())
-  ON CONFLICT(id) DO UPDATE SET
-    title = @title, artist = @artist, thumbnail = @thumbnail,
-    duration = @duration, category_id = @category_id, language = @language,
-    fetched_at = unixepoch()
-`);
-
 const insertHistoryStmt = db.prepare(`
   INSERT INTO room_history (room_id, video_id, played_at)
   VALUES (?, ?, ?)
@@ -32,15 +26,7 @@ const insertHistoryStmt = db.prepare(`
 
 // Transactions
 const addToRoomHistoryTx = db.transaction((roomId, track) => {
-  upsertVideoStmt.run({
-    id: track.videoId,
-    title: track.title || null,
-    artist: track.artist || null,
-    thumbnail: track.thumbnail || null,
-    duration: track.duration || null,
-    category_id: track.category_id || '10',
-    language: track.language || null
-  });
+  storePlayedVideo(db, track);
   const playedAt = track.playedAt
     ? Math.floor(track.playedAt / 1000)
     : Math.floor(Date.now() / 1000);
@@ -69,10 +55,12 @@ const runDailyCleanupTx = db.transaction(() => {
   logger.info(`[DB Worker Cleanup] Removed ${s4.changes} stale related videos cache entries.`);
 
   // lobby_preview embeds cached YouTube metadata for the lobby cards; the
-  // lobby stops showing previews of rooms dormant 28+ days — delete them too.
+  // lobby stops showing previews of rooms dormant 28+ days — delete them too,
+  // and those with an older title (db.js cleanupStaleLobbyPreviews).
   const s6 = db.prepare(`
     UPDATE rooms SET lobby_preview = NULL
-    WHERE lobby_preview IS NOT NULL AND COALESCE(last_active_at, 0) < ?
+    WHERE lobby_preview IS NOT NULL
+      AND COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?
   `).run(twentyEightDays);
   if (s6.changes > 0) {
     logger.info(`[DB Worker Cleanup] Cleared ${s6.changes} stale lobby preview(s).`);

@@ -3,10 +3,10 @@
 const Database = require('better-sqlite3');
 const logger = require('./logger');
 const {
-  cleanRoomStates, banToSave, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL,
+  tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState,
+  DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL,
 } = require('./cleanup-helpers');
 const { keptSettings } = require('./room-settings');
-const { stillWaits } = require('./review-list');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -17,6 +17,11 @@ db.pragma('busy_timeout = 5000');
 
 // Enforce Foreign Key constraints for cascading deletions
 db.pragma('foreign_keys = ON');
+
+// Overwrite what is deleted. Otherwise a deleted name stays readable in unused
+// parts of the file, and in every backup made from it, until they are used
+// again. It goes by connection: each one that writes has to ask for it.
+db.pragma('secure_delete = ON');
 
 // Initialize Schema
 db.exec(`
@@ -290,7 +295,8 @@ module.exports = {
     db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   },
 
-  // Video Caching
+  // Video Caching, with what YouTube or Apple has just told. A title that is
+  // older goes in with its date (storePlayedVideo).
   upsertVideo: (video) => {
     const stmt = db.prepare(`
       INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
@@ -424,15 +430,7 @@ module.exports = {
 
     const transaction = db.transaction(() => {
       // 1. Ensure the video exists in the videos table first
-      module.exports.upsertVideo({
-        id: track.videoId,
-        title: track.title,
-        artist: track.artist,
-        thumbnail: track.thumbnail,
-        duration: track.duration,
-        category_id: track.category_id || '10',
-        language: track.language || null
-      });
+      storePlayedVideo(db, track);
 
       // 2. Insert or update the history record
       const playedAt = track.playedAt ? Math.floor(track.playedAt / 1000) : Math.floor(Date.now() / 1000);
@@ -486,11 +484,11 @@ module.exports = {
       isPlaying: state.isPlaying || false,
       nextTrackWaits: state.nextTrackWaits || false,
       ...keptSettings(state),
-      pendingSuggestions: (state.pendingSuggestions || []).filter(stillWaits),
+      pendingSuggestions: state.pendingSuggestions || [],
       knownVideos: [...knownVideos].slice(-500), // The room itself holds more.
-      bannedVideos: (state.bannedVideos || []).map(banToSave),
+      bannedVideos: state.bannedVideos || [],
     };
-    const json = JSON.stringify(minimal);
+    const json = JSON.stringify(cleanState(minimal, Math.floor(Date.now() / 1000)));
     const { changes } = db.prepare(`
       INSERT INTO room_state (room_id, state_json, saved_at)
       VALUES (?, ?, unixepoch())
@@ -506,7 +504,10 @@ module.exports = {
     const row = db.prepare('SELECT state_json, saved_at FROM room_state WHERE room_id = ?').get(roomId);
     if (!row) return null;
     try {
-      return JSON.parse(row.state_json);
+      const state = JSON.parse(row.state_json);
+      // The next save must not make a title younger than it is.
+      for (const track of tracksOf(state)) track.fetched_at = fetchedAt(track, row.saved_at);
+      return state;
     } catch (e) {
       return null;
     }
@@ -609,11 +610,13 @@ module.exports = {
   // thumbnail) for the lobby cards. LIST_ROOMS already stops *showing*
   // previews of rooms dormant for 28+ days — delete them too, so the cached
   // data doesn't outlive its display window in rooms that are never reloaded.
+  // The title may be older than that: a preview tells when it was fetched.
   cleanupStaleLobbyPreviews: () => {
     const threshold = Math.floor(Date.now() / 1000) - (28 * 24 * 60 * 60);
     const result = db.prepare(`
       UPDATE rooms SET lobby_preview = NULL
-      WHERE lobby_preview IS NOT NULL AND COALESCE(last_active_at, 0) < ?
+      WHERE lobby_preview IS NOT NULL
+        AND COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?
     `).run(threshold);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Cleared ${result.changes} stale lobby preview(s).`);

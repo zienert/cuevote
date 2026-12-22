@@ -2431,7 +2431,9 @@ describe('Room', () => {
       useCatalog({ items: [video(1, 'Still There')] });
       const room = appleRoom();
       const result = await room.checkVideoAvailability(['am:video:1', 'am:video:2']);
-      assert.deepEqual(result.get('am:video:1'), { title: 'Still There', artist: 'Dua Lipa', thumbnail: 'https://example.com/a.jpg', duration: 221 });
+      const { fetched_at, ...meta } = result.get('am:video:1');
+      assert.deepEqual(meta, { title: 'Still There', artist: 'Dua Lipa', thumbnail: 'https://example.com/a.jpg', duration: 221 });
+      assert.ok(Math.abs(Date.now() / 1000 - fetched_at) < 60, 'told just now');
       assert.equal(result.has('am:video:2'), false, 'confirmed gone in this storefront');
       assert.equal(db.getVideo('am:video:1').title, 'Still There');
 

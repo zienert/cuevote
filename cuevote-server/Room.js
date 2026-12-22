@@ -7,6 +7,7 @@ const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, compareUpcoming, AUTO_DJ } = require("./queue-order");
+const { MAX_METADATA_AGE_S } = require("./cleanup-helpers");
 const { keptSettings } = require("./room-settings");
 const { MAX_WAITING, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
@@ -150,6 +151,9 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// The library shows what was played within this time (ChannelLibrary.jsx).
+const LIBRARY_SHOWS_MS = 28 * 24 * 60 * 60 * 1000;
+
 // A room sends its state to all its sockets at most once in this window. Every
 // vote changed the state of every socket in the room, so a burst of votes cost
 // sockets × votes sends: one guest on 300 sockets, 60 votes each, held the
@@ -192,6 +196,18 @@ function hasLostEntry(before, after) {
     return before.some((entry) => !left.has(idOf(entry)));
 }
 
+// Unix seconds, as `fetched_at` in the videos table. A track carries it too:
+// when YouTube or Apple gave its title. The clean-up counts from then
+// (cleanup-helpers.js), wherever the track has gone since.
+const unixNow = () => Math.floor(Date.now() / 1000);
+
+// A video as the videos table has it, or null when its title is not there or
+// too old to be used: then YouTube has to be asked.
+function videoWithTitle(videoId) {
+    const video = db.getVideo(videoId);
+    return video && video.title && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S ? video : null;
+}
+
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -230,12 +246,13 @@ function parseISO8601Duration(duration) {
 // ids of everyone who had voted, next to their display names. JOIN_ROOM does not
 // require a login, so that included clients that had never signed in. admin.js
 // already strips exactly these two fields before the state leaves the process
-// over localhost; the same is now true of the socket.
+// over localhost; the same is now true of the socket. `fetched_at` stays here
+// as well: only the clean-up needs it.
 const TRACK_COLLECTIONS = ['queue', 'history', 'pendingSuggestions', 'bannedVideos'];
 
 function projectTrack(track, viewerId) {
     if (!track || typeof track !== 'object') return track;
-    const { voters, suggestedBy, ...rest } = track;
+    const { voters, suggestedBy, fetched_at, ...rest } = track;
     const myVote = viewerId && voters ? voters[viewerId] : undefined;
     return myVote ? { ...rest, myVote } : rest;
 }
@@ -646,13 +663,13 @@ class Room {
             logger.error(`[Rehydrate] Room ${this.id} failed:`, err));
     }
 
-    // Re-fetch metadata for the currently-playing track and any queued track or
-    // banned video whose cached title was nulled by the 28-day cleanup. Keyed on
-    // "title is missing", not age, so it reliably fills gaps and skips work
-    // otherwise.
-    // Cheap: one batched YouTube call per 50 ids, and only the first viewer
-    // after a dormant gap pays for it — once healed, later joins find nothing
-    // missing and return immediately.
+    // Re-fetch metadata for the currently-playing track and for whatever is in
+    // the queue, the review list, the library or among the bans and had its
+    // cached title nulled by the 28-day cleanup. Keyed on "title is missing",
+    // not age, so it reliably fills gaps and skips work otherwise.
+    // Cheap: one batched YouTube call per 50 ids the videos table cannot tell,
+    // and only the first viewer after a dormant gap pays for it — once healed,
+    // later joins find nothing missing and return immediately.
     async rehydrateVisibleMetadata() {
         if (this.isRehydrating) return;
 
@@ -669,17 +686,28 @@ class Room {
         };
         collect(this.state.currentTrack);
         for (const track of this.state.queue) collect(track);
+        for (const track of this.state.pendingSuggestions) collect(track);
+        for (const track of this.state.history) if (Date.now() - track.playedAt < LIBRARY_SHOWS_MS) collect(track);
         for (const ban of this.state.bannedVideos) if (!this.goneBans.has(ban.videoId)) collect(ban);
         if (ids.length === 0) return;
 
         this.isRehydrating = true;
         try {
-            // checkVideoAvailability returns Map<id, {title,artist,thumbnail,duration}|null>
+            // A title that the videos table has needs no question to YouTube.
+            const fresh = new Map();
+            for (const id of ids) {
+                const video = videoWithTitle(id);
+                if (!video) continue;
+                const { title, artist, thumbnail, duration, fetched_at } = video;
+                fresh.set(id, { title, artist, thumbnail, duration, fetched_at });
+            }
+            const unknown = ids.filter((id) => !fresh.has(id));
+            // checkVideoAvailability returns Map<id, {title,artist,thumbnail,duration,fetched_at}|null>
             // and re-caches each hit via db.upsertVideo (refreshing fetched_at), so the
             // DB heals too. A null value means "couldn't verify" (no API key / quota /
             // error) — leave the track as a skeleton rather than guess.
-            logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching from YouTube.`);
-            const fresh = await this.checkVideoAvailability(ids);
+            logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching ${unknown.length} from YouTube.`);
+            for (const [id, meta] of await this.checkVideoAvailability(unknown)) fresh.set(id, meta);
             if (this.destroyed) return;
             const resolved = ids.filter(id => fresh.get(id)).length;
 
@@ -687,6 +715,12 @@ class Room {
                 if (!track || !track.videoId || track.title) return track;
                 const meta = fresh.get(track.videoId);
                 return meta ? { ...track, ...meta } : track;
+            };
+            // Apple may answer with another id. The library and the bans keep
+            // theirs: room_history knows the song by it, and the ban is on it.
+            const applyUnderItsId = (track) => {
+                const filled = apply(track);
+                return filled === track ? track : { ...filled, videoId: track.videoId };
             };
 
             // Drop upcoming-queue tracks the API CONFIRMED are gone — a successful
@@ -701,7 +735,7 @@ class Room {
             //     logic assumes queue[0] is current; removing it would desync playback.
             //     The playing copy is left in place too (PLAYBACK_ERROR handles that).
             const isConfirmedGone = (track) =>
-                !!track && !!track.videoId && !track.title && !fresh.has(track.videoId);
+                !!track && !track.title && seen.has(track.videoId) && !fresh.has(track.videoId);
 
             const newQueue = this.state.queue
                 .filter((track, i) => i === 0 || !isConfirmedGone(track))
@@ -719,14 +753,17 @@ class Room {
                 logger.info(`[Rehydrate] Room ${this.id}: dropped ${removed} confirmed-unavailable track(s) from the queue.`);
             }
 
-            // A ban stays, also on a video that is gone, and under the id that
-            // was banned: Apple may answer with another one.
-            const newBans = this.state.bannedVideos.map((ban) => {
-                if (isConfirmedGone(ban)) this.goneBans.add(ban.videoId);
-                const meta = fresh.get(ban.videoId);
-                return meta ? { ...ban, title: meta.title, artist: meta.artist, thumbnail: meta.thumbnail } : ban;
-            });
-            if (newBans.some((ban, i) => ban !== this.state.bannedVideos[i])) this.updateState({ bannedVideos: newBans });
+            // The review list and the library lose what is gone as well. A ban
+            // stays, also on a video that is gone.
+            for (const ban of this.state.bannedVideos) if (isConfirmedGone(ban)) this.goneBans.add(ban.videoId);
+            this.forgetInHistoryDb(ids.filter((id) => !fresh.has(id)));
+            const replace = (list, after) => {
+                const before = this.state[list];
+                if (after.length < before.length || after.some((track, i) => track !== before[i])) this.updateState({ [list]: after });
+            };
+            replace('pendingSuggestions', this.state.pendingSuggestions.filter((track) => !isConfirmedGone(track)).map(apply));
+            replace('history', this.state.history.filter((track) => !isConfirmedGone(track)).map(applyUnderItsId));
+            replace('bannedVideos', this.state.bannedVideos.map(applyUnderItsId));
 
             if (resolved < ids.length) {
                 logger.warn(`[Rehydrate] Room ${this.id}: filled ${resolved}/${ids.length} — ${ids.length - resolved} unresolved (YOUTUBE_API_KEY missing/quota, or videos unavailable).`);
@@ -1100,7 +1137,7 @@ class Room {
         // Apple Music artwork and titles may only appear next to playback, so an
         // Apple room's lobby card never shows what is playing.
         const track = this.metadata.provider === 'apple' ? null : this.state.currentTrack;
-        const newKey = track ? `${track.thumbnail}\0${track.title}\0${track.artist}` : '';
+        const newKey = track ? `${track.thumbnail}\0${track.title}\0${track.artist}\0${track.fetched_at}` : '';
         if (newKey === this._lastLobbyPreviewKey) return;
         this._lastLobbyPreviewKey = newKey;
         try {
@@ -1108,6 +1145,7 @@ class Room {
                 thumbnail: track.thumbnail,
                 title: track.title,
                 artist: track.artist,
+                fetched_at: track.fetched_at,
             } : null);
         } catch (e) {
             logger.error(`[Room ${this.id}] Failed to persist lobby preview:`, e);
@@ -1518,7 +1556,7 @@ class Room {
         for (const key of keys) {
             const track = found.get(key) || equivalent.get(key);
             if (!track) continue;
-            const meta = { title: track.title, artist: track.artist, thumbnail: track.thumbnail, duration: track.duration };
+            const meta = { title: track.title, artist: track.artist, thumbnail: track.thumbnail, duration: track.duration, fetched_at: unixNow() };
             result.set(key, track.videoId === key ? meta : { ...meta, videoId: track.videoId });
             try {
                 db.upsertVideo({ id: track.videoId, ...meta, category_id: null, language: null });
@@ -1568,6 +1606,7 @@ class Room {
                                 title: snippet.title,
                                 artist: snippet.channelTitle,
                                 duration: item.contentDetails ? parseISO8601Duration(item.contentDetails.duration) : null,
+                                fetched_at: unixNow(),
                             } : null;
 
                             validVideos.set(item.id, freshData);
@@ -2759,16 +2798,7 @@ class Room {
         if (this.hasEnoughWaiting(ws, videoId)) return;
 
         // Check Video DB Cache
-        let cachedVideo = db.getVideo(videoId);
-        if (cachedVideo) {
-            const nowSeconds = Math.floor(Date.now() / 1000);
-            // 28 Days = 2419200 seconds
-            if (nowSeconds - cachedVideo.fetched_at > 2419200) {
-                logger.info(`[Video Cache] Stale for ${videoId}. Refetching.`);
-                cachedVideo = null;
-            }
-        }
-
+        const cachedVideo = videoWithTitle(videoId);
         if (cachedVideo) {
             logger.info(`[Video Cache] Hit for ${videoId} (Fresh)`);
 
@@ -2798,7 +2828,8 @@ class Room {
                 suggestedByUsername: ws.user.name,
                 suggestedByIsGuest: !!ws.user.isGuest,
                 suggestedByGuestTag: ws.user.guestTag,
-                language: cachedVideo.language // Restore language from cache
+                language: cachedVideo.language, // Restore language from cache
+                fetched_at: cachedVideo.fetched_at
             };
 
         } else if (this.apiKey) {
@@ -2871,7 +2902,8 @@ class Room {
                         suggestedByUsername: ws.user.name,
                         suggestedByIsGuest: !!ws.user.isGuest,
                         suggestedByGuestTag: ws.user.guestTag,
-                        language: videoData.snippet.defaultAudioLanguage || videoData.snippet.defaultLanguage
+                        language: videoData.snippet.defaultAudioLanguage || videoData.snippet.defaultLanguage,
+                        fetched_at: unixNow()
                     };
 
                     // Cache to DB
@@ -2970,6 +3002,7 @@ class Room {
             suggestedByUsername: ws.user.name,
             suggestedByIsGuest: !!ws.user.isGuest,
             suggestedByGuestTag: ws.user.guestTag,
+            fetched_at: unixNow(),
         };
     }
 
@@ -3260,6 +3293,7 @@ class Room {
             artist: song.artist,
             thumbnail: song.thumbnail,
             duration: song.duration,
+            fetched_at: unixNow(),
             startedAt: Date.now() - position * 1000,
         };
         const queue = this.state.queue[0] && this.state.queue[0].id === now.id
@@ -3699,6 +3733,7 @@ class Room {
                         title: track.title,
                         artist: track.artist,
                         thumbnail: track.thumbnail,
+                        fetched_at: track.fetched_at,
                         bannedAt: Date.now()
                     }
                 ];
@@ -3942,7 +3977,7 @@ class Room {
         try {
             db.saveRoomStateAndActivity(this.id, this.savedState(), this.knownVideos);
         } catch (error) {
-            logger.error(`[Room ${this.id}] Failed to save the state:`, error);
+            logger.error(`[Room ${this.id}] Failed to save the state: ${error.message}`);
         }
     }
 
