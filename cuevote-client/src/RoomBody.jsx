@@ -87,10 +87,9 @@ const patience = (failed, tries, limit) => {
 // gives up on a song after a few tries. The trouble often lasts only seconds.
 const NEW_PLAYER_AFTER_MS = 20 * 1000;
 
-// Where nothing says that the player failed, it gets this long to be ready. On
-// a very slow line the first load takes longer, so the next two get twice and
-// three times as long.
-const READY_WITHIN_MS = 60 * 1000;
+// Where nothing says that the player failed, it gets this long to be ready: on a
+// very slow line the first load takes more than two minutes.
+const READY_WITHIN_MS = 180 * 1000;
 
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
@@ -1129,7 +1128,7 @@ function RoomBody() {
   // The entry the player was last given: the same video can come twice in a row.
   // The player names its video only once it has answered: asked before, the page
   // would start the same load again.
-  const songId = previewTrack?.id ?? currentTrack?.id;
+  const songId = previewTrack ? previewTrack.id ?? previewTrack.videoId : currentTrack?.id; // A search result has no id.
   const givenSongRef = useRef(null);
   const loadVideo = useCallback((video, start) => {
     loadRef.current = { since: Date.now(), failed: false };
@@ -1257,9 +1256,11 @@ function RoomBody() {
       const script = document.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.onload = () => {
-        window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+        // An older request may have been answered first.
+        if (window.YT?.Player) resolve(window.YT);
+        else window.onYouTubeIframeAPIReady = () => resolve(window.YT);
       };
-      script.onerror = reject;
+      script.onerror = (error) => { script.remove(); reject(error); };
       document.head.appendChild(script);
     });
   }, [hasConsent]);
@@ -1463,6 +1464,14 @@ function RoomBody() {
       // The frame has loaded. If no player answers from it now, it holds the
       // browser's error page.
       playerRef.current.getIframe?.()?.addEventListener('load', failed);
+      // Safari says nothing of a frame that gets no page. So the page asks for
+      // YouTube's small script once more. It is a script because the content
+      // security policy lets the page fetch nothing else from there.
+      const probe = document.createElement('script');
+      probe.src = `https://www.youtube.com/iframe_api?${initId}`;
+      probe.onload = () => probe.remove();
+      probe.onerror = () => { probe.remove(); failed(); };
+      document.head.appendChild(probe);
     }, failed);
   }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, holdEntry, viewerPlays]);
 
@@ -1502,7 +1511,7 @@ function RoomBody() {
       // Half a load of YouTube's script would keep the next one from starting.
       if (!window.YT?.Player) window.YT = undefined;
       setPlayerNumber((number) => number + 1);
-    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS * Math.min(playerNumber, 3));
+    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS);
     return () => clearTimeout(again);
   }, [awaitsPlayer, isPlayerReady, playerFailed, playerNumber]);
 
@@ -1605,7 +1614,7 @@ function RoomBody() {
       // was asleep: a song stays where it is then. A block goes by its clock.
       if (!localProgress || Date.now() - progressAtRef.current > 10000) return;
       // The song has ended here, and the host went back in it: it starts anew.
-      if (state === YouTubeState.ENDED && wantsPlayRef.current) {
+      if (state === YouTubeState.ENDED && wantsPlayRef.current && !hasFullscreenOverlayRef.current) {
         const room = roomPositionNow(progressRef, progressAtRef, true);
         // With a load on its way, the next video is only not there yet.
         if (loadRef.current || localProgress - room <= AWAY_S) return;
@@ -1622,7 +1631,7 @@ function RoomBody() {
     // then does not tell how long a jump takes.
     if (starts || state === YouTubeState.PLAYING) jumpTo(wanted);
     else playerRef.current?.seekTo?.(wanted, true);
-  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo, loadVideo, wantsPlayRef]);
+  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
   // over the player here. As the room plays again the server tells where the
@@ -1744,6 +1753,7 @@ function RoomBody() {
         setIsAway(true);
       } else {
         setIsAway(false);
+        if (!loadRef.current?.failed) loadRef.current = null; // It gets the full time again.
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
@@ -1780,6 +1790,7 @@ function RoomBody() {
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (!document.hidden) setIsAway(false); // It can have come to the front since the first look.
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded, followRoom, callPlayer, forgetViewerDid, viewerPlays]);
 
@@ -1807,10 +1818,11 @@ function RoomBody() {
       // Silent on purpose: paused here, or under a page that stops the player.
       // An entry starts by script only in view (see playerVisible).
       const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current || (entry && !playerVisibleRef.current);
-      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
-      // would falsely flag an IP block. Same for the slow first-load before any track has played.
+      // Chrome holds a muted player back in a hidden tab — counting that as a stall would falsely
+      // flag an IP block. Same for the slow first-load before any track has played. With sound, a
+      // hidden tab plays like one in front, and somebody listens to it.
       // A player that failed is not slow, and starts again only here.
-      const excused = !failed && (document.hidden || !hasEverPlayedRef.current);
+      const excused = !failed && ((document.hidden && isMutedRef.current) || !hasEverPlayedRef.current);
       if (silenced || excused) {
         if (!failed) loadRef.current = null; // It gets the full time afterwards.
         return;
@@ -2805,6 +2817,7 @@ function RoomBody() {
                 hasConsent={hasConsent}
                 playbackError={playbackError}
                 playerContainerRef={playerContainerRef}
+                playerNumber={playerNumber}
                 isCinemaMode={isCinemaMode}
                 t={t}
               />
