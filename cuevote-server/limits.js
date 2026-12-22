@@ -12,10 +12,10 @@ const BUDGETS = Object.freeze({
     // Wrong room passwords (room-password.js); right ones never count. Per
     // device and room: 10 at once, then one every 6 s.
     roomPasswordPerDevice: Object.freeze({ capacity: 10, windowMs: 60 * 1000 }),
-    // Per room, whoever sends them: 30 a minute, with 60 in reserve for the
-    // typos of a crowd that arrives at once. A four-digit PIN takes nearly
-    // three hours to guess on average.
-    roomPasswordPerRoom: Object.freeze({ capacity: 60, windowMs: 2 * 60 * 1000 }),
+    // Per room, whoever sends them: 30 a minute, with 300 in reserve for the
+    // typos of a crowd that arrives at once. A four-digit PIN still takes more
+    // than two and a half hours to guess on average.
+    roomPasswordPerRoom: Object.freeze({ capacity: 300, windowMs: 10 * 60 * 1000 }),
     // YouTube searches no cache could answer, per identity (an account or a
     // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
     // service has a pot of 100 searches a day (youtube-quota.js), which caps
@@ -54,7 +54,9 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
         take(key) {
             const tokens = tokensOf(key);
             if (tokens < 1) return false;
-            store(key, tokens - 1, 0);
+            // Rested: it had more than the one token that just came in.
+            const rested = tokens >= Math.min(2, capacity);
+            store(key, tokens - 1, rested ? 0 : (buckets.get(key)?.denied || 0));
             return true;
         },
 
@@ -69,8 +71,9 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
 
         /**
          * Notes that `key` was turned away. Returns how many times in a row:
-         * 1 for the first refusal since it last got a token, so a caller can
-         * log a run of refusals once instead of once per message.
+         * 1 for the first refusal since it last had a token to spare, so a
+         * caller can log a run of refusals once. A key that spends each token
+         * as it comes in is still in the same run.
          */
         noteDenied(key) {
             const denied = (buckets.get(key)?.denied || 0) + 1;

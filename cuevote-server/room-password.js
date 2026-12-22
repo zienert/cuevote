@@ -19,7 +19,8 @@
 // 1. Whoever got in with the room's password gets in with it again at once,
 //    whatever the budgets. Phones drop off and come back all evening, and
 //    somebody guessing at the door must not keep them out. It tells them
-//    nothing: they know the password.
+//    nothing: they know the password. They stay known when they sign in or out
+//    while they are in the room (rememberInside).
 // 2. Every other attempt takes a token of its device and one of the room. With
 //    none left, the answer is the same for every password, the right one too,
 //    before anything about the password is looked up: letting the right one
@@ -360,6 +361,16 @@ function createRoomPasswordGuard({
                 return BUSY;
             }
             return waitFor(start(candidate, { password, passwordHash, roomId, mac }), requester);
+        },
+
+        /**
+         * Somebody in the room has the identity `identity` now: they are known
+         * under it too the next time they send the right password. Nothing
+         * happens while the room's right password is not known.
+         */
+        rememberInside(roomId, passwordHash, identity) {
+            const known = rightOf(roomId, passwordHash);
+            if (known) noteInside(known, identity);
         },
 
         /** The owner set this password: it needs no bcrypt for the guests. */
