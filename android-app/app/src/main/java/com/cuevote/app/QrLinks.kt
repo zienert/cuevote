@@ -1,4 +1,4 @@
-package com.cuevote.wrapper
+package com.cuevote.app
 
 // A QR code is text anyone can print. Only plain https://cuevote.com links pass:
 // no user info, no port, no backslash, nothing two URL parsers could read
