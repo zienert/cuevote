@@ -1382,11 +1382,12 @@ function RoomBody() {
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
-      // A block's entry reloads only on a device switched on, with the player
-      // in view and no page over it: a reload is a start by script. One that
-      // waits for that has not loaded yet, and is not stalled.
+      // A block's entry reloads only on a device switched on, not paused by
+      // its viewer, with the player in view and no page over it: a reload is a
+      // start by script. One that waits for that has not loaded yet, and is
+      // not stalled.
       const entry = currentTrackRef.current;
-      if (isProgrammeEntry(entry) && (!switchedOnRef.current || !playerVisibleRef.current
+      if (isProgrammeEntry(entry) && (!switchedOnRef.current || isLocallyPausedRef.current || !playerVisibleRef.current
         || hasFullscreenOverlayRef.current || loadedEntryRef.current !== entry.id)) return;
       const state = playerRef.current.getPlayerState?.();
       if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
@@ -1427,7 +1428,7 @@ function RoomBody() {
         }
         const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
         if (isProgrammeEntry(entry)) {
-          loadVideo({ videoId: entry.videoId, startSeconds: currentTime, endSeconds: entry.end });
+          loadEntry(entry);
         } else {
           loadVideo(currentTrackRef.current?.videoId, currentTime);
         }
@@ -1439,7 +1440,7 @@ function RoomBody() {
     }, 8000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, playerVisibleRef, hasFullscreenOverlayRef, loadVideo]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, isLocallyPausedRef, playerVisibleRef, hasFullscreenOverlayRef, loadEntry, loadVideo]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
