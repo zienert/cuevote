@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { purgeModerationData } = require('../cleanup-helpers');
+const { deleteEmptyRooms, purgeModerationData } = require('../cleanup-helpers');
 
 const DAY = 24 * 60 * 60;
 const now = () => Math.floor(Date.now() / 1000);
@@ -215,6 +215,76 @@ describe('moderation storage', () => {
     assert.equal(db.deleteRoomRemoval('r1', removal.id), 1);
   });
 
+  // A channel can go before its owner's account does. Its id and name are text
+  // the owner wrote, so they leave the reports filed in it either way.
+  describe('channel deletion', () => {
+    const seed = (id) => {
+      raw.exec('DELETE FROM reports; DELETE FROM report_dismissals;');
+      db.createRoom({ id, name: 'Owner B Party', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+      raw.prepare('UPDATE rooms SET created_at = 1, last_active_at = 1 WHERE id = ?').run(id);
+      const inRoom = { room_id: id, room_name: 'Owner B Party' };
+      const file = (reporter, over) => db.insertReport(report({ ...inRoom, reporter: db.reporterKey(reporter), ...over })).id;
+      const filed = {
+        room: file('user-c', { target_key: `room:${id}`, target_user: 'owner-b' }),
+        track: file('user-c', { kind: 'track', target_key: `track:${id}:v1`, target_user: 'owner-a' }),
+        sameTrack: file('owner-a', { kind: 'track', target_key: `track:${id}:v1`, target_user: 'owner-a' }),
+        person: file('user-c', { kind: 'person', target_key: 'person:owner-a', target_user: 'owner-a' }),
+        elsewhere: file('user-c', { kind: 'track', target_key: `track:${id}-2:v1`, room_id: 'r2', room_name: 'Room Two', target_user: 'owner-a' }),
+      };
+      for (const key of [`room:${id}`, `track:${id}:v2`, `track:${id}-2:v2`]) {
+        const dismissed = file('owner-a', { target_key: key, kind: key.split(':')[0], reason: 'other' });
+        db.resolveReports({ id: dismissed, status: 'dismissed', scope: 'report' });
+        raw.prepare('DELETE FROM reports WHERE id = ?').run(dismissed);
+      }
+      return filed;
+    };
+
+    const check = (id, filed) => {
+      assert.equal(db.getRoom(id), undefined);
+      const about = db.getReport(filed.room);
+      assert.deepEqual([about.room_id, about.room_name, about.target_key], [id, 'Owner B Party', `room:${id}`], 'the operator still sees which channel was reported');
+      for (const key of ['track', 'sameTrack', 'person']) {
+        const { room_id: roomId, room_name: name, status } = db.getReport(filed[key]);
+        assert.deepEqual([roomId, name, status], [null, null, 'open'], key);
+      }
+      assert.match(db.getReport(filed.track).target_key, /^track:gone-[0-9a-f]{16}:v1$/);
+      assert.equal(db.openReportCount(db.getReport(filed.track).target_key).reports, 2, 'two reports about one entry stay about one entry');
+      assert.equal(db.getReport(filed.person).target_key, 'person:owner-a');
+      assert.equal(db.getReport(filed.elsewhere).target_key, `track:${id}-2:v1`, 'another channel is not concerned');
+      assert.deepEqual(raw.prepare('SELECT target_key FROM report_dismissals').all(), [{ target_key: `track:${id}-2:v2` }]);
+    };
+
+    it('takes the channel out of the reports filed in it, whoever deletes it', () => {
+      const filed = seed('gone-by-owner');
+      assert.equal(db.deleteRoom('gone-by-owner').changes, 1);
+      check('gone-by-owner', filed);
+      assert.equal(db.deleteRoom('gone-by-owner').changes, 0);
+    });
+
+    it('also when the daily cleanup deletes it, on either connection', () => {
+      let filed = seed('gone-by-db');
+      assert.equal(db.cleanupEmptyRooms(), 1);
+      check('gone-by-db', filed);
+      filed = seed('gone-by-worker');
+      assert.equal(deleteEmptyRooms(raw, now()), 1);
+      check('gone-by-worker', filed);
+    });
+
+    it('keeps a channel that is new, in use or was played in', () => {
+      const old = 1;
+      const rooms = { fresh: [now(), old], used: [old, now()], played: [old, old] };
+      for (const [id, times] of Object.entries(rooms)) {
+        db.createRoom({ id, name: id, description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+        raw.prepare('UPDATE rooms SET created_at = ?, last_active_at = ? WHERE id = ?').run(...times, id);
+      }
+      db.addToRoomHistory('played', { videoId: 'v1', title: 'Song', artist: 'Artist', thumbnail: '', duration: 100 });
+      assert.equal(db.cleanupEmptyRooms(), 0);
+      for (const id of Object.keys(rooms)) assert.equal(db.deleteRoom(id).changes, 1, id);
+    });
+  });
+
+  // Each period ends a day before the one the policy names, because the
+  // cleanup runs once a day.
   describe('retention', () => {
     const age = (table, column, where, seconds) => raw.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${where}`).run(seconds);
 
@@ -549,16 +619,25 @@ describe('moderation storage', () => {
       db.addBlock('owner-a', 'guest:g3', null);
       db.addRoomRemoval('r1', 'gone-sub', 'Gone');
       db.addRoomRemoval('r1', 'guest:g4', null);
-      // The old code: the users rows go, with no thought for the rows above.
+      // An account that only a quiet time still names, and quiet times that stay.
+      const quiet = raw.prepare("INSERT INTO report_dismissals (reporter, target_key, reason, until) VALUES (?, ?, 'spam', ?)");
+      for (const key of ['person:gone-quiet', 'person:user-c', 'person:guest:g5', 'track:r1:v8', 'track:gone-room:v8']) quiet.run('someone', key, now() + DAY);
+      // Reports about and in a channel that is gone.
+      db.createRoom({ id: 'gone-room', name: 'Gone Room', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
+      const there = { room_id: 'gone-room', room_name: 'Gone Room', reporter: db.reporterKey('owner-a') };
+      db.insertReport(report({ ...there, kind: 'track', target_key: 'track:gone-room:v7', target_user: 'user-c' }));
+      db.insertReport(report({ ...there, target_key: 'room:gone-room', target_user: 'owner-b' }));
+      // The old code: the rows go, with no thought for the rows above.
       raw.pragma('foreign_keys = OFF');
       raw.prepare("DELETE FROM users WHERE id IN ('gone-sub', 'gone-blocker')").run();
+      raw.prepare("DELETE FROM rooms WHERE id = 'gone-room'").run();
       raw.pragma('foreign_keys = ON');
     });
 
-    it('clears what deleted accounts left at the next start, and keeps markers like a deletion', () => {
+    it('clears what deleted accounts and channels left at the next start, and keeps markers like a deletion', () => {
       const counts = db.purgeOrphanedModeration();
       assert.deepEqual(counts, {
-        accounts: 2, reports: 1, reportsDecided: 1, reportsKept: 1, dismissals: 0, bans: 1, banMarkers: 1,
+        accounts: 3, rooms: 1, reports: 1, reportsDecided: 1, reportsKept: 1, dismissals: 2, bans: 1, banMarkers: 1,
         blocks: 2, blockMarkers: 1, removals: 1, removalMarkers: 1,
       });
       assert.equal(db.listBanMarkers()[0].identity_hash, db.banMarkerKey('google', 'gone-sub'));
@@ -568,6 +647,15 @@ describe('moderation storage', () => {
       assert.equal(waiting.target_user, 'gone-sub');
       assert.ok(Math.abs(waiting.expires_at - (now() + 29 * DAY)) <= 5);
       assert.equal(others.length, 0);
+      assert.deepEqual(
+        raw.prepare('SELECT target_key FROM report_dismissals ORDER BY target_key').all().map((r) => r.target_key),
+        ['person:guest:g5', 'person:user-c', 'track:r1:v8'],
+      );
+      const inGoneRoom = raw.prepare("SELECT room_id, room_name, target_key FROM reports WHERE target_key LIKE 'track:gone-%'").all();
+      assert.equal(inGoneRoom.length, 1);
+      assert.match(inGoneRoom[0].target_key, /^track:gone-[0-9a-f]{16}:v7$/);
+      assert.deepEqual([inGoneRoom[0].room_id, inGoneRoom[0].room_name], [null, null]);
+      assert.equal(raw.prepare("SELECT room_name FROM reports WHERE target_key = 'room:gone-room'").get().room_name, 'Gone Room', 'a report about the channel itself keeps its name');
       const left = JSON.stringify([
         raw.prepare('SELECT target_user, note FROM reports WHERE expires_at IS NULL').all(),
         raw.prepare('SELECT * FROM user_bans').all(),
@@ -580,7 +668,8 @@ describe('moderation storage', () => {
     });
 
     it('finds nothing the second time', () => {
-      assert.equal(db.purgeOrphanedModeration().accounts, 0);
+      const { accounts, rooms } = db.purgeOrphanedModeration();
+      assert.deepEqual([accounts, rooms], [0, 0]);
     });
   });
 });

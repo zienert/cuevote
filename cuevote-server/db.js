@@ -3,7 +3,10 @@
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState, purgeParticipantsFromState, purgeModerationData, MODERATION_RETENTION_DAYS } = require('./cleanup-helpers');
+const {
+  stripStateMetadata, scrubUserFromState, purgeParticipantsFromState,
+  forgetRoomInModeration, deleteRooms, deleteEmptyRooms, purgeModerationData, MODERATION_RETENTION_DAYS,
+} = require('./cleanup-helpers');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -237,7 +240,7 @@ module.exports = {
     stmt.run(room);
     return db.prepare('SELECT * FROM rooms WHERE id = ?').get(room.id);
   },
-  deleteRoom: (id) => db.prepare('DELETE FROM rooms WHERE id = ?').run(id),
+  deleteRoom: (id) => ({ changes: db.transaction(() => deleteRooms(db, [id]).rooms)() }),
   getRoom: (id) => db.prepare('SELECT * FROM rooms WHERE id = ?').get(id),
   // 'youtube' | 'apple', or null for no such room. Same id spellings as JOIN_ROOM.
   getRoomProvider: (id) => {
@@ -400,31 +403,15 @@ module.exports = {
 
     let deleted = null;
     const transaction = db.transaction(() => {
+      // The person's own channels, with their saved state and the removals
+      // from them (CASCADE). Reports filed there stay with the operator, but
+      // no longer name the channel (deleteRooms).
+      const own = deleteRooms(db, db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id));
+
       // Moderation data about the person, or written by them (migration 013):
       // the reports they filed, their blocks both ways, a ban, removals from
       // other people's channels. Open reports about them stay until they are
-      // decided, at most 30 days (keepOpenReportsAbout). Reports about others
-      // that were filed in the person's own channels stay with the operator,
-      // but lose the channel's id and name, also in what they point at: both
-      // are text the person wrote. Their own channels go below; removals from
-      // those go with them (CASCADE).
-      const ownRooms = db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id);
-      const unlinkRoom = db.prepare(`
-        UPDATE reports SET room_id = NULL, room_name = NULL,
-          target_key = CASE kind WHEN 'track'
-            THEN 'track:' || @gone || substr(target_key, length('track:' || @room) + 1)
-            ELSE target_key END
-        WHERE room_id = @room AND target_user IS NOT @user
-      `);
-      const forgetRoom = db.prepare(`
-        DELETE FROM report_dismissals
-        WHERE target_key = 'room:' || @room OR substr(target_key, 1, length('track:' || @room || ':')) = 'track:' || @room || ':'
-      `);
-      let roomDismissals = 0;
-      for (const room of ownRooms) {
-        unlinkRoom.run({ room, user: userId, gone: `gone-${crypto.randomBytes(8).toString('hex')}` });
-        roomDismissals += forgetRoom.run({ room }).changes;
-      }
+      // decided, at most 30 days (keepOpenReportsAbout).
       const ban = module.exports.getBan(userId);
       // Blocks and removals others set against the person stay as keyed
       // hashes of each sign-in identity (keepMarkersOf), before the rows go.
@@ -437,7 +424,7 @@ module.exports = {
         reportsDecided: about.decided,
         reportsKept: about.kept,
         reportsKeptUntil: about.until,
-        dismissals: roomDismissals + db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(module.exports.reporterKey(userId), `person:${userId}`).changes,
+        dismissals: own.dismissals + db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(module.exports.reporterKey(userId), `person:${userId}`).changes,
         blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
         // Markers the person's own blocks left on others who deleted earlier.
         ownBlockMarkers: db.prepare('DELETE FROM block_markers WHERE blocker_id = ?').run(userId).changes,
@@ -455,9 +442,6 @@ module.exports = {
       // Sessions
       const s1 = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
 
-      // Rooms
-      const r1 = db.prepare('DELETE FROM rooms WHERE owner_id = ?').run(userId);
-
       // Users (Primary ID)
       const u1 = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
 
@@ -473,12 +457,12 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Decided reports about them: ${mod.reportsDecided}, Open reports kept until decided: ${mod.reportsKept}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${own.rooms}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Decided reports about them: ${mod.reportsDecided}, Open reports kept until decided: ${mod.reportsKept}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
       deleted = {
         user: u1.changes > 0,
         users: u1.changes + u2.changes,
         sessions: s1.changes,
-        rooms: r1.changes,
+        rooms: own.rooms,
         roomStates: st,
         ...mod,
       };
@@ -710,22 +694,11 @@ module.exports = {
   },
 
   cleanupEmptyRooms: () => {
-    const sevenDaysAgo = Math.floor(Date.now() / 1000) - (7 * 24 * 60 * 60);
-    // "Empty" requires dormancy, not just an empty room_history: history rows
-    // only appear when a track finishes or is skipped, so a room whose owner
-    // prepares a queue without playing it through (or who cleared the library
-    // via removeFromRoomHistory) has none — deleting on history alone would
-    // destroy an in-use room and its room_state snapshot via CASCADE.
-    const result = db.prepare(`
-      DELETE FROM rooms
-      WHERE created_at < ?
-        AND COALESCE(last_active_at, 0) < ?
-        AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-    `).run(sevenDaysAgo, sevenDaysAgo);
-    if (result.changes > 0) {
-      logger.info(`[DB Cleanup] Deleted ${result.changes} empty channels older than 7 days.`);
+    const deleted = db.transaction(() => deleteEmptyRooms(db, Math.floor(Date.now() / 1000)))();
+    if (deleted > 0) {
+      logger.info(`[DB Cleanup] Deleted ${deleted} empty channels older than 7 days.`);
     }
-    return result.changes;
+    return deleted;
   },
 
   // ---- Moderation (migration 013, rules in moderation.js) ----
@@ -991,14 +964,15 @@ module.exports = {
     return kept;
   },
 
-  // Moderation rows about accounts that no longer exist: what an account
-  // deletion by a version without this code left behind (a rollback past
+  // Moderation rows about accounts and channels that no longer exist: what
+  // their deletion by a version without this code left behind (a rollback past
   // migration 013, see DEPLOYMENT.md). Run at start and daily. Guest ids and
-  // the Auto-DJ never have a users row and are left alone. As at deletion, a ban, and
-  // blocks and removals against the account, stay as markers first; reports
-  // filed by it, decided ones about it, its blocks both ways, its removals and
-  // quiet times go, and open reports about it wait until they are decided, at
-  // most 30 days. Returns counts; logs counts only.
+  // the Auto-DJ never have a users row and are left alone. As at deletion, a
+  // ban, and blocks and removals against the account, stay as markers first;
+  // reports filed by it, decided ones about it, its blocks both ways, its
+  // removals and quiet times go, and open reports about it wait until they are
+  // decided, at most 30 days. Reports filed in a channel that is gone no
+  // longer name it. Returns counts; logs counts only.
   purgeOrphanedModeration: () => {
     const tx = db.transaction(() => {
       const ids = db.prepare(`
@@ -1008,11 +982,16 @@ module.exports = {
           UNION SELECT blocked_id FROM user_blocks
           UNION SELECT blocker_id FROM user_blocks
           UNION SELECT user_id FROM room_removals
+          UNION SELECT substr(target_key, 8) FROM report_dismissals WHERE substr(target_key, 1, 7) = 'person:'
         )
         WHERE substr(id, 1, 6) != 'guest:' AND id != 'system' AND id NOT IN (SELECT id FROM users)
       `).all().map((r) => r.id);
+      const rooms = db.prepare(`
+        SELECT DISTINCT room_id AS id FROM reports
+        WHERE room_id IS NOT NULL AND kind != 'room' AND room_id NOT IN (SELECT id FROM rooms)
+      `).all().map((r) => r.id);
       const counts = {
-        accounts: ids.length, reports: 0, reportsDecided: 0, reportsKept: 0, dismissals: 0, bans: 0, banMarkers: 0,
+        accounts: ids.length, rooms: rooms.length, reports: 0, reportsDecided: 0, reportsKept: 0, dismissals: 0, bans: 0, banMarkers: 0,
         blocks: 0, blockMarkers: 0, removals: 0, removalMarkers: 0,
       };
       for (const id of ids) {
@@ -1035,11 +1014,12 @@ module.exports = {
         counts.blocks += db.prepare('DELETE FROM user_blocks WHERE blocked_id = ? OR blocker_id = ?').run(id, id).changes;
         counts.removals += db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(id).changes;
       }
+      for (const id of rooms) counts.dismissals += forgetRoomInModeration(db, id);
       return counts;
     });
     const counts = tx();
-    if (counts.accounts) {
-      logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind - reports by them: ${counts.reports}, decided reports about them: ${counts.reportsDecided}, open reports kept until decided: ${counts.reportsKept}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
+    if (counts.accounts || counts.rooms) {
+      logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind, and the names of ${counts.rooms} deleted channel(s) - reports by them: ${counts.reports}, decided reports about them: ${counts.reportsDecided}, open reports kept until decided: ${counts.reportsKept}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
     }
     return counts;
   },

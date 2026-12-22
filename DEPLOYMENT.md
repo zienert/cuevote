@@ -636,17 +636,20 @@ removals, rules acceptance), a rollback to an earlier version leaves:
   a ban under their plain account id, blocks others set on them and their
   removals from other people's channels. The users row, sessions and own
   channels go as before; their own blocks and the removals from their own
-  channels go with them (foreign keys).
+  channels go with them (foreign keys);
+* after a channel deletion under the old code, its id and name in the reports
+  that were filed in it.
 
 The next start of a version with 013 clears those rows before it serves
 anything, as an account deletion does: decided reports about such an account go,
 open ones get their date (they wait for your decision, at most 30 days from that
 start), and, where it finds the account, the reports it filed go; a ban, a block
-or a removal against it stays only as a keyed-hash marker. It logs counts only.
-Reports a deleted person filed that no other row ties to them, and channel
-names in reports from their own channels, wait for the normal retention (30
-days once decided, 90 days open). So keep a rollback past 013 short: until the
-next forward deploy, those rows stay.
+or a removal against it stays only as a keyed-hash marker. Reports filed in a
+channel that is gone lose its id and name; a report about the channel itself
+keeps them. It logs counts only. Reports a deleted person filed that no other
+row ties to them wait for the normal retention (30 days once decided, 90 days
+open). So keep a rollback past 013 short: until the next forward deploy, those
+rows stay.
 
 Once 013 has run on the server, never edit it again: a change goes into a new
 migration.
