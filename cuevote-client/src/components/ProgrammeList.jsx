@@ -155,7 +155,9 @@ export function BlockLine({ programme, block, onEdit, stacked = false }) {
 	const name = title && (
 		<span dir="auto" className="cv-bidi min-w-0 truncate font-medium text-ink" title={title}>{title}</span>
 	);
-	const whenWords = <span className={`whitespace-nowrap tabular-nums ${whenColour}`}>{when}</span>;
+	// In the narrow column a sentence that stands by itself takes a second line
+	// where it is long: next to it the button keeps its words.
+	const whenWords = <span className={`${stacked && !joins ? '' : 'whitespace-nowrap '}tabular-nums ${whenColour}`}>{when}</span>;
 	const nextWords = next && (
 		<>
 			<span className="whitespace-nowrap text-ink-2">{t('playlist.upNext')}</span>
@@ -196,7 +198,7 @@ export function BlockLine({ programme, block, onEdit, stacked = false }) {
 						{name}
 						{!under && whenWords}
 					</p>
-					{under && <p className="truncate">{whenWords}</p>}
+					{under && <p>{whenWords}</p>}
 					{next && (
 						<p className={line} style={{ gridTemplateColumns: `${fixed} ${fixed} ${shared}` }}>{nextWords}</p>
 					)}
