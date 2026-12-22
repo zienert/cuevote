@@ -48,6 +48,18 @@ function planOf(draft) {
 	};
 }
 
+// A start this close begins the block for the whole channel as soon as it is
+// saved. It waits longer than other changes: the hour set first on a phone's
+// wheel may name the minute that runs now, with the minutes still to come. Not
+// so long that the start has passed by then.
+const SOON_MS = 60 * 1000;
+const SOON_DELAY_MS = 5 * 1000;
+
+function startDelay(startsAt, delay, now = Date.now()) {
+	if (!(startsAt < now + SOON_MS)) return delay;
+	return Math.max(delay, Math.min(SOON_DELAY_MS, startsAt + PROGRAMME_LIMITS.pastSlackMs - 1000 - now));
+}
+
 /** Why the draft cannot be saved now, as a translation key's last part, or null. */
 function draftProblem(draft, now) {
 	if (!Number.isFinite(draft.startsAt)) return 'noStart';
@@ -171,14 +183,14 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		});
 	}, []);
 
-	const change = useCallback((update) => {
+	const change = useCallback((update, wait = delay) => {
 		if (!editable) return;
 		edit(update);
 		stuckRef.current = null;
 		setStuck(null);
 		setPending(true);
 		clearTimeout(timerRef.current);
-		timerRef.current = setTimeout(send, delay);
+		timerRef.current = setTimeout(send, wait);
 	}, [delay, edit, editable, send]);
 
 	// Closing the editor sends what is still waiting.
@@ -289,7 +301,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		editable,
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),
-		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt })),
+		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt }), startDelay(startsAt, delay)),
 		addVideos: (videoIds) => change(d => ({
 			...d,
 			entries: [
