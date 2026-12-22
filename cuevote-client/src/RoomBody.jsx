@@ -15,7 +15,7 @@ import { AppleContentNotice } from "./components/AppleContentNotice";
 import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
-import { roomPositionNow } from "./utils/roomPosition";
+import { NEW_IN_PLAYER, placeInRoom, roomPositionNow } from "./utils/roomPosition";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -824,8 +824,10 @@ function RoomBody() {
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
   // video for seconds, and for good while the page was in the background.
   const changingVideoRef = useRef(false);
+  const placeInRoomRef = useRef(NEW_IN_PLAYER);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
+    placeInRoomRef.current = NEW_IN_PLAYER;
     playerRef.current?.loadVideoById?.(...video);
   }, []);
 
@@ -1123,21 +1125,30 @@ function RoomBody() {
     }
   }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay]);
 
-  // Takes the player to where the room is, if it is more than three seconds
-  // away from it. The server tells the position every five seconds, so it is
-  // counted on from there: taken as it was told, it lay up to five seconds
-  // back and pulled the song back with it. After ten seconds without news the
-  // connection is down or this device was asleep: then it stays where it is.
+  // Takes the player to where the room is, if it is too far away from it. The
+  // server tells the position every five seconds, so it is counted on from
+  // there: taken as it was told, it lay up to five seconds back and pulled the
+  // song back with it. After ten seconds without news the connection is down
+  // or this device was asleep: then it stays where it is.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
-      if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
+      const state = playerRef.current?.getPlayerState?.();
+      // While it loads there is nothing to compare, and a jump would start
+      // the loading over.
+      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
       if (Date.now() - progressAtRef.current > 10000) return;
       const roomProgress = roomPositionNow(progressRef, progressAtRef, true);
       const localProgress = playerRef.current?.getCurrentTime?.();
-      if (localProgress && Math.abs(localProgress - roomProgress) > 3) {
-        playerRef.current?.seekTo?.(roomProgress);
+      if (!localProgress) return;
+      const behind = roomProgress - localProgress;
+      if (state === YouTubeState.PLAYING) {
+        placeInRoomRef.current = placeInRoom(placeInRoomRef.current, behind);
+        if (!placeInRoomRef.current.jump) return;
+      } else if (Math.abs(behind) <= 3) {
+        return; // Paused here: it moves along, so Play goes on near the room.
       }
+      playerRef.current?.seekTo?.(roomProgress);
     }, 5000);
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
