@@ -247,6 +247,9 @@ class Room {
         this.programmeAskedAt = 0;
         this.programmeRenewedAt = 0;
         this.programmeChecking = false;
+        // When the host last gave the block its start: a question sent before
+        // counts for no answer at that start (refreshProgrammeChecks).
+        this.programmeStartSetAt = 0;
         // The calls left to the check, as counted at programmeCallsAt, and how
         // many a check needs that waits for its turn (0: none waits).
         this.programmeCalls = PROGRAMME_CHECK_CALLS;
@@ -1637,20 +1640,26 @@ class Room {
     async refreshProgrammeChecks({ fresh = false, follows = false } = {}) {
         const programme = this.programme;
         if (!programme || this.programmeChecking) return;
+        const held = this.programmeHeld > 0;
         this.programmeHeld = 0;
         const now = Date.now();
         const maxAge = fresh ? PROGRAMME_PRECHECK_FRESH_MS : PROGRAMME_CHECK_REUSE_MS;
         const videos = [...new Set(programme.items.map(item => item.videoId))];
-        // That check asked for every video without an answer. From the start on
-        // the same is not asked again at once: a save while the block waits
-        // there must not hold it for one more check.
-        const settled = follows && now >= programme.startsAt;
-        // A video the save added holds the block anyway: the others without
-        // an answer go along.
-        const asking = !settled || videos.some(id => !this.programmeChecks.has(id));
+        // From the start on a video YouTube did not answer for is not asked
+        // about again and again: a save while the block waits there must not
+        // hold it for one more check. Only for a check that waited for its
+        // turn, a video the save added, or one last asked about before the
+        // host set this start; then the others without an answer go along.
+        const started = now >= programme.startsAt;
+        const asking = !started || held || videos.some(id => {
+            const known = this.programmeChecks.get(id);
+            return !known || (unanswered(known) && known.askedAt < this.programmeStartSetAt);
+        });
         const ids = videos.filter(id => {
             const known = this.programmeChecks.get(id);
-            return unanswered(known) ? asking : !settled && now - known.checkedAt > maxAge;
+            if (unanswered(known)) return asking;
+            // That earlier check has renewed the old answers.
+            return !(follows && started) && now - known.checkedAt > maxAge;
         });
         if (ids.length > 0) {
             this.programmeChecking = true;
@@ -1742,6 +1751,7 @@ class Room {
             // A room destroyed meanwhile asks YouTube no more and keeps
             // nothing; refreshProgrammeChecks drops its answers.
             if (this.destroyed) break;
+            const askedAt = Date.now();
             try {
                 const url = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=snippet,status,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(url, {
@@ -1774,7 +1784,7 @@ class Room {
                 }
             } catch (err) {
                 logger.error(`[Room ${this.id}] Programme check: videos.list failed: ${err && err.message}`);
-                for (const id of chunk) answers.set(id, this.cachedProgrammeCheck(id));
+                for (const id of chunk) answers.set(id, { ...this.cachedProgrammeCheck(id), askedAt });
             }
         }
         return answers;
@@ -2010,6 +2020,7 @@ class Room {
         // The check asks for the host's country: a video may be blocked there.
         const region = ws.country || (this.programme && this.programme.region) || null;
         if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
+        const before = this.programme;
         this.programme = {
             // The id the save carries: a stop or a delete can name it.
             id: id || crypto.randomUUID(),
@@ -2020,6 +2031,8 @@ class Room {
             endedAt: null,
             region,
         };
+        // The same start saved again, while the block still comes, is no new one.
+        if (!before || before.lengths || before.endedAt != null || before.startsAt !== startsAt) this.programmeStartSetAt = now;
         this.pendingSaves.add(this.programme.id);
         if (this.pendingSaves.size > PROGRAMME_SAVES_KEPT) this.pendingSaves.delete(this.pendingSaves.values().next().value);
         // Answers only for this list: the map never grows past it.
