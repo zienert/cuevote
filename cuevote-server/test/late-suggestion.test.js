@@ -404,6 +404,25 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
+  // YouTube's answer comes in two parts, and the account can go in between.
+  for (const [what, query, body] of [
+    ['search', 'a song whose answer comes in two parts', { items: [ytHit('latevideo05')] }],
+    ['lookup of a link', 'https://youtu.be/latevideo06', { items: [ytVideo('latevideo06')] }],
+  ]) {
+    it(`YouTube, the account deleted while the answer to the ${what} is still coming in: queues nothing and names nobody`, TIME_LIMIT, async () => {
+      const s = scene();
+      const { done, pending: head } = await suggest(s.room, s.phone, query, 'fetch');
+      head.resolve({ ok: true, status: 200, json: () => ask('body') });
+      const pending = await question('body');
+      await deleteByAdmin(s);
+      const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, body);
+      assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
+      assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+      assert.deepEqual(refusals(did), ['IDENTITY_CHANGED']);
+      assert.equal(await done, null, 'the suggestion ends without throwing');
+    });
+  }
+
   // Controls: the same late answers for someone the socket still speaks for
   // are queued as before. Without them, a check that refused every late
   // answer would go unnoticed.
