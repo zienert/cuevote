@@ -508,11 +508,10 @@ module.exports = {
   // rooms, whose state in memory is the one that counts). Returns how many
   // entries left.
   purgeParticipantsFromRoomStates: (isGone, skipRoomIds = new Set()) => {
-    const rows = db.prepare('SELECT room_id, state_json FROM room_state').all();
     const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
     let removed = 0;
     const tx = db.transaction(() => {
-      for (const row of rows) {
+      for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
         if (skipRoomIds.has(row.room_id)) continue;
         const result = purgeParticipantsFromState(row.state_json, isGone);
         if (!result.changed) continue;
@@ -520,7 +519,7 @@ module.exports = {
         removed += result.removed;
       }
     });
-    tx();
+    tx.immediate();
     return removed;
   },
 
