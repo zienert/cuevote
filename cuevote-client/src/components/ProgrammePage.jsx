@@ -5,7 +5,7 @@ import PropTypes from 'prop-types';
 import { CalendarClock, Check, ChevronDown, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
-import { ProgrammeEntry } from './ProgrammeEntry';
+import { CUT_COLUMN, ProgrammeEntry } from './ProgrammeEntry';
 import { ReorderList } from './ReorderList';
 import { Skeleton } from './Skeleton';
 import { Spinner } from './Spinner';
@@ -663,7 +663,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 								<div aria-hidden="true" className="flex items-center gap-3 px-3 pb-1.5 text-xs text-ink-3">
 									<span className="w-[var(--rail)] flex-none text-[13px] leading-4"><span className="text-xs">{t('programme.start')}</span></span>
 									<span className="min-w-0 flex-1">{t('programme.video')}</span>
-									<span className={`w-44 flex-none ${editor.editable ? 'px-2' : ''}`}>{t('programme.cut')}</span>
+									<span className={`${CUT_COLUMN} ${editor.editable ? 'px-2 [@media(pointer:coarse)]:px-1' : ''}`}>{t('programme.cut')}</span>
 									<span className="w-[var(--len)] flex-none text-right text-[13px] leading-4"><span className="text-xs">{t('programme.length')}</span></span>
 									{editor.editable && <span className="w-24 flex-none" />}
 								</div>

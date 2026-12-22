@@ -400,7 +400,7 @@ export default {
 		"from": "De la",
 		"to": "Până la",
 		"toEnd": "Sfârșit",
-		"cutTo": "până la",
+		"cutTo": "–",
 		"cutRange": "de la {from} până la {to}",
 		"cutFrom": "de la {from}",
 		"cutEnds": "Sfârșitul este înainte de început. Alege un sfârșit mai târziu.",

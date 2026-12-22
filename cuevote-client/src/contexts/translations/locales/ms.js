@@ -392,7 +392,7 @@ export default {
 		"from": "Dari",
 		"to": "Hingga",
 		"toEnd": "Akhir",
-		"cutTo": "hingga",
+		"cutTo": "–",
 		"cutRange": "{from} hingga {to}",
 		"cutFrom": "dari {from}",
 		"cutEnds": "Titik akhir berada sebelum titik mula. Pilih titik akhir yang lebih lewat.",
