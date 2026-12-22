@@ -21,6 +21,21 @@ const WebSocket = require('ws');
 const SERVER_DIR = path.resolve(__dirname, '..', '..');
 const ORIGIN = 'http://localhost:5173';
 
+// Servers started and not stopped yet. A test file can end while some still
+// run: --test-force-exit ends it with process.exit() once its tests are
+// through, even if a test or hook did not stop its server, and Node 20 and 22
+// end a file that runs past --test-timeout with SIGTERM, before its after()
+// hooks run. The servers are killed when the file's process exits, so none
+// goes on running on its own.
+const running = new Set();
+function killRunning() {
+  for (const child of running) child.kill('SIGKILL');
+}
+// SIGTERM would end the process without an 'exit' event.
+function exitOnTerm() {
+  process.exit(128 + 15);
+}
+
 /** A new, empty working directory for one server. */
 function makeWorkDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-test-'));
@@ -55,8 +70,10 @@ function healthy(port) {
  * Starts index.js with `cwd` as its working directory and resolves once it
  * answers /health. Extra `env` is added to a minimal environment, so nothing
  * from the developer's shell (ADMIN_TOKEN, API keys) leaks into the test.
+ * `preload` names more modules to load after server-probe.js, such as
+ * held-fetch.js.
  */
-async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
+async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) {
   const port = await freePort();
   const bcryptLog = path.join(cwd, 'bcrypt-calls.log');
   fs.writeFileSync(bcryptLog, '');
@@ -66,7 +83,11 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
 
   const child = spawn(
     process.execPath,
-    ['--require', path.join(__dirname, 'server-probe.js'), path.join(SERVER_DIR, 'index.js')],
+    [
+      '--require', path.join(__dirname, 'server-probe.js'),
+      ...preload.flatMap((file) => ['--require', file]),
+      path.join(SERVER_DIR, 'index.js'),
+    ],
     {
       cwd,
       env: {
@@ -81,6 +102,18 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
+  running.add(child);
+  if (running.size === 1) {
+    process.on('exit', killRunning);
+    process.on('SIGTERM', exitOnTerm);
+  }
+  child.once('exit', () => {
+    running.delete(child);
+    if (running.size === 0) {
+      process.removeListener('exit', killRunning);
+      process.removeListener('SIGTERM', exitOnTerm);
+    }
+  });
   let output = '';
   child.stdout.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
   child.stderr.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
@@ -200,4 +233,34 @@ function joinRoom(ws, roomId, password) {
   return request(ws, { type: 'JOIN_ROOM', payload }, (m) => m.type === 'state' || m.type === 'error');
 }
 
-module.exports = { ORIGIN, makeWorkDir, startServer, connect, request, joinRoom, waitFor };
+// For a server started with held-fetch.js: what it has logged in `dir`, its
+// CUEVOTE_TEST_FETCH_DIR. Questions are { n, url }, answers { n, answered }.
+function fetchLog(dir) {
+  const file = path.join(dir, 'calls.log');
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+}
+
+/** Resolves with the first question to YouTube whose URL `matches`. */
+async function heldQuestion(dir, matches, what = 'a question to YouTube') {
+  let found;
+  await waitFor(() => (found = fetchLog(dir).find((entry) => entry.url && matches(entry.url))), { what });
+  return found;
+}
+
+/**
+ * Answers question `n` with `body` and resolves once the server has the
+ * answer. Its own handling of the answer then runs before anything else the
+ * server does, such as answering a message sent after this.
+ */
+async function answerHeld(dir, n, body) {
+  const file = path.join(dir, `answer-${n}.json`);
+  // Whole or not at all: held-fetch.js may look at any moment.
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(body));
+  fs.renameSync(`${file}.tmp`, file);
+  await waitFor(() => fetchLog(dir).some((entry) => entry.n === n && entry.answered), { what: `the answer to question ${n}` });
+}
+
+module.exports = {
+  ORIGIN, makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor, fetchLog, heldQuestion, answerHeld,
+};

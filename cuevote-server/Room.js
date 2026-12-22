@@ -95,6 +95,13 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// How long a request to YouTube waits for its answer. After that it fails as
+// one that cannot reach YouTube. Node's fetch has no limit for the whole
+// request: it waits five minutes for the headers and five for each pause in
+// the body, so a request that hangs can take five minutes or longer (found
+// 12.12.2026).
+const YOUTUBE_TIMEOUT_MS = 10 * 1000;
+
 // A room sends its state to all its sockets at most once in this window. Every
 // vote changed the state of every socket in the room, so a burst of votes cost
 // sockets × votes sends: one guest on 300 sockets, 60 votes each, held the
@@ -169,6 +176,34 @@ function viewerIdOf(ws) {
     return (ws && ws.user && ws.user.id) || '';
 }
 
+// Who makes a suggestion: the socket's user and, for an account, when the
+// account was made. Taken before YouTube or Apple is asked (speaksFor).
+function suggester(ws) {
+    const account = guest.hasAccount(ws) ? db.getUser(ws.user.id) : null;
+    return { id: ws.user.id, since: account ? account.created_at : null };
+}
+
+// Whether `ws` still speaks for `who`, who suggested before YouTube or Apple
+// was asked. Not once the socket has signed out or in as someone else, and
+// not once the account is deleted: gdpr.js signs a deleted account out of its
+// open sockets, but a socket that closed meanwhile keeps its user. So the
+// account must still be there, and be the same one, not one made anew under
+// the same Google id since.
+function speaksFor(ws, who) {
+    if (!ws.user || ws.user.id !== who.id) return false;
+    if (!guest.hasAccount(ws)) return true;
+    const account = db.getUser(who.id);
+    return !!account && account.created_at === who.since;
+}
+
+// A suggestion stops because its socket no longer speaks for whoever made it.
+// The socket, if still open, hears why, so that its form stops waiting; the
+// answer names no one.
+function endSuggestion(ws) {
+    if (ws.readyState !== 1) return; // 1: OPEN
+    ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
+}
+
 // Fisher-Yates shuffle for unbiased randomization
 function shuffleArray(array) {
     for (let i = array.length - 1; i > 0; i--) {
@@ -219,6 +254,8 @@ class Room {
         this.playingOn = { trackId: null, sockets: new Set(), reports: 0, by: new Map() };
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
+        // Set by destroy(): an answer that comes back later acts no more.
+        this.destroyed = false;
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
@@ -463,6 +500,7 @@ class Room {
             // error) — leave the track as a skeleton rather than guess.
             logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching from YouTube.`);
             const fresh = await this.checkVideoAvailability(ids);
+            if (this.destroyed) return;
             const resolved = ids.filter(id => fresh.get(id)).length;
 
             const apply = (track) => {
@@ -652,6 +690,7 @@ class Room {
     // Serialize once per distinct viewer identity, not once per socket: every
     // guest shares one projection, and so do a user's several tabs.
     broadcastProjected(type, payload) {
+        if (this.destroyed) return; // see destroy()
         const byViewer = new Map();
         for (const client of this.clients) {
             if (client.readyState !== 1) continue;
@@ -670,6 +709,7 @@ class Room {
     }
 
     broadcast(message) {
+        if (this.destroyed) return; // see destroy()
         const payload = typeof message === 'string' ? message : JSON.stringify(message);
         for (const client of this.clients) {
             if (client.readyState === 1) { // OPEN
@@ -1031,6 +1071,7 @@ class Room {
             const validVideos = ((this.hasViewers() && !hostFailing) || this.metadata.provider === 'apple')
                 ? await this.checkVideoAvailability(videoIdsToCheck)
                 : new Map(videoIdsToCheck.map(id => [id, null]));
+            if (this.destroyed) return;
 
             const finalTracks = [];
             const invalidVideoIds = new Set();
@@ -1132,6 +1173,7 @@ class Room {
         const keys = [...new Set(waiting.map(t => t.videoId).filter(Boolean))];
         if (keys.length === 0) return;
         const checked = await this.checkAppleAvailability(keys);
+        if (this.destroyed) return;
         const update = (track) => {
             if (!keys.includes(track.videoId)) return track; // queued meanwhile, checked when it came in
             if (!checked.has(track.videoId)) return null;
@@ -1160,6 +1202,7 @@ class Room {
         let equivalent = new Map();
         try {
             found = await appleCatalog.lookup(storefront, keys);
+            if (this.destroyed) return unchecked();
             const missing = keys.filter(key => !found.has(key));
             if (missing.length > 0 && appleCatalog.equivalents) {
                 equivalent = await appleCatalog.equivalents(storefront, missing);
@@ -1168,6 +1211,7 @@ class Room {
             logger.error(`[Room ${this.id}] Apple Music lookup failed: ${e && e.code} ${e && e.message}`);
             return unchecked();
         }
+        if (this.destroyed) return unchecked();
         const result = new Map();
         for (const key of keys) {
             const track = found.get(key) || equivalent.get(key);
@@ -1183,17 +1227,20 @@ class Room {
 
     async checkVideoAvailability(videoIds) {
         if (this.metadata.provider === 'apple') return this.checkAppleAvailability(videoIds);
-        if (!this.apiKey || videoIds.length === 0) return new Map(videoIds.map(id => [id, null]));
+        const unchecked = () => new Map(videoIds.map(id => [id, null]));
+        if (!this.apiKey || videoIds.length === 0) return unchecked();
 
         const validVideos = new Map();
 
         const chunkSize = 50;
         for (let i = 0; i < videoIds.length; i += chunkSize) {
+            // A room destroyed meanwhile asks no more and caches nothing.
+            if (this.destroyed) return unchecked();
             const chunk = videoIds.slice(i, i + chunkSize);
             youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=status,snippet,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
 
                 if (!response.ok) {
                     const errorBody = await response.text().catch(() => '');
@@ -1203,6 +1250,7 @@ class Room {
                 }
 
                 const data = await response.json();
+                if (this.destroyed) return unchecked();
 
                 if (data.items) {
                     for (const item of data.items) {
@@ -1248,8 +1296,12 @@ class Room {
     }
 
     async handleMessage(ws, message) {
+        // A deletion that failed half-way leaves the destroyed room in the
+        // map, and index.js still passes it room messages: it handles none.
+        if (this.destroyed) return;
         const sendAck = () => {
-            if (message.msgId && ws.readyState === 1) {
+            // An ACK from a destroyed room would report a suggestion as taken.
+            if (message.msgId && ws.readyState === 1 && !this.destroyed) {
                 ws.send(JSON.stringify({ type: "ACK", msgId: message.msgId }));
             }
         };
@@ -1498,9 +1550,11 @@ class Room {
             logger.info("[Suggestions] Fetching Search for query:", encodeURIComponent(query));
 
             const response = await fetch(apiUrl, {
-                headers: { 'Referer': process.env.URL || 'https://cuevote.com' }
+                headers: { 'Referer': process.env.URL || 'https://cuevote.com' },
+                signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
             });
             const data = await response.json();
+            if (this.destroyed) return;
             logger.info("[Suggestions] YouTube Response: items:", data.items?.length ?? 0);
             if (isQuotaExceeded(data)) {
                 youtubeQuota.searchesRanOut();
@@ -1529,6 +1583,7 @@ class Room {
             }
         } catch (e) {
             logger.error("Manual Fetch Error:", e);
+            if (this.destroyed) return;
             ws.send(JSON.stringify({ type: "error", message: "Failed to fetch suggestions." }));
         }
     }
@@ -1539,6 +1594,11 @@ class Room {
             ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
             return;
         }
+        // Who suggests, and for an account since when it exists. After each
+        // answer from YouTube or Apple, the suggestion goes on only while the
+        // socket still speaks for them.
+        const who = suggester(ws);
+        const userId = who.id; // Trust server-side user object
 
         const isUserOwner = isOwner(this, ws);
         const canBypass = isUserOwner && this.state.ownerBypass;
@@ -1604,13 +1664,12 @@ class Room {
 
         // Apple Music rooms resolve suggestions in Apple's catalog, never on YouTube.
         if (this.metadata.provider === 'apple') {
-            const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass);
+            const appleTrack = await this.resolveAppleSuggestion(ws, query, canBypass, who);
             if (appleTrack) this.queueSuggestion(ws, appleTrack, { canBypass, isUserOwner, trackToReplaceId });
             return;
         }
 
         // const { query } = payload; // Already destructured above
-        const userId = ws.user.id; // Trust server-side user object
         let videoId = null;
         // A search term can only be cached once its video is in the videos
         // table (foreign key): for a new video, after the lookup below.
@@ -1641,9 +1700,12 @@ class Room {
                     const searchRes = await fetch(searchUrl, {
                         headers: {
                             'Referer': process.env.URL || 'https://cuevote.com'
-                        }
+                        },
+                        signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
                     });
                     const searchData = await searchRes.json();
+                    if (this.destroyed) return;
+                    if (!speaksFor(ws, who)) return endSuggestion(ws);
                     if (isQuotaExceeded(searchData)) {
                         youtubeQuota.searchesRanOut();
                         ws.lastSuggestionTime = previousSuggestionTime;
@@ -1673,6 +1735,8 @@ class Room {
             }
         }
 
+        // Destroyed during a search that failed: nobody to answer.
+        if (this.destroyed) return;
         if (!videoId) {
             ws.send(JSON.stringify({ type: "error", message: "Could not find video." }));
             return;
@@ -1737,9 +1801,12 @@ class Room {
                 const response = await fetch(apiUrl, {
                     headers: {
                         'Referer': process.env.URL || 'https://cuevote.com'
-                    }
+                    },
+                    signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
                 });
                 const data = await response.json();
+                if (this.destroyed) return;
+                if (!speaksFor(ws, who)) return endSuggestion(ws);
 
                 if (data.items && data.items.length > 0) {
                     const videoData = data.items[0];
@@ -1819,6 +1886,8 @@ class Room {
             }
         }
 
+        // Destroyed during a lookup that failed: nobody to answer.
+        if (this.destroyed) return;
         // A video id that resolved to no metadata: no API key, a quota refusal,
         // or a video that is gone. Reject rather than queue something unverified.
         if (!track) {
@@ -1832,9 +1901,11 @@ class Room {
     // Finds what a suggestion in an Apple Music room means: a music.apple.com
     // link, or a search in the host's country that prefers the original music
     // video (bestMatch). Sends the error itself and returns null when there is
-    // nothing to queue.
-    async resolveAppleSuggestion(ws, query, canBypass) {
+    // nothing to queue, also when the socket no longer speaks for `who`. A room
+    // destroyed during the lookup sends nothing.
+    async resolveAppleSuggestion(ws, query, canBypass, who) {
         const fail = (message, code) => {
+            if (this.destroyed) return null;
             ws.send(JSON.stringify(code ? { type: "error", code, message } : { type: "error", message }));
             return null;
         };
@@ -1850,6 +1921,7 @@ class Room {
                 const key = appleTrackKey(link.kind, link.id);
                 if (isBanned(key)) return fail("This video has been banned from this channel.");
                 found = (await appleCatalog.lookup(storefront, [key])).get(key) || null;
+                if (this.destroyed) return null;
                 // A link from another country may carry an id the host's
                 // storefront files the same recording under another one.
                 if (!found) found = (await appleCatalog.equivalents(storefront, [key])).get(key) || null;
@@ -1869,6 +1941,8 @@ class Room {
             logger.error(`[Room ${this.id}] Apple Music catalog: ${e && e.code} ${e && e.message}`);
             return fail("Apple Music did not answer. Please try again.", "APPLE_MUSIC_CATALOG_ERROR");
         }
+        if (this.destroyed) return null;
+        if (!speaksFor(ws, who)) { endSuggestion(ws); return null; }
 
         if (isBanned(found.videoId)) return fail("This video has been banned from this channel.");
         if (this.state.maxDuration > 0 && !canBypass && found.duration > this.state.maxDuration) {
@@ -2143,9 +2217,9 @@ class Room {
         } finally {
             if (this.appleSongLookup === current.id) this.appleSongLookup = null;
         }
-        // The room may have moved on during the lookup.
+        // The room may have moved on during the lookup, or been destroyed.
         const now = this.state.currentTrack;
-        if (!now || now.id !== current.id || now.videoId !== videoId) return;
+        if (this.destroyed || !now || now.id !== current.id || now.videoId !== videoId) return;
         if (!song) {
             // Nothing this player can play: skipped like any item it cannot play.
             this.handleApplePlaybackError({ videoId, errorCode: failed ? 'CONTENT_UNAVAILABLE' : 'NOT_FOUND', trackId: now.id });
@@ -2240,7 +2314,7 @@ class Room {
             youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
                 const data = await response.json();
 
                 if (!response.ok || data.error) {
@@ -2282,8 +2356,9 @@ class Room {
         // Re-validate after the awaits above: tick() or a manual skip may have
         // advanced the queue during the API check, or the host paused. Acting
         // on the stale error now would skip a track that never failed.
+        // A room destroyed meanwhile acts no more.
         const current = this.state.currentTrack;
-        if (!current || current.id !== track.id || !this.state.isPlaying) return;
+        if (this.destroyed || !current || current.id !== track.id || !this.state.isPlaying) return;
         // The track started playing during the check, for the room or on
         // this very device: the error is out of date.
         if (this.playingOn.trackId === track.id && (this.playingOn.reports !== heardBefore
@@ -2824,12 +2899,21 @@ class Room {
     }
 
     destroy() {
+        // A room unloaded, or deleted by the admin or with its owner's
+        // account, while YouTube or Apple is asked: a newer instance may hold
+        // its state by the time the answer comes, and its members have gone,
+        // some of them to another room (JOIN_ROOM leaves only rooms still
+        // loaded). The answer acts no more: the room broadcasts nothing,
+        // acknowledges nothing and handles no further room message.
+        // Its sockets stay in `clients`: admin.js closes them through it
+        // after deleting the room.
+        this.destroyed = true;
+        // No move to the next track waits from here on.
         if (this.failedTrackMove) clearTimeout(this.failedTrackMove.timer);
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);
         // No state broadcast waits or starts from here on.
-        this.destroyed = true;
         this.cancelBroadcast();
         try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
     }
