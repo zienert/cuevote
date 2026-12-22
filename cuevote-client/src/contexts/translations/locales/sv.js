@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Den här kanalen kräver ett inloggat konto.",
+		"signInUnavailable": "Det går inte att logga in just nu. Försök igen om en liten stund.",
 		"accountRequired": "Logga in för att göra det.",
 		"sessionNotReady": "Din session är inte redo än. Ladda om sidan.",
 		"guestLimit": "För många nya gäster på det här nätverket. Logga in för att fortsätta.",
@@ -35,7 +36,7 @@ export default {
 		"waiting": "Ansluter till CueVote…"
 	},
 	"lobby": {
-		"browseChannels": "Bläddra kanaler",
+		"browseChannels": "Bläddra bland kanaler",
 		"public": "Offentlig",
 		"private": "Privat",
 		"myChannels": "Mina kanaler",
@@ -68,7 +69,7 @@ export default {
 		"deleteAccountPhrase": "Ta bort detta konto och alla mina kanaler för alltid",
 		"deleteAccountToConfirm": "för att bekräfta",
 		"delete": "Ta bort",
-		"terms": "Villkor & Lagligt",
+		"terms": "Villkor & Juridik",
 		"videoLanguage": "Videospråk",
 		"international": "Internationellt",
 		"startWithCaptions": "Starta med undertexter",
@@ -86,7 +87,7 @@ export default {
 		"ipBlockDismiss": "Stäng"
 	},
 	"cookie": {
-		"title": "Sekretess & Uppspelning",
+		"title": "Integritet & Uppspelning",
 		"description": "För att spela musik måste vi ladda YouTube-spelaren. Detta ansluter till Googles servrar.",
 		"policy": "Läs vår integritetspolicy",
 		"accept": "Acceptera & Spela musik",
@@ -129,17 +130,17 @@ export default {
 		"videos": "Låtar",
 		"preventRepetition": "Förhindra upprepning",
 		"smartQueue": "Smart kö",
-		"smartQueueTooltip": "Ersätt låtar med få röster när fullt",
+		"smartQueueTooltip": "Ersätt nedröstade låtar när kön är full",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Håll din kanal live — spelar automatiskt slumpade låtar från ditt bibliotek när kön är tom.",
+		"autoRefillTooltip": "Håller din kanal live — spelar automatiskt slumpade låtar från ditt bibliotek när kön är tom.",
 		"venueMode": "Partyläge",
-		"venueModeTooltip": "Partyläge: Gäster ser endast spellista (Ingen video)",
+		"venueModeTooltip": "Partyläge: Gäster ser endast spellistan (Ingen video)",
 		"allowPrelisten": "Tillåt förhandslyssning",
 		"allowVoting": "Tillåt röstning",
 		"ownerBypassRules": "Ägare kringgår regler",
 		"ownerBypassRulesTooltip": "Ignorera filter/gränser",
 		"ownerBypassQueue": "Ägare kringgår kö",
-		"ownerBypassQueueTooltip": "Ägarens låtar spelas näst (Högsta prioritet)",
+		"ownerBypassQueueTooltip": "Ägarens låtar spelas härnäst (Högsta prioritet)",
 		"popups": "Popups",
 		"deleteChannel": "Ta bort kanal",
 		"deleteChannelWarning": "Denna åtgärd är permanent.",
@@ -227,14 +228,14 @@ export default {
 	"pending": {
 		"title": "Väntande förfrågningar",
 		"pendingReview": "Väntar på granskning",
-		"bannedVideos": "Bannlysta låtar",
+		"bannedVideos": "Bannade videor",
 		"empty": "Inga förfrågningar",
 		"emptySubtitle": "Nya förslag som kräver godkännande visas här.",
 		"suggestedBy": "Föreslagen av",
 		"unknown": "Okänd",
 		"by": "Av",
 		"preview": "Förhandsgranska",
-		"ban": "Bannlys",
+		"ban": "Banna",
 		"decline": "Avböj",
 		"accept": "Acceptera",
 		"pendingCount": {

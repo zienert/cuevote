@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Tento kanál vyžaduje přihlášený účet.",
+		"signInUnavailable": "Přihlášení teď není k dispozici. Zkuste to za chvíli znovu.",
 		"accountRequired": "Pro tuto akci se prosím přihlaste.",
 		"sessionNotReady": "Vaše relace ještě není připravena. Načtěte stránku znovu.",
 		"guestLimit": "Příliš mnoho nových hostů v této síti. Pokračujte po přihlášení.",
@@ -18,9 +19,9 @@ export default {
 	},
 	"connectAi": {
 		"willSendTo": "Souhlas bude odeslán na",
-		"clientClaimsUnverified": "Označuje se jako “{client}” — takové jméno si může zvolit kdokoli. Pokračuj jen tehdy, když jsi to spustil(a) sám(a) a poznáváš adresu výše.",
-		"openInBrowserTitle": "Pokračuj v prohlížeči",
-		"openInBrowserDesc": "Kvůli tvé bezpečnosti aplikace CueVote neotevírá cizí stránky. Otevři tuto stránku v prohlížeči a potvrď to tam — poté budeš přesměrován na {host}.",
+		"clientClaimsUnverified": "Označuje se jako „{client}“ — takové jméno si může zvolit kdokoli. Pokračujte jen tehdy, když jste to spustili sami a poznáváte adresu výše.",
+		"openInBrowserTitle": "Pokračujte v prohlížeči",
+		"openInBrowserDesc": "Kvůli vaší bezpečnosti aplikace CueVote neotevírá cizí stránky. Otevřete tuto stránku v prohlížeči a potvrďte to tam — poté budete přesměrováni na {host}.",
 		"requestedByNoHost": "Požádala o to nativní nebo místní aplikace — pokračujte, jen pokud jste to spustili sami.",
 		"title": "Připojte svou AI",
 		"permissionDesc": "Váš AI asistent bude moci na CueVote navrhovat skladby a hlasovat vaším jménem.",
@@ -68,7 +69,7 @@ export default {
 		"deleteAccountPhrase": "Smazat tento účet a všechny mé kanály navždy",
 		"deleteAccountToConfirm": "pro potvrzení",
 		"delete": "Smazat",
-		"terms": "Podmínky a Právní",
+		"terms": "Podmínky a právní informace",
 		"videoLanguage": "Jazyk videa",
 		"international": "Mezinárodní",
 		"startWithCaptions": "Spustit s titulky",
@@ -97,10 +98,10 @@ export default {
 	"join": {
 		"welcome": "Vítejte v {brand}",
 		"youtubeTitle": "Povolit zvuk a video",
-		"youtubeBody": "Abychom mohli přehrávat hudbu z YouTube a vy se mohli zapojit do playlistu, potřebujeme používat cookies.",
+		"youtubeBody": "Abychom mohli přehrávat hudbu z YouTube a vy se mohli podílet na seznamu skladeb, potřebujeme používat cookies.",
 		"accept": "Povolit a připojit se k párty",
-		"agree": "Připojením souhlasíte s našimi {policy}.",
-		"policy": "zásadami ochrany osobních údajů",
+		"agree": "Připojením přijímáte naše {policy}.",
+		"policy": "Zásady ochrany osobních údajů",
 		"checking": "Kontrola kanálu…"
 	},
 	"header": {
@@ -126,12 +127,12 @@ export default {
 		"noLimit": "Bez Limitu",
 		"mins": "Min",
 		"maxQueueSize": "Max Velikost Fronty",
-		"videos": "Skladby",
+		"videos": "skladeb",
 		"preventRepetition": "Zabránit Opakování",
 		"smartQueue": "Chytrá Fronta",
-		"smartQueueTooltip": "Nahradit málo hlasované skladby, když je plno",
+		"smartQueueTooltip": "Nahradit skladby se zápornými hlasy, když je fronta plná",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Udržuj kanál živý — automaticky přehrává náhodné skladby z knihovny, když je fronta prázdná.",
+		"autoRefillTooltip": "Udržuje kanál živý — automaticky přehrává náhodné skladby z knihovny, když je fronta prázdná.",
 		"venueMode": "Párty mód",
 		"venueModeTooltip": "Párty mód: Hosté vidí pouze seznam skladeb (Žádné video)",
 		"allowPrelisten": "Povolit Předposlech",
@@ -139,7 +140,7 @@ export default {
 		"ownerBypassRules": "Majitel obchází pravidla",
 		"ownerBypassRulesTooltip": "Ignorovat filtry/limity",
 		"ownerBypassQueue": "Majitel obchází frontu",
-		"ownerBypassQueueTooltip": "Skladby majitele hrají další (Nejvyšší priorita)",
+		"ownerBypassQueueTooltip": "Skladby majitele hrají jako další (Nejvyšší priorita)",
 		"popups": "Vyskakovací okna",
 		"deleteChannel": "Smazat Kanál",
 		"deleteChannelWarning": "Tato akce je trvalá.",
@@ -156,7 +157,7 @@ export default {
 		"queuePlayback": "Fronta a přehrávání",
 		"features": "Funkce",
 		"captionsTooltip": "Zobrazit titulky ve výchozím nastavení všem uživatelům při načtení přehrávače.",
-		"ownerTools": "Nástroje vlastníka",
+		"ownerTools": "Nástroje majitele",
 		"changeLanguage": "Změnit jazyk",
 		"requireLogin": "Vyžaduje přihlášení",
 		"requireLoginTooltip": "Hosté se musí přihlásit, aby mohli hlasovat a navrhovat. Vypnuto: zapojit se může kdokoli v kanálu."
@@ -229,7 +230,7 @@ export default {
 	"pending": {
 		"title": "Čekající Žádosti",
 		"pendingReview": "Čeká na Kontrolu",
-		"bannedVideos": "Zakázané Skladby",
+		"bannedVideos": "Zakázaná videa",
 		"empty": "Žádné žádosti",
 		"emptySubtitle": "Nové návrhy vyžadující schválení se objeví zde.",
 		"suggestedBy": "Navrhl",
@@ -241,7 +242,7 @@ export default {
 		"accept": "Přijmout",
 		"pendingCount": {
 			"one": "{count} čeká",
-			"few": "{count} čeká",
+			"few": "{count} čekají",
 			"many": "{count} čeká",
 			"other": "{count} čeká"
 		}
@@ -271,8 +272,8 @@ export default {
 	"mobile": {
 		"tagline": "Demokratický Jukebox",
 		"tvDescription": "Proměňte tuto obrazovku v dokonalý Jukebox. Nechte své hosty hlasovat o hudbě.",
-		"mobileDescription": "Hlasujte o písních, společně sestavujte seznam skladeb a nechte vyhrát tu nejlepší hudbu.",
-		"tvFeatureTitle": "Režim Kino",
+		"mobileDescription": "Hlasujte o skladbách, společně sestavujte seznam skladeb a nechte vyhrát tu nejlepší hudbu.",
+		"tvFeatureTitle": "Režim kina",
 		"mobileFeatureTitle": "Pořádat Párty",
 		"tvFeatureBody": "Nainstalujte si aplikaci TV pro dokonalý zážitek ze sdíleného přehrávače s obrazovkou Always-On.",
 		"mobileFeatureBody": "Použijte naši aplikaci pro Android ke spuštění hudebního přehrávače s plynulým přehráváním na pozadí a obrazovkou „Always On“.",
@@ -287,12 +288,12 @@ export default {
 		"compareTitle": "Prohlížeč vs. App",
 		"colBrowser": "Prohlížeč",
 		"colApp": "App",
-		"featVote": "Hlasuj a navrhuj písně",
-		"featVideo": "Sleduj video",
-		"featPrelisten": "Poslechni si před hlasováním",
-		"featHost": "Pořádej vlastní párty",
+		"featVote": "Hlasovat a navrhovat skladby",
+		"featVideo": "Sledovat video",
+		"featPrelisten": "Poslechnout si před hlasováním",
+		"featHost": "Pořádat vlastní párty",
 		"continueBrowser": "Přesto pokračovat v prohlížeči",
-		"continueNote": "Omezené funkce. Aplikaci si můžeš stáhnout kdykoli pro plný zážitek.",
+		"continueNote": "Omezené funkce. Aplikaci si můžete kdykoli stáhnout pro plný zážitek.",
 		"footerCta": "Stáhnout appku",
 		"modalTitle": "Více v appce",
 		"later": "Teď ne"
@@ -307,7 +308,7 @@ export default {
 	"banned": {
 		"title": "Zakázaná videa",
 		"empty": "Žádná zakázaná videa",
-		"emptySubtitle": "Videa zakázaná z požadavků se zobrazí zde.",
+		"emptySubtitle": "Videa zakázaná ze žádostí se zobrazí zde.",
 		"bannedOn": "Zakázáno {date}",
 		"unban": "Povolit"
 	},

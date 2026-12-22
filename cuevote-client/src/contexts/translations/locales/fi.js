@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Tämä kanava vaatii kirjautuneen tilin.",
+		"signInUnavailable": "Kirjautuminen ei onnistu juuri nyt. Yritä hetken päästä uudelleen.",
 		"accountRequired": "Kirjaudu sisään tehdäksesi tämän.",
 		"sessionNotReady": "Istuntosi ei ole vielä valmis. Lataa sivu uudelleen.",
 		"guestLimit": "Liian monta uutta vierasta tässä verkossa. Kirjaudu sisään jatkaaksesi.",
@@ -68,7 +69,7 @@ export default {
 		"deleteAccountPhrase": "Poista tili ja kaikki kanavani pysyvästi",
 		"deleteAccountToConfirm": "vahvistaaksesi",
 		"delete": "Poista",
-		"terms": "Ehdot & Lait",
+		"terms": "Ehdot ja oikeudelliset tiedot",
 		"videoLanguage": "Videon kieli",
 		"international": "Kansainvälinen",
 		"startWithCaptions": "Aloita tekstityksellä",
@@ -113,7 +114,7 @@ export default {
 		"library": "Kirjasto",
 		"share": "Jaa",
 		"suggest": "Ehdota",
-		"suggestionsDisabled": "Ehdotukset poistettu (Vain katselu)",
+		"suggestionsDisabled": "Ehdotukset poissa käytöstä (Vain katselu)",
 		"suggestVideo": "Ehdota kappaletta",
 		"settings": "Kanavan asetukset",
 		"reviewRequests": "Tarkista pyynnöt",
@@ -129,9 +130,9 @@ export default {
 		"videos": "Kappaletta",
 		"preventRepetition": "Estä toisto",
 		"smartQueue": "Älykäs jono",
-		"smartQueueTooltip": "Korvaa vähän ääniä saaneet kappaleet kun täynnä",
+		"smartQueueTooltip": "Korvaa miinukselle äänestetyt kappaleet, kun jono on täynnä",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Pidä kanavasi livenä — soittaa automaattisesti sekoitettuja kappaleita kirjastostasi jonon tyhjentyessä.",
+		"autoRefillTooltip": "Pitää kanavasi livenä — soittaa automaattisesti sekoitettuja kappaleita kirjastostasi jonon tyhjentyessä.",
 		"venueMode": "Juhlatila",
 		"venueModeTooltip": "Juhlatila: Vieraat näkevät vain soittolistan (Ei videota)",
 		"allowPrelisten": "Salli esikuuntelu",
@@ -163,7 +164,7 @@ export default {
 	},
 	"suggest": {
 		"placeholder": "Kirjoita nimi...",
-		"disabledPlaceholder": "Ehdotukset poistettu",
+		"disabledPlaceholder": "Ehdotukset poissa käytöstä",
 		"submit": "Lähetä",
 		"adding": "Lisätään...",
 		"added": "Lisätty",
@@ -196,10 +197,10 @@ export default {
 		"takingTooLong": "Kestää tavallista pidempään...",
 		"checkConnection": "Tarkista internet-yhteytesi.",
 		"retryPlayback": "Yritä uudelleen",
-		"tapToUnmute": "Napauta vaimennuksen poistamiseksi"
+		"tapToUnmute": "Poista mykistys napauttamalla"
 	},
 	"track": {
-		"playing": "Soittaa",
+		"playing": "Soi",
 		"now": "Nyt",
 		"add": "Lisää",
 		"preview": "Esikatselu",
@@ -227,7 +228,7 @@ export default {
 	"pending": {
 		"title": "Odottavat pyynnöt",
 		"pendingReview": "Odottaa tarkistusta",
-		"bannedVideos": "Estetyt kappaleet",
+		"bannedVideos": "Estetyt videot",
 		"empty": "Ei pyyntöjä",
 		"emptySubtitle": "Uudet hyväksyntää vaativat ehdotukset näkyvät tässä.",
 		"suggestedBy": "Ehdottanut",
@@ -245,7 +246,7 @@ export default {
 	"playlist": {
 		"close": "Sulje",
 		"history": "Historia",
-		"last50": "Viimeiset 50 ({count}:sta)",
+		"last50": "Viimeiset 50 (yhteensä {count})",
 		"nowPlaying": "Nyt soi",
 		"play": "Toista",
 		"pause": "Keskeytä",

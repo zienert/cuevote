@@ -4,7 +4,8 @@
 // their own — see ../index.js.
 export default {
 	"errors": {
-		"loginRequired": "Ce canal nécessite un compte connecté.",
+		"loginRequired": "Cette chaîne nécessite un compte connecté.",
+		"signInUnavailable": "Impossible de vous connecter à votre compte pour le moment. Réessayez dans un instant.",
 		"accountRequired": "Connectez-vous pour faire cela.",
 		"sessionNotReady": "Votre session n'est pas encore prête. Rechargez la page.",
 		"guestLimit": "Trop de nouveaux invités sur ce réseau. Connectez-vous pour continuer.",
@@ -18,9 +19,9 @@ export default {
 	},
 	"connectAi": {
 		"willSendTo": "L'autorisation sera envoyée à",
-		"clientClaimsUnverified": "Elle se présente comme « {client} » — un nom que n'importe qui peut choisir. Ne continue que si tu as lancé cela toi-même et que tu reconnais l'adresse ci-dessus.",
-		"openInBrowserTitle": "Continue dans ton navigateur",
-		"openInBrowserDesc": "Pour ta sécurité, l'application CueVote n'ouvre pas de sites externes. Ouvre cette page dans ton navigateur et valide là-bas — tu seras ensuite redirigé vers {host}.",
+		"clientClaimsUnverified": "Elle se présente comme « {client} » — un nom que n'importe qui peut choisir. Ne continuez que si vous avez lancé cela vous-même et que vous reconnaissez l'adresse ci-dessus.",
+		"openInBrowserTitle": "Continuez dans votre navigateur",
+		"openInBrowserDesc": "Pour votre sécurité, l'application CueVote n'ouvre pas de sites externes. Ouvrez cette page dans votre navigateur et validez là-bas — vous serez ensuite redirigé vers {host}.",
 		"requestedByNoHost": "Une application native ou locale a fait cette demande — ne continuez que si vous l'avez lancée vous-même.",
 		"title": "Connectez votre IA",
 		"permissionDesc": "Votre assistant IA pourra suggérer des titres et voter en votre nom sur CueVote.",
@@ -90,7 +91,7 @@ export default {
 		"description": "Pour lire la musique, nous devons charger le lecteur YouTube. Cela se connecte aux serveurs de Google.",
 		"policy": "Lire notre politique de confidentialité",
 		"accept": "Accepter & Lire la musique",
-		"youtubeConsent": "Nous avons besoin de votre consentement pour charger les lecteur YouTube. Veuillez accepter les cookies ci-dessous.",
+		"youtubeConsent": "Nous avons besoin de votre consentement pour charger le lecteur YouTube. Veuillez accepter les cookies ci-dessous.",
 		"signInDescription": "Pour vous connecter avec Google, nous chargeons la connexion Google, qui se connecte aux serveurs de Google. Le même consentement charge aussi le lecteur YouTube dans les chaînes YouTube.",
 		"signInAccept": "Accepter"
 	},
@@ -133,11 +134,11 @@ export default {
 		"videos": "Vidéos",
 		"preventRepetition": "Éviter Répétition",
 		"smartQueue": "File Intelligente",
-		"smartQueueTooltip": "Remplacer les vidéos mal notées si plein",
+		"smartQueueTooltip": "Remplacer les vidéos mal notées si la file est pleine",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Garde ta chaîne en direct — joue automatiquement des pistes mélangées de ta bibliothèque quand la file est vide.",
+		"autoRefillTooltip": "Garde votre chaîne en direct — joue automatiquement des pistes mélangées de votre bibliothèque quand la file est vide.",
 		"venueMode": "Mode Fête",
-		"venueModeTooltip": "Mode Fête: Les invités voient playlist seulement (Pas de Vidéo)",
+		"venueModeTooltip": "Mode Fête : les invités voient seulement la playlist (Pas de Vidéo)",
 		"allowPrelisten": "Pré-écoute",
 		"allowVoting": "Votes",
 		"ownerTools": "Outils Propriétaire",
@@ -159,7 +160,7 @@ export default {
 		"captionsTooltip": "Afficher les sous-titres par défaut pour tous les utilisateurs lorsqu'ils chargent le lecteur.",
 		"changeLanguage": "Changer de langue",
 		"requireLogin": "Connexion requise",
-		"requireLoginTooltip": "Les invités doivent se connecter pour voter et proposer. Désactivé : tout le monde dans le canal peut participer."
+		"requireLoginTooltip": "Les invités doivent se connecter pour voter et proposer. Désactivé : tout le monde sur la chaîne peut participer."
 	},
 	"suggest": {
 		"placeholder": "Tapez un titre...",
@@ -254,7 +255,7 @@ export default {
 	"playlist": {
 		"close": "Fermer la playlist",
 		"history": "Historique",
-		"last50": "Derniers 50 sur {count}",
+		"last50": "50 derniers sur {count}",
 		"nowPlaying": "Lecture en cours",
 		"play": "Lire",
 		"pause": "Mettre en pause",
@@ -280,7 +281,7 @@ export default {
 		"tvFeatureTitle": "Mode Cinéma",
 		"mobileFeatureTitle": "Accueillir la Soirée",
 		"tvFeatureBody": "Installez l'app TV pour une expérience partagée parfaite avec écran Always-On.",
-		"mobileFeatureBody": "Utilisez notre app Android pour lire la musique en arrière-plan et écran \"Always On\".",
+		"mobileFeatureBody": "Utilisez notre app Android pour lire la musique en arrière-plan, avec l'écran \"Always On\".",
 		"downloadTv": "Télécharger l'App TV",
 		"downloadMobile": "Télécharger l'App Android",
 		"requirement": "Nécessite Android 7.0+",
@@ -305,7 +306,7 @@ export default {
 	"banned": {
 		"title": "Vidéos bannies",
 		"empty": "Aucune vidéo bannie",
-		"emptySubtitle": "Les vidéos bannies des requêtes apparaîtront ici.",
+		"emptySubtitle": "Les vidéos bannies des demandes apparaîtront ici.",
 		"bannedOn": "Bannie le {date}",
 		"unban": "Débannir"
 	},

@@ -4,8 +4,9 @@
 // their own — see ../index.js.
 export default {
 	"errors": {
-		"loginRequired": "Kailangan ng channel na ito ng naka-log in na account.",
-		"accountRequired": "Mag-log in para gawin iyon.",
+		"loginRequired": "Kailangan ng channel na ito ng naka-sign in na account.",
+		"signInUnavailable": "Hindi available ang pag-sign in ngayon. Pakisubukang muli maya-maya.",
+		"accountRequired": "Mag-sign in para gawin iyon.",
 		"sessionNotReady": "Hindi pa handa ang iyong session. I-reload ang pahina.",
 		"guestLimit": "Masyadong maraming bagong bisita sa network na ito. Mag-log in para magpatuloy.",
 		"appleMusicUnavailable": "Hindi available ang Apple Music sa server na ito.",
@@ -79,9 +80,9 @@ export default {
 		"errorNotFound": "Hindi available ang video na ito.",
 		"errorRestricted": "Hindi available ang video na ito sa iyong bansa.",
 		"errorIPBlocked": "Nililimitahan ng YouTube ang pag-play sa network na ito.",
-		"ipBlockTitle": "Hindi makapaglaro sa network na ito",
+		"ipBlockTitle": "Hindi makapag-play sa network na ito",
 		"ipBlockMessage": "Nililimitahan ng YouTube ang pag-play ng video sa kasalukuyang network mo. Subukang lumipat sa mobile data o ibang koneksyon ng Wi-Fi.",
-		"ipBlockYouTubeStatus": "youtube.com — Playback restricted",
+		"ipBlockYouTubeStatus": "youtube.com — Limitado ang pag-play",
 		"ipBlockRetry": "I-reload",
 		"ipBlockDismiss": "I-dismiss"
 	},
@@ -129,9 +130,9 @@ export default {
 		"videos": "Kanta",
 		"preventRepetition": "Iwasan ang Pag-uulit",
 		"smartQueue": "Smart Queue",
-		"smartQueueTooltip": "Palitan ang mababang boto kapag puno na",
+		"smartQueueTooltip": "Palitan ang mga kantang may mababang boto kapag puno na",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Panatilihing live ang iyong channel — awtomatikong nagpe-play ng mga shuffled track mula sa library kapag walang laman ang queue.",
+		"autoRefillTooltip": "Panatilihing live ang iyong channel — awtomatikong nagpe-play ng mga shuffled track mula sa library kapag walang laman ang pila.",
 		"venueMode": "Party Mode",
 		"venueModeTooltip": "Party Mode: Nakikita lang ng mga bisita ang playlist (Walang Video)",
 		"allowPrelisten": "Payagan ang Pre-listen",
@@ -158,7 +159,7 @@ export default {
 		"captionsTooltip": "Ipakita ang mga subtitle bilang default para sa lahat ng user kapag in-load ang player.",
 		"ownerTools": "Mga kasangkapan ng may-ari",
 		"changeLanguage": "Baguhin ang wika",
-		"requireLogin": "Kailangan mag-log in",
+		"requireLogin": "Kailangang mag-log in",
 		"requireLoginTooltip": "Kailangang mag-log in ang mga bisita para bumoto at magmungkahi. Naka-off: sinuman sa channel ay puwedeng sumali."
 	},
 	"suggest": {
@@ -221,13 +222,13 @@ export default {
 		"inLibrary": "nasa library",
 		"about": "Tungkol sa library",
 		"info1": "Ipinapakita ng library na ito ang mga natatanging kanta na pinatugtog sa nakaraang <strong>28 araw</strong>.",
-		"info2": "Ang mga lumang kanta ay nakatago para sa pagiging bago ng metadata, ngunit <strong>hindi kailanman tatanggalin</strong>. Ang tampok na <strong>Auto Refill</strong> ay naaalala pa rin ang iyong buong kasaysayan at awtomatikong ibabalik ang mga lumang kanta sa pila (at sa listahang ito) kapag kailangan!",
+		"info2": "Ang mga lumang kanta ay nakatago para sa pagiging bago ng metadata, ngunit <strong>hindi kailanman tatanggalin</strong>. Naaalala pa rin ng tampok na <strong>Auto Refill</strong> ang iyong buong kasaysayan at awtomatiko nitong ibabalik ang mga lumang kanta sa pila (at sa listahang ito) kapag kailangan!",
 		"empty": "Walang kanta na nahanap"
 	},
 	"pending": {
 		"title": "Mga Nakabinbing Kahilingan",
 		"pendingReview": "Nakabinbing Pagsusuri",
-		"bannedVideos": "Mga Ipinagbabawal na Kanta",
+		"bannedVideos": "Mga Ipinagbabawal na Video",
 		"empty": "Walang kahilingan",
 		"emptySubtitle": "Ang mga bagong mungkahi na nangangailangan ng pag-apruba ay lilitaw dito.",
 		"suggestedBy": "Iminungkahi ni",
@@ -326,7 +327,7 @@ export default {
 		"previewFailed": "Hindi ma-play ang preview na ito.",
 		"standby": "Tumutugtog ang channel na ito sa isa pang device mo.",
 		"playHere": "I-play dito",
-		"waitingForHost": "Naka-pause hanggang tumugtog muli ang host.",
+		"waitingForHost": "Naka-pause hanggang magpatugtog muli ang host.",
 		"playsOnComputer": "Sa computer tumutugtog ang Apple Music. Buksan doon ang channel na ito at ikonekta ang Apple Music."
 	},
 	"attribution": {
