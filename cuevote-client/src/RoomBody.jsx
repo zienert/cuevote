@@ -1250,7 +1250,9 @@ function RoomBody() {
     // and seeking to it pulled the entry back.
     const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : progressRef.current;
     const localProgress = playerRef.current?.getCurrentTime?.();
-    if (localProgress && Math.abs(localProgress - wanted) > 3) {
+    // Cued at the very start of the video while the room was paused.
+    const cuedEntry = isProgrammeEntry(track) && playerRef.current?.getPlayerState?.() === YouTubeState.CUED;
+    if ((localProgress || cuedEntry) && Math.abs(localProgress - wanted) > 3) {
       playerRef.current?.seekTo?.(wanted);
     }
   }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
@@ -1264,17 +1266,17 @@ function RoomBody() {
     if (isPlaying && !previewTrack && !hasFullscreenOverlay && isProgrammeEntry(currentTrack)) followRoom();
   }, [isPlaying, previewTrack, hasFullscreenOverlay, currentTrack, followRoom]);
 
-  // A block's entries. Not switched on, or paused here by the viewer, the
-  // player only shows the entry, still, with YouTube's own start button; the
-  // viewer's pause holds until they press Play again (resumeLive). Switched
-  // on, the next entry starts by script, so only with the player in view (see
-  // playerVisible) and no page over it; until then the entry that ended
-  // stays ended.
+  // A block's entries. Not switched on, paused here by the viewer, or in a
+  // paused room, the player only shows the entry, still, with YouTube's own
+  // start button; the viewer's pause holds until they press Play again
+  // (resumeLive). Switched on, the next entry starts by script, so only with
+  // the player in view (see playerVisible) and no page over it; until then
+  // the entry that ended stays ended.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
     const player = playerRef.current;
     if (entryLoaded(currentTrack)) return;
-    if (!switchedOn || isLocallyPaused) {
+    if (!switchedOn || isLocallyPaused || !(isPlaying || isLocallyPlaying)) {
       loadedEntryRef.current = currentTrack.id;
       changingVideoRef.current = true;
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
@@ -1286,7 +1288,7 @@ function RoomBody() {
     }
     if (import.meta.env.DEV) console.log("[Programme] Loads", currentTrack.videoId, "at", Math.round(livePosition()), "to", currentTrack.end);
     loadEntry(currentTrack);
-  }, [isPlayerReady, currentTrack, previewTrack, switchedOn, isLocallyPaused, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded]);
+  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded]);
 
 
   useEffect(() => {
