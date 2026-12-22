@@ -4,7 +4,7 @@ const Database = require('better-sqlite3');
 const logger = require('./logger');
 const { stripStateMetadata, dropOldSuggestions, banToSave, scrubUserFromState } = require('./cleanup-helpers');
 const { keptSettings } = require('./room-settings');
-const { stillWaits } = require('./review-list');
+const { MAX_WAITING, stillWaits } = require('./review-list');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -482,8 +482,8 @@ module.exports = {
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
       ...keptSettings(state),
-      // At most the newest of these two; the room itself may hold more.
-      pendingSuggestions: (state.pendingSuggestions || []).filter(stillWaits).slice(-200),
+      // At most the newest of these two; the room itself holds more approved ones.
+      pendingSuggestions: (state.pendingSuggestions || []).filter(stillWaits).slice(-MAX_WAITING),
       knownVideos: [...knownVideos].slice(-500),
       bannedVideos: (state.bannedVideos || []).map(banToSave),
     };

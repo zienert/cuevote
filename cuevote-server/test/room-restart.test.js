@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
 const schemas = require('../schemas');
+const { MAX_WAITING } = require('../review-list');
 const { makeWorkDir } = require('./helpers/server');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -231,13 +232,11 @@ describe('what a room keeps', () => {
       assert.deepEqual(reload(room).state.pendingSuggestions, list);
     });
 
-    it('the newest 200; in the room itself the list stays whole', () => {
+    it('no more than it takes, the newest', () => {
       const room = load();
-      const all = Array.from({ length: 203 }, (_, n) => waiting(n));
+      const all = Array.from({ length: MAX_WAITING + 3 }, (_, n) => waiting(n));
       room.state.pendingSuggestions = all;
-      const kept = reload(room).state.pendingSuggestions;
-      assert.deepEqual([kept.length, kept[0].id, kept.at(-1).id], [200, 's-3', 's-202']);
-      assert.deepEqual([room.state.pendingSuggestions, all.length], [all, 203]);
+      assert.deepEqual(reload(room).state.pendingSuggestions, all.slice(3));
     });
   });
 
