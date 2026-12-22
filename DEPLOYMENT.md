@@ -71,15 +71,6 @@ ACTIVE_CHANNEL_DAYS=60
 # YOUTUBE_SEARCH_DAILY_CALLS=100
 # YOUTUBE_DAILY_UNITS=10000
 #
-# Which peers may speak for a client. The room password budget per network
-# identifies clients by X-Real-IP / X-Forwarded-For, but only when the
-# connection arrives from one of these addresses — otherwise by the socket
-# address. The default covers the usual "nginx on the same host" layout; set
-# this only if nginx (or another reverse proxy) runs elsewhere. Never list an
-# address you do not control: a peer on this list can name itself anything and
-# the budget stops counting.
-# TRUSTED_PROXY_IPS=127.0.0.1,::1,::ffff:127.0.0.1
-#
 # Signing secret for guest identities (people who vote without an account).
 # Optional: when unset the server generates one on first start and keeps it in
 # the database, which is correct for a single instance. Set it explicitly if you
@@ -394,10 +385,8 @@ sudo ufw status
 ```
 
 > **Do not open 8080 (or 8081/8082).** The backend binds `0.0.0.0`, so the only
-> thing keeping it behind nginx is the firewall. Reached directly, a client is
-> no longer a trusted proxy's forwarded request, and — by design — is then
-> identified by its socket address rather than by any header it sends. Keeping
-> the port closed is what makes `X-Real-IP` meaningful in the first place.
+> thing keeping it behind nginx is the firewall. Reached directly, a client
+> skips TLS, nginx's access log and everything Cloudflare filters.
 
 ## 8. Security Hardening (Recommended)
 
