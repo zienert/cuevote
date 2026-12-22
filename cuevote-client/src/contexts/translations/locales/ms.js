@@ -20,7 +20,7 @@ export default {
 		"willSendTo": "Kebenaran akan dihantar ke",
 		"clientClaimsUnverified": "Ia menamakan dirinya “{client}” — nama yang boleh dipilih sesiapa sahaja. Teruskan hanya jika anda sendiri yang memulakannya dan mengenali alamat di atas.",
 		"openInBrowserTitle": "Teruskan dalam pelayar",
-		"openInBrowserDesc": "Demi keselamatan anda, aplikasi CueVote tidak membuka laman luar. Buka halaman ini dalam pelayar dan benarkan di sana — selepas itu anda akan dihantar ke {host}.",
+		"openInBrowserDesc": "Demi keselamatan anda, apl CueVote tidak membuka laman luar. Buka halaman ini dalam pelayar dan benarkan di sana — selepas itu anda akan dihantar ke {host}.",
 		"requestedByNoHost": "Apl natif atau setempat meminta ini — teruskan hanya jika anda sendiri memulakannya.",
 		"title": "Sambungkan AI anda",
 		"permissionDesc": "Pembantu AI anda akan dapat mencadangkan lagu dan mengundi bagi pihak anda di CueVote.",
@@ -35,7 +35,7 @@ export default {
 		"waiting": "Menyambung ke CueVote…"
 	},
 	"lobby": {
-		"browseChannels": "Semak Saluran",
+		"browseChannels": "Semak Imbas Saluran",
 		"public": "Awam",
 		"private": "Peribadi",
 		"myChannels": "Saluran Saya",
@@ -53,7 +53,7 @@ export default {
 		"channelNamePlaceholder": "cth. Rentak Malam",
 		"privacy": "Privasi",
 		"passwordOptional": "Kata Laluan (Pilihan)",
-		"passwordPlaceholder": "Biarkan kovideo untuk saluran tidak tersenarai",
+		"passwordPlaceholder": "Biarkan kosong untuk saluran tidak tersenarai",
 		"cancel": "Batal",
 		"enterPassword": "Masukkan Kata Laluan",
 		"passwordInputPlaceholder": "Kata laluan saluran...",
@@ -86,7 +86,7 @@ export default {
 		"ipBlockDismiss": "Tutup"
 	},
 	"cookie": {
-		"title": "Privasi & Main Semula",
+		"title": "Privasi & Main Balik",
 		"description": "Untuk memainkan muzik, kami perlu memuatkan Pemain YouTube. Ini bersambung ke pelayan Google.",
 		"policy": "Baca Dasar Privasi kami",
 		"accept": "Terima & Mainkan Muzik",
@@ -131,7 +131,7 @@ export default {
 		"smartQueue": "Barisan Pintar",
 		"smartQueueTooltip": "Ganti video undian rendah jika penuh",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Pastikan saluran anda kekal live — main secara rawak dari perpustakaan apabila barisan kosong.",
+		"autoRefillTooltip": "Pastikan saluran anda kekal live — main secara rawak dari pustaka apabila barisan kosong.",
 		"venueMode": "Mod Parti",
 		"venueModeTooltip": "Mod Parti: Tetamu hanya lihat senarai (Tiada Video)",
 		"allowPrelisten": "Benarkan Pradengar",
@@ -140,7 +140,7 @@ export default {
 		"ownerBypassRulesTooltip": "Abai penapis/had",
 		"ownerBypassQueue": "Pemilik Abai Barisan",
 		"ownerBypassQueueTooltip": "Video pemilik main seterusnya (Keutamaan Tertinggi)",
-		"popups": "Tetingkap",
+		"popups": "Tetingkap Timbul",
 		"deleteChannel": "Padam Saluran",
 		"deleteChannelWarning": "Tindakan ini kekal.",
 		"deleteChannelTitle": "Padam Saluran?",
@@ -153,7 +153,7 @@ export default {
 		"close": "Tutup",
 		"back": "Kembali",
 		"suggestions": "Cadangan",
-		"queuePlayback": "Baris Gilir & Main",
+		"queuePlayback": "Barisan & Main Balik",
 		"features": "Ciri",
 		"captionsTooltip": "Tunjukkan sari kata secara lalai untuk semua pengguna apabila mereka memuatkan pemain.",
 		"ownerTools": "Alat Pemilik",
@@ -214,7 +214,7 @@ export default {
 		"voteDown": "Undi bantah"
 	},
 	"library": {
-		"searchPlaceholder": "Cari pustaka...",
+		"searchPlaceholder": "Cari dalam pustaka...",
 		"videos": {
 			"other": "{count} video"
 		},
@@ -254,7 +254,7 @@ export default {
 		"cinemaMode": "Mod pawagam",
 		"exitCinemaMode": "Keluar daripada mod pawagam",
 		"upNext": "Seterusnya",
-		"queueEmpty": "Barisan kovideo",
+		"queueEmpty": "Barisan kosong",
 		"errorNotFound": "Video tidak dijumpai",
 		"errorRestricted": "Tidak tersedia di negara anda",
 		"skippedRestricted": "'{title}' dilangkau (Tidak tersedia)",
@@ -286,10 +286,10 @@ export default {
 		"featVideo": "Tonton video",
 		"featPrelisten": "Dengar dahulu sebelum mengundi",
 		"featHost": "Jadi hos parti sendiri",
-		"continueBrowser": "Teruskan dalam pelayar juga",
+		"continueBrowser": "Teruskan juga dalam pelayar",
 		"continueNote": "Ciri terhad. Anda boleh dapatkan apl bila-bila masa untuk pengalaman penuh.",
-		"footerCta": "Dapatkan app",
-		"modalTitle": "Lebih seronok di app",
+		"footerCta": "Dapatkan apl",
+		"modalTitle": "Lebih seronok di apl",
 		"later": "Nanti dulu"
 	},
 	"suggestions": {
@@ -300,11 +300,11 @@ export default {
 		"empty": "Tiada cadangan ditemui."
 	},
 	"banned": {
-		"title": "Video diharamkan",
-		"empty": "Tiada video diharamkan",
-		"emptySubtitle": "Video yang diharamkan daripada permintaan akan muncul di sini.",
-		"bannedOn": "Diharamkan pada {date}",
-		"unban": "Buka haram"
+		"title": "Video Dilarang",
+		"empty": "Tiada video dilarang",
+		"emptySubtitle": "Video yang dilarang daripada permintaan akan muncul di sini.",
+		"bannedOn": "Dilarang pada {date}",
+		"unban": "Batalkan larangan"
 	},
 	"appleMusic": {
 		"source": "Sumber muzik",

@@ -4,10 +4,10 @@
 // their own — see ../index.js.
 export default {
 	"errors": {
-		"loginRequired": "Овај канал захтева пријављен налог.",
-		"accountRequired": "Пријавите се да бисте то урадили.",
-		"sessionNotReady": "Ваша сесија још није спремна. Освежите страницу.",
-		"guestLimit": "Превише нових гостију на овој мрежи. Пријавите се да наставите.",
+		"loginRequired": "Ovaj kanal zahteva prijavljen nalog.",
+		"accountRequired": "Prijavite se da biste to uradili.",
+		"sessionNotReady": "Vaša sesija još nije spremna. Osvežite stranicu.",
+		"guestLimit": "Previše novih gostiju na ovoj mreži. Prijavite se da nastavite.",
 		"appleMusicUnavailable": "Apple Music nije dostupan na ovom serveru.",
 		"appleMusicNotConnected": "Domaćin prvo mora da poveže Apple Music.",
 		"appleMusicRoom": "Ovaj kanal pušta Apple Music. Nalepite link sa music.apple.com ili pretražujte po nazivu.",
@@ -18,20 +18,20 @@ export default {
 	},
 	"connectAi": {
 		"willSendTo": "Odobrenje će biti poslato na",
-		"clientClaimsUnverified": "Naziva sebe “{client}” — to ime može da izabere bilo ko. Nastavi samo ako si to sam(a) pokrenuo(la) i prepoznaješ adresu iznad.",
-		"openInBrowserTitle": "Nastavi u pregledaču",
-		"openInBrowserDesc": "Radi tvoje bezbednosti CueVote aplikacija ne otvara spoljne sajtove. Otvori ovu stranicu u pregledaču i tamo odobri — nakon toga bićeš preusmeren na {host}.",
-		"requestedByNoHost": "Ovo je zatražila nativna ili lokalna aplikacija — nastavi samo ako si to sam pokrenuo.",
-		"title": "Poveži svoj AI",
-		"permissionDesc": "Tvoj AI asistent moći će da na CueVote-u predlaže pesme i glasa u tvoje ime.",
-		"signInDesc": "Prijavi se kako bi AI asistent mogao da deluje umesto tebe na CueVote-u.",
+		"clientClaimsUnverified": "Naziva sebe „{client}“ — to ime može da izabere bilo ko. Nastavite samo ako ste to sami pokrenuli i prepoznajete adresu iznad.",
+		"openInBrowserTitle": "Nastavite u pregledaču",
+		"openInBrowserDesc": "Radi vaše bezbednosti CueVote aplikacija ne otvara spoljne sajtove. Otvorite ovu stranicu u pregledaču i tamo odobrite — nakon toga bićete preusmereni na {host}.",
+		"requestedByNoHost": "Ovo je zatražila nativna ili lokalna aplikacija — nastavite samo ako ste to sami pokrenuli.",
+		"title": "Povežite svoj AI",
+		"permissionDesc": "Vaš AI asistent moći će da na CueVote-u predlaže pesme i glasa u vaše ime.",
+		"signInDesc": "Prijavite se kako bi AI asistent mogao da deluje umesto vas na CueVote-u.",
 		"signedInAs": "Prijavljen kao {name}",
 		"allow": "Dozvoli",
 		"connecting": "Povezivanje…",
-		"success": "Povezano! Možeš da se vratiš svom AI asistentu.",
-		"denied": "Otkazano. Možeš da zatvoriš ovu stranicu.",
-		"invalidLink": "Ova veza nije važeća ili je istekla. Počni ponovo iz svog AI asistenta.",
-		"error": "Nešto je pošlo naopako. Pokušaj ponovo iz svog AI asistenta.",
+		"success": "Povezano! Možete da se vratite svom AI asistentu.",
+		"denied": "Otkazano. Možete da zatvorite ovu stranicu.",
+		"invalidLink": "Ovaj link nije važeći ili je istekao. Počnite ponovo iz svog AI asistenta.",
+		"error": "Nešto je pošlo naopako. Pokušajte ponovo iz svog AI asistenta.",
 		"waiting": "Povezivanje sa CueVote-om…"
 	},
 	"lobby": {
@@ -43,7 +43,7 @@ export default {
 		"connecting": "Povezivanje...",
 		"createChannel": "Napravi Kanal",
 		"acceptCookies": "Prihvati Kolačiće",
-		"loginToCreate": "Prijavi se za pravljenje",
+		"loginToCreate": "Prijavite se da napravite kanal",
 		"noChannelsFound": "Nema pronađenih kanala za",
 		"live": "Uživo",
 		"hostedBy": "Domaćin: {name}",
@@ -53,7 +53,7 @@ export default {
 		"channelNamePlaceholder": "npr. Noćne Vibracije",
 		"privacy": "Privatnost",
 		"passwordOptional": "Lozinka (Opciono)",
-		"passwordPlaceholder": "Ostavi prazno za neizlistan kanal",
+		"passwordPlaceholder": "Ostavite prazno za neizlistan kanal",
 		"cancel": "Otkaži",
 		"enterPassword": "Unesi Lozinku",
 		"passwordInputPlaceholder": "Lozinka kanala...",
@@ -64,15 +64,15 @@ export default {
 		"deleteAccount": "Obriši Nalog",
 		"deleteAccountConfirm": "Da li ste sigurni?",
 		"deleteAccountWarning": "Ova radnja je nepovratna. Trajno će obrisati vaš nalog i <strong>sve kanale</strong> koje ste napravili.",
-		"deleteAccountType": "Upiši",
+		"deleteAccountType": "Upišite",
 		"deleteAccountPhrase": "Obriši ovaj nalog i sve moje kanale zauvek",
 		"deleteAccountToConfirm": "za potvrdu",
 		"delete": "Obriši",
-		"terms": "Uslovi i Pravno",
-		"videoLanguage": "Језик видеа",
-		"international": "Међународно",
-		"startWithCaptions": "Покрени са титловима",
-		"searchCountries": "Претражи земље..."
+		"terms": "Uslovi i pravne informacije",
+		"videoLanguage": "Jezik videa",
+		"international": "Međunarodno",
+		"startWithCaptions": "Pokreni sa titlovima",
+		"searchCountries": "Pretraži zemlje..."
 	},
 	"player": {
 		"errorGeneric": "Došlo je do greške pri reprodukovanju ovog videa.",
@@ -88,7 +88,7 @@ export default {
 	"cookie": {
 		"title": "Privatnost i reprodukcija",
 		"description": "Za reprodukciju muzike moramo učitati YouTube plejer. Ovo se povezuje sa Google-ovim serverima.",
-		"policy": "Pročitajte našu Politiku privatnosti",
+		"policy": "Pročitajte naša Pravila privatnosti",
 		"accept": "Prihvati i pusti muziku",
 		"youtubeConsent": "Potrebna nam je vaša saglasnost za učitavanje YouTube plejera. Prihvatite kolačiće ispod.",
 		"signInDescription": "Za prijavu preko Google-a učitavamo Google prijavu, koja se povezuje sa Google serverima. Ista saglasnost u YouTube kanalima učitava i YouTube plejer.",
@@ -99,8 +99,8 @@ export default {
 		"youtubeTitle": "Omogući zvuk i video",
 		"youtubeBody": "Da bismo puštali muziku sa YouTube-a i da biste učestvovali u plejlisti, moramo da koristimo kolačiće.",
 		"accept": "Omogući i pridruži se žurci",
-		"agree": "Pridruživanjem prihvatate našu {policy}.",
-		"policy": "Politiku privatnosti",
+		"agree": "Pridruživanjem prihvatate naša {policy}.",
+		"policy": "Pravila privatnosti",
 		"checking": "Provera kanala…"
 	},
 	"header": {
@@ -108,7 +108,7 @@ export default {
 		"signIn": "Prijavi se putem Google-a",
 		"acceptCookies": "Prihvatite kolačiće za prijavu",
 		"legal": "Pravne Informacije",
-		"player": "Reprodukcija",
+		"player": "Plejer",
 		"playlist": "Plejlista",
 		"library": "Biblioteka",
 		"share": "Podeli",
@@ -126,12 +126,12 @@ export default {
 		"noLimit": "Bez Limita",
 		"mins": "Min",
 		"maxQueueSize": "Maks. Red",
-		"videos": "Pesme",
+		"videos": "pesama",
 		"preventRepetition": "Spreči Ponavljanje",
 		"smartQueue": "Pametni Red",
-		"smartQueueTooltip": "Zameni pesme sa malo glasova kada je puno",
+		"smartQueueTooltip": "Zameni pesme sa negativnim glasovima kada je red pun",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Drži kanal uživo — automatski pušta nasumične pesme iz tvoje biblioteke kada je red prazan.",
+		"autoRefillTooltip": "Drži kanal uživo — automatski pušta nasumične pesme iz vaše biblioteke kada je red prazan.",
 		"venueMode": "Režim Žurke",
 		"venueModeTooltip": "Režim Žurke: Gosti vide samo plejlistu (Bez Videa)",
 		"allowPrelisten": "Dozvoli Preslušavanje",
@@ -151,15 +151,15 @@ export default {
 		"leave": "Napusti",
 		"copyUrl": "Kopiraj URL",
 		"close": "Zatvori",
-		"back": "Назад",
-		"suggestions": "Предлози",
-		"queuePlayback": "Ред и репродукција",
-		"features": "Опције",
-		"captionsTooltip": "Прикажи титлове подразумевано свим корисницима када учитају плејер.",
-		"ownerTools": "Алати власника",
-		"changeLanguage": "Промени језик",
-		"requireLogin": "Потребна пријава",
-		"requireLoginTooltip": "Гости морају да се пријаве да би гласали и предлагали. Искључено: свако у каналу може да учествује."
+		"back": "Nazad",
+		"suggestions": "Predlozi",
+		"queuePlayback": "Red i reprodukcija",
+		"features": "Opcije",
+		"captionsTooltip": "Prikaži titlove podrazumevano svim korisnicima kada učitaju plejer.",
+		"ownerTools": "Alati vlasnika",
+		"changeLanguage": "Promeni jezik",
+		"requireLogin": "Potrebna prijava",
+		"requireLoginTooltip": "Gosti moraju da se prijave da bi glasali i predlagali. Isključeno: svako u kanalu može da učestvuje."
 	},
 	"suggest": {
 		"placeholder": "Upišite naslov...",
@@ -169,9 +169,9 @@ export default {
 		"adding": "Dodavanje...",
 		"added": "Dodato",
 		"error": "Molimo unesite YouTube link ili naslov.",
-		"loginRequired": "Молимо пријавите се да предложите видео.",
-		"loadSimilar": "Учитај сличне видео снимке",
-		"similarTo": "Слично:"
+		"loginRequired": "Molimo prijavite se da predložite video.",
+		"loadSimilar": "Učitaj slične video snimke",
+		"similarTo": "Slično:"
 	},
 	"app": {
 		"noInternet": "Nema internet veze",
@@ -189,15 +189,15 @@ export default {
 		"unlock": "Otključaj",
 		"listenMusic": "Slušaj muziku",
 		"unmuteAndPlay": "Zvuk & Pusti",
-		"retrying": "Покушавам поново...",
-		"reconnecting": "Поновно повезивање",
-		"attempt": "Покушај",
-		"connecting": "Повезивање са сервером...",
-		"connectionIssue": "Проблем са везом",
-		"takingTooLong": "Траје дуже него обично...",
-		"checkConnection": "Молимо проверите интернет везу.",
+		"retrying": "Pokušavam ponovo...",
+		"reconnecting": "Ponovno povezivanje",
+		"attempt": "Pokušaj",
+		"connecting": "Povezivanje sa serverom...",
+		"connectionIssue": "Problem sa vezom",
+		"takingTooLong": "Traje duže nego obično...",
+		"checkConnection": "Molimo proverite internet vezu.",
 		"retryPlayback": "Pokušaj ponovo",
-		"tapToUnmute": "Додирните за укључивање звука"
+		"tapToUnmute": "Dodirnite za uključivanje zvuka"
 	},
 	"track": {
 		"playing": "Svira",
@@ -208,8 +208,8 @@ export default {
 		"confirmDelete": "Potvrdi",
 		"delete": "Obriši",
 		"watch": "Gledaj na YouTube-u",
-		"recommend": "Преузми предлоге",
-		"guest": "Гост",
+		"recommend": "Preuzmi predloge",
+		"guest": "Gost",
 		"voteUp": "Glasaj za",
 		"voteDown": "Glasaj protiv"
 	},
@@ -229,9 +229,9 @@ export default {
 	"pending": {
 		"title": "Zahtevi na Čekanju",
 		"pendingReview": "Čeka Pregled",
-		"bannedVideos": "Zabranjene Pesme",
+		"bannedVideos": "Zabranjeni video snimci",
 		"empty": "Nema zahteva",
-		"emptySubtitle": "Novi predlozi koji trebaju odobrenje pojaviće se ovde.",
+		"emptySubtitle": "Novi predlozi koji zahtevaju odobrenje pojaviće se ovde.",
 		"suggestedBy": "Predložio",
 		"unknown": "Nepoznato",
 		"by": "Od",
@@ -240,9 +240,9 @@ export default {
 		"decline": "Odbij",
 		"accept": "Prihvati",
 		"pendingCount": {
-			"one": "{count} на чекању",
-			"few": "{count} на чекању",
-			"other": "{count} на чекању"
+			"one": "{count} na čekanju",
+			"few": "{count} na čekanju",
+			"other": "{count} na čekanju"
 		}
 	},
 	"playlist": {
@@ -265,7 +265,7 @@ export default {
 		"skippedIPBlocked": "'{title}' preskočeno — YouTube ograničava ovu mrežu",
 		"backToNow": "Nazad na Trenutno",
 		"addVideos": "Dodaj video za početak",
-		"channelSuffix": "Канал"
+		"channelSuffix": "Kanal"
 	},
 	"mobile": {
 		"tagline": "Demokratski Džuboks",
@@ -279,36 +279,36 @@ export default {
 		"downloadMobile": "Preuzmi Android Aplikaciju",
 		"requirement": "Zahteva Android 7.0+",
 		"downloadFail": "Ako preuzimanje ne uspe:",
-		"installInstruction": "Podešavanja > Omogući \"Instaliraj nepoznate aplikacije\"",
-		"privacyLegal": "Privatnost i Pravno",
+		"installInstruction": "Podešavanja > Omogućite \"Instaliraj nepoznate aplikacije\"",
+		"privacyLegal": "Privatnost i pravne informacije",
 		"appBest": "Najbolje iskustvo",
 		"recommended": "Preporučeno",
-		"compareTitle": "Pregledač vs. App",
+		"compareTitle": "Pregledač vs. aplikacija",
 		"colBrowser": "Pregledač",
-		"colApp": "App",
+		"colApp": "Aplikacija",
 		"featVote": "Glasaj i predloži pesme",
 		"featVideo": "Gledaj video",
 		"featPrelisten": "Poslušaj pre glasanja",
 		"featHost": "Budi domaćin sopstvene zabave",
 		"continueBrowser": "Ipak nastavi u pregledaču",
-		"continueNote": "Ograničene funkcije. Aplikaciju možeš preuzeti bilo kada za potpuno iskustvo.",
-		"footerCta": "Преузми апликацију",
-		"modalTitle": "Више уз апликацију",
-		"later": "Не сада"
+		"continueNote": "Ograničene funkcije. Aplikaciju možete preuzeti bilo kada za potpuno iskustvo.",
+		"footerCta": "Preuzmi aplikaciju",
+		"modalTitle": "Više uz aplikaciju",
+		"later": "Ne sada"
 	},
 	"suggestions": {
-		"title": "Повезани видео снимци",
-		"modalTitle": "Повезани видео снимци",
-		"basedOn": "На основу:",
-		"loading": "Тражим сличне видео снимке...",
-		"empty": "Нема пронађених предлога."
+		"title": "Povezani video snimci",
+		"modalTitle": "Povezani video snimci",
+		"basedOn": "Na osnovu:",
+		"loading": "Tražim slične video snimke...",
+		"empty": "Nema pronađenih predloga."
 	},
 	"banned": {
-		"title": "Забрањени видео снимци",
-		"empty": "Нема забрањених видео снимака",
-		"emptySubtitle": "Видео снимци забрањени из захтева појавиће се овде.",
-		"bannedOn": "Забрањено {date}",
-		"unban": "Уклони забрану"
+		"title": "Zabranjeni video snimci",
+		"empty": "Nema zabranjenih video snimaka",
+		"emptySubtitle": "Video snimci zabranjeni iz zahteva pojaviće se ovde.",
+		"bannedOn": "Zabranjeno {date}",
+		"unban": "Ukloni zabranu"
 	},
 	"appleMusic": {
 		"source": "Izvor muzike",
@@ -333,7 +333,7 @@ export default {
 		"playsOnComputer": "Apple Music se pušta na računaru. Otvorite ovaj kanal tamo i povežite Apple Music."
 	},
 	"attribution": {
-		"youtube": "Развијено уз YouTube"
+		"youtube": "Razvijeno uz YouTube"
 	},
 	"programme": {
 		"title": "Program",
