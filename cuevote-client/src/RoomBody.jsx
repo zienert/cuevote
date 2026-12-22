@@ -29,7 +29,7 @@ import { PlaylistView } from "./components/PlaylistView";
 import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
-import { canParticipate, participationErrorKey } from "./utils/participation";
+import { canParticipate, isSignedIn, participationErrorKey } from "./utils/participation";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { BannedVideosPage } from "./components/BannedVideos"; // Added this import
@@ -263,8 +263,9 @@ function RoomBody() {
 
   // The server tells each viewer whether it owns the room and sends the owner's
   // id to the owner alone. A server from before `isOwner` sent the id to
-  // everyone, and the client compared it.
-  const isOwner = !!user && (typeof isOwnerFromServer === 'boolean'
+  // everyone, and the client compared it. A guest never owns a room: once the
+  // owner's session has run out, the last state still names them its owner.
+  const isOwner = isSignedIn(user) && (typeof isOwnerFromServer === 'boolean'
     ? isOwnerFromServer
     : !!ownerId && user.id === ownerId);
   // Whether the programme page covers the room, the player included.
