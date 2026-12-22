@@ -150,6 +150,7 @@ export function Lobby() {
     const refusedNameRef = useRef("");
     const [nameRefused, setNameRefused] = useState(false);
     const safety = useSafety();
+    const userRef = useLatestRef(user);
     const [isPrivate, setIsPrivate] = useState(true);
     const [createPassword, setCreatePassword] = useState("");
     const [languageFlag, setLanguageFlag] = useState('international');
@@ -242,6 +243,12 @@ export function Lobby() {
         onError: () => console.log('Login Failed'),
     });
     */
+
+    // "My channels" lists the account's. Once that is signed out, by hand or
+    // because it was deleted on another device, the page shows the public ones.
+    useEffect(() => {
+        if (!isSignedIn(user)) setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+    }, [user]);
 
     // Handle Messages
     useEffect(() => {
@@ -683,14 +690,25 @@ export function Lobby() {
         }
     }, [lastErrorCode, lastErrorTimestamp]);
 
+    // Signed out while this window, or the terms over it, was open: the
+    // account was deleted on another device, or the session has ended.
+    const canStillCreate = () => {
+        if (isSignedIn(userRef.current)) return true;
+        setIsCreatingRoom(false);
+        alert(t('lobby.loginToCreate'));
+        return false;
+    };
+
     // The first channel waits for the terms; after "Agree" it is created.
     const submitCreateRoom = (e) => {
         e.preventDefault();
         if (!newRoomName.trim()) return;
+        if (!canStillCreate()) return;
         safety.requireTerms(createRoomNow);
     };
 
     const createRoomNow = () => {
+        if (!canStillCreate()) return;
         refusedNameRef.current = newRoomName;
         setNameRefused(false);
         // No description: the server writes "Hosted by <name>" from the name
