@@ -1101,14 +1101,13 @@ function RoomBody() {
               if (duration && duration > 0 && !previewTrackRef.current && !programmeEntryRef.current) {
                 sendMessage({ type: "UPDATE_DURATION", payload: duration });
               }
-            } else if (state === YouTubeState.PAUSED && !changingVideoRef.current) {
+            } else if (state === YouTubeState.PAUSED && !changingVideoRef.current && !hasFullscreenOverlayRef.current) {
               // If user pauses manually in the iframe, respect it locally
               // BUT: if this pause comes from a server sync (i.e. server is paused), we shouldn't treat it as a local override.
               // We only want to set isLocallyPaused=true if we are pausing *against* the server state (i.e. server is playing).
-              // Nor is it the viewer's pause when a page over the player stops it: a block's entry goes on once the page is closed.
-              if (!hasFullscreenOverlayRef.current || !isProgrammeEntry(currentTrackRef.current)) {
-                setIsLocallyPaused(isPlayingRef.current);
-              }
+              // Nor is it the viewer's pause when a page over the player stops it: what plays goes on once the page is
+              // closed. Taken for the viewer's own, it also kept a block silent that began under the page.
+              setIsLocallyPaused(isPlayingRef.current);
               setIsLocallyPlaying(false);
             }
           },
