@@ -931,6 +931,15 @@ function RoomBody() {
   const entryLoaded = useCallback((track) => !!track
     && loadedEntryRef.current === track.id
     && playerRef.current?.getVideoData?.()?.video_id === track.videoId, []);
+  // Every video the page starts goes into the player here. While one plays,
+  // YouTube answers with a pause first and the new video (UNSTARTED) right
+  // after. That pause is nobody's. Taken for the viewer's own, it held the new
+  // video for seconds, and a block that began meanwhile stayed silent.
+  const changingVideoRef = useRef(false);
+  const loadVideo = useCallback((...video) => {
+    changingVideoRef.current = true;
+    playerRef.current?.loadVideoById?.(...video);
+  }, []);
 
   // YouTube, Required Minimum Functionality, "Autoplay and scripted
   // playbacks": a script may start a video only while more than half of the
@@ -1080,6 +1089,7 @@ function RoomBody() {
           },
           onStateChange: (event) => {
             const state = event.data;
+            if (state === YouTubeState.UNSTARTED) changingVideoRef.current = false;
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
@@ -1134,7 +1144,7 @@ function RoomBody() {
                 const audible = !isMutedRef.current && volumeRef.current > 0;
                 sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
               }
-            } else if (state === YouTubeState.PAUSED) {
+            } else if (state === YouTubeState.PAUSED && !changingVideoRef.current) {
               // If user pauses manually in the iframe, respect it locally
               // BUT: if this pause comes from a server sync (i.e. server is paused), we shouldn't treat it as a local override.
               // We only want to set isLocallyPaused=true if we are pausing *against* the server state (i.e. server is playing).
@@ -1246,16 +1256,19 @@ function RoomBody() {
     const targetTrack = previewTrack || currentTrack;
     if (isPlayerReady && playerRef.current && targetTrack) {
       const currentVideoIdInPlayer = playerRef.current.getVideoData?.()?.video_id;
-      if (targetTrack.videoId !== currentVideoIdInPlayer) {
+      // While the player holds a block's entry, with its end point, what comes
+      // after it loads anew, also when it is the same video.
+      if (targetTrack.videoId !== currentVideoIdInPlayer || loadedEntryRef.current) {
         // A block's entries load in the effect below.
         if (!previewTrack && isProgrammeEntry(targetTrack)) return;
         const startTime = previewTrack ? 0 : progressRef.current;
-        playerRef.current.loadVideoById?.(targetTrack.videoId, startTime);
+        loadedEntryRef.current = null;
+        loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
       playerRef.current.stopVideo?.();
     }
-  }, [isPlayerReady, currentTrack, previewTrack, progressRef]);
+  }, [isPlayerReady, currentTrack, previewTrack, progressRef, loadVideo]);
 
   // The server counts a player as one the room hears only while it is not
   // muted (UPDATE_DURATION). Muting or unmuting while a track plays changes
@@ -1278,11 +1291,10 @@ function RoomBody() {
 
   // Loads a block's entry at the block's position, to stop at the entry's end.
   const loadEntry = useCallback((track) => {
-    const player = playerRef.current;
-    if (!player || !isProgrammeEntry(track)) return;
+    if (!playerRef.current || !isProgrammeEntry(track)) return;
     loadedEntryRef.current = track.id;
-    player.loadVideoById?.({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
-  }, [livePosition]);
+    loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
+  }, [livePosition, loadVideo]);
 
   // Takes the player to where the room is, if it is more than three seconds
   // away from it.
@@ -1324,6 +1336,7 @@ function RoomBody() {
     if (entryLoaded(currentTrack)) return;
     if (!switchedOn || isLocallyPaused) {
       loadedEntryRef.current = currentTrack.id;
+      changingVideoRef.current = true;
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
@@ -1429,11 +1442,12 @@ function RoomBody() {
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
-      // A block's entry reloads only on a device switched on, with the player
-      // in view and no page over it: a reload is a start by script. One that
-      // waits for that has not loaded yet, and is not stalled.
+      // A block's entry reloads only on a device switched on, not paused by
+      // its viewer, with the player in view and no page over it: a reload is a
+      // start by script. One that waits for that has not loaded yet, and is
+      // not stalled.
       const entry = currentTrackRef.current;
-      if (isProgrammeEntry(entry) && (!switchedOnRef.current || !playerVisibleRef.current
+      if (isProgrammeEntry(entry) && (!switchedOnRef.current || isLocallyPausedRef.current || !playerVisibleRef.current
         || hasFullscreenOverlayRef.current || loadedEntryRef.current !== entry.id)) return;
       const state = playerRef.current.getPlayerState?.();
       if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
@@ -1475,9 +1489,9 @@ function RoomBody() {
         }
         const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
         if (isProgrammeEntry(entry)) {
-          playerRef.current.loadVideoById?.({ videoId: entry.videoId, startSeconds: currentTime, endSeconds: entry.end });
+          loadEntry(entry);
         } else {
-          playerRef.current.loadVideoById?.(currentTrackRef.current?.videoId, currentTime);
+          loadVideo(currentTrackRef.current?.videoId, currentTime);
         }
       } else {
         if (state === YouTubeState.PLAYING) {
@@ -1487,7 +1501,7 @@ function RoomBody() {
     }, 8000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, playerVisibleRef, hasFullscreenOverlayRef, isMutedRef, volumeRef]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, isLocallyPausedRef, playerVisibleRef, hasFullscreenOverlayRef, isMutedRef, volumeRef, loadEntry, loadVideo]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
