@@ -61,7 +61,7 @@ function draftProblem(draft, now) {
  * `sentKey` is the plan this editor sent last, and `confirmed` says whether
  * the server's programme is that plan now. A plan another device of the
  * owner saved meanwhile replaces the copy, unless a change made here still
- * waits to go out or is on its way: that one wins.
+ * waits to go out, could not go out or is on its way: that one wins.
  *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
@@ -91,10 +91,15 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const replacedRef = useLatestRef(replaced);
 	const [sentKey, setSentKey] = useState(opening.key);
 	// Whether the host changed or sent the plan in this editor since it
-	// opened, also a change that could not go out (`draftProblem`). The ref
+	// opened, also a change that could not go out (`stuck`). The ref
 	// says so at once, also to an effect that runs before the next render.
 	const [editedHere, setEditedHere] = useState(false);
 	const editedRef = useRef(false);
+	// Why the last change made here could not go out (`draftProblem`), or
+	// null. It stays until the host changes something again, also when time
+	// alone would let the plan go out: a start just past the last day.
+	const [stuck, setStuck] = useState(null);
+	const stuckRef = useRef(null);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
 	// that plan is on its way and replaces whatever the server shows
@@ -108,13 +113,15 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		return () => clearInterval(id);
 	}, []);
 
-	const problem = draftProblem(draft, now);
+	const problem = stuck ?? draftProblem(draft, now);
 
 	const send = useCallback(() => {
 		clearTimeout(timerRef.current);
 		timerRef.current = null;
 		const current = latestRef.current;
-		if (draftProblem(current, Date.now())) {
+		stuckRef.current = draftProblem(current, Date.now());
+		setStuck(stuckRef.current);
+		if (stuckRef.current) {
 			setPending(false);
 			return;
 		}
@@ -138,6 +145,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			latestRef.current = next;
 			return next;
 		});
+		stuckRef.current = null;
+		setStuck(null);
 		setPending(true);
 		clearTimeout(timerRef.current);
 		timerRef.current = setTimeout(send, delay);
@@ -186,7 +195,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		if (programme.phase !== 'upcoming' || !editable) return;
 		// A change here that could not go out (a start in the past, say) stays
 		// in view until the host fixes it.
-		if (draftProblem(latestRef.current, Date.now())) return;
+		if (stuckRef.current) return;
 		// The plan as it stands here, saved once more: the rows stay as they are.
 		if (planKey(planOf(latestRef.current)) !== serverKey) {
 			const next = draftFrom(programme);
