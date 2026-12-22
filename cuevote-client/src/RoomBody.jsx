@@ -1708,11 +1708,11 @@ function RoomBody() {
   // A block's entry paused on this device alone: back to where the block is.
   const resumeLive = useCallback(() => {
     setIsLocallyPaused(false);
-    setIsLocallyPlaying(false);
+    setIsLocallyPlaying(!isPlayingRef.current);
     if (!playerRef.current) return;
     jumpTo(entrySeekPosition(currentTrackRef.current, livePosition()));
     callPlayer('playVideo');
-  }, [livePosition, jumpTo, callPlayer]);
+  }, [isPlayingRef, livePosition, jumpTo, callPlayer]);
 
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
@@ -2025,21 +2025,19 @@ function RoomBody() {
   const switchOn = useCallback(() => {
     setSwitchedOn(true);
     setIsLocallyPaused(false);
-    setIsLocallyPlaying(false);
+    setIsLocallyPlaying(!isPlayingRef.current);
     setIsMuted(false);
     const player = playerRef.current;
     if (!player) return;
     player.unMute?.();
     player.setVolume?.(volumeRef.current);
     loadEntry(currentTrackRef.current);
-  }, [loadEntry, volumeRef]);
+  }, [isPlayingRef, loadEntry, volumeRef]);
 
-  // The owner plays a block that they paused for the room: this device starts
-  // with the tap, and the room follows.
+  // The owner plays a block that they paused for the room: this device has
+  // started with the tap, and the room follows.
   const endPause = () => {
-    if (!isOwner || isPlaying) return;
-    setIsLocallyPlaying(true);
-    sendMessage({ type: "PLAY_PAUSE", payload: true });
+    if (isOwner && !isPlaying) sendMessage({ type: "PLAY_PAUSE", payload: true });
   };
 
   const handlePlayPause = () => {
