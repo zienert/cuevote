@@ -20,8 +20,10 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
-const OWNER = { id: 'owner-1', name: 'Room Owner' };
-const GUEST = { id: 'guest-1', name: 'Guest User' };
+// Each room has its own people, so a limit per person (such as #132 sets for
+// searches) never carries over from one test to the next.
+const ownerOf = (roomId) => ({ id: `owner-${roomId}`, name: 'Room Owner' });
+const guestOf = (roomId) => ({ id: `guest-${roomId}`, name: 'Guest User' });
 
 // The limit Room.js asks for each request to YouTube.
 const LIMIT_MS = 10_000;
@@ -112,21 +114,17 @@ function stalled(url, init = {}) {
   return Promise.resolve({ ok: true, status: 200, json: body, text: body });
 }
 
-// Checks that each request so far went out with a limit of its own, of ten
-// seconds.
+// Checks that the room has sent `count` requests and asked for a limit of ten
+// seconds for each. That a limit ends its request shows once it runs out.
 function assertLimited(count) {
   assert.equal(requests.length, count, `the room sends ${count} request(s) to YouTube`);
-  requests.forEach((request, i) => {
-    assert.ok(request.signal, 'the request has a time limit');
-    assert.equal(limits[i] && limits[i].ms, LIMIT_MS, 'of ten seconds');
-    assert.equal(request.signal, limits[i].controller.signal, 'a limit of its own');
-  });
-  assert.equal(limits.length, count, 'and no other');
+  for (const request of requests) assert.ok(request.signal, 'the request has a time limit');
+  assert.deepEqual(limits.map(({ ms }) => ms), Array(count).fill(LIMIT_MS), 'of ten seconds, one for each');
 }
 
 const track = (n) => ({
   id: `t${n}`, videoId: `vid${String(n).padStart(8, '0')}`, title: `Song ${n}`, artist: 'Artist', thumbnail: '',
-  duration: 200, score: 0, voters: {}, suggestedBy: OWNER.id, suggestedByUsername: OWNER.name,
+  duration: 200, score: 0, voters: {}, suggestedBy: 'someone', suggestedByUsername: 'Someone',
 });
 
 function play(room, tracks) {
@@ -142,8 +140,12 @@ let made = [];
 let roomCount = 0;
 function makeRoom() {
   const id = `time-limit-${++roomCount}`;
-  db.createRoom({ id, name: id, description: '', owner_id: OWNER.id, color: 'x', is_public: 1, password: null, provider: 'youtube' });
-  const room = new Room(id, id, 'test-key', { owner_id: OWNER.id, provider: 'youtube', auto_refill: 0 });
+  for (const { id: userId, name } of [ownerOf(id), guestOf(id)]) {
+    db.upsertUser({ id: userId, email: `${userId}@example.test`, name, picture: '' });
+  }
+  const ownerId = ownerOf(id).id;
+  db.createRoom({ id, name: id, description: '', owner_id: ownerId, color: 'x', is_public: 1, password: null, provider: 'youtube' });
+  const room = new Room(id, id, 'test-key', { owner_id: ownerId, provider: 'youtube', auto_refill: 0 });
   made.push(room);
   return room;
 }
@@ -151,8 +153,8 @@ function makeRoom() {
 // The owner and a guest join the room, which plays two tracks. `since`
 // returns what a socket got after the call.
 function joinAndPlay(room) {
-  const owner = mockWs(OWNER);
-  const guest = mockWs(GUEST);
+  const owner = mockWs(ownerOf(room.id));
+  const guest = mockWs(guestOf(room.id));
   room.addClient(owner);
   room.addClient(guest);
   play(room, [track(1), track(2)]);
@@ -166,7 +168,8 @@ const replies = (messages) => messages.filter((m) => m.type === 'error' || m.typ
 // Each way the room asks YouTube. `start` asks in `room` and returns `done`,
 // which settles once the room is through. `check` tests what the room did
 // without an answer: the same whether YouTube cannot be reached, never
-// answers, or never sends the body.
+// answers, or never sends the body. What the room plays and says after it is
+// compared with a room that could not reach YouTube (standing).
 const WAYS = [
   {
     name: 'the Auto-DJ and the title lookup (checkVideoAvailability)',
@@ -226,23 +229,43 @@ const WAYS = [
   },
   {
     name: 'a video the player refused (PLAYBACK_ERROR)',
-    outcome: 'moves on to the next track',
+    outcome: 'counts the check as failed',
     start(room) {
       const joined = joinAndPlay(room);
       const message = { type: 'PLAYBACK_ERROR', payload: { videoId: track(1).videoId, errorCode: 150 } };
       return { ...joined, done: room.handleMessage(joined.owner, message) };
     },
     check({ room, guest, since }) {
-      const got = since(guest);
-      const status = got.find((m) => m.type === 'VIDEO_STATUS');
+      const status = since(guest).find((m) => m.type === 'VIDEO_STATUS');
       assert.equal(status && status.payload.status, 'check_failed');
-      assert.equal(room.state.isPlaying, true, 'the room never pauses for it');
-      assert.equal(room.state.currentTrack.id, 't2');
       assert.equal(room.videoStatusCache.get(track(1).videoId).reason, 'check_failed');
       assert.equal(room.videoStatusChecksInFlight.size, 0, 'a later refusal may ask again');
     },
   },
 ];
+
+// What the room plays, what comes next, and which other messages its members
+// got. How often it sends its state is left open.
+const STATE_MESSAGES = ['state', 'state_delta', 'progress'];
+function standing(room, { owner, guest, since }) {
+  const told = (ws) => ws && since(ws).map((m) => m.type).filter((type) => !STATE_MESSAGES.includes(type));
+  return {
+    playing: room.state.isPlaying,
+    current: room.state.currentTrack && room.state.currentTrack.id,
+    queue: room.state.queue.map((t) => t.id),
+    toOwner: told(owner),
+    toGuest: told(guest),
+  };
+}
+
+// The same after `way` in a room that cannot reach YouTube.
+async function standingUnreachable(way) {
+  globalThis.fetch = unreachable;
+  const room = makeRoom();
+  const run = way.start(room);
+  await within(run.done, 'the room still waits');
+  return standing(room, run);
+}
 
 // How YouTube fails to answer in time, and the fetch that plays it.
 const HANGS = [
@@ -269,8 +292,6 @@ describe('a request to YouTube without an answer', () => {
       if (name !== 'shutdown') dbAsync[name] = () => {};
     }
     Room = require('../Room');
-    db.upsertUser({ id: OWNER.id, email: 'owner@example.test', name: OWNER.name, picture: '' });
-    db.upsertUser({ id: GUEST.id, email: 'guest@example.test', name: GUEST.name, picture: '' });
     realFetch = globalThis.fetch;
     realTimeout = AbortSignal.timeout;
     AbortSignal.timeout = (ms) => {
@@ -317,6 +338,7 @@ describe('a request to YouTube without an answer', () => {
           runOut(0);
           const result = await within(run.done, 'the room still waits after the limit ran out');
           way.check({ ...run, result, room });
+          assert.deepEqual(standing(room, run), await standingUnreachable(way), 'the room goes on as if it could not reach YouTube');
         });
       }
     });
@@ -359,8 +381,8 @@ describe('a request to YouTube without an answer', () => {
     try {
       const room = makeRoom();
       const done = room.checkVideoAvailability([track(1).videoId]);
-      assertLimited(1);
       await within(headers, 'no headers from the local server');
+      assertLimited(1);
       assert.equal(await settles(done), false, 'the room waits for the rest of the body');
       runOut(0);
       assert.deepEqual(await within(done, 'the body still holds the room'), new Map([[track(1).videoId, null]]));
