@@ -181,9 +181,12 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
         });
         if (!res.ok) return fail(`Suggestion rejected: ${res.error}`);
         const state = res.state ?? {};
+        // The list of what waits goes to the owner alone; anybody else only
+        // hears that their suggestion does.
         const pending = (state.pendingSuggestions ?? []).length;
         return ok(
           `Suggested ${usedServerSearch ? `"${query}" via server search (prefer a URL next time)` : sent}.\n` +
+            (res.submitted && !pending ? "It's awaiting owner approval.\n" : "") +
             (pending ? `It's awaiting owner approval (${pending} pending).\n` : "") +
             `\n${queueTable(state.queue ?? [], state.currentTrack)}`,
         );

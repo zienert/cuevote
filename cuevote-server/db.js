@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Julian Zienert
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
+const {
+  stripStateMetadata, dropOldSuggestions, banToSave, scrubUserFromState, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL,
+} = require('./cleanup-helpers');
+const { keptSettings } = require('./room-settings');
+const { MAX_WAITING, stillWaits } = require('./review-list');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -472,13 +476,19 @@ module.exports = {
     return result.changes;
   },
 
-  saveRoomState: (roomId, state) => {
+  // `knownVideos`: the ids of the videos approved in the room, newest last.
+  saveRoomState: (roomId, state, knownVideos = []) => {
     const minimal = {
       queue: state.queue || [],
       currentTrack: state.currentTrack || null,
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
       nextTrackWaits: state.nextTrackWaits || false,
+      ...keptSettings(state),
+      // At most the newest of these two; the room itself holds more approved ones.
+      pendingSuggestions: (state.pendingSuggestions || []).filter(stillWaits).slice(-MAX_WAITING),
+      knownVideos: [...knownVideos].slice(-500),
+      bannedVideos: (state.bannedVideos || []).map(banToSave),
     };
     const json = JSON.stringify(minimal);
     db.prepare(`
@@ -505,9 +515,9 @@ module.exports = {
   },
 
   // Atomic room checkpoint: save state + update activity in one transaction
-  saveRoomStateAndActivity: (roomId, state) => {
+  saveRoomStateAndActivity: (roomId, state, knownVideos) => {
     const transaction = db.transaction(() => {
-      module.exports.saveRoomState(roomId, state);
+      module.exports.saveRoomState(roomId, state, knownVideos);
       module.exports.updateRoomActivity(roomId);
     });
     transaction();
@@ -590,6 +600,24 @@ module.exports = {
     return cleared;
   },
 
+  // GDPR: a suggestion that waits for approval holds who made it. Looks into
+  // every state: `saved_at` does not tell how long one has waited.
+  cleanupOldSuggestions: () => {
+    const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
+    let changedStates = 0;
+    for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
+      const { json, changed } = dropOldSuggestions(row.state_json);
+      if (changed) {
+        update.run(json, row.room_id);
+        changedStates++;
+      }
+    }
+    if (changedStates > 0) {
+      logger.info(`[DB Cleanup] Ended old suggestions in ${changedStates} room state(s).`);
+    }
+    return changedStates;
+  },
+
   cleanupSearchCache: () => {
     const threshold = Math.floor(Date.now() / 1000) - (28 * 24 * 60 * 60);
     const result = db.prepare('DELETE FROM search_cache WHERE created_at < ?').run(threshold);
@@ -643,6 +671,7 @@ module.exports = {
       module.exports.cleanupExpiredSessions();
       module.exports.cleanupStaleVideoMetadata();
       module.exports.cleanupStaleRoomStateMetadata();
+      module.exports.cleanupOldSuggestions();
       module.exports.cleanupSearchCache();
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();

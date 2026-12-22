@@ -6,7 +6,7 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
+const { stripStateMetadata, dropOldSuggestions, DELETE_EMPTY_ROOMS_SQL, CLEAR_PAST_PROGRAMME_DATA_SQL } = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
@@ -30,18 +30,6 @@ const insertHistoryStmt = db.prepare(`
     played_at = excluded.played_at
 `);
 
-const saveRoomStateStmt = db.prepare(`
-  INSERT INTO room_state (room_id, state_json, saved_at)
-  VALUES (?, ?, unixepoch())
-  ON CONFLICT(room_id) DO UPDATE SET
-    state_json = excluded.state_json,
-    saved_at = unixepoch()
-`);
-
-const updateRoomActivityStmt = db.prepare(
-  'UPDATE rooms SET last_active_at = unixepoch() WHERE id = ?'
-);
-
 // Transactions
 const addToRoomHistoryTx = db.transaction((roomId, track) => {
   upsertVideoStmt.run({
@@ -57,11 +45,6 @@ const addToRoomHistoryTx = db.transaction((roomId, track) => {
     ? Math.floor(track.playedAt / 1000)
     : Math.floor(Date.now() / 1000);
   insertHistoryStmt.run(roomId, track.videoId, playedAt);
-});
-
-const saveRoomStateAndActivityTx = db.transaction((roomId, stateJson) => {
-  saveRoomStateStmt.run(roomId, stateJson);
-  updateRoomActivityStmt.run(roomId);
 });
 
 const runDailyCleanupTx = db.transaction(() => {
@@ -93,6 +76,19 @@ const runDailyCleanupTx = db.transaction(() => {
   }
   if (clearedStates > 0) {
     logger.info(`[DB Worker Cleanup] Stripped stale metadata from ${clearedStates} room state(s).`);
+  }
+
+  // End the suggestions nobody decided on in time (db.js cleanupOldSuggestions).
+  let changedStates = 0;
+  for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
+    const { json, changed } = dropOldSuggestions(row.state_json);
+    if (changed) {
+      updateRoomState.run(json, row.room_id);
+      changedStates++;
+    }
+  }
+  if (changedStates > 0) {
+    logger.info(`[DB Worker Cleanup] Ended old suggestions in ${changedStates} room state(s).`);
   }
 
   const s3 = db.prepare('DELETE FROM search_cache WHERE created_at < ?').run(twentyEightDays);
@@ -139,28 +135,6 @@ parentPort.on('message', (msg) => {
           addToRoomHistoryTx(msg.roomId, msg.track);
         }
         break;
-      case 'saveRoomStateAndActivity': {
-        const minimal = {
-          queue: msg.state.queue || [],
-          currentTrack: msg.state.currentTrack || null,
-          progress: msg.state.progress || 0,
-          isPlaying: msg.state.isPlaying || false,
-          nextTrackWaits: msg.state.nextTrackWaits || false,
-        };
-        saveRoomStateAndActivityTx(msg.roomId, JSON.stringify(minimal));
-        break;
-      }
-      case 'saveRoomState': {
-        const minimal = {
-          queue: msg.state.queue || [],
-          currentTrack: msg.state.currentTrack || null,
-          progress: msg.state.progress || 0,
-          isPlaying: msg.state.isPlaying || false,
-          nextTrackWaits: msg.state.nextTrackWaits || false,
-        };
-        saveRoomStateStmt.run(msg.roomId, JSON.stringify(minimal));
-        break;
-      }
       case 'runDailyCleanup':
         runDailyCleanupTx();
         break;
