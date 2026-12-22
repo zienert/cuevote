@@ -205,6 +205,12 @@ export function Lobby() {
     });
     */
 
+    // "My channels" lists the account's. Once that is signed out, by hand or
+    // because it was deleted on another device, the page shows the public ones.
+    useEffect(() => {
+        if (!isSignedIn(user)) setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+    }, [user]);
+
     // Handle Messages
     useEffect(() => {
         if (isConnected) {
