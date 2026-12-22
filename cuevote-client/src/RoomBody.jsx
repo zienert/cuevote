@@ -1145,7 +1145,15 @@ function RoomBody() {
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
             if (state === YouTubeState.PLAYING) {
-              if (entryLoaded(currentTrackRef.current)) entryStageRef.current = 'played';
+              if (entryLoaded(currentTrackRef.current)) {
+                entryStageRef.current = 'played';
+                // Paused and played again on the video itself: the entry goes
+                // on where the block is now, as with the button (resumeLive).
+                if (isLocallyPausedRef.current && isPlayingRef.current && switchedOnRef.current && !previewTrackRef.current) {
+                  const now = entrySeekPosition(currentTrackRef.current, livePositionRef.current());
+                  if (Math.abs(event.target.getCurrentTime() - now) > AWAY_S) event.target.seekTo?.(now, true);
+                }
+              }
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
               stallRetriesRef.current = 0;
