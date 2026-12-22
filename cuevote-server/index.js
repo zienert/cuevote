@@ -217,10 +217,11 @@ function wakeRoom(roomId) {
     return room;
 }
 
-// Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
-adminApi.start({ rooms });
-
 const clients = new Set();
+
+// Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
+adminApi.start({ rooms, clients });
+
 moderation.init({ rooms, clients });
 
 // A socket that was a guest and has just signed in: hand its votes to the
@@ -691,17 +692,20 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
 
-                    // 2 + 2b. Destroy owned rooms and scrub the user's PII from
-                    // every remaining loaded room. Shared with the admin GDPR
-                    // endpoint so both paths behave identically (see gdpr.js).
+                    // 2 + 2b. Destroy owned rooms, scrub the user's PII from
+                    // every remaining loaded room and sign out the account's
+                    // other sockets. Shared with the admin GDPR endpoint so
+                    // both paths behave identically (see gdpr.js).
                     const purge = gdpr.purgeUserFromMemory(rooms, userId);
-                    logger.info(`[GDPR] Memory purge — destroyed ${purge.destroyedRooms.length} room(s), scrubbed ${purge.scrubbedRooms}.`);
+                    const signedOut = gdpr.signOutSockets({ rooms, clients }, userId, ws);
+                    logger.info(`[GDPR] Memory purge — destroyed ${purge.destroyedRooms.length} room(s), scrubbed ${purge.scrubbedRooms}, other sockets signed out: ${signedOut}.`);
 
                     // 3. Success
                     logger.info("[GDPR TRACE] Sending DELETE_ACCOUNT_SUCCESS");
                     ws.send(JSON.stringify({ type: "DELETE_ACCOUNT_SUCCESS" }));
                     ws.user = null;
                     moderation.forgetTerms(ws);
+                    moderation.setSocketBlocks(ws, []);
                     return;
                 }
                 case "STATE_ACK": {

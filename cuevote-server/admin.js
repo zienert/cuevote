@@ -15,7 +15,7 @@ const fs = require('fs');
 const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
-const { purgeUserFromMemory } = require('./gdpr');
+const { purgeUserFromMemory, signOutSockets } = require('./gdpr');
 const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
@@ -171,7 +171,8 @@ function gdprDelete(rooms, userId) {
         return null;
     }
     const purge = purgeUserFromMemory(rooms, userId);
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}. Open reports about them kept: ${reportsKept}.`);
+    const signedOut = signOutSockets({ rooms, clients: clientsRef }, userId);
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}, sockets signed out: ${signedOut}. Open reports about them kept: ${reportsKept}.`);
     // dbDeleted, destroyedRooms, scrubbedRooms and the kept reports are what
     // the operator tool prints; `deleted` counts the rows per kind.
     return {
@@ -455,11 +456,15 @@ async function handle(req, res, rooms, secrets) {
     return sendJson(res, 404, { error: 'not_found' });
 }
 
+let clientsRef = null;
+
 /**
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
- * so existing deployments are unaffected until they opt in.
+ * so existing deployments are unaffected until they opt in. `clients`: the open
+ * sockets, of which an account deletion signs out the account's.
  */
-function start({ rooms }) {
+function start({ rooms, clients = null }) {
+    clientsRef = clients;
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {
