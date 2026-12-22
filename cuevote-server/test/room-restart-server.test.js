@@ -232,7 +232,7 @@ describe('a room over a restart of the server', () => {
     assert.equal(JSON.stringify(back.state).includes(blocked.name), false);
 
     // Nor do the two get in, or take part, once more.
-    await assert.rejects(enter(roomId, removed), /'error' !== 'state'/);
+    await assert.rejects(enter(roomId, removed), { actual: 'error', expected: 'state' });
     assert.match(await suggest(await enter(roomId, barred), NEW), /can no longer take part/);
     assert.deepEqual(names(host.state.pendingSuggestions), [blocked.name, MEMBER.name]);
   });
