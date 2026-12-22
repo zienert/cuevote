@@ -127,10 +127,11 @@ describe('a room over a restart of the server', () => {
       waiting: state.pendingSuggestions,
       banned: state.bannedVideos,
     });
-    await waitFor(() => [owner, guest].every(({ state }) => state.pendingSuggestions.length === 1 && state.bannedVideos.length === 1), { what: 'the ban and the approval' });
+    await waitFor(() => owner.state.pendingSuggestions.length === 1 && [owner, guest].every(({ state }) => state.bannedVideos.length === 1), { what: 'the ban and the approval' });
     const left = { owner: kept(owner), guest: kept(guest) };
     assert.deepEqual(left.owner.settings, SETTINGS);
     assert.deepEqual([left.owner.waiting[0].videoId, left.owner.banned[0].videoId], [WAITING, BANNED]);
+    assert.equal(left.guest.waiting, undefined, 'the owner alone is sent what waits');
 
     await server.stop();
     await start();
@@ -183,10 +184,11 @@ describe('a room over a restart of the server', () => {
     const traces = (id) => [LEAVER.id, LEAVER.name].filter((text) => JSON.stringify(db.loadRoomState(id)).includes(text));
 
     await start();
+    const owner = await enter(awake, OWNER);
     const leaver = await enter(awake, LEAVER);
     assert.equal(await suggest(leaver, WAITING), 'Submitted');
-    await waitFor(() => leaver.state.pendingSuggestions.length === 1, { what: 'the suggestion' });
-    assert.equal(leaver.state.pendingSuggestions[0].suggestedByUsername, LEAVER.name);
+    await waitFor(() => owner.state.pendingSuggestions.length === 1, { what: 'the suggestion' });
+    assert.equal(owner.state.pendingSuggestions[0].suggestedByUsername, LEAVER.name);
     assert.equal(traces(asleep).length, 2);
     await request(leaver.ws, { type: 'DELETE_ACCOUNT' }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS');
     await server.stop(); // saves the room that is awake

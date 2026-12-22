@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Copyright (c) 2026 Julian Zienert
+//
+// What a room tells whom: its owner, a member with an account, a guest without
+// one, and a visitor who never signed in.
+
+const { describe, it, before, after, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
+
+const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
+const MEMBER = { id: 'member-sub', email: 'member@example.test', name: 'Room Member', picture: '' };
+const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Member', picture: '' };
+const GUEST = { id: 'guest:0a1b2c3d', name: 'Guest AB12', guestTag: 'AB12', isGuest: true };
+
+const videoId = (n) => `vid${String(n).padStart(8, '0')}`;
+
+// A suggestion as Room.handleSuggestSong makes it.
+const suggestion = (n, by = LEAVER) => ({
+  id: `s-${n}`, videoId: videoId(n), title: `Song ${n}`, artist: `Artist ${n}`, thumbnail: '', duration: 200, score: 0,
+  voters: {}, suggestedBy: by.id, suggestedByUsername: by.name, suggestedByIsGuest: false,
+});
+
+// Longer than any broadcast waits (LIST_WINDOW_MAX_MS in Room.js).
+const QUIET_MS = 5000;
+// More than a socket may leave unread (MAX_UNREAD_BYTES).
+const LAGGING = 64 * 1024 + 1;
+
+describe('what a room tells whom', () => {
+  let dir;
+  let db;
+  let Room;
+  let rooms = [];
+  let count = 0;
+
+  before(() => {
+    dir = makeWorkDir();
+    const cwd = process.cwd();
+    process.chdir(dir); // db.js opens ./cuevote.db
+    db = require('../db');
+    process.chdir(cwd);
+    Room = require('../Room');
+    for (const user of [OWNER, MEMBER, LEAVER]) db.upsertUser(user);
+  });
+
+  afterEach(() => {
+    for (const room of rooms) room.destroy();
+    rooms = [];
+  });
+
+  after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function newRoom(state = {}, metadata = {}) {
+    const id = `audience-${++count}`;
+    db.createRoom({ id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null });
+    const room = new Room(id, id, null, { ...db.getRoom(id), ...metadata });
+    Object.assign(room.state, state);
+    rooms.push(room);
+    return room;
+  }
+
+  // Joins the room as `user`. `news()` is what came since it was last asked.
+  function join(room, user) {
+    const sent = [];
+    const ws = { readyState: 1, user, bufferedAmount: 0, send(data) { sent.push(JSON.parse(data)); }, news: () => sent.splice(0) };
+    room.addClient(ws);
+    return ws;
+  }
+
+  const joinAll = (room) => ({ owner: join(room, OWNER), member: join(room, MEMBER), guest: join(room, GUEST), visitor: join(room, null) });
+  const newsOf = (people) => Object.fromEntries(Object.entries(people).map(([who, ws]) => [who, ws.news()]));
+
+  describe('of the suggestions that wait for approval', () => {
+    it('all of them to the owner on joining, nothing to the others', () => {
+      const { owner, ...others } = newsOf(joinAll(newRoom({ pendingSuggestions: [suggestion(1), suggestion(2)] })));
+      assert.deepEqual(owner[0].payload.pendingSuggestions.map((t) => [t.id, t.suggestedByUsername]), [['s-1', LEAVER.name], ['s-2', LEAVER.name]]);
+      for (const [who, [{ type, payload }]] of Object.entries(others)) {
+        assert.equal(type, 'state');
+        assert.equal('pendingSuggestions' in payload, false, who);
+        assert.equal(JSON.stringify(payload).includes(LEAVER.name), false, who);
+      }
+    });
+
+    it('a new one to the owner, and to whoever made it that it was submitted', async (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+      const room = newRoom({ suggestionMode: 'manual' });
+      const people = joinAll(room);
+      newsOf(people);
+      const suggest = async (who, n) => {
+        db.upsertVideo({ id: videoId(n), title: `Song ${n}`, artist: 'Artist', thumbnail: '', duration: 200, category_id: '10', language: null });
+        await room.handleMessage(people[who], { type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${videoId(n)}` }, msgId: 'm' });
+        const { [who]: suggester, ...others } = newsOf(people);
+        assert.deepEqual(suggester, [{ type: 'info', message: 'Submitted' }, { type: 'ACK', msgId: 'm' }]);
+        return others;
+      };
+      const list = (...ids) => [{ type: 'state_delta', ids }];
+      const told = (news) => news.map(({ type, payload }) => ({ type, ids: payload.pendingSuggestions.map((s) => s.videoId) }));
+
+      const { owner, ...others } = await suggest('member', 1);
+      assert.deepEqual(told(owner), list(videoId(1)), 'at once');
+      assert.deepEqual(Object.values(others), [[], []], 'the others are not even told that something changed');
+
+      // Right after it: the second one waits for the end of the window.
+      assert.deepEqual(Object.values(await suggest('guest', 2)), [[], [], []]);
+      t.mock.timers.tick(QUIET_MS);
+      const later = newsOf(people);
+      assert.deepEqual(told(later.owner), list(videoId(1), videoId(2)));
+      assert.deepEqual([later.member, later.guest, later.visitor], [[], [], []]);
+    });
+
+    it('of a decision, to the others only what it changes for them', async (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+      const room = newRoom({ pendingSuggestions: [suggestion(1), suggestion(2), suggestion(3)] });
+      const people = joinAll(room);
+      newsOf(people);
+      for (const [type, trackId, changed] of [
+        ['APPROVE_SUGGESTION', 's-1', ['currentTrack', 'isPlaying', 'progress', 'queue']],
+        ['BAN_SUGGESTION', 's-2', ['bannedVideos']],
+        ['REJECT_SUGGESTION', 's-3', []],
+      ]) {
+        await room.handleMessage(people.owner, { type, payload: { trackId } });
+        const { owner, ...others } = newsOf(people);
+        assert.deepEqual(owner.map((m) => Object.keys(m.payload).sort()), [[...changed, 'pendingSuggestions'].sort()], type);
+        for (const [who, news] of Object.entries(others)) {
+          assert.deepEqual(news.map((m) => Object.keys(m.payload).sort()), changed.length ? [changed] : [], `${type}, ${who}`);
+        }
+        t.mock.timers.tick(QUIET_MS);
+      }
+    });
+
+    it('nothing of them to the others when it goes out together with something else', (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+      const room = newRoom();
+      const people = joinAll(room);
+      room.updateState({ votesEnabled: false });
+      newsOf(people);
+      // Both wait for the end of the window.
+      room.updateState({ pendingSuggestions: [suggestion(1)] });
+      room.updateState({ musicOnly: true });
+      t.mock.timers.tick(QUIET_MS);
+      const { owner, ...others } = newsOf(people);
+      assert.deepEqual(owner.map((m) => Object.keys(m.payload)), [['pendingSuggestions', 'musicOnly']]);
+      for (const news of Object.values(others)) assert.deepEqual(news, [{ type: 'state_delta', payload: { musicOnly: true } }]);
+    });
+
+    it('the latest to an owner whose device lags, and nothing to a guest whose does', (t) => {
+      t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+      const room = newRoom();
+      const people = joinAll(room);
+      newsOf(people);
+      for (const ws of Object.values(people)) ws.bufferedAmount = LAGGING;
+      for (const n of [1, 2]) {
+        room.updateState({ pendingSuggestions: [...room.state.pendingSuggestions, suggestion(n)] });
+        t.mock.timers.tick(QUIET_MS);
+      }
+      assert.deepEqual(Object.values(newsOf(people)), [[], [], [], []]);
+
+      for (const ws of Object.values(people)) ws.bufferedAmount = 0;
+      room.catchUp();
+      const { owner, ...others } = newsOf(people);
+      assert.deepEqual(owner.map((m) => m.payload.pendingSuggestions.map((s) => s.id)), [['s-1', 's-2']]);
+      assert.deepEqual(Object.values(others), [[], [], []]);
+      room.broadcastProgress(7);
+      for (const [message] of Object.values(newsOf(people))) assert.deepEqual(message, { type: 'progress', payload: 7 });
+    });
+
+    it('nothing to anybody in a room without an owner', () => {
+      for (const owner_id of [undefined, null, '']) {
+        const room = newRoom({ pendingSuggestions: [suggestion(1)] }, { owner_id });
+        for (const news of Object.values(newsOf(joinAll(room)))) assert.equal('pendingSuggestions' in news[0].payload, false);
+      }
+    });
+  });
+
+  // The same with index.js, which knows who is signed in on which socket.
+  it('goes by who is signed in at the time', { timeout: 90_000 }, async () => {
+    const roomId = 'audience-over-the-wire';
+    db.createRoom({ id: roomId, name: roomId, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null });
+    db.saveRoomState(roomId, { suggestionMode: 'manual', pendingSuggestions: [suggestion(1)] });
+    const session = (user, token) => {
+      db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
+      return token;
+    };
+    const tokens = { host: session(OWNER, 'audience-host'), borrowed: session(OWNER, 'audience-borrowed'), leaver: session(LEAVER, 'audience-leaver') };
+
+    const server = await startServer({ cwd: dir, env: { YOUTUBE_API_KEY: 'test-key' } });
+    const sockets = [];
+    try {
+      const open = async () => {
+        const ws = await connect(server.port, { ip: `198.51.100.${sockets.length + 1}` });
+        sockets.push(ws);
+        ws.heard = [];
+        ws.on('message', (data) => ws.heard.push(JSON.parse(data)));
+        return ws;
+      };
+      const signIn = (ws, token) => request(ws, { type: 'RESUME_SESSION', payload: { token } }, (m) => m.type === 'LOGIN_SUCCESS');
+      const states = (ws) => ws.heard.filter((m) => m.type === 'state' || m.type === 'state_delta');
+      const waitingIn = ({ payload }) => payload.pendingSuggestions?.map((t) => [t.videoId, t.suggestedByUsername]);
+      const first = [videoId(1), LEAVER.name];
+
+      const [host, laptop, guest, leaver] = [await open(), await open(), await open(), await open()];
+      await signIn(host, tokens.host);
+      assert.deepEqual(waitingIn(await joinRoom(host, roomId)), [first]);
+
+      // Signed in as the owner for a while, on a socket that is in the room.
+      assert.equal(waitingIn(await joinRoom(laptop, roomId)), undefined);
+      await signIn(laptop, tokens.borrowed);
+      await waitFor(() => states(laptop).length === 2, { what: 'the state after the sign-in' });
+      assert.deepEqual(waitingIn(states(laptop)[1]), [first]);
+      laptop.send(JSON.stringify({ type: 'LOGOUT', payload: { token: tokens.borrowed } }));
+      await waitFor(() => states(laptop).length === 3, { what: 'the state after the sign-out' });
+      const afterwards = laptop.heard.length - 1;
+
+      await request(guest, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+      await joinRoom(guest, roomId);
+      await signIn(leaver, tokens.leaver);
+      await joinRoom(leaver, roomId);
+      const suggested = guest.heard.length;
+      await request(guest, { type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${videoId(2)}` }, msgId: 'mine' }, (m) => m.type === 'ACK');
+      await waitFor(() => waitingIn(states(host).at(-1))?.length === 2, { what: 'the suggestion' });
+      assert.deepEqual(guest.heard.slice(suggested).map((m) => m.message ?? m.type), ['Submitted', 'ACK']);
+
+      await request(leaver, { type: 'DELETE_ACCOUNT' }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS');
+      await waitFor(() => waitingIn(states(host).at(-1))[0][1] === '[deleted]', { what: 'the state after the deletion' });
+      assert.equal(waitingIn(states(host).at(-1)).length, 2);
+      await waitFor(() => [laptop, guest, leaver].every((ws) => states(ws).at(-1).type === 'state'), { what: 'the state for the others' });
+
+      // None of the others was ever sent the list, whoever they were.
+      for (const [who, messages] of Object.entries({ laptop: laptop.heard.slice(afterwards), guest: guest.heard, leaver: leaver.heard })) {
+        assert.equal(JSON.stringify(messages).includes('pendingSuggestions'), false, who);
+      }
+    } finally {
+      for (const ws of sockets) ws.terminate();
+      await server.stop();
+    }
+  });
+});

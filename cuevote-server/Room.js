@@ -175,9 +175,13 @@ function projectTrack(track, viewerId) {
 // `ownerId` is the owner's account id as well. A viewer only needs to know
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
-function projectState(state, viewerId) {
+//
+// `roomOwnerId` is the room's owner (metadata.owner_id): a delta carries no
+// `ownerId`. What waits for approval goes to the owner alone, who decides on it.
+function projectState(state, viewerId, roomOwnerId) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
+    if (!viewerId || viewerId !== roomOwnerId) delete out.pendingSuggestions;
     if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
     for (const key of TRACK_COLLECTIONS) {
         if (Array.isArray(out[key])) out[key] = out[key].map(t => projectTrack(t, viewerId));
@@ -716,7 +720,9 @@ class Room {
     // have read everything, or on the next tick (catchUp).
     //
     // Serialize once per distinct viewer identity, not once per socket: every
-    // guest shares one projection, and so do a user's several tabs.
+    // guest shares one projection, and so do a user's several tabs. A viewer
+    // who may see nothing of the change gets no message: an empty one would
+    // tell that something waits for approval.
     sendChanges(clients, { whole, keys }) {
         const payload = {};
         if (!whole) for (const key of keys) payload[key] = this.state[key];
@@ -736,12 +742,13 @@ class Room {
             const viewerId = viewerIdOf(client);
             let message = byViewer.get(viewerId);
             if (message === undefined) {
-                message = JSON.stringify(whole
-                    ? { type: "state", payload: projectState(this.state, viewerId) }
-                    : { type: "state_delta", payload: projectState(payload, viewerId) });
+                const seen = projectState(whole ? this.state : payload, viewerId, this.metadata.owner_id);
+                message = Object.keys(seen).length > 0
+                    ? JSON.stringify({ type: whole ? "state" : "state_delta", payload: seen })
+                    : null;
                 byViewer.set(viewerId, message);
             }
-            client.send(message);
+            if (message) client.send(message);
         }
     }
 

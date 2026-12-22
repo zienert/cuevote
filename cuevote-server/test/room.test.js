@@ -1776,15 +1776,17 @@ describe('Room', () => {
     // client, and JOIN_ROOM does not even require a login.
     it('never sends voters or suggestedBy to a client', () => {
       const room = roomWithVotes('project-room');
-      const ws = mockWs(null);
-      room.addClient(ws);
-
-      const state = ws._messages[0].payload;
-      for (const track of [state.currentTrack, ...state.queue, ...state.history, ...state.pendingSuggestions]) {
-        assert.equal(track.voters, undefined);
-        assert.equal(track.suggestedBy, undefined);
+      const owner = mockWs({ id: 'owner-1', name: 'Room Owner' });
+      for (const ws of [mockWs(null), owner]) {
+        room.addClient(ws);
+        const state = ws._messages[0].payload;
+        // What waits for approval goes to the owner alone.
+        const waiting = ws === owner ? state.pendingSuggestions : [];
+        for (const track of [state.currentTrack, ...state.queue, ...state.history, ...waiting]) {
+          assert.equal(track.voters, undefined);
+          assert.equal(track.suggestedBy, undefined);
+        }
       }
-      room.removeClient(ws);
       room.destroy();
     });
 

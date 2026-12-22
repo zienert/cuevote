@@ -277,6 +277,7 @@ describe('what a room keeps', () => {
     room.state.bannedVideos = [{ ...ban(2), suggestedBy: OTHER.id }];
     const before = sentTo(room);
     assert.equal(JSON.stringify(before).includes(OTHER.id), false, 'no account ids');
+    assert.deepEqual(Object.keys(before).filter((who) => before[who].pendingSuggestions), ['owner']);
     assert.deepEqual(sentTo(reload(room)), before);
   });
 
@@ -400,21 +401,23 @@ describe('what a room keeps', () => {
     }
     const fresh = (n) => ({ title: `Song ${n}, now`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}-now.jpg`, duration: 201 });
 
-    it('the next join fills them in again, and everyone in the room sees it', async () => {
+    it('the next join fills them in again, and whoever gets the list sees it', async () => {
       const { room, asked } = wake(
         { pendingSuggestions: [nameless(suggestion(1)), suggestion(2)], bannedVideos: [nameless(ban(3, 1234)), ban(4, 5678)] },
         { [videoId(1)]: fresh(1), [videoId(3)]: fresh(3) },
       );
-      const viewer = socket(null);
-      room.clients.add(viewer);
+      const [owner, guest] = [socket(OWNER), socket(null)];
+      for (const ws of [owner, guest]) room.clients.add(ws);
       await room.rehydrateVisibleMetadata();
 
       const { title, artist, thumbnail } = fresh(3);
       assert.deepEqual(room.state.pendingSuggestions, [{ ...suggestion(1), ...fresh(1) }, suggestion(2)]);
       assert.deepEqual(room.state.bannedVideos, [{ videoId: videoId(3), title, artist, thumbnail, bannedAt: 1234 }, ban(4, 5678)]);
-      const told = Object.assign({}, ...viewer.sent.map((m) => m.payload));
-      assert.deepEqual(Object.keys(told).sort(), ['bannedVideos', 'pendingSuggestions'], 'nothing that stayed as it was');
-      assert.deepEqual([told.pendingSuggestions[0].title, told.bannedVideos[0].title], ['Song 1, now', 'Song 3, now']);
+      const told = (ws) => Object.assign({}, ...ws.sent.map((m) => m.payload));
+      assert.deepEqual(Object.keys(told(owner)).sort(), ['bannedVideos', 'pendingSuggestions'], 'nothing that stayed as it was');
+      assert.equal(told(owner).pendingSuggestions[0].title, 'Song 1, now');
+      assert.deepEqual(Object.keys(told(guest)), ['bannedVideos']);
+      for (const ws of [owner, guest]) assert.equal(told(ws).bannedVideos[0].title, 'Song 3, now');
 
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(asked, [[videoId(1), videoId(3)]], 'asked once');
