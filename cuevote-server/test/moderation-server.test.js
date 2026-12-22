@@ -152,7 +152,7 @@ describe('user-content safety over the wire', () => {
       );
       assert.equal((await connectAi(await signIn('legacy', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
       assert.equal((await connectAi(await signIn('outdated', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
-      // A page from before the rules shows this text and nothing else.
+      // A page from before the rules shows an error of its own; the text says what helps.
       const older = await connectAi(await signIn('legacy', '192.0.2.81'));
       assert.equal(older.code, 'TERMS_REQUIRED');
       assert.match(older.message, /reload this page and accept the community rules/);
