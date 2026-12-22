@@ -2265,6 +2265,7 @@ function RoomBody() {
                 hasConsent={hasConsent}
                 playbackError={playbackError}
                 playerContainerRef={playerContainerRef}
+                playerNumber={playerNumber}
                 isCinemaMode={isCinemaMode}
                 t={t}
               />
