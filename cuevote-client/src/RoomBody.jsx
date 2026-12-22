@@ -1186,11 +1186,8 @@ function RoomBody() {
               // Only set override if the SERVER is not currently playing.
               // If Server IS playing, then this event is likely just a sync result, so we are synced (local=false).
               // If Server is PAUSED (!isPlaying), and we play, it's a manual override.
-              if (!isPlayingRef.current) {
-                setIsLocallyPlaying(true);
-              } else {
-                setIsLocallyPlaying(false);
-              }
+              // A preview's start says nothing about the room's track.
+              if (!previewTrackRef.current) setIsLocallyPlaying(!isPlayingRef.current);
 
               // Never report a preview's duration: the server writes the
               // payload into currentTrack.duration and would cut the room's
