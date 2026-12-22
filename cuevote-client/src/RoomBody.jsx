@@ -954,6 +954,18 @@ function RoomBody() {
   // viewer's, and a block goes on when the app is in front again.
   const pausedAtRef = useRef(0);
   const pausedByPhoneRef = useRef(false);
+  // Every pause this page makes itself goes into the player here. YouTube
+  // answers up to 60 ms later (one that loads: seconds), and what comes first
+  // can be old news: a start from before the pause, or the pause itself while
+  // the page plays again. Taken for the viewer's own, it kept a device silent
+  // in a room that plays, or playing in one that is paused.
+  const pausingRef = useRef(false);
+  const wantsPlayRef = useLatestRef(!!previewTrack || ((isPlaying || isLocallyPlaying) && !isLocallyPaused));
+  const pausePlayer = useCallback(() => {
+    const player = playerRef.current;
+    pausingRef.current = [YouTubeState.PLAYING, YouTubeState.BUFFERING].includes(player?.getPlayerState?.());
+    player?.pauseVideo?.();
+  }, []);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
     playerRef.current?.loadVideoById?.(...video);
@@ -1113,12 +1125,20 @@ function RoomBody() {
           },
           onStateChange: (event) => {
             const state = event.data;
-            if (state === YouTubeState.UNSTARTED) changingVideoRef.current = false;
+            if (state === YouTubeState.UNSTARTED) {
+              changingVideoRef.current = false;
+              pausingRef.current = false;
+            }
             // A video that is over for the room stays still, also when its
             // start comes late or someone clicks on it. Its pause is nobody's.
             if (loadedEntryRef.current === OVER) {
               if (state === YouTubeState.PLAYING) event.target.pauseVideo?.();
               return;
+            }
+            if (state === YouTubeState.PLAYING || state === YouTubeState.PAUSED) {
+              const old = pausingRef.current && (state === YouTubeState.PLAYING) !== wantsPlayRef.current;
+              pausingRef.current = false;
+              if (old) return;
             }
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
@@ -1152,7 +1172,7 @@ function RoomBody() {
                 // still loaded here. The pause holds: this device is on now,
                 // and plays with the room.
                 if (!isPlayingRef.current && tappedInPauseRef.current === false) {
-                  event.target.pauseVideo?.();
+                  pausePlayer();
                   return;
                 }
                 event.target.seekTo?.(entrySeekPosition(currentTrackRef.current, livePositionRef.current()), true);
@@ -1267,7 +1287,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, isLocallyPausedRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, isLocallyPausedRef, wantsPlayRef, pausePlayer]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1450,16 +1470,16 @@ function RoomBody() {
       const entryWaits = programmeEntry && (!switchedOn || !entryLoaded(currentTrack));
       if (entryWaits && !previewTrack) return;
       if (hasFullscreenOverlay) {
-        playerRef.current.pauseVideo?.();
+        pausePlayer();
       } else if (previewTrack) {
         playerRef.current.playVideo?.();
       } else if ((isPlaying || isLocallyPlaying) && !isLocallyPaused) {
         playerRef.current.playVideo?.();
       } else {
-        playerRef.current.pauseVideo?.();
+        pausePlayer();
       }
     }
-  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay, programmeEntry, switchedOn, entryLoaded]);
+  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay, programmeEntry, switchedOn, entryLoaded, pausePlayer]);
 
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
@@ -1849,7 +1869,7 @@ function RoomBody() {
         // User wants to PAUSE
         setIsLocallyPaused(true);
         setIsLocallyPlaying(false);
-        playerRef.current?.pauseVideo?.();
+        pausePlayer();
       } else {
         // User wants to PLAY
         setIsLocallyPaused(false);
