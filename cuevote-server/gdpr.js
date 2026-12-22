@@ -77,7 +77,7 @@ function signOutSockets(clients, userId, { except = null } = {}) {
         try {
             ws.send(JSON.stringify({ type: "SESSION_INVALID" }));
         } catch (err) {
-            logger.error('[GDPR] Failed to tell a socket that its session has ended:', err);
+            logger.error(`[GDPR] Failed to tell a socket that its session has ended: ${err.message}`);
         }
     }
     return signedOut;

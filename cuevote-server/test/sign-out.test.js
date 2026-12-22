@@ -15,6 +15,9 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
+// Otherwise logger.js writes through a thread, which now and then keeps this
+// file from ending.
+process.env.NODE_ENV = 'production';
 const { signOutSockets } = require('../gdpr');
 
 const MEMBER = { id: 'member-sub', name: 'Deleted Member' };
@@ -67,7 +70,6 @@ describe('the admin GDPR deletion, started without the open sockets', () => {
   let admin;
 
   before(() => {
-    process.env.NODE_ENV = 'test';
     originalCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-sign-out-'));
     // db.js opens ./cuevote.db as it loads.

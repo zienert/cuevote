@@ -3,9 +3,10 @@
 //
 // A suggestion whose answer from YouTube or Apple comes after the socket has
 // stopped speaking for whoever made it: their account was deleted, or the
-// socket signed out or in as someone else. The answer was queued all the
-// same, under the deleted account or under whoever the socket was by then,
-// and the name went to everyone in the room.
+// socket signed in as someone else. The answer was queued all the same, under
+// the deleted account or under whoever the socket was by then, and the name
+// went to everyone in the room. On a socket that had signed out, it ended in
+// an error.
 //
 // Room by room, with the questions held until the test answers them. The
 // deletion is the admin's (admin.js, in this process); account-deletion.test.js
@@ -170,7 +171,7 @@ async function suggest(room, ws, query, kind) {
   return { done, pending: await question(kind) };
 }
 
-// DELETE /admin/users/:id/gdpr-delete, as the ops tooling sends it.
+// POST /admin/users/:id/gdpr-delete, as the ops tooling sends it.
 async function deleteByAdmin({ rooms, clients, member }) {
   const saved = { ADMIN_TOKEN: process.env.ADMIN_TOKEN, ADMIN_PORT: process.env.ADMIN_PORT };
   process.env.ADMIN_TOKEN = ADMIN_TOKEN;
@@ -228,7 +229,9 @@ describe('a suggestion answered after its socket stopped speaking for the member
   let originalFetch;
 
   before(() => {
-    process.env.NODE_ENV = 'test';
+    // Otherwise logger.js writes through a thread, which now and then kept
+    // sign-out.test.js from ending.
+    process.env.NODE_ENV = 'production';
     originalCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-late-'));
     // db.js opens ./cuevote.db as it loads.
@@ -347,6 +350,25 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
+  // YouTube's answer comes in two parts, and the account can go in between.
+  for (const [what, query, body] of [
+    ['search', 'a song whose answer comes in two parts', { items: [ytHit('latevideo05')] }],
+    ['lookup of a link', 'https://youtu.be/latevideo06', { items: [ytVideo('latevideo06')] }],
+  ]) {
+    it(`YouTube, the account deleted while the answer to the ${what} is still coming in: queues nothing and names nobody`, TIME_LIMIT, async () => {
+      const s = scene();
+      const { done, pending: head } = await suggest(s.room, s.phone, query, 'fetch');
+      head.resolve({ ok: true, status: 200, json: () => ask('body') });
+      const pending = await question('body');
+      await deleteByAdmin(s);
+      const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, body);
+      assert.equal(did.text.includes(s.member.name), false, 'the member\'s name');
+      assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
+      assert.deepEqual(refusals(did), ['IDENTITY_CHANGED']);
+      assert.equal(await done, null, 'the suggestion ends without throwing');
+    });
+  }
+
   it('Apple, the socket signed out during the lookup: queues nothing and refuses', TIME_LIMIT, async () => {
     const s = scene('apple');
     const { done, pending } = await suggest(s.room, s.phone, appleLink(106), 'lookup');
@@ -366,6 +388,20 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.deepEqual(did, { ...nothingBut([REFUSED, []]), text: did.text });
     assert.deepEqual(refusals(did), ['IDENTITY_CHANGED']);
     assert.equal(await done, null, 'the suggestion ends without throwing');
+  });
+
+  it('Apple, the socket signed in as someone else during the lookup: they may suggest it again at once', TIME_LIMIT, async () => {
+    const s = scene('apple');
+    const first = await suggest(s.room, s.phone, appleLink(111), 'lookup');
+    s.phone.user = { ...OTHER };
+    first.pending.resolve(new Map([[appleKey(111), appleVideo(111, 'Eleven')]]));
+    assert.equal(await first.done, null, 'the suggestion ends without throwing');
+    // The refusal asked for it: no five seconds to wait first.
+    const again = await suggest(s.room, s.phone, appleLink(111), 'lookup');
+    again.pending.resolve(new Map([[appleKey(111), appleVideo(111, 'Eleven')]]));
+    assert.equal(await again.done, null, 'the suggestion ends without throwing');
+    const queued = s.room.state.queue.filter((t) => t.videoId === appleKey(111));
+    assert.deepEqual(queued.map((t) => t.suggestedBy), [OTHER.id], 'queued once, for them');
   });
 
   it('YouTube, the socket signed in as someone else during the lookup of a link: queues nothing in either name', TIME_LIMIT, async () => {
@@ -445,6 +481,28 @@ describe('a suggestion answered after its socket stopped speaking for the member
       const queued = s.room.state.queue.find((t) => t.videoId === videoId);
       assert.equal(queued && queued.suggestedBy, visitor.user.id);
       assert.equal(await done, null);
+    });
+  }
+
+  // Only a refusal lifts the five seconds between two suggestions.
+  for (const [provider, query, kind, answer] of [
+    ['youtube', 'https://youtu.be/latevideo07', 'fetch', reply({ items: [ytVideo('latevideo07')] })],
+    ['apple', appleLink(112), 'lookup', new Map([[appleKey(112), appleVideo(112, 'Twelve')]])],
+  ]) {
+    it(`control: ${provider}, a second suggestion within five seconds of one that was queued: turned away`, TIME_LIMIT, async () => {
+      const s = scene(provider);
+      const { done, pending } = await suggest(s.room, s.phone, query, kind);
+      const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, answer);
+      assert.equal(did.stateChanged, true, 'the first is queued');
+      assert.equal(await done, null);
+
+      const asked = questions.length;
+      const before = s.phone._messages.length;
+      s.room.handleMessage(s.phone, { type: 'SUGGEST_SONG', payload: { query }, msgId: 'suggestion-2' });
+      await settle();
+      const heard = s.phone._messages.slice(before);
+      assert.deepEqual(heard.map((m) => m.message || m.type), ['Please wait before suggesting another video.', 'ACK']);
+      assert.equal(questions.length, asked, 'nobody is asked');
     });
   }
 });
