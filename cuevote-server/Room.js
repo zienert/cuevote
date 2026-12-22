@@ -2051,8 +2051,6 @@ class Room {
         return true;
     }
 
-    // The block is over, stopped or deleted: the queue plays again, from the
-    // track the block interrupted, which stayed at its head.
     // The block changes what plays: a track that could not play waits no more
     // for its move on (moveOnFromFailedTrack). An entry is over like a track
     // that is skipped (handleNextTrack), with its notice. A queue track the
@@ -2064,6 +2062,8 @@ class Room {
         if (failed.onDrop) failed.onDrop();
     }
 
+    // The block is over, stopped or deleted: the queue plays again, from the
+    // track the block interrupted, which stayed at its head.
     endProgrammePlayback() {
         this.settleFailedEntry();
         const next = this.state.queue[0] || null;
