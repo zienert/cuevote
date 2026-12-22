@@ -884,6 +884,7 @@ function RoomBody() {
   const volumeRef = useLatestRef(volume);
   const isMutedRef = useLatestRef(isMuted);
   const isPlayingRef = useLatestRef(isPlaying); // Latest server state, for event handlers bound once
+  const isLocallyPausedRef = useLatestRef(isLocallyPaused);
   const isOwnerRef = useLatestRef(isOwner);
   const programmeEntryRef = useLatestRef(programmeEntry);
   const switchedOnRef = useLatestRef(switchedOn);
@@ -1225,6 +1226,33 @@ function RoomBody() {
     player.loadVideoById?.({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition]);
 
+  // Takes the player to where the room is, if it is more than three seconds
+  // away from it.
+  const followRoom = useCallback(() => {
+    if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
+    // A seek on a cued video starts it: a block's entry nobody switched on, or
+    // one the viewer paused here, stays still, and one still waiting to load
+    // is not this video.
+    const track = currentTrackRef.current;
+    if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
+    // A block's entry goes by the room's clock, counted on from what the
+    // server told last: the told position itself is up to five seconds old,
+    // and seeking to it pulled the entry back.
+    const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : progressRef.current;
+    const localProgress = playerRef.current?.getCurrentTime?.();
+    if (localProgress && Math.abs(localProgress - wanted) > 3) {
+      playerRef.current?.seekTo?.(wanted);
+    }
+  }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
+
+  // A block goes on while its owner pauses the room. As the room plays again
+  // the server tells where the entry is by then, and the player goes there
+  // with the play, not five seconds later. Another entry is not loaded yet
+  // here: the effect below loads it at its position.
+  useEffect(() => {
+    if (isPlaying && !previewTrack && isProgrammeEntry(currentTrack)) followRoom();
+  }, [isPlaying, previewTrack, currentTrack, followRoom]);
+
   // A block's entries. Not switched on, or paused here by the viewer, the
   // player only shows the entry, still, with YouTube's own start button; the
   // viewer's pause holds until they press Play again (resumeLive). Switched
@@ -1270,23 +1298,9 @@ function RoomBody() {
 
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
-    const interval = setInterval(() => {
-      if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
-      // A seek on a cued video starts it: a block's entry nobody switched on
-      // stays still, and one still waiting to load is not this video.
-      const track = currentTrackRef.current;
-      if (isProgrammeEntry(track) && (!switchedOnRef.current || !entryLoaded(track))) return;
-      // A block's entry goes by the room's clock, counted on from what the
-      // server told last: the told position itself is up to five seconds old,
-      // and seeking to it pulled the entry back.
-      const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : progressRef.current;
-      const localProgress = playerRef.current?.getCurrentTime?.();
-      if (localProgress && Math.abs(localProgress - wanted) > 3) {
-        playerRef.current?.seekTo?.(wanted);
-      }
-    }, 5000);
+    const interval = setInterval(followRoom, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef, switchedOnRef, entryLoaded, livePositionRef]);
+  }, [isPlayerReady, isPlaying, previewTrack, followRoom]);
 
   // Infinite Load Guard (Stall Detection)
   const stallRetriesRef = useRef(0); // Track number of stall retries
@@ -1598,7 +1612,7 @@ function RoomBody() {
     loadEntry(currentTrackRef.current);
   }, [loadEntry, volumeRef]);
 
-  // A guest paused a block's entry on this device: back to where the block is.
+  // A block's entry paused on this device alone: back to where the block is.
   const resumeLive = useCallback(() => {
     setIsLocallyPaused(false);
     setIsLocallyPlaying(false);
@@ -1608,21 +1622,25 @@ function RoomBody() {
     player.playVideo?.();
   }, [livePosition]);
 
+  // The owner plays a block that they paused for the room: this device starts
+  // with the tap, and the room follows.
+  const endPause = () => {
+    if (!isOwner || isPlaying) return;
+    setIsLocallyPlaying(true);
+    sendMessage({ type: "PLAY_PAUSE", payload: true });
+  };
+
   const handlePlayPause = () => {
-    // The play button on a device nobody switched on switches it on. The
-    // owner's also ends a pause of the block, as on a device that is on: the
-    // device starts with the tap, and the room follows.
+    // The play button on a device nobody switched on switches it on.
     if (programmeEntry && !switchedOn) {
       switchOn();
-      if (isOwner && !isPlaying) {
-        setIsLocallyPlaying(true);
-        sendMessage({ type: "PLAY_PAUSE", payload: true });
-      }
+      endPause();
       return;
     }
-    // A guest who paused a block's entry here goes on where the block is now.
-    if (programmeEntry && !isOwner && isLocallyPaused) {
+    // Someone paused a block's entry here: it goes on where the block is now.
+    if (programmeEntry && isLocallyPaused) {
       resumeLive();
+      endPause();
       return;
     }
     const isEffectivelyPlaying = (isPlaying || isLocallyPlaying) && !isLocallyPaused;

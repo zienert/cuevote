@@ -538,10 +538,19 @@ describe('Room with a programme', () => {
     assert.equal(room.state.isPlaying, false);
     assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa', 'nothing moves while paused');
 
+    // At once, without a tick: the players would go on from before the pause.
     await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: true });
-    room.tick();
     assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
     assert.equal(room.currentPosition(), 70);
+
+    // Within one entry: its position goes out with the play.
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: false });
+    const visitor = guest();
+    room.addClient(visitor);
+    mock.timers.tick(40 * 1000);
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: true });
+    assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    assert.equal(visitor._messages.filter(m => m.type === 'state_delta').at(-1).payload.progress, 110);
     room.destroy();
   });
 

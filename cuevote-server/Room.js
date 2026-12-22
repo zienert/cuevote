@@ -1293,6 +1293,9 @@ class Room {
                         this.consecutiveIPErrors = 0;
                     }
                     this.updateState({ isPlaying: r.data });
+                    // A block went on during the pause: the room joins it
+                    // with the play, not up to a second later.
+                    if (r.data && this.isProgrammePlaying()) this.tickProgramme();
                 }
                 break;
             }
