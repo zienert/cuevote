@@ -740,6 +740,11 @@ function RoomBody() {
   const [isQueueMinimized, setIsQueueMinimized] = useState(true);
   const [isLocallyPaused, setIsLocallyPaused] = useState(false);
   const [isLocallyPlaying, setIsLocallyPlaying] = useState(false);
+  // What this device began by itself while the block was paused ends as the
+  // room plays: from then on it goes with the room, also into the next pause.
+  useEffect(() => {
+    if (isPlaying && programmeEntry) setIsLocallyPlaying(false);
+  }, [isPlaying, programmeEntry]);
   const [previewTrack, setPreviewTrack] = useState(null);
   // const [user, setUser] = useState(null); // Now from Context
   const [progress, setProgress] = useState(0);
@@ -1064,6 +1069,7 @@ function RoomBody() {
                 event.target.unMute?.();
                 event.target.setVolume?.(volumeRef.current);
                 event.target.seekTo?.(entrySeekPosition(currentTrackRef.current, livePositionRef.current()), true);
+                if (isOwnerRef.current && !isPlayingRef.current) sendMessage({ type: "PLAY_PAUSE", payload: true });
               }
 
               // Only set override if the SERVER is not currently playing.
@@ -1603,9 +1609,15 @@ function RoomBody() {
   }, [livePosition]);
 
   const handlePlayPause = () => {
-    // The play button on a device nobody switched on switches it on.
+    // The play button on a device nobody switched on switches it on. The
+    // owner's also ends a pause of the block, as on a device that is on: the
+    // device starts with the tap, and the room follows.
     if (programmeEntry && !switchedOn) {
       switchOn();
+      if (isOwner && !isPlaying) {
+        setIsLocallyPlaying(true);
+        sendMessage({ type: "PLAY_PAUSE", payload: true });
+      }
       return;
     }
     // A guest who paused a block's entry here goes on where the block is now.
