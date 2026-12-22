@@ -61,7 +61,7 @@ function stripTrackPII(track) {
     return rest;
 }
 
-// Copy of a room's live state with raw user ids scrubbed from every track
+// Copy of a room's live or saved state with raw user ids scrubbed from every track
 // collection — they don't need to leave the server even over localhost.
 function sanitizeState(state) {
     if (!state || typeof state !== 'object') return state;
@@ -330,7 +330,7 @@ async function handle(req, res, rooms, clients, secrets) {
             return sendJson(res, 200, {
                 active: false,
                 metadata: safeMeta(meta),
-                snapshot: db.loadRoomState(roomId),
+                snapshot: sanitizeState(db.loadRoomState(roomId)),
             });
         }
 

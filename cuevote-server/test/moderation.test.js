@@ -500,7 +500,7 @@ describe('moderation', () => {
       assert.equal(seen.queue[0].suggestedByUsername, undefined);
       assert.equal(seen.queue[0].hiddenSuggester, true);
       assert.equal(seen.currentTrack.suggestedByUsername, undefined);
-      assert.deepEqual(seen.pendingSuggestions, []);
+      assert.equal('pendingSuggestions' in seen, false, 'what waits goes to the owner alone');
       assert.equal(seen.history[0].suggestedByUsername, undefined);
       assert.ok(!JSON.stringify(seen).includes('Person bob'));
 

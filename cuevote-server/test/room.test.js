@@ -4,10 +4,12 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
+const { unknownFields } = require('./helpers/room-fields');
 const { HOLD_BACK_BYTES, CUT_OFF_BYTES, WAITING_ANSWER_BYTES, readsNothing } = require('../unread');
 
 let Room;
 let db;
+const newFields = new Set(); // sent to a client in any of these tests, but on no list
 
 function mockWs(user = null) {
   const messages = [];
@@ -17,7 +19,11 @@ function mockWs(user = null) {
     user,
     // Accepted the community rules (ACCEPT_TERMS), which suggesting needs.
     termsVersion: 1,
-    send(data) { messages.push(JSON.parse(data)); },
+    send(data) {
+      const message = JSON.parse(data);
+      for (const field of unknownFields(message)) newFields.add(field);
+      messages.push(message);
+    },
     close() { this.readyState = 3; },
     _messages: messages,
   };
@@ -1882,15 +1888,17 @@ describe('Room', () => {
     // client, and JOIN_ROOM does not even require a login.
     it('never sends voters or suggestedBy to a client', () => {
       const room = roomWithVotes('project-room');
-      const ws = mockWs(null);
-      room.addClient(ws);
-
-      const state = ws._messages[0].payload;
-      for (const track of [state.currentTrack, ...state.queue, ...state.history, ...state.pendingSuggestions]) {
-        assert.equal(track.voters, undefined);
-        assert.equal(track.suggestedBy, undefined);
+      const owner = mockWs({ id: 'owner-1', name: 'Room Owner' });
+      for (const ws of [mockWs(null), owner]) {
+        room.addClient(ws);
+        const state = ws._messages[0].payload;
+        // What waits for approval goes to the owner alone.
+        const waiting = ws === owner ? state.pendingSuggestions : [];
+        for (const track of [state.currentTrack, ...state.queue, ...state.history, ...waiting]) {
+          assert.equal(track.voters, undefined);
+          assert.equal(track.suggestedBy, undefined);
+        }
       }
-      room.removeClient(ws);
       room.destroy();
     });
 
@@ -2987,5 +2995,11 @@ describe('Room', () => {
       assert.equal(room.state.currentTrack && room.state.currentTrack.videoId, 'am:video:1');
       room.destroy();
     });
+  });
+
+  // Last, after everything above: also a field that no new room has, but that
+  // comes with an update.
+  it('sends no field that nobody has decided about', () => {
+    assert.deepEqual([...newFields], [], 'decide who may see it: test/helpers/room-fields.js');
   });
 });

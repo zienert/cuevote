@@ -6,6 +6,8 @@ const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, withoutParticipants, AUTO_DJ } = require("./queue-order");
+const { keptSettings } = require("./room-settings");
+const { MAX_WAITING, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
@@ -197,9 +199,17 @@ function projectTrack(track, viewer, canLeaveOut = false) {
 // `ownerId` is the owner's account id as well. A viewer only needs to know
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
-function projectState(state, viewer) {
+//
+// `viewer` is who looks (viewerOf), `roomOwnerId` the room's owner
+// (metadata.owner_id): a delta carries no `ownerId`. What waits for approval
+// and what is banned goes to the owner alone, who decides on it.
+function projectState(state, viewer, roomOwnerId) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
+    if (!viewer.id || viewer.id !== roomOwnerId) {
+        delete out.pendingSuggestions;
+        delete out.bannedVideos;
+    }
     if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewer);
     for (const key of TRACK_COLLECTIONS) {
         if (!Array.isArray(out[key])) continue;
@@ -252,6 +262,12 @@ function endSuggestion(ws) {
     if (ws.readyState !== 1) return; // 1: OPEN
     ws.lastSuggestionTime = null;
     ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
+}
+
+// Turns a suggestion away because there is no room for it, in the queue or
+// among those that wait for approval.
+function refuseFull(ws, max) {
+    ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${max}.` }));
 }
 
 // Fisher-Yates shuffle for unbiased randomization
@@ -307,6 +323,7 @@ class Room {
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
+        this.goneBans = new Set();         // Banned videos that no longer exist: no join asks about them again
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
         this.applePlayer = null;
@@ -359,9 +376,8 @@ class Room {
 
         this.stateSaveCounter = 0;
         this.stateSaveInterval = setInterval(() => {
-            if (this.state.currentTrack || this.state.queue.length > 0) {
-                dbAsync.saveRoomStateAndActivity(this.id, this.state);
-            }
+            const { currentTrack, queue, pendingSuggestions } = this.state;
+            if (currentTrack || queue.length > 0 || pendingSuggestions.length > 0) this.saveState();
         }, 30000);
 
         // Periodic cleanup of in-memory caches (every 10 minutes)
@@ -383,6 +399,10 @@ class Room {
                     this.knownVideos.delete(iter.next().value);
                 }
             }
+            // End the suggestions nobody decided on in time (review-list.js)
+            if (!this.state.pendingSuggestions.every(stillWaits)) {
+                this.updateState({ pendingSuggestions: this.state.pendingSuggestions.filter(stillWaits) });
+            }
         }, 10 * 60 * 1000);
 
         // Load History from Database (Persistent Library)
@@ -395,10 +415,14 @@ class Room {
             logger.error(`[Room ${this.id}] Failed to load history from DB:`, error);
         }
 
-        // Restore saved playback state (crash recovery / dormant resume)
+        // Restore what the room saved (crash recovery / dormant resume)
         try {
             const saved = db.loadRoomState(this.id);
             if (saved) {
+                Object.assign(this.state, keptSettings(saved));
+                if (Array.isArray(saved.pendingSuggestions)) this.state.pendingSuggestions = saved.pendingSuggestions.filter(stillWaits);
+                if (Array.isArray(saved.bannedVideos)) this.state.bannedVideos = saved.bannedVideos;
+                if (Array.isArray(saved.knownVideos)) this.knownVideos = new Set(saved.knownVideos);
                 if (saved.queue && saved.queue.length > 0) this.state.queue = saved.queue;
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
@@ -517,16 +541,17 @@ class Room {
             this.populateQueueFromHistory();
         }
 
-        // Heal the now-playing track + queue items whose cached title/artist were
-        // cleared by the 28-day TOS cleanup, so this viewer sees real metadata
-        // instead of loading skeletons. No-op (no API call) when nothing is missing.
+        // Heal the tracks and bans whose cached title/artist were cleared by the
+        // 28-day TOS cleanup, so this viewer sees real metadata instead of
+        // loading skeletons. No-op (no API call) when nothing is missing.
         this.rehydrateVisibleMetadata().catch(err =>
             logger.error(`[Rehydrate] Room ${this.id} failed:`, err));
     }
 
-    // Re-fetch metadata for the currently-playing track and any queued tracks
-    // whose cached title was nulled by the 28-day cleanup. Keyed on "title is
-    // missing", not age, so it reliably fills gaps and skips work otherwise.
+    // Re-fetch metadata for the currently-playing track and any queued track or
+    // banned video whose cached title was nulled by the 28-day cleanup. Keyed on
+    // "title is missing", not age, so it reliably fills gaps and skips work
+    // otherwise.
     // Cheap: one batched YouTube call per 50 ids, and only the first viewer
     // after a dormant gap pays for it — once healed, later joins find nothing
     // missing and return immediately.
@@ -543,6 +568,7 @@ class Room {
         };
         collect(this.state.currentTrack);
         for (const track of this.state.queue) collect(track);
+        for (const ban of this.state.bannedVideos) if (!this.goneBans.has(ban.videoId)) collect(ban);
         if (ids.length === 0) return;
 
         this.isRehydrating = true;
@@ -590,6 +616,15 @@ class Room {
             if (removed > 0) {
                 logger.info(`[Rehydrate] Room ${this.id}: dropped ${removed} confirmed-unavailable track(s) from the queue.`);
             }
+
+            // A ban stays, also on a video that is gone, and under the id that
+            // was banned: Apple may answer with another one.
+            const newBans = this.state.bannedVideos.map((ban) => {
+                if (isConfirmedGone(ban)) this.goneBans.add(ban.videoId);
+                const meta = fresh.get(ban.videoId);
+                return meta ? { ...ban, title: meta.title, artist: meta.artist, thumbnail: meta.thumbnail } : ban;
+            });
+            if (newBans.some((ban, i) => ban !== this.state.bannedVideos[i])) this.updateState({ bannedVideos: newBans });
 
             if (resolved < ids.length) {
                 logger.warn(`[Rehydrate] Room ${this.id}: filled ${resolved}/${ids.length} — ${ids.length - resolved} unresolved (YOUTUBE_API_KEY missing/quota, or videos unavailable).`);
@@ -742,7 +777,9 @@ class Room {
     //
     // Serialize once per distinct viewer, not once per socket: sockets without
     // an identity share one projection, and so do a user's several tabs, as
-    // long as they block the same people.
+    // long as they block the same people. A viewer who may see nothing of the
+    // change gets no message: an empty one would tell that something waits for
+    // approval.
     sendChanges(clients, { whole, keys }) {
         const payload = {};
         if (!whole) for (const key of keys) payload[key] = this.state[key];
@@ -763,12 +800,12 @@ class Room {
             const viewer = viewerOf(client);
             let news = byViewer.get(viewer.key);
             if (news === undefined) {
-                const message = JSON.stringify(whole
-                    ? { type: "state", payload: projectState(this.state, viewer) }
-                    : { type: "state_delta", payload: projectState(payload, viewer) });
-                news = { message, bytes: Buffer.byteLength(message) };
+                const seen = projectState(whole ? this.state : payload, viewer, this.metadata.owner_id);
+                const message = JSON.stringify({ type: whole ? "state" : "state_delta", payload: seen });
+                news = Object.keys(seen).length > 0 ? { message, bytes: Buffer.byteLength(message) } : null;
                 byViewer.set(viewer.key, news);
             }
+            if (!news) continue;
             client.largestNews = Math.max(client.largestNews || 0, news.bytes); // unread.js
             client.send(news.message);
         }
@@ -1768,11 +1805,11 @@ class Room {
                     // Found a bad video to replace, mark it for removal later
                     trackToReplaceId = this.state.queue[worstTrackIndex].id;
                 } else {
-                    ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${this.state.maxQueueSize}.` }));
+                    refuseFull(ws, this.state.maxQueueSize);
                     return;
                 }
             } else {
-                ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${this.state.maxQueueSize}.` }));
+                refuseFull(ws, this.state.maxQueueSize);
                 return;
             }
         }
@@ -1813,6 +1850,7 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
+                if (this.reviewIsFull(null, canBypass)) return refuseFull(ws, MAX_WAITING);
                 const quota = youtubeQuota.startSearch(userId);
                 if (!quota.ok) {
                     ws.lastSuggestionTime = previousSuggestionTime;
@@ -1874,6 +1912,7 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "This video has been banned from this channel." }));
             return;
         }
+        if (this.reviewIsFull(videoId, canBypass)) return refuseFull(ws, MAX_WAITING);
 
         // Check Video DB Cache
         let cachedVideo = db.getVideo(videoId);
@@ -2082,6 +2121,15 @@ class Room {
         };
     }
 
+    // Whether a suggestion would have to wait for approval while no more can.
+    // One approved before need not. `videoId` is null while only YouTube could
+    // tell which video is meant.
+    reviewIsFull(videoId, canBypass) {
+        const { suggestionMode, autoApproveKnown, pendingSuggestions } = this.state;
+        if (suggestionMode !== 'manual' || canBypass || pendingSuggestions.length < MAX_WAITING) return false;
+        return !(autoApproveKnown && this.knownVideos.has(videoId));
+    }
+
     // What every suggestion goes through once it is resolved, whatever the
     // provider: the duplicate check, smart replacement, manual review, the queue.
     queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId }) {
@@ -2121,7 +2169,8 @@ class Room {
             }
         }
 
-        // Manual Review Check
+        // Manual Review Check. Others may have come in during the lookup.
+        if (this.reviewIsFull(track.videoId, canBypass)) return refuseFull(ws, MAX_WAITING);
         if (this.state.suggestionMode === 'manual' && !canBypass) {
             // Check if video is known and auto-approve is enabled
             const isKnown = this.knownVideos.has(track.videoId);
@@ -2130,7 +2179,11 @@ class Room {
                 logger.info(`[Auto-Approve] Video ${track.title} (${track.videoId}) is known. Bypassing review.`);
                 // Fallthrough to add to queue and send success at the end
             } else {
-                const newPending = [...(this.state.pendingSuggestions || []), track];
+                // A video that waits already is not added again. Whoever suggests
+                // it must not learn that it waits: all else goes as for a new one.
+                const pending = this.state.pendingSuggestions;
+                const isNew = !pending.some(t => t.videoId === track.videoId);
+                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }] : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;
@@ -2668,28 +2721,16 @@ class Room {
         this.updateState({ isPlaying: playing });
     }
 
-    handleUpdateSettings({ suggestionsEnabled, musicOnly, maxDuration, allowPrelisten, ownerBypass, maxQueueSize, smartQueue, playlistViewMode, suggestionMode, ownerPopups, duplicateCooldown, ownerQueueBypass, votesEnabled, autoApproveKnown, autoRefill, captionsEnabled, requireLogin }) {
-        const updates = {};
-        if (typeof suggestionsEnabled === 'boolean') updates.suggestionsEnabled = suggestionsEnabled;
-        if (typeof musicOnly === 'boolean') updates.musicOnly = musicOnly;
-        if (typeof maxDuration === 'number') updates.maxDuration = maxDuration;
-        if (typeof allowPrelisten === 'boolean') updates.allowPrelisten = allowPrelisten;
-        if (typeof ownerBypass === 'boolean') updates.ownerBypass = ownerBypass;
-        if (typeof smartQueue === 'boolean') updates.smartQueue = smartQueue;
-        if (typeof playlistViewMode === 'boolean') updates.playlistViewMode = playlistViewMode;
-        if (typeof maxQueueSize === 'number') updates.maxQueueSize = maxQueueSize;
-        if (typeof ownerPopups === 'boolean') updates.ownerPopups = ownerPopups;
-        if (suggestionMode === 'auto' || suggestionMode === 'manual') updates.suggestionMode = suggestionMode;
-        if (typeof duplicateCooldown === 'number') updates.duplicateCooldown = duplicateCooldown;
-        if (typeof ownerQueueBypass === 'boolean') updates.ownerQueueBypass = ownerQueueBypass;
-        if (typeof votesEnabled === 'boolean') updates.votesEnabled = votesEnabled;
-        if (typeof autoApproveKnown === 'boolean') updates.autoApproveKnown = autoApproveKnown;
-        if (typeof autoRefill === 'boolean') updates.autoRefill = autoRefill;
-        if (typeof captionsEnabled === 'boolean') updates.captionsEnabled = captionsEnabled;
-        if (typeof requireLogin === 'boolean') updates.requireLogin = requireLogin;
+    handleUpdateSettings(settings) {
+        const updates = keptSettings(settings);
+        // These have columns in `rooms`, written below.
+        for (const name of ['autoRefill', 'captionsEnabled', 'requireLogin']) {
+            if (typeof settings[name] === 'boolean') updates[name] = settings[name];
+        }
 
         if (Object.keys(updates).length > 0) {
             this.updateState(updates);
+            this.saveState();
 
             // Persist DB Settings (captions_enabled)
             if (updates.captionsEnabled !== undefined) {
@@ -2727,7 +2768,8 @@ class Room {
         const pending = this.state.pendingSuggestions || [];
         const index = pending.findIndex(t => t.id === trackId);
         if (index !== -1) {
-            const track = pending[index];
+            // When it was made counts only while it waits.
+            const { suggestedAt, ...track } = pending[index];
             const newPending = [...pending];
             newPending.splice(index, 1);
 
@@ -2789,6 +2831,7 @@ class Room {
             } else {
                 this.updateState({ pendingSuggestions: newPending });
             }
+            this.saveState();
         }
     }
 
@@ -2796,6 +2839,7 @@ class Room {
         const banned = this.state.bannedVideos || [];
         const newBanned = banned.filter(t => t.videoId !== videoId);
         this.updateState({ bannedVideos: newBanned });
+        this.saveState();
     }
 
     handleRemoveFromLibrary({ videoId }) {
@@ -3072,19 +3116,24 @@ class Room {
             return next;
         };
 
-        const newQueue = (this.state.queue || []).map(scrubTrack);
-        const newHistory = (this.state.history || []).map(scrubTrack);
-        const newPending = (this.state.pendingSuggestions || []).map(scrubTrack);
-        const newCurrentTrack = this.state.currentTrack ? scrubTrack(this.state.currentTrack) : null;
-
-        this.state = {
-            ...this.state,
-            queue: newQueue,
-            history: newHistory,
-            pendingSuggestions: newPending,
-            currentTrack: newCurrentTrack
-        };
+        const scrubbed = { currentTrack: scrubTrack(this.state.currentTrack) };
+        for (const key of TRACK_COLLECTIONS) scrubbed[key] = (this.state[key] || []).map(scrubTrack);
+        this.state = { ...this.state, ...scrubbed };
         this.broadcastState();
+    }
+
+    // Writes the room's state to room_state. Here, not in the worker
+    // (db-async.js): a save waiting there could land after a newer one, or
+    // after an account was deleted, and bring back what is gone.
+    saveState() {
+        // A deleted room has no row any more, and an unloaded one may have
+        // been loaded again: the row is the new room's.
+        if (this.deleted || this.destroyed) return;
+        try {
+            db.saveRoomStateAndActivity(this.id, this.state, this.knownVideos);
+        } catch (error) {
+            logger.error(`[Room ${this.id}] Failed to save the state:`, error);
+        }
     }
 
     destroy() {
@@ -3095,7 +3144,7 @@ class Room {
         // No state broadcast waits or starts from here on.
         this.destroyed = true;
         this.cancelBroadcast();
-        try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
+        try { db.saveRoomState(this.id, this.state, this.knownVideos); } catch (e) { /* ignore */ }
     }
 }
 
