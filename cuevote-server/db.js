@@ -743,21 +743,29 @@ module.exports = {
   // the same target. Within 30 days after the operator dismissed this
   // reporter's report about the same target, a new one for the same reason is
   // taken like a repeat and not stored (quiet); another reason goes through.
-  // Returns { id, duplicate, quiet }.
-  // maxOpen: with this many open reports on the target already, a new one is
-  // not stored (full).
-  insertReport: (report, { maxOpen = Infinity } = {}) => {
+  // Returns { id, duplicate, quiet, full }.
+  // The caps (moderation.js REPORT_CAPS) bound what stays open; `full` names
+  // the one that kept the report out: 'reporter' (this person's open reports),
+  // and for guests and new accounts 'target' (enough of them name this target
+  // for this reason) or 'unverified' (all their open reports together).
+  // Reports about a deleted account (expires_at) never count against one about
+  // its next account.
+  insertReport: (report, { perReporter = Infinity, perTargetAndReason = Infinity, unverified = Infinity } = {}) => {
+    const count = (where, ...args) => db.prepare(`SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND ${where}`).get(...args).n;
+    const refused = (full) => ({ id: null, duplicate: false, quiet: false, full });
     const tx = db.transaction(() => {
       const existing = db.prepare(
         "SELECT id FROM reports WHERE reporter = ? AND target_key = ? AND status = 'open' AND expires_at IS NULL",
       ).get(report.reporter, report.target_key);
-      if (existing) return { id: existing.id, duplicate: true, quiet: false };
+      if (existing) return { id: existing.id, duplicate: true, quiet: false, full: null };
       const quiet = db.prepare(
         'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND reason = ? AND until > unixepoch()',
       ).get(report.reporter, report.target_key, report.reason);
-      if (quiet) return { id: null, duplicate: true, quiet: true };
-      if (module.exports.openReportCount(report.target_key).reports >= maxOpen) {
-        return { id: null, duplicate: false, quiet: false, full: true };
+      if (quiet) return { id: null, duplicate: true, quiet: true, full: null };
+      if (count('reporter = ?', report.reporter) >= perReporter) return refused('reporter');
+      if (!report.reporter_established) {
+        if (count('target_key = ? AND reason = ? AND expires_at IS NULL', report.target_key, report.reason) >= perTargetAndReason) return refused('target');
+        if (count('reporter_established = 0') >= unverified) return refused('unverified');
       }
       const info = db.prepare(`
         INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
@@ -768,7 +776,7 @@ module.exports = {
         note: null, room_id: null, room_name: null, video_id: null, video_title: null,
         target_user: null, target_name: null, reporter_is_guest: 0, reporter_established: 0, ...report,
       });
-      return { id: Number(info.lastInsertRowid), duplicate: false, quiet: false };
+      return { id: Number(info.lastInsertRowid), duplicate: false, quiet: false, full: null };
     });
     return tx();
   },
@@ -779,8 +787,6 @@ module.exports = {
     FROM reports WHERE target_key = ? AND status = 'open'
   `).get(targetKey),
 
-  // Per channel with open channel reports: distinct signed-in reporters, and
-  // whether any guest reported it too.
   // Open channel reports that can take a channel out of the lobby: those of
   // accounts that were at least 7 days old when they reported. Oldest first.
   openLobbyReports: () => db.prepare(`
@@ -789,13 +795,25 @@ module.exports = {
     ORDER BY created_at ASC, id ASC
   `).all(),
 
-  listReports: ({ status = 'open', limit = 50 } = {}) => {
+  // A page of reports. Open ones: first those of accounts at least a week old,
+  // which a flood of guests cannot push out of sight, then the others, each
+  // oldest first.
+  listReports: ({ status = 'open', limit = 50, offset = 0 } = {}) => {
     const cap = Math.max(1, Math.min(200, limit | 0 || 50));
+    const skip = Math.max(0, offset | 0);
     if (status === 'all') {
-      return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY created_at DESC, id DESC LIMIT ?`).all(cap).map(reportView);
+      return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(cap, skip).map(reportView);
     }
-    return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE status = ? ORDER BY created_at ASC, id ASC LIMIT ?`).all(status, cap).map(reportView);
+    const order = status === 'open' ? 'reporter_established DESC, created_at ASC, id ASC' : 'created_at ASC, id ASC';
+    return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE status = ? ORDER BY ${order} LIMIT ? OFFSET ?`).all(status, cap, skip).map(reportView);
   },
+
+  // How many reports there are in a status (or 'all'), and how many of those
+  // came from guests and accounts younger than a week.
+  countReports: (status = 'open') => db.prepare(`
+    SELECT COUNT(*) AS total, COALESCE(SUM(reporter_established = 0), 0) AS unverified
+    FROM reports WHERE @status = 'all' OR status = @status
+  `).get({ status }),
 
   getReport: (id) => reportView(db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`).get(id)),
 
@@ -851,6 +869,20 @@ module.exports = {
       changes += db.prepare('UPDATE reports SET status = ?, resolution = ?, resolved_at = ? WHERE id = ?')
         .run(status, resolution, now, id).changes;
       return changes;
+    });
+    return tx();
+  },
+
+  // Closes every open report of guests and accounts younger than a week at
+  // once, for after a flood. No quiet times: they would keep honest reporters
+  // among them from raising the same thing again. Returns how many it closed.
+  dismissUnverifiedReports: (resolution = null) => {
+    const tx = db.transaction(() => {
+      const gone = db.prepare("DELETE FROM reports WHERE status = 'open' AND reporter_established = 0 AND expires_at IS NOT NULL").run().changes;
+      return gone + db.prepare(`
+        UPDATE reports SET status = 'dismissed', resolution = ?, resolved_at = unixepoch()
+        WHERE status = 'open' AND reporter_established = 0
+      `).run(resolution).changes;
     });
     return tx();
   },

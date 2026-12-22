@@ -346,12 +346,21 @@ async function handle(req, res, rooms, secrets) {
 
     // /admin/reports ...
     if (parts[1] === 'reports') {
-        // GET /admin/reports?status=open|resolved|dismissed|all&limit=N
+        // GET /admin/reports?status=open|resolved|dismissed|all&limit=N&offset=N
+        // `total` counts the whole status, `unverified` those of it from guests
+        // and accounts younger than a week.
         if (parts.length === 2 && M === 'GET') {
             const status = url.searchParams.get('status') || 'open';
             if (!REPORT_LIST_STATUSES.has(status)) return sendJson(res, 400, { error: 'invalid_status' });
             const limit = parseInt(url.searchParams.get('limit') || '50', 10);
-            return sendJson(res, 200, { reports: db.listReports({ status, limit }) });
+            const offset = parseInt(url.searchParams.get('offset') || '0', 10);
+            return sendJson(res, 200, { reports: db.listReports({ status, limit, offset }), ...db.countReports(status) });
+        }
+        // POST /admin/reports/dismiss-unverified {resolution?}: closes every
+        // open report of guests and new accounts, for after a flood.
+        if (parts.length === 3 && parts[2] === 'dismiss-unverified' && M === 'POST') {
+            const body = await readBody(req);
+            return sendJson(res, 200, { ok: true, dismissed: moderation.dismissUnverifiedReports({ resolution: shortText(body.resolution) }) });
         }
         const reportId = /^\d{1,12}$/.test(parts[2] || '') ? Number(parts[2]) : null;
         if (!reportId) return sendJson(res, 404, { error: 'not_found' });

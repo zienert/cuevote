@@ -229,11 +229,11 @@ describe('moderation', () => {
       }
     });
 
-    it('caps the open reports of guests and new accounts on one target, and always hears an older account', () => {
+    it('caps the open reports of guests and new accounts on one target for one reason, and always hears an older account', () => {
       openRoom('crowd', 'grace', [track('c0', 'owner'), track('c1', 'owner')]);
       const stored = () => db.openReportCount('track:crowd:vid-c1').reports;
-      const report = (user) => moderation.fileReport(socket(user, { roomId: 'crowd' }), { kind: 'track', trackId: 'c1', reason: 'spam' });
-      const max = moderation.OPEN_REPORTS_PER_TARGET;
+      const report = (user, reason = 'spam') => moderation.fileReport(socket(user, { roomId: 'crowd' }), { kind: 'track', trackId: 'c1', reason });
+      const max = moderation.REPORT_CAPS.perTargetAndReason;
       for (let i = 0; i < max; i++) report(guest.userFromId(`crowd-${i}`));
       assert.equal(stored(), max);
       const thanked = { ok: true, duplicate: false, reviewed: false };
@@ -243,6 +243,58 @@ describe('moderation', () => {
       assert.equal(report(guest.userFromId('crowd-0')).duplicate, true, 'a repeat is still a repeat');
       assert.deepEqual(report(oldAccount('crowd-old')), thanked);
       assert.equal(stored(), max + 1);
+      // Fifty times "spam" do not bury the one guest who names something worse.
+      assert.deepEqual(report(guest.userFromId('crowd-other'), 'sexual'), thanked);
+      assert.equal(stored(), max + 2);
+    });
+
+    // Rows as a script could leave them: each from another guest about another
+    // entry, so no per-person or per-target cap stops them.
+    const flood = (count, { established = 0, reporter = null } = {}) => {
+      const insert = rawDb().prepare(`
+        INSERT INTO reports (kind, reason, target_key, reporter, reporter_is_guest, reporter_established, resolution)
+        VALUES ('track', 'spam', ?, ?, ?, ?, 'flood-test')
+      `);
+      rawDb().transaction(() => {
+        for (let i = 0; i < count; i++) insert.run(`track:flood:${established}-${i}`, reporter || `flood-hash-${i}`, established ? 0 : 1, established);
+      })();
+    };
+    const endFlood = () => rawDb().prepare("DELETE FROM reports WHERE resolution = 'flood-test'").run();
+
+    it('refuses more reports of guests and new accounts when too many are open, and still hears older accounts', () => {
+      openRoom('flooded', 'grace', [track('f0', 'owner'), track('f1', 'owner'), track('f2', 'owner')]);
+      const report = (user, trackId = 'f1') => moderation.fileReport(socket(user, { roomId: 'flooded' }), { kind: 'track', trackId, reason: 'violent' });
+      const open = db.countReports('open').unverified;
+      flood(moderation.REPORT_CAPS.unverified - open - 1);
+      try {
+        assert.deepEqual(report(guest.userFromId('flood-last')), { ok: true, duplicate: false, reviewed: false });
+        const late = guest.userFromId('flood-late');
+        for (let i = 0; i < 7; i++) assert.equal(report(late).code, 'REPORTS_FULL', 'a refusal costs nothing from the budget');
+        assert.match(report(late).message, /abuse@cuevote\.com/);
+        assert.equal(report(newAccount('flood-new')).code, 'REPORTS_FULL');
+        assert.deepEqual(report(oldAccount('flood-old')), { ok: true, duplicate: false, reviewed: false });
+        // Somebody the store has already heard is not told that it is full.
+        assert.equal(report(guest.userFromId('flood-last')).duplicate, true);
+        // One decision makes room again.
+        rawDb().prepare("DELETE FROM reports WHERE id IN (SELECT id FROM reports WHERE resolution = 'flood-test' LIMIT 1)").run();
+        assert.equal(report(late).ok, true);
+      } finally {
+        endFlood();
+      }
+    });
+
+    it('keeps at most 100 open reports of one person', () => {
+      openRoom('eager', 'grace', [track('e0', 'owner'), track('e1', 'owner'), track('e2', 'owner')]);
+      const eager = oldAccount('eager-reporter');
+      const report = (trackId) => moderation.fileReport(socket(eager, { roomId: 'eager' }), { kind: 'track', trackId, reason: 'spam' });
+      flood(moderation.REPORT_CAPS.perReporter - 1, { established: 1, reporter: db.reporterKey(eager.id) });
+      try {
+        assert.equal(report('e1').ok, true);
+        assert.equal(report('e2').code, 'REPORT_LIMIT');
+      } finally {
+        endFlood();
+      }
+      assert.equal(report('e2').ok, true);
     });
   });
 
@@ -780,6 +832,22 @@ describe('moderation', () => {
       await new Promise((r) => setTimeout(r, 150));
       notices.add(notice(6));
       assert.deepEqual(sent[3], notice(6), 'after a quiet gap the next goes out at once');
+    });
+
+    it('says that no more reports are taken, alone or with the grouped ones', async () => {
+      const sent = [];
+      const notices = moderation.createNotices({ send: (notice) => sent.push(notice), gapMs: 60 });
+      const report = (id) => ({ event: 'report', id, kind: 'track', reason: 'spam', openReports: 1, hiddenFromLobby: false });
+      const full = { event: 'reports_full', openUnverified: 2000 };
+      notices.add(full);
+      assert.deepEqual(sent, [full], 'at once when nothing went before');
+      notices.add(report(1));
+      notices.add(full);
+      await waitFor(() => sent.length > 1);
+      assert.deepEqual(sent[1], { event: 'reports', count: 1, hiddenFromLobby: false, reportsFull: true });
+      notices.add(full);
+      await waitFor(() => sent.length > 2);
+      assert.deepEqual(sent[2], full, 'alone in its gap');
     });
 
     it('says in a grouped message only how many and whether a channel is out of the lobby', async () => {
