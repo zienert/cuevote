@@ -219,18 +219,18 @@ describe('a title', () => {
     });
 
     it('of a room in use, which keeps showing it; the save and the clean-up do not undo each other', () => {
-      const state = everywhere([old, recent]);
-      const room = load(newRoomId(), state);
+      const before = everywhere([old, recent]);
+      const room = load(newRoomId(), structuredClone(before));
       room.saveState();
       const { currentTrack, queue, pendingSuggestions, bannedVideos } = savedState(room.id);
       const { history, ...saved } = cleaned; // the library is a table of its own
       assert.deepEqual({ currentTrack, queue, pendingSuggestions, bannedVideos }, saved);
-      for (const place of Object.keys(saved)) assert.deepEqual(room.state[place], state[place], place);
+      for (const place of Object.keys(saved)) assert.deepEqual(room.state[place], before[place], place);
       assert.equal(history.length, 2);
 
-      const before = savedState(room.id);
+      const inTable = savedState(room.id);
       db.runDailyCleanup();
-      assert.deepEqual(savedState(room.id), before);
+      assert.deepEqual(savedState(room.id), inTable);
       assert.equal(db.saveRoomState(room.id, room.state), false, 'nothing to write');
     });
 

@@ -9,7 +9,7 @@ const schemas = require("./schemas");
 const { sortUpcoming, compareUpcoming, AUTO_DJ } = require("./queue-order");
 const { MAX_METADATA_AGE_S } = require("./cleanup-helpers");
 const { keptSettings } = require("./room-settings");
-const { MAX_WAITING, MAX_PER_PERSON, stillWaits } = require("./review-list");
+const { withOneMore, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
@@ -255,6 +255,15 @@ function projectTrack(track, viewerId) {
     const { voters, suggestedBy, fetched_at, ...rest } = track;
     const myVote = viewerId && voters ? voters[viewerId] : undefined;
     return myVote ? { ...rest, myVote } : rest;
+}
+
+// A track as the library keeps it once it has played: without the votes, and
+// without the id of a guest. The privacy notice says that both go then. The id
+// of an account stays, because deleting the account finds its name by it
+// (scrubDeletedUser).
+function forLibrary(track) {
+    const { voters, suggestedBy, ...rest } = track;
+    return { ...rest, ...(rest.suggestedByIsGuest ? {} : { suggestedBy }), playedAt: Date.now() };
 }
 
 // A copy of a state — or of a delta — with those fields removed and the viewer's
@@ -1197,7 +1206,7 @@ class Room {
                 // Move current track to history if it exists
                 let newHistory = [...this.state.history];
                 if (this.state.currentTrack) {
-                    const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
+                    const trackToSave = forLibrary(this.state.currentTrack);
                     newHistory.push(trackToSave);
 
                     // Persist history addition to Database (non-blocking worker thread)
@@ -1421,7 +1430,10 @@ class Room {
                         voters: {},
                         retried: undefined, // a second try does not carry over
                         suggestedBy: AUTO_DJ,
-                        suggestedByUsername: 'Channel Mix'
+                        suggestedByUsername: 'Channel Mix',
+                        // Not the guest who suggested it once.
+                        suggestedByIsGuest: undefined,
+                        suggestedByGuestTag: undefined
                     };
                     // A new entry of the queue: the times of its earlier play
                     // stay behind. During a block a start time marks the track
@@ -1592,7 +1604,13 @@ class Room {
                 const data = await response.json();
                 if (this.destroyed) return unchecked();
 
-                if (data.items) {
+                // What YouTube does not return counts as gone and is deleted
+                // for good. Nothing at all for several videos is rather a
+                // faulty answer: they count as not checked.
+                if (!data.items || (data.items.length === 0 && chunk.length > 3)) {
+                    logger.warn(`[AutoRefill] API returned none of ${chunk.length} video(s).`);
+                    for (const id of chunk) validVideos.set(id, null);
+                } else {
                     for (const item of data.items) {
                         const status = item.status;
                         if (status) {
@@ -3065,10 +3083,10 @@ class Room {
                 if (this.hasEnoughWaiting(ws, track.videoId)) return;
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
-                // Once the list is full, the oldest makes way.
+                // Once the list is full, the oldest make way.
                 const pending = this.state.pendingSuggestions;
                 const isNew = !pending.some(t => t.videoId === track.videoId);
-                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }].slice(-MAX_WAITING) : pending;
+                const newPending = isNew ? withOneMore(pending, { ...track, suggestedAt: Date.now() }) : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;
@@ -3176,7 +3194,7 @@ class Room {
         // Move current track to history
         let newHistory = [...this.state.history];
         if (this.state.currentTrack && saveToHistory) {
-            const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
+            const trackToSave = forLibrary(this.state.currentTrack);
             newHistory.push(trackToSave);
 
             dbAsync.addToRoomHistory(this.id, trackToSave);
@@ -3795,7 +3813,7 @@ class Room {
                 const failed = this.settleFailedMove(this.state.currentTrack);
                 let newHistory = [...this.state.history];
                 if (this.state.currentTrack && !failed) {
-                    const trackToSave = { ...this.state.currentTrack, playedAt: Date.now() };
+                    const trackToSave = forLibrary(this.state.currentTrack);
                     newHistory.push(trackToSave);
                     dbAsync.addToRoomHistory(this.id, trackToSave);
                 }

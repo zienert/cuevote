@@ -470,6 +470,7 @@ describe('what a room keeps', () => {
         },
       };
       cleanRoomStates(watched);
+      assert.throws(() => raw.transaction(() => cleanRoomStates(raw))(), /one by one/, 'else all would wait for the last room');
       const titles = read.map(savedJson).map((json) => json && JSON.parse(json).queue[0].title);
       assert.deepEqual(titles.sort(), ['Song 1', 'Song 2', null, undefined]);
     });
@@ -577,6 +578,12 @@ describe('what a room keeps', () => {
       assert.deepEqual(guest.sent, []);
     });
 
+    it('one that is gone ends as well when it is the last, and nothing else changes', async () => {
+      const { room } = wake({ pendingSuggestions: [waiting(1), nameless(waiting(2))] }, {});
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(room.state.pendingSuggestions, [waiting(1)]);
+    });
+
     it('and for the songs the library shows; one that is gone leaves it for good', async () => {
       const played = (n, days) => nameless({ videoId: videoId(n), playedAt: NOW - days * DAY_MS });
       const [unseen, last, gone, moved] = [played(1, 28.1), played(2, 27.9), played(3, 5), played(4, 1)];
@@ -612,6 +619,23 @@ describe('what a room keeps', () => {
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(room.state.bannedVideos, [nameless(ban(2, 1234))]);
       assert.equal(asked.length, 2);
+    });
+
+    it('an answer without any of several videos deletes nothing', async (t) => {
+      const songs = Array.from({ length: 4 }, (_, n) => nameless({ videoId: videoId(n + 1), playedAt: NOW - DAY_MS }));
+      const left = async (count, answer) => {
+        const room = load(newRoomId());
+        room.apiKey = 'test-key';
+        room.state.history = songs.slice(0, count);
+        for (const song of room.state.history) db.addToRoomHistory(room.id, song);
+        t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => answer }));
+        await room.rehydrateVisibleMetadata();
+        assert.equal(db.getRoomHistory(room.id).length, room.state.history.length);
+        return room.state.history.length;
+      };
+      assert.equal(await left(4, { items: [] }), 4);
+      assert.equal(await left(3, { items: [] }), 0, 'so few may all be gone');
+      assert.equal(await left(1, {}), 1, 'an answer without a list says nothing');
     });
 
     it('a ban keeps its id where Apple knows the title under another one', async () => {

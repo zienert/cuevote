@@ -80,6 +80,7 @@ function storePlayedVideo(db, track) {
  * @returns {number} how many states had something to go.
  */
 function cleanRoomStates(db) {
+  if (db.inTransaction) throw new Error('The room states are cleaned one by one, not in one transaction.');
   const read = db.prepare('SELECT state_json, saved_at FROM room_state WHERE room_id = ?');
   const write = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ? AND state_json = ?');
   let cleaned = 0;

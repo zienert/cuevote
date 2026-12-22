@@ -10,7 +10,7 @@ const { describe, it, before, beforeEach, after, afterEach } = require('node:tes
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { makeWorkDir } = require('./helpers/server');
-const { MAX_WAITING, MAX_PER_PERSON } = require('../review-list');
+const { MAX_WAITING, KEPT_WAITING, withOneMore, MAX_PER_PERSON } = require('../review-list');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const FIRST = { id: 'guest-1', name: 'Guest', isGuest: true, guestTag: 'AAAA' };
@@ -155,19 +155,31 @@ describe('The suggestions that wait for approval', () => {
     });
   });
 
-  describe(`are the newest ${MAX_WAITING}`, () => {
+  describe(`are at most ${MAX_WAITING}`, () => {
     const videos = (list) => list.map((t) => t.videoId);
 
-    it('so the oldest makes way for one more, and the owner sees that at once', async () => {
+    it('the oldest make way for one more, and the owner sees that at once', async () => {
       const room = newRoom({ pendingSuggestions: fullList() });
       const owner = join(room, OWNER);
       for (const what of ['a new one', 'the same again']) {
         assert.deepEqual(await suggest(room, link(10)), [SUBMITTED], what);
-        const left = [...videos(fullList()).slice(1), videoId(10)];
+        const left = [...videos(fullList()).slice(1 - KEPT_WAITING), videoId(10)];
         assert.deepEqual(videos(room.state.pendingSuggestions), left, what);
         assert.deepEqual(videos(db.loadRoomState(room.id).pendingSuggestions), left, 'in the table');
         if (what === 'a new one') assert.deepEqual(videos(owner.news()[0][1].payload.pendingSuggestions), left, 'on the screen');
       }
+    });
+
+    it('and they go many at once: the list rarely moves under the finger of the owner', () => {
+      const free = MAX_WAITING - KEPT_WAITING;
+      let list = fullList();
+      const first = [];
+      for (let n = 0; n < 2 * (free + 1); n++) {
+        list = withOneMore(list, track(`n${n}`));
+        assert.ok(list.length <= MAX_WAITING);
+        first.push(list[0].videoId);
+      }
+      assert.deepEqual([...new Set(first)], [free + 1, 2 * (free + 1)].map((n) => `w${n}`));
     });
 
     it('and a full list turns nobody away, least of all with a video approved before', async () => {
