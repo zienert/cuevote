@@ -809,7 +809,10 @@ module.exports = {
   // deleted account goes with its decision: the review it waited for is over,
   // and nothing about the account stays.
   resolveReports: ({ id, status, resolution = null, scope = 'target' }) => {
-    const report = db.prepare('SELECT target_key, status FROM reports WHERE id = ?').get(id);
+    const report = db.prepare(`
+      SELECT target_key, kind != 'person' AND NOT EXISTS (SELECT 1 FROM rooms WHERE rooms.id = room_id) AS channel_gone
+      FROM reports WHERE id = ?
+    `).get(id);
     if (!report) return 0;
     const now = Math.floor(Date.now() / 1000);
     const tx = db.transaction(() => {
@@ -817,8 +820,9 @@ module.exports = {
         ? db.prepare("DELETE FROM reports WHERE expires_at IS NOT NULL AND target_key = ? AND (status = 'open' OR id = ?)").run(report.target_key, id).changes
         : db.prepare('DELETE FROM reports WHERE expires_at IS NOT NULL AND id = ?').run(id).changes;
       // A dismissal keeps its reporters from raising the same target for the
-      // same reason again for a while (insertReport).
-      if (status === 'dismissed') {
+      // same reason again for a while (insertReport). In a channel that is
+      // gone nobody can, and its id, which has its name in it, stays out.
+      if (status === 'dismissed' && !report.channel_gone) {
         const dismissed = scope === 'target'
           ? db.prepare("SELECT DISTINCT reporter, reason FROM reports WHERE target_key = ? AND (status = 'open' OR id = ?)").all(report.target_key, id)
           : db.prepare('SELECT reporter, reason FROM reports WHERE id = ?').all(id);

@@ -253,7 +253,11 @@ describe('moderation storage', () => {
       assert.equal(db.openReportCount(db.getReport(filed.track).target_key).reports, 2, 'two reports about one entry stay about one entry');
       assert.equal(db.getReport(filed.person).target_key, 'person:owner-a');
       assert.equal(db.getReport(filed.elsewhere).target_key, `track:${id}-2:v1`, 'another channel is not concerned');
-      assert.deepEqual(raw.prepare('SELECT target_key FROM report_dismissals').all(), [{ target_key: `track:${id}-2:v2` }]);
+      const quiet = () => raw.prepare('SELECT target_key FROM report_dismissals ORDER BY target_key').all().map((r) => r.target_key);
+      assert.deepEqual(quiet(), [`track:${id}-2:v2`]);
+      // Decided only now: what is left of the channel gets no quiet time.
+      for (const key of ['room', 'track', 'person']) db.resolveReports({ id: filed[key], status: 'dismissed' });
+      assert.deepEqual(quiet(), ['person:owner-a', `track:${id}-2:v2`]);
     };
 
     it('takes the channel out of the reports filed in it, whoever deletes it', () => {
