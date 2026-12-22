@@ -373,5 +373,80 @@ describe('what a room keeps', () => {
       });
       assert.deepEqual(JSON.parse(savedJson(recent)), state);
     });
+
+    // A room as it wakes after that, and what YouTube is asked: `answers` maps
+    // an id to its data, to null (could not be checked), or has none (gone).
+    const nameless = (track) => ({ ...track, title: null, artist: null, thumbnail: null });
+    function wake(state, answers) {
+      const id = newRoomId();
+      putState(id, { queue: [], currentTrack: null, ...state });
+      const room = load(id);
+      const asked = [];
+      room.checkVideoAvailability = async (ids) => {
+        asked.push(ids);
+        return new Map(ids.filter((key) => key in answers).map((key) => [key, answers[key]]));
+      };
+      return { room, asked };
+    }
+    const fresh = (n) => ({ title: `Song ${n}, now`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}-now.jpg`, duration: 201 });
+
+    it('the next join fills them in again, and everyone in the room sees it', async () => {
+      const { room, asked } = wake(
+        { pendingSuggestions: [nameless(suggestion(1)), suggestion(2)], bannedVideos: [nameless(ban(3, 1234)), ban(4, 5678)] },
+        { [videoId(1)]: fresh(1), [videoId(3)]: fresh(3) },
+      );
+      const viewer = socket(null);
+      room.clients.add(viewer);
+      await room.rehydrateVisibleMetadata();
+
+      const { duration, ...filled } = fresh(3);
+      assert.deepEqual(room.state.pendingSuggestions, [{ ...suggestion(1), ...fresh(1) }, suggestion(2)]);
+      assert.deepEqual(room.state.bannedVideos, [{ videoId: videoId(3), ...filled, bannedAt: 1234 }, ban(4, 5678)]);
+      const told = Object.assign({}, ...viewer.sent.map((m) => m.payload));
+      assert.deepEqual(Object.keys(told).sort(), ['bannedVideos', 'pendingSuggestions'], 'nothing that stayed as it was');
+      assert.deepEqual([told.pendingSuggestions[0].title, told.bannedVideos[0].title], ['Song 1, now', 'Song 3, now']);
+
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(asked, [[videoId(1), videoId(3)]], 'asked once');
+      assert.equal(duration, 201);
+    });
+
+    it('a video that is gone leaves the waiting suggestions, but a ban on it stays and is asked about once', async () => {
+      const { room, asked } = wake({ pendingSuggestions: [nameless(suggestion(1))], bannedVideos: [nameless(ban(2, 1234))] }, {});
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(room.state.pendingSuggestions, []);
+      assert.deepEqual(room.state.bannedVideos, [nameless(ban(2, 1234))]);
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(asked, [[videoId(1), videoId(2)]]);
+    });
+
+    it('what could not be checked stays, and the next join asks again', async () => {
+      const state = { pendingSuggestions: [nameless(suggestion(1))], bannedVideos: [nameless(ban(2, 1234))] };
+      const { room, asked } = wake(state, { [videoId(1)]: null, [videoId(2)]: null });
+      await room.rehydrateVisibleMetadata();
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual([room.state.pendingSuggestions, room.state.bannedVideos], [state.pendingSuggestions, state.bannedVideos]);
+      assert.equal(asked.length, 2);
+    });
+
+    it('a ban keeps its id where Apple knows the title under another one', async () => {
+      const { room } = wake({ bannedVideos: [nameless(ban(1, 1234))] }, { [videoId(1)]: { ...fresh(1), videoId: 'am:video:9' } });
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(room.state.bannedVideos.map((b) => [b.videoId, b.title]), [[videoId(1), 'Song 1, now']]);
+    });
+
+    it('nobody who deleted their account comes back with the answer, and no ban that was lifted', async () => {
+      const member = newMember();
+      const { room } = wake({ pendingSuggestions: [nameless(suggestion(1, member))], bannedVideos: [nameless(ban(2)), nameless(ban(3))] }, {});
+      let answer;
+      room.checkVideoAvailability = () => new Promise((resolve) => { answer = resolve; });
+      const done = room.rehydrateVisibleMetadata();
+      room.scrubDeletedUser(member.id);
+      room.handleUnbanSong({ videoId: videoId(2) });
+      answer(new Map([1, 2, 3].map((n) => [videoId(n), fresh(n)])));
+      await done;
+      assert.deepEqual(room.state.pendingSuggestions.map((t) => [t.title, t.suggestedBy, t.suggestedByUsername]), [['Song 1, now', null, '[deleted]']]);
+      assert.deepEqual(room.state.bannedVideos.map((b) => b.title), ['Song 3, now']);
+    });
   });
 });

@@ -276,6 +276,7 @@ class Room {
         this.videoStatusCache = new Map(); // videoId -> { reason, checkedAt } to avoid redundant API calls
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
+        this.goneBans = new Set();         // Banned videos that no longer exist: no join asks about them again
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
         this.applePlayer = null;
@@ -479,16 +480,17 @@ class Room {
             this.populateQueueFromHistory();
         }
 
-        // Heal the now-playing track + queue items whose cached title/artist were
-        // cleared by the 28-day TOS cleanup, so this viewer sees real metadata
-        // instead of loading skeletons. No-op (no API call) when nothing is missing.
+        // Heal the tracks and bans whose cached title/artist were cleared by the
+        // 28-day TOS cleanup, so this viewer sees real metadata instead of
+        // loading skeletons. No-op (no API call) when nothing is missing.
         this.rehydrateVisibleMetadata().catch(err =>
             logger.error(`[Rehydrate] Room ${this.id} failed:`, err));
     }
 
-    // Re-fetch metadata for the currently-playing track and any queued tracks
-    // whose cached title was nulled by the 28-day cleanup. Keyed on "title is
-    // missing", not age, so it reliably fills gaps and skips work otherwise.
+    // Re-fetch metadata for the currently-playing track and any queued track,
+    // waiting suggestion or banned video whose cached title was nulled by the
+    // 28-day cleanup. Keyed on "title is missing", not age, so it reliably
+    // fills gaps and skips work otherwise.
     // Cheap: one batched YouTube call per 50 ids, and only the first viewer
     // after a dormant gap pays for it — once healed, later joins find nothing
     // missing and return immediately.
@@ -505,6 +507,8 @@ class Room {
         };
         collect(this.state.currentTrack);
         for (const track of this.state.queue) collect(track);
+        for (const track of this.state.pendingSuggestions) collect(track);
+        for (const ban of this.state.bannedVideos) if (!this.goneBans.has(ban.videoId)) collect(ban);
         if (ids.length === 0) return;
 
         this.isRehydrating = true;
@@ -523,10 +527,10 @@ class Room {
                 return meta ? { ...track, ...meta } : track;
             };
 
-            // Drop upcoming-queue tracks the API CONFIRMED are gone — a successful
-            // call omits deleted/private/non-embeddable ids entirely, so an id that's
-            // still title-less AND absent from `fresh` is a dead skeleton that can
-            // never fill. We deliberately keep:
+            // Drop upcoming-queue tracks and waiting suggestions the API CONFIRMED
+            // are gone — a successful call omits deleted/private/non-embeddable ids
+            // entirely, so an id that's still title-less AND absent from `fresh` is a
+            // dead skeleton that can never fill. We deliberately keep:
             //   • present-but-null ids — "couldn't verify" (no key / quota / fetch
             //     error); checkVideoAvailability returns those present, so they stay
             //     as skeletons for a later retry. With no API key EVERY id comes back
@@ -534,23 +538,33 @@ class Room {
             //   • index 0 — it mirrors the now-playing currentTrack, and tick()/skip
             //     logic assumes queue[0] is current; removing it would desync playback.
             //     The playing copy is left in place too (PLAYBACK_ERROR handles that).
+            //   • banned videos — they stay banned, and under the id that was banned:
+            //     Apple may answer with another one.
             const isConfirmedGone = (track) =>
                 !!track && !!track.videoId && !track.title && !fresh.has(track.videoId);
+            const applyToBan = (ban) => {
+                if (isConfirmedGone(ban)) this.goneBans.add(ban.videoId);
+                const meta = fresh.get(ban.videoId);
+                return meta ? { ...ban, title: meta.title, artist: meta.artist, thumbnail: meta.thumbnail } : ban;
+            };
 
-            const newQueue = this.state.queue
-                .filter((track, i) => i === 0 || !isConfirmedGone(track))
-                .map(apply);
+            const healed = {
+                queue: this.state.queue.filter((track, i) => i === 0 || !isConfirmedGone(track)).map(apply),
+                pendingSuggestions: this.state.pendingSuggestions.filter((track) => !isConfirmedGone(track)).map(apply),
+                bannedVideos: this.state.bannedVideos.map(applyToBan),
+            };
             const newCurrent = apply(this.state.currentTrack);
 
-            const removed = this.state.queue.length - newQueue.length;
-            const changed = newCurrent !== this.state.currentTrack
-                || removed > 0
-                || newQueue.some((track, i) => track !== this.state.queue[i]);
-            if (changed) {
-                this.updateState({ currentTrack: newCurrent, queue: newQueue });
+            const changes = newCurrent !== this.state.currentTrack ? { currentTrack: newCurrent } : {};
+            let removed = 0;
+            for (const [key, list] of Object.entries(healed)) {
+                const old = this.state[key];
+                removed += old.length - list.length;
+                if (list.length !== old.length || list.some((track, i) => track !== old[i])) changes[key] = list;
             }
+            if (Object.keys(changes).length > 0) this.updateState(changes);
             if (removed > 0) {
-                logger.info(`[Rehydrate] Room ${this.id}: dropped ${removed} confirmed-unavailable track(s) from the queue.`);
+                logger.info(`[Rehydrate] Room ${this.id}: dropped ${removed} confirmed-unavailable track(s).`);
             }
 
             if (resolved < ids.length) {
