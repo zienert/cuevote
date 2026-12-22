@@ -367,6 +367,20 @@ describe('a suggestion answered after its socket stopped speaking for the member
     assert.equal(await done, null, 'the suggestion ends without throwing');
   });
 
+  it('Apple, the socket signed in as someone else during the lookup: they may suggest it again at once', TIME_LIMIT, async () => {
+    const s = scene('apple');
+    const first = await suggest(s.room, s.phone, appleLink(111), 'lookup');
+    s.phone.user = { ...OTHER };
+    first.pending.resolve(new Map([[appleKey(111), appleVideo(111, 'Eleven')]]));
+    assert.equal(await first.done, null, 'the suggestion ends without throwing');
+    // The refusal asked for it: no five seconds to wait first.
+    const again = await suggest(s.room, s.phone, appleLink(111), 'lookup');
+    again.pending.resolve(new Map([[appleKey(111), appleVideo(111, 'Eleven')]]));
+    assert.equal(await again.done, null, 'the suggestion ends without throwing');
+    const queued = s.room.state.queue.filter((t) => t.videoId === appleKey(111));
+    assert.deepEqual(queued.map((t) => t.suggestedBy), [OTHER.id], 'queued once, for them');
+  });
+
   it('YouTube, the socket signed in as someone else during the lookup of a link: queues nothing in either name', TIME_LIMIT, async () => {
     const s = scene();
     const { done, pending } = await suggest(s.room, s.phone, 'https://youtu.be/latevideo01', 'fetch');

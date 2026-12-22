@@ -131,9 +131,11 @@ function speaksFor(ws, who) {
 
 // A suggestion stops because its socket no longer speaks for whoever made it.
 // The socket, if still open, hears why, so that its form stops waiting; the
-// answer names no one.
+// answer names no one. It asks for the suggestion again, so that may come at
+// once.
 function endSuggestion(ws) {
     if (ws.readyState !== 1) return; // 1: OPEN
+    ws.lastSuggestionTime = null;
     ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
 }
 
