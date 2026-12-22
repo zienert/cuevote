@@ -3,9 +3,10 @@
 //
 // A suggestion whose answer from YouTube or Apple comes after the socket has
 // stopped speaking for whoever made it: their account was deleted, or the
-// socket signed out or in as someone else. The answer was queued all the
-// same, under the deleted account or under whoever the socket was by then,
-// and the name went to everyone in the room.
+// socket signed in as someone else. The answer was queued all the same, under
+// the deleted account or under whoever the socket was by then, and the name
+// went to everyone in the room. On a socket that had signed out, it ended in
+// an error.
 //
 // Room by room, with the questions held until the test answers them. The
 // deletion is the admin's (admin.js, in this process); account-deletion.test.js
@@ -169,7 +170,7 @@ async function suggest(room, ws, query, kind) {
   return { done, pending: await question(kind) };
 }
 
-// DELETE /admin/users/:id/gdpr-delete, as the ops tooling sends it.
+// POST /admin/users/:id/gdpr-delete, as the ops tooling sends it.
 async function deleteByAdmin({ rooms, clients, member }) {
   const saved = { ADMIN_TOKEN: process.env.ADMIN_TOKEN, ADMIN_PORT: process.env.ADMIN_PORT };
   process.env.ADMIN_TOKEN = ADMIN_TOKEN;
@@ -227,8 +228,8 @@ describe('a suggestion answered after its socket stopped speaking for the member
   let originalFetch;
 
   before(() => {
-    // Otherwise logger.js writes through a thread, which now and then keeps
-    // this file from ending.
+    // Otherwise logger.js writes through a thread, which now and then kept
+    // sign-out.test.js from ending.
     process.env.NODE_ENV = 'production';
     originalCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-late-'));

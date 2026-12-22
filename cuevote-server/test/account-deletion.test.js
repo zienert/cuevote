@@ -13,7 +13,7 @@
 // under the deleted account. A suggestion whose answer from YouTube came after
 // the deletion was queued under the deleted account as well, also when it came
 // from a socket that had closed. Either way, the account's id and name went
-// back into the room, to everyone in it, and into room_state.
+// back into the room and into room_state, and the name to everyone in it.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -116,8 +116,8 @@ describe('an account deleted while the person is connected elsewhere', () => {
   let count = 0;
 
   before(() => {
-    // Otherwise logger.js writes through a thread, which now and then keeps
-    // this file from ending.
+    // Otherwise logger.js writes through a thread, which now and then kept
+    // sign-out.test.js from ending.
     process.env.NODE_ENV = 'production';
     dir = makeWorkDir();
     const cwd = process.cwd();
