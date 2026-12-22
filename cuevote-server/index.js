@@ -313,6 +313,11 @@ function passwordRefusal(check) {
     };
 }
 
+// A socket that leaves this much unread and asks for more is cut off: its
+// answers would fill the memory. Nobody who reads gets there, because a room
+// holds its news back from 64 KB on (Room.js).
+const MAX_UNREAD_BYTES = 1024 * 1024;
+
 logger.info("WebSocket server started on port", process.env.PORT || 8080);
 
 wss.on("connection", (ws, req) => {
@@ -377,6 +382,14 @@ wss.on("connection", (ws, req) => {
 
     ws.on("message", async (message) => {
         try {
+            if (ws.bufferedAmount > MAX_UNREAD_BYTES) {
+                if (ws.readyState === WebSocket.OPEN) {
+                    logger.warn(`[Security] Cutting off a client that reads none of its answers (id: ${ws.id})`);
+                    ws.terminate();
+                }
+                return;
+            }
+
             // Per-message rate limit: 60 messages per 10 seconds per socket
             const now = Date.now();
             if (now - ws._msgWindowStart > 10000) {

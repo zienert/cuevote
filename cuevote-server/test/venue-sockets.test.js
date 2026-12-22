@@ -8,7 +8,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
+const { makeWorkDir, startServer, connect, request, waitFor } = require('./helpers/server');
 
 const VENUE_IP = '198.51.100.7';
 const GUESTS = 80;
@@ -20,6 +20,14 @@ describe('many guests behind one address', () => {
 
   before(async () => {
     dir = makeWorkDir();
+    const cwd = process.cwd();
+    process.chdir(dir); // db.js opens ./cuevote.db
+    const db = require('../db');
+    process.chdir(cwd);
+    db.upsertUser({ id: 'host', email: 'host@example.test', name: 'Host', picture: '' });
+    for (let i = 0; i < 100; i++) {
+      db.createRoom({ id: `room-${i}`, name: `Room ${i}`, description: 'x'.repeat(3000), owner_id: 'host', color: '', is_public: 1, password: null });
+    }
     server = await startServer({ cwd: dir });
     for (let i = 0; i < GUESTS; i++) sockets.push(await connect(server.port, { ip: VENUE_IP }));
   });
@@ -64,5 +72,23 @@ describe('many guests behind one address', () => {
     sockets.push(back);
     const returned = await request(back, { type: 'GUEST_SESSION', payload: { token: first.payload.guestToken } }, isOk);
     assert.equal(returned.payload.user.id, first.payload.user.id, 'a stored token brings the same guest back');
+  });
+
+  it('cuts off a socket that asks on and on without reading, and only that one', async () => {
+    const [reads, mute] = sockets;
+    const cutOff = () => server.output().split('reads none of its answers').length - 1;
+    const lobby = { type: 'LIST_ROOMS', payload: { limit: 100 } };
+    mute.pause();
+    mute.on('error', () => { /* the server has cut it off */ });
+    for (let i = 0; i < 50; i++) {
+      mute.send(JSON.stringify(lobby));
+      await request(reads, lobby, (m) => m.type === 'ROOM_LIST');
+    }
+    await waitFor(() => {
+      mute.send(JSON.stringify({ type: 'PING' }));
+      return cutOff() > 0;
+    }, { what: 'the end of the socket that reads nothing' });
+    await request(reads, { type: 'PING' }, (m) => m.type === 'PONG');
+    assert.equal(cutOff(), 1);
   });
 });
