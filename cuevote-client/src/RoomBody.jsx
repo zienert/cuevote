@@ -912,6 +912,11 @@ function RoomBody() {
   // on a cued entry here (null: nobody has yet). A slow device plays seconds
   // later, and a pause may be newer than the tap by then.
   const tappedInPauseRef = useRef(null);
+  // The phone pauses an app that goes to the background: an iPhone about 0.3 s
+  // before the page is hidden, others may do it after. That pause is not the
+  // viewer's, and a block goes on when the app is in front again.
+  const pausedAtRef = useRef(0);
+  const pausedByPhoneRef = useRef(false);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
     playerRef.current?.loadVideoById?.(...video);
@@ -1141,6 +1146,10 @@ function RoomBody() {
               // We only want to set isLocallyPaused=true if we are pausing *against* the server state (i.e. server is playing).
               // Nor is it the viewer's pause when a page over the player stops it: what plays goes on once the page is
               // closed. Taken for the viewer's own, it also kept a block silent that began under the page.
+              if (!isLocallyPausedRef.current) {
+                pausedAtRef.current = Date.now();
+                if (deviceDetection.isNativeApp() && document.hidden) pausedByPhoneRef.current = true;
+              }
               setIsLocallyPaused(isPlayingRef.current);
               setIsLocallyPlaying(false);
             }
@@ -1217,7 +1226,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, isLocallyPausedRef]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1384,6 +1393,16 @@ function RoomBody() {
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, followRoom]);
 
+  // A block's entry paused on this device alone: back to where the block is.
+  const resumeLive = useCallback(() => {
+    setIsLocallyPaused(false);
+    setIsLocallyPlaying(false);
+    const player = playerRef.current;
+    if (!player) return;
+    player.seekTo?.(entrySeekPosition(currentTrackRef.current, livePosition()), true);
+    player.playVideo?.();
+  }, [livePosition]);
+
   // Infinite Load Guard (Stall Detection)
   const stallRetriesRef = useRef(0); // Track number of stall retries
 
@@ -1398,10 +1417,19 @@ function RoomBody() {
   // back, video should resume" cases.
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        if (deviceDetection.isNativeApp() && Date.now() - pausedAtRef.current < 1000) pausedByPhoneRef.current = true;
+      } else {
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
+        const pausedByPhone = pausedByPhoneRef.current;
+        pausedByPhoneRef.current = false;
+        if (pausedByPhone && programmeEntry && switchedOn && !previewTrack && !hasFullscreenOverlay) {
+          if (isPlaying) resumeLive();
+          else setIsLocallyPaused(false);
+          return;
+        }
         // A block's entry: the entry effect loads it once the player is in
         // view, and a device nobody switched on is not nudged at all.
         const entryWaits = programmeEntry && (!switchedOn || !entryLoaded(currentTrack));
@@ -1427,6 +1455,8 @@ function RoomBody() {
           // briefly replay the just-finished track until currentTrack
           // changes. Let the playback effect load the next track instead.
           if (state !== YouTubeState.PLAYING && state !== YouTubeState.ENDED) {
+            // An entry that was still loading goes on where the block is now.
+            if (programmeEntry) followRoom();
             try { playerRef.current.playVideo?.(); } catch { /* gone */ }
           }
         }
@@ -1434,7 +1464,7 @@ function RoomBody() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded, resumeLive, followRoom]);
 
   useEffect(() => {
     // Reset retries when track changes
@@ -1695,16 +1725,6 @@ function RoomBody() {
     player.setVolume?.(volumeRef.current);
     loadEntry(currentTrackRef.current);
   }, [loadEntry, volumeRef]);
-
-  // A block's entry paused on this device alone: back to where the block is.
-  const resumeLive = useCallback(() => {
-    setIsLocallyPaused(false);
-    setIsLocallyPlaying(false);
-    const player = playerRef.current;
-    if (!player) return;
-    player.seekTo?.(entrySeekPosition(currentTrackRef.current, livePosition()), true);
-    player.playVideo?.();
-  }, [livePosition]);
 
   // The owner plays a block that they paused for the room: this device starts
   // with the tap, and the room follows.
