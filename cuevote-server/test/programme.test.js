@@ -3369,6 +3369,29 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('tells a device with much unread no position in an entry it has not heard of', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const phone = guest();
+    const tablet = guest();
+    for (const ws of [host, phone, tablet]) room.addClient(ws);
+    await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: Date.now() }));
+    pass(room, 230);
+    assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa');
+    phone.bufferedAmount = 64 * 1024 + 1;
+    phone._messages.length = 0;
+    tablet._messages.length = 0;
+    pass(room, 30);
+    assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    assert.ok(tablet._messages.some(m => m.type === 'progress' && m.payload < 30), 'the others are told where the new entry is');
+    assert.deepEqual(phone._messages, []);
+    phone.bufferedAmount = 0;
+    pass(room, 10);
+    assert.equal(phone._messages[0].payload.currentTrack.videoId, 'bbbbbbbbbbb', 'first the entry');
+    assert.ok(phone._messages.slice(1).some(m => m.type === 'progress'), 'then its position');
+    room.destroy();
+  });
+
   it('sends guests only the entries that play, not why the others cannot', async () => {
     const room = makeRoom();
     const host = owner();

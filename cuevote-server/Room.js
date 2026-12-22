@@ -2249,7 +2249,7 @@ class Room {
             this.state.progress = position;
             if (!this._lastProgressBroadcast || now - this._lastProgressBroadcast >= 5000) {
                 this._lastProgressBroadcast = now;
-                this.broadcast({ type: "progress", payload: position });
+                this.broadcastProgress(position);
             }
         }
         return true;
