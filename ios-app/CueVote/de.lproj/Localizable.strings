@@ -8,7 +8,7 @@
 "Scan QR code" = "QR-Code scannen";
 "Close" = "Schließen";
 "Camera access is off" = "Kamerazugriff ist aus";
-"Allow CueVote to use the camera in Settings to scan a channel's QR code." = "Erlaube CueVote in den Einstellungen die Kamera, um den QR-Code eines Kanals zu scannen.";
+"Allow CueVote to use the camera in Settings to scan a channel's QR code." = "Erlaube CueVote in den Einstellungen, die Kamera zu nutzen, um den QR-Code eines Kanals zu scannen.";
 "Open Settings" = "Einstellungen öffnen";
 "No camera" = "Keine Kamera";
 "This device has no camera to scan with." = "Dieses Gerät hat keine Kamera zum Scannen.";
