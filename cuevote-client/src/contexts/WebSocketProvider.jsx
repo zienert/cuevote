@@ -27,6 +27,48 @@ const SESSION_KEY = "cuevote_session_token";
 const GUEST_KEY = "cuevote_guest_token";
 const ACKABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "LOGIN", "RESUME_SESSION", "GUEST_SESSION"];
 const QUEUEABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "PLAY_PAUSE", "NEXT_TRACK", "LOGIN", "RESUME_SESSION", "GUEST_SESSION"];
+// Changes that need the room and must outlive a short gap in the connection.
+// Each waits until this page is back in the room it was made in (the room's
+// state after the next join) and goes out then, in the order they were made.
+// Sent earlier, the server would answer that the socket is in no room; a
+// change made in the editor just before the connection drops was lost that
+// way. One that went out and got no ACK goes out again after the next join
+// on a new socket: a socket that died without closing (a phone moving between
+// networks) still says it is open, and took the change nowhere.
+const ROOM_QUEUEABLE_TYPES = ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"];
+// What a newer change makes moot while it waits: a newer save replaces an
+// older one, and deleting the block replaces saving or stopping it. A stop
+// also voids the saves whose start has passed (withoutStartedSaves).
+const SUPERSEDES = {
+  PROGRAMME_SAVE: ["PROGRAMME_SAVE"],
+  PROGRAMME_STOP: ["PROGRAMME_STOP"],
+  PROGRAMME_DELETE: ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"],
+};
+// A room change that a socket in the room took and did not answer within
+// this long was dropped on the way (the server's limit on messages, an error
+// while it handled the change), or the room could not read or write its
+// programme yet: it goes out on that socket again, ROOM_CHANGE_RESENDS times
+// this often and then once a minute until the server answers, and on the
+// next socket as above. The room's other changes without an answer go out
+// with it, in the order they were made, and before a new one.
+const ROOM_CHANGE_RESEND_MS = 20 * 1000;
+const ROOM_CHANGE_RESENDS = 3;
+const ROOM_CHANGE_RESEND_LATER_MS = 60 * 1000;
+
+const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+// The room changes without the saves for `roomId` whose start has passed: the
+// server would start each at once. After a stop or a delete, here or on
+// another device, they would bring the block back.
+const withoutStartedSaves = (changes, roomId, now = Date.now()) => changes.filter(change => !(
+  change.message.type === "PROGRAMME_SAVE" && sameRoom(change.roomId, roomId) && change.message.payload?.startsAt <= now));
+
+// Whether the block a page showed (`before`) is over by what it shows now
+// (`after`): stopped or deleted, here or on another device, or played out.
+// Each is { roomId, id, over }. A block another plan replaced is not over:
+// that plan is the newer change.
+const programmeOver = (before, after) => !!before && !!before.id && !before.over &&
+  sameRoom(before.roomId, after.roomId) && (after.id === before.id ? after.over : after.id == null);
 
 // Claims a guest identity: the stored one if this device has been a guest
 // before, otherwise a fresh one from the server.
@@ -45,6 +87,10 @@ export function WebSocketProvider({ children }) {
   const [lastMessage, setLastMessage] = useState(null);
   const [user, setUser] = useState(null);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  // Counts the room changes the server answered, so that what reads
+  // waitingRoomChange renders again: the programme editor says a change is
+  // saved only once the room has answered it.
+  const [, setRoomChangesAnswered] = useState(0);
   const [connectionQuality, setConnectionQuality] = useState('good');
   const sessionTokenRef = useRef(localStorage.getItem(SESSION_KEY));
   const guestTokenRef = useRef(localStorage.getItem(GUEST_KEY));
@@ -69,7 +115,21 @@ export function WebSocketProvider({ children }) {
 
   const ws = useRef(null);
   const messageQueue = useRef([]);
+  // ROOM_QUEUEABLE_TYPES without an ACK yet, oldest first: { message, roomId,
+  // socket, sentAt, resends }, where socket is the one it last went out on
+  // (null: not yet), sentAt when (performance.now()), and resends how often
+  // it went out on that socket again (ROOM_CHANGE_RESEND_MS).
+  const roomChanges = useRef([]);
+  // The room of the last full state, and whether this socket has had it.
+  const roomIdRef = useRef(null);
+  const inRoomRef = useRef(false);
+  // The block this page showed last (programmeOver).
+  const shownProgrammeRef = useRef(null);
   const pendingAcks = useRef(new Map());
+  // The ids of this page's saves the room answered as replaced: it took
+  // them before and runs a later plan now (Room.js). The newest ones are
+  // enough: the programme editor asks only about the save it opened on.
+  const replacedSaves = useRef([]);
   const ackCounter = useRef(0);
   const progressRef = useRef(0);
   // When progressRef last came from the server: it arrives every few seconds,
@@ -92,6 +152,9 @@ export function WebSocketProvider({ children }) {
   const sendMessage = useCallback((message) => {
     if (message.type === "JOIN_ROOM") {
       joinedRoomRef.current = true;
+      // A change that waits for another room is void once this page goes
+      // somewhere else.
+      roomChanges.current = roomChanges.current.filter(change => sameRoom(change.roomId, message.payload?.roomId));
       // Entering a room without an account: claim the guest identity first, on
       // the same socket, so the first tap on a vote button works. A socket that
       // is not open yet gets it from handleOpen, ahead of the queued JOIN_ROOM.
@@ -100,7 +163,7 @@ export function WebSocketProvider({ children }) {
       }
     }
 
-    const isAckable = ACKABLE_TYPES.includes(message.type);
+    const isAckable = ACKABLE_TYPES.includes(message.type) || ROOM_QUEUEABLE_TYPES.includes(message.type);
     if (isAckable) {
       const msgId = `${++ackCounter.current}`;
       message = { ...message, msgId };
@@ -108,7 +171,43 @@ export function WebSocketProvider({ children }) {
       setTimeout(() => { pendingAcks.current.delete(msgId); }, 10000);
     }
 
-    if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+    if (ROOM_QUEUEABLE_TYPES.includes(message.type)) {
+      const inRoom = ws.current && ws.current.readyState === WebSocket.OPEN && inRoomRef.current;
+      if (inRoom || roomIdRef.current) {
+        const moot = SUPERSEDES[message.type];
+        const change = { message, roomId: roomIdRef.current, socket: null, sentAt: 0, resends: 0 };
+        let waiting = roomChanges.current.filter(earlier => !moot.includes(earlier.message.type));
+        if (message.type === "PROGRAMME_STOP") {
+          // The saves left plan a later block, which the stop leaves. They go
+          // out after it, also again: before it, the server would refuse
+          // them as a change of the running block, or plan them and then
+          // stop them, as a stop names this tab's unseen saves.
+          waiting = withoutStartedSaves(waiting, roomIdRef.current);
+          const at = performance.now();
+          for (const later of waiting) later.sentAt = Math.max(later.sentAt, at);
+          roomChanges.current = [change, ...waiting];
+        } else {
+          roomChanges.current = [...waiting, change];
+        }
+        if (inRoom) {
+          // The room's changes before it that went out on this socket
+          // without an answer go out again first, in their order: the room
+          // may not have taken them yet, and this one must not come first.
+          const socket = ws.current;
+          const at = performance.now();
+          for (const earlier of roomChanges.current) {
+            if (earlier === change) break;
+            if (earlier.socket === socket && sameRoom(earlier.roomId, roomIdRef.current)) {
+              socket.send(JSON.stringify(earlier.message));
+              earlier.sentAt = at;
+            }
+          }
+          socket.send(JSON.stringify(message));
+          change.socket = socket;
+          change.sentAt = at;
+        }
+      }
+    } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
     } else if (QUEUEABLE_TYPES.includes(message.type)) {
       if (messageQueue.current.length < 50) {
@@ -159,6 +258,19 @@ export function WebSocketProvider({ children }) {
     let activeVisibilityHandler = null;
     let activeOnlineHandler = null;
 
+    // The block a state or a delta shows. Once the block shown before is over
+    // (programmeOver), the saves still waiting whose start has passed are
+    // void, before anything goes out again: a stop or a delete on another
+    // device would be undone.
+    const showProgramme = (programme) => {
+      const roomId = roomIdRef.current;
+      const shown = { roomId, id: programme?.id ?? null, over: !programme || programme.phase === "ended" };
+      if (programmeOver(shownProgrammeRef.current, shown)) {
+        roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
+      }
+      shownProgrammeRef.current = shown;
+    };
+
     const cleanupConnectionListeners = () => {
       if (activePingInterval) { clearInterval(activePingInterval); activePingInterval = null; }
       if (activeVisibilityHandler) { document.removeEventListener('visibilitychange', activeVisibilityHandler); activeVisibilityHandler = null; }
@@ -181,6 +293,8 @@ export function WebSocketProvider({ children }) {
 
       const handleOpen = () => {
         console.log("WebSocket connected");
+        // A new socket is in no room until the server sends the room's state.
+        inRoomRef.current = false;
         setIsConnected(true);
         const token = sessionTokenRef.current;
         if (token) {
@@ -215,6 +329,7 @@ export function WebSocketProvider({ children }) {
         // same-clientId sockets, so that extra connect starts an endless
         // evict/reconnect fight (sibling of the disposed guard below).
         if (ws.current !== socket) return;
+        inRoomRef.current = false;
         cleanupConnectionListeners();
         if (disposed) return; // provider unmounted — don't resurrect the connection
         setIsConnected(false);
@@ -244,11 +359,34 @@ export function WebSocketProvider({ children }) {
 
           if (message.type === "ACK") {
             pendingAcks.current.delete(message.msgId);
+            const answered = roomChanges.current.find(change => change.message.msgId === message.msgId);
+            if (message.replaced && answered && answered.message.type === "PROGRAMME_SAVE" && answered.message.payload?.id) {
+              replacedSaves.current = [...replacedSaves.current.slice(-49), answered.message.payload.id];
+            }
+            const waiting = roomChanges.current.length;
+            roomChanges.current = roomChanges.current.filter(change => change.message.msgId !== message.msgId);
+            if (roomChanges.current.length !== waiting) setRoomChangesAnswered(count => count + 1);
             return;
           }
 
           if (message.type === "state") {
             setState(message.payload);
+            roomIdRef.current = message.payload?.roomId ?? null;
+            inRoomRef.current = true;
+            showProgramme(message.payload?.programme);
+            // What waits for this room goes out now, in the order it was made,
+            // and so does what went out on an earlier socket without an ACK.
+            // What went out on this socket is on its way: a full state comes
+            // on login, logout and resume too.
+            roomChanges.current = roomChanges.current.filter(change => sameRoom(change.roomId, roomIdRef.current));
+            for (const change of roomChanges.current) {
+              if (change.socket !== socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify(change.message));
+                change.socket = socket;
+                change.sentAt = performance.now();
+                change.resends = 0;
+              }
+            }
             progressRef.current = message.payload.progress || 0;
             progressAtRef.current = Date.now();
             // Another room: its player has yet to be settled.
@@ -258,6 +396,7 @@ export function WebSocketProvider({ children }) {
             }
           } else if (message.type === "state_delta") {
             setState(prev => prev ? { ...prev, ...message.payload } : message.payload);
+            if (message.payload && "programme" in message.payload) showProgramme(message.payload.programme);
             if ('progress' in message.payload) {
               progressRef.current = message.payload.progress || 0;
               progressAtRef.current = Date.now();
@@ -354,6 +493,28 @@ export function WebSocketProvider({ children }) {
 
       const pingInterval = setInterval(() => {
         if (socket.readyState === WebSocket.OPEN) {
+          // Room changes this socket took and did not answer
+          // (ROOM_CHANGE_RESEND_MS), also while the page is hidden: a change
+          // the server dropped would else wait until the host comes back,
+          // maybe hours later.
+          // Once one is due, all of them go out again, in their order: one
+          // sent again on its own could reach the room before a change made
+          // earlier that the room has not taken yet, as when it could not
+          // read its programme.
+          if (ws.current === socket && inRoomRef.current) {
+            const at = performance.now();
+            const unanswered = roomChanges.current.filter(change => change.socket === socket && sameRoom(change.roomId, roomIdRef.current));
+            const due = unanswered.some(change =>
+              change.sentAt <= at - (change.resends < ROOM_CHANGE_RESENDS ? ROOM_CHANGE_RESEND_MS : ROOM_CHANGE_RESEND_LATER_MS));
+            if (due) {
+              for (const change of unanswered) {
+                socket.send(JSON.stringify(change.message));
+                change.sentAt = at;
+                change.resends += 1;
+              }
+            }
+          }
+
           if (wasHidden) return;
 
           socket.lastPingSent = Date.now();
@@ -431,8 +592,25 @@ export function WebSocketProvider({ children }) {
     };
   }, [clientId]);
 
+  // The newest change of this type for this room that has no ACK yet: the
+  // programme editor, opened again, goes on from a save still on its way.
+  const waitingRoomChange = useCallback((type) => {
+    const waiting = roomChanges.current.filter(change => change.message.type === type && sameRoom(change.roomId, roomIdRef.current));
+    return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
+  }, []);
+
+  // The newest change of this type for this room that has not gone out on a
+  // socket yet. A newer change of the same type replaces it before it does.
+  const unsentRoomChange = useCallback((type) => {
+    const waiting = roomChanges.current.filter(change => change.message.type === type && !change.socket && sameRoom(change.roomId, roomIdRef.current));
+    return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
+  }, []);
+
+  // Whether the room answered this save of the page as replaced.
+  const replacedSave = useCallback((id) => !!id && replacedSaves.current.includes(id), []);
+
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, replacedSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

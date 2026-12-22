@@ -90,6 +90,8 @@ async function watch(room, act) {
   try {
     await act();
     await settle();
+    // The end of the broadcast window, in case a change waits for it.
+    room.flushBroadcast();
   } finally {
     spy.restore();
   }
@@ -341,6 +343,8 @@ describe('a room destroyed while it waits for an answer', () => {
     for (const room of made) room.destroy();
     made = [];
     questions = [];
+    // The searches of one test do not count against the next one's.
+    Room.setYouTubeQuota(null);
   });
 
   after(() => {

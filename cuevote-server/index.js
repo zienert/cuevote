@@ -1049,6 +1049,13 @@ setInterval(() => {
             rooms.delete(id);
         }
     }
+    // The save ids of the rooms deleted meanwhile go too: a room id holds
+    // the room's name.
+    try {
+        Room.forgetDeletedRooms(id => rooms.has(id) || !!db.getRoom(id));
+    } catch (err) {
+        logger.error({ err }, 'Forgetting the save ids of deleted rooms failed');
+    }
 }, 5 * 60 * 1000);
 
 // Cleanup Old Room History, expired sessions, and stale API caches (Once a day)

@@ -38,6 +38,18 @@ export function table(headers: string[], rows: (string | number)[][]): string {
   ].join("\n");
 }
 
+/**
+ * The tracks still to come. queue[0] mirrors the current track, except while
+ * a programme block plays: the block's entry is the current track then, and
+ * queue[0] waits for the block to end.
+ */
+export function upcomingTracks<T extends { id?: string }>(
+  queue: T[],
+  current?: { id?: string } | null,
+): T[] {
+  return current && queue[0] && queue[0].id !== current.id ? queue : queue.slice(1);
+}
+
 export function ago(seconds: number): string {
   if (seconds < 0) return "in the future";
   const d = Math.floor(seconds / 86400);
