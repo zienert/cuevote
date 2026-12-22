@@ -65,6 +65,13 @@ const OVER = 'over';
 // triggers — it only fires when the player genuinely never reaches PLAYING.
 const STUCK_DEADLINE_MS = 15 * 1000;
 
+// A slow device needs seconds to start a block's entry, or to jump in it. Only
+// one that buffers for longer has stalled, and gets the entry loaded anew.
+const SLOW_START_MS = 6 * 1000;
+
+// How far a device may be from the room, in seconds, before it jumps there.
+const AWAY_S = 3;
+
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
 const SEEK_AFTER_CHANGE_MS = 2000;
@@ -1268,25 +1275,43 @@ function RoomBody() {
     loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition, loadVideo]);
 
-  // Takes the player to where the room is, if it is more than three seconds
-  // away from it.
+  // How far from the block this device may play an entry. A jump takes time to
+  // load as well: where one ended far behind, the next would too, and the
+  // device would jump on and on instead of playing.
+  const jumpsRef = useRef({ entryId: null, allowed: AWAY_S, jumped: false });
+
+  // Takes the player to where the room is, if it is too far away from it.
   const followRoom = useCallback(() => {
-    if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
+    const state = playerRef.current?.getPlayerState?.();
+    if (state === YouTubeState.ENDED) return;
     // A seek on a cued video starts it: a block's entry nobody switched on, or
     // one the viewer paused here, stays still, and one still waiting to load
-    // is not this video.
+    // is not this video. One that buffers would only begin that again.
     const track = currentTrackRef.current;
-    if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
+    if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track)
+      || state === YouTubeState.BUFFERING)) return;
     // A block's entry goes by the room's clock, counted on from what the
     // server told last: the told position itself is up to five seconds old,
     // and seeking to it pulled the entry back.
     const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : progressRef.current;
     const localProgress = playerRef.current?.getCurrentTime?.();
     // Cued at the very start of the video while the room was paused.
-    const cuedEntry = isProgrammeEntry(track) && playerRef.current?.getPlayerState?.() === YouTubeState.CUED;
-    if ((localProgress || cuedEntry) && Math.abs(localProgress - wanted) > 3) {
-      playerRef.current?.seekTo?.(wanted);
+    const cuedEntry = isProgrammeEntry(track) && state === YouTubeState.CUED;
+    if (!localProgress && !cuedEntry) return;
+    const away = Math.abs(localProgress - wanted);
+    let allowed = AWAY_S;
+    if (isProgrammeEntry(track)) {
+      if (jumpsRef.current.entryId !== track.id) jumpsRef.current = { entryId: track.id, allowed: AWAY_S, jumped: false };
+      const jumps = jumpsRef.current;
+      // The first look after a jump: this far behind they end here.
+      if (jumps.jumped && state === YouTubeState.PLAYING) {
+        jumps.jumped = false;
+        jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
+      }
+      allowed = jumps.allowed;
+      if (away > allowed) jumps.jumped = true;
     }
+    if (away > allowed) playerRef.current?.seekTo?.(wanted);
   }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
@@ -1432,6 +1457,7 @@ function RoomBody() {
         || hasFullscreenOverlayRef.current || loadedEntryRef.current !== entry.id)) return;
       const state = playerRef.current.getPlayerState?.();
       if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
+        if (isProgrammeEntry(entry) && Date.now() - lastSuccessfulPlayRef.current < SLOW_START_MS) return;
         stallRetriesRef.current += 1;
         if (import.meta.env.DEV) {
           console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}).`);
