@@ -1349,7 +1349,10 @@ function RoomBody() {
   // device would jump on and on instead of playing.
   const jumpsRef = useRef({ entryId: null, allowed: AWAY_S, jumped: false });
 
-  // Takes the player to where the room is, if it is too far away from it.
+  // Takes the player to where the room is, if it is too far away from it. The
+  // server tells the position every five seconds, so it is counted on from
+  // there: taken as it was told, it lay up to five seconds back and pulled the
+  // video back with it.
   const followRoom = useCallback(() => {
     const state = playerRef.current?.getPlayerState?.();
     if (state === YouTubeState.ENDED) return;
@@ -1358,10 +1361,10 @@ function RoomBody() {
     // is not this video.
     const track = currentTrackRef.current;
     if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
-    // A block's entry goes by the room's clock, counted on from what the
-    // server told last: the told position itself is up to five seconds old,
-    // and seeking to it pulled the entry back.
-    const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : progressRef.current;
+    // After ten seconds without news the connection is down or this device was
+    // asleep: a song stays where it is then. A block goes by its clock.
+    if (!isProgrammeEntry(track) && Date.now() - progressAtRef.current > 10000) return;
+    const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : roomPositionNow(progressRef, progressAtRef, true);
     const localProgress = playerRef.current?.getCurrentTime?.();
     // Cued at the very start of the video while the room was paused.
     const cuedEntry = isProgrammeEntry(track) && state === YouTubeState.CUED;
@@ -1380,7 +1383,7 @@ function RoomBody() {
       if (away > allowed) jumps.jumped = true;
     }
     if (away > allowed) playerRef.current?.seekTo?.(wanted);
-  }, [progressRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
+  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, entryLoaded, livePositionRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
   // over the player here. As the room plays again the server tells where the
