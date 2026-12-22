@@ -2651,7 +2651,7 @@ class Room {
                 pendingSuggestions: newPending
             };
 
-            if (newQueue.length === 1 && !this.state.isPlaying) {
+            if (newQueue.length === 1) {
                 newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
                 newQueue[0] = newState.currentTrack;
                 newState.queue = newQueue;

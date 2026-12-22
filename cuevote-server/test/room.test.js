@@ -1334,6 +1334,29 @@ describe('Room', () => {
     });
   });
 
+  describe('Approving a suggestion', () => {
+    const pendingRoom = (id) => {
+      const room = new Room(id, 'Approval', null, { owner_id: 'owner-1' });
+      room.state.pendingSuggestions = ['a', 'b'].map((n) => ({ id: n, videoId: `v-${n}`, title: n, score: 0, voters: {} }));
+      return room;
+    };
+
+    it('starts the first one, also where play was pressed in the empty room', async () => {
+      for (const isPlaying of [false, true]) {
+        const room = pendingRoom(`approve-${isPlaying}`);
+        const owner = mockWs({ id: 'owner-1' });
+        await room.handleMessage(owner, { type: 'PLAY_PAUSE', payload: isPlaying });
+        await room.handleMessage(owner, { type: 'APPROVE_SUGGESTION', payload: { trackId: 'a' } });
+        assert.equal(room.state.currentTrack?.id, 'a', `play pressed before: ${isPlaying}`);
+        assert.equal(room.state.isPlaying, true);
+        await room.handleMessage(owner, { type: 'APPROVE_SUGGESTION', payload: { trackId: 'b' } });
+        assert.equal(room.state.currentTrack.id, 'a', 'the second one waits its turn');
+        assert.deepEqual(room.state.queue.map((q) => q.id), ['a', 'b']);
+        room.destroy();
+      }
+    });
+  });
+
   describe('Guest access', () => {
     const guestWs = () => mockWs({ id: 'guest:abc123', name: 'Guest 4F2A', guestTag: '4F2A', isGuest: true });
 
