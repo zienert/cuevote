@@ -166,7 +166,8 @@ const replies = (messages) => messages.filter((m) => m.type === 'error' || m.typ
 // Each way the room asks YouTube. `start` asks in `room` and returns `done`,
 // which settles once the room is through. `check` tests what the room did
 // without an answer: the same whether YouTube cannot be reached, never
-// answers, or never sends the body.
+// answers, or never sends the body. What the room plays after it is compared
+// with a room that could not reach YouTube (standing).
 const WAYS = [
   {
     name: 'the Auto-DJ and the title lookup (checkVideoAvailability)',
@@ -226,24 +227,35 @@ const WAYS = [
   },
   {
     name: 'a video the player refused (PLAYBACK_ERROR)',
-    outcome: 'pauses the room as for a blocked network',
+    outcome: 'counts the check as failed',
     start(room) {
       const joined = joinAndPlay(room);
       const message = { type: 'PLAYBACK_ERROR', payload: { videoId: track(1).videoId, errorCode: 150 } };
       return { ...joined, done: room.handleMessage(joined.owner, message) };
     },
     check({ room, guest, since }) {
-      const got = since(guest);
-      const status = got.find((m) => m.type === 'VIDEO_STATUS');
+      const status = since(guest).find((m) => m.type === 'VIDEO_STATUS');
       assert.equal(status && status.payload.status, 'check_failed');
-      assert.ok(got.some((m) => m.type === 'NETWORK_THROTTLE'), 'the room warns of the network');
-      assert.equal(room.state.isPlaying, false, 'the room pauses');
-      assert.equal(room.state.currentTrack.id, 't1', 'nothing is skipped');
       assert.equal(room.videoStatusCache.get(track(1).videoId).reason, 'check_failed');
       assert.equal(room.videoStatusChecksInFlight.size, 0, 'a later refusal may ask again');
     },
   },
 ];
+
+// What the room plays, and what comes next.
+const standing = (room) => ({
+  playing: room.state.isPlaying,
+  current: room.state.currentTrack && room.state.currentTrack.id,
+  queue: room.state.queue.map((t) => t.id),
+});
+
+// The same after `way` in a room that cannot reach YouTube.
+async function standingUnreachable(way) {
+  globalThis.fetch = unreachable;
+  const room = makeRoom();
+  await within(way.start(room).done, 'the room still waits');
+  return standing(room);
+}
 
 // How YouTube fails to answer in time, and the fetch that plays it.
 const HANGS = [
@@ -318,6 +330,7 @@ describe('a request to YouTube without an answer', () => {
           runOut(0);
           const result = await within(run.done, 'the room still waits after the limit ran out');
           way.check({ ...run, result, room });
+          assert.deepEqual(standing(room), await standingUnreachable(way), 'the room goes on as if it could not reach YouTube');
         });
       }
     });
