@@ -1691,6 +1691,9 @@ function RoomBody() {
       sendMessage({ type: "SEEK_TO", payload: seconds });
       placeInRoomRef.current = sentTo(placeInRoomRef.current, seconds, true);
       playerRef.current.seekTo(seconds, true);
+      // The room is there now; the server's answer says the same a moment later.
+      progressRef.current = seconds;
+      progressAtRef.current = Date.now();
     }
   };
 
