@@ -102,6 +102,29 @@ const SEEK_AFTER_CHANGE_MS = 2000;
 // at once; the changes inside the window go out together at its end, with the
 // state as it is then. Messages to one socket are never held back.
 const BROADCAST_WINDOW_MS = 100;
+// What only the lists show waits longer, and longer still in a full room. Fifty
+// titles are 17 KB for every socket: at ten votes a second a guest on a slow
+// line could not read them as fast as they came, and 500 such guests took more
+// memory than the server has (22.12.2026).
+const LIST_WINDOW_MS = 500;
+const LIST_WINDOW_PER_SOCKET_MS = 2;
+const LIST_WINDOW_MAX_MS = 2000;
+const LISTS = new Set(['queue', 'history', 'pendingSuggestions', 'bannedVideos']);
+// Whoever sends one of these changes a list and sees the change at once.
+const LIST_MESSAGES = new Set(['VOTE', 'SUGGEST_SONG', 'APPROVE_SUGGESTION', 'REJECT_SUGGESTION',
+    'BAN_SUGGESTION', 'UNBAN_SONG', 'DELETE_SONG', 'REMOVE_FROM_LIBRARY']);
+// A socket with more than this unread gets no further changes until it has
+// read it all. On a slow line they piled up in the server's memory, and the
+// ping behind them, so that its answer came too late.
+const MAX_UNREAD_BYTES = 64 * 1024;
+
+// Adds changes to those still to be told: the keys, or null for the whole state.
+function addChanges(changes, keys) {
+    const all = changes || { whole: false, keys: new Set() };
+    if (keys === null) all.whole = true;
+    else for (const key of keys) all.keys.add(key);
+    return all;
+}
 
 // Helper to check ownership
 function isOwner(room, ws) {
@@ -232,7 +255,9 @@ class Room {
         // changed, or the whole state. The timer sends them at the window's end.
         this.pendingBroadcast = null;
         this.broadcastTimer = null;
+        this.broadcastWaitsForLists = false; // The timer runs for the longer window of the lists
         this.lastBroadcastAt = 0;
+        this.missed = new Map(); // socket -> the changes it was not told, with too much still unread
         this.knownVideos = new Set(); // Stores videoIds of approved videos
         this.ipBlockedVideos = new Map(); // videoId -> { failCount, lastFailedAt } for IP-blocked cooldown
         // Tracks in a row that could not play here, and the move on from the
@@ -543,6 +568,7 @@ class Room {
 
     removeClient(ws) {
         this.clients.delete(ws);
+        this.missed.delete(ws);
         this.playingOn.sockets.delete(ws);
         this.playingOn.by.delete(ws);
         // Nobody left to tell; whoever joins gets the whole state (addClient).
@@ -664,7 +690,7 @@ class Room {
         this.setTrackPosition(at);
         this.state.progress = Math.floor(at);
         this._lastProgressBroadcast = Date.now();
-        this.broadcast({ type: "progress", payload: Math.round(at * 10) / 10 });
+        this.broadcastProgress(Math.round(at * 10) / 10);
     }
 
     // Send one socket the state as that viewer may see it. Used when ws.user
@@ -672,6 +698,7 @@ class Room {
     // was projected for whoever it was at the time.
     sendStateTo(ws) {
         if (!ws || ws.readyState !== 1) return;
+        this.missed.delete(ws);
         try {
             ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) }));
         } catch (e) {
@@ -679,19 +706,50 @@ class Room {
         }
     }
 
+    // Sends sockets what changed, with the values the state holds now. Those
+    // with too much unread are told later (catchUp).
+    //
     // Serialize once per distinct viewer identity, not once per socket: every
     // guest shares one projection, and so do a user's several tabs.
-    broadcastProjected(type, payload) {
+    sendChanges(clients, { whole, keys }) {
+        const payload = {};
+        if (!whole) for (const key of keys) payload[key] = this.state[key];
         const byViewer = new Map();
-        for (const client of this.clients) {
+        for (const client of clients) {
             if (client.readyState !== 1) continue;
+            if (this.missed.has(client) || client.bufferedAmount > MAX_UNREAD_BYTES) {
+                this.missed.set(client, addChanges(this.missed.get(client), whole ? null : keys));
+                continue;
+            }
             const viewerId = viewerIdOf(client);
             let message = byViewer.get(viewerId);
             if (message === undefined) {
-                message = JSON.stringify({ type, payload: projectState(payload, viewerId) });
+                message = JSON.stringify(whole
+                    ? { type: "state", payload: projectState(this.state, viewerId) }
+                    : { type: "state_delta", payload: projectState(payload, viewerId) });
                 byViewer.set(viewerId, message);
             }
             client.send(message);
+        }
+    }
+
+    // Tells the sockets that have read everything by now what they missed, in
+    // one message.
+    catchUp() {
+        if (this.deleted) return;
+        for (const [client, changes] of this.missed) {
+            if (client.bufferedAmount > 0) continue;
+            this.missed.delete(client);
+            this.sendChanges([client], changes);
+        }
+    }
+
+    // Where the track is now. A socket with much unread would read it late and
+    // take it for now, so it waits for the next one.
+    broadcastProgress(seconds) {
+        const message = JSON.stringify({ type: "progress", payload: seconds });
+        for (const client of this.clients) {
+            if (client.readyState === 1 && !(client.bufferedAmount > MAX_UNREAD_BYTES)) client.send(message);
         }
     }
 
@@ -764,22 +822,34 @@ class Room {
         this.queueBroadcast(Object.keys(delta));
     }
 
+    // How long the lists wait: longer the more sockets are told.
+    listWindowMs() {
+        return Math.min(LIST_WINDOW_MAX_MS, Math.max(LIST_WINDOW_MS, this.clients.size * LIST_WINDOW_PER_SOCKET_MS));
+    }
+
     // Broadcasts a state change: the keys that changed, or null for the whole
-    // state. At once after a quiet window, else merged into the broadcast at
-    // the window's end (BROADCAST_WINDOW_MS).
+    // state (names and votes in the lists). At once after a quiet window, else
+    // merged into the broadcast at the window's end (BROADCAST_WINDOW_MS, or
+    // listWindowMs for the lists). A change that cannot wait that long takes
+    // along what waits.
     queueBroadcast(keys) {
         if (this.destroyed || this.deleted || this.clients.size === 0) {
             this.cancelBroadcast();
             return;
         }
-        if (!this.pendingBroadcast) this.pendingBroadcast = { whole: false, keys: new Set() };
-        if (keys === null) this.pendingBroadcast.whole = true;
-        else for (const key of keys) this.pendingBroadcast.keys.add(key);
-        if (this.broadcastTimer) return;
+        this.pendingBroadcast = addChanges(this.pendingBroadcast, keys);
+        const listsOnly = keys === null || keys.every((key) => LISTS.has(key));
+        if (this.broadcastTimer && (listsOnly || !this.broadcastWaitsForLists)) return;
+        const window = listsOnly ? this.listWindowMs() : BROADCAST_WINDOW_MS;
         // At most one window: a clock that steps back must not hold it longer.
-        const wait = Math.min(BROADCAST_WINDOW_MS, this.lastBroadcastAt + BROADCAST_WINDOW_MS - Date.now());
-        if (wait <= 0) this.flushBroadcast();
-        else this.broadcastTimer = setTimeout(() => this.flushBroadcast(), wait);
+        const wait = Math.min(window, this.lastBroadcastAt + window - Date.now());
+        if (wait <= 0) {
+            this.flushBroadcast();
+            return;
+        }
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastWaitsForLists = listsOnly;
+        this.broadcastTimer = setTimeout(() => this.flushBroadcast(), wait);
     }
 
     // Sends what is pending, with the values the state holds now: what the
@@ -791,13 +861,13 @@ class Room {
         this.pendingBroadcast = null;
         if (!pending || this.destroyed || this.deleted) return;
         this.lastBroadcastAt = Date.now();
-        if (pending.whole) {
-            this.broadcastProjected("state", this.state);
-            return;
-        }
-        const delta = {};
-        for (const key of pending.keys) delta[key] = this.state[key];
-        this.broadcastProjected("state_delta", delta);
+        this.sendChanges(this.clients, pending);
+    }
+
+    // The lists wait, but whoever changed one sees it at once: a vote that
+    // shows nothing is pressed again, and the second press takes it back.
+    showOwnChange(ws) {
+        if (this.pendingBroadcast && this.clients.has(ws)) this.sendChanges([ws], this.pendingBroadcast);
     }
 
     cancelBroadcast() {
@@ -825,6 +895,7 @@ class Room {
     }
 
     tick() {
+        this.catchUp();
         // An Apple room holds still while no host player can play.
         this.followApplePlayer();
         if (this.state.waitingForHost) return;
@@ -901,7 +972,7 @@ class Room {
                         // Apple rooms to the tenth of a second: the owner's
                         // devices count on from it and show where the player is.
                         const told = this.metadata.provider === 'apple' ? Math.round(this.exactPosition() * 10) / 10 : newProgress;
-                        this.broadcast({ type: "progress", payload: told });
+                        this.broadcastProgress(told);
                     }
                 }
             }
@@ -1445,6 +1516,7 @@ class Room {
                 break;
             }
         }
+        if (LIST_MESSAGES.has(message.type)) this.showOwnChange(ws);
     }
 
     // Look a video up among the tracks this room actually holds. Used to keep
