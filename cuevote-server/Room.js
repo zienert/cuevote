@@ -238,12 +238,6 @@ function endSuggestion(ws) {
     ws.send(JSON.stringify({ type: "error", code: "IDENTITY_CHANGED", message: "Your sign-in changed while this was looked up. Please suggest it again." }));
 }
 
-// Turns a suggestion away because there is no room for it, in the queue or
-// among those that wait for approval.
-function refuseFull(ws, max) {
-    ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${max}.` }));
-}
-
 // Fisher-Yates shuffle for unbiased randomization
 function shuffleArray(array) {
     for (let i = array.length - 1; i > 0; i--) {
@@ -1731,11 +1725,11 @@ class Room {
                     // Found a bad video to replace, mark it for removal later
                     trackToReplaceId = this.state.queue[worstTrackIndex].id;
                 } else {
-                    refuseFull(ws, this.state.maxQueueSize);
+                    ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${this.state.maxQueueSize}.` }));
                     return;
                 }
             } else {
-                refuseFull(ws, this.state.maxQueueSize);
+                ws.send(JSON.stringify({ type: "error", message: `Queue is full. Max size is ${this.state.maxQueueSize}.` }));
                 return;
             }
         }
@@ -1776,7 +1770,6 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
-                if (this.reviewIsFull(null, canBypass)) return refuseFull(ws, MAX_WAITING);
                 const quota = youtubeQuota.startSearch(userId);
                 if (!quota.ok) {
                     ws.lastSuggestionTime = previousSuggestionTime;
@@ -1838,7 +1831,6 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "This video has been banned from this channel." }));
             return;
         }
-        if (this.reviewIsFull(videoId, canBypass)) return refuseFull(ws, MAX_WAITING);
 
         // Check Video DB Cache
         let cachedVideo = db.getVideo(videoId);
@@ -2047,15 +2039,6 @@ class Room {
         };
     }
 
-    // Whether a suggestion would have to wait for approval while no more can.
-    // One approved before need not. `videoId` is null while only YouTube could
-    // tell which video is meant.
-    reviewIsFull(videoId, canBypass) {
-        const { suggestionMode, autoApproveKnown, pendingSuggestions } = this.state;
-        if (suggestionMode !== 'manual' || canBypass || pendingSuggestions.length < MAX_WAITING) return false;
-        return !(autoApproveKnown && this.knownVideos.has(videoId));
-    }
-
     // What every suggestion goes through once it is resolved, whatever the
     // provider: the duplicate check, smart replacement, manual review, the queue.
     queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId }) {
@@ -2085,8 +2068,7 @@ class Room {
             }
         }
 
-        // Manual Review Check. Others may have come in during the lookup.
-        if (this.reviewIsFull(track.videoId, canBypass)) return refuseFull(ws, MAX_WAITING);
+        // Manual Review Check
         if (this.state.suggestionMode === 'manual' && !canBypass) {
             // Check if video is known and auto-approve is enabled
             const isKnown = this.knownVideos.has(track.videoId);
@@ -2097,9 +2079,10 @@ class Room {
             } else {
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
+                // Once the list is full, the oldest makes way.
                 const pending = this.state.pendingSuggestions;
                 const isNew = !pending.some(t => t.videoId === track.videoId);
-                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }] : pending;
+                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }].slice(-MAX_WAITING) : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;

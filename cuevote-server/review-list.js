@@ -3,8 +3,8 @@
 //
 // The suggestions that wait for the owner's approval (pendingSuggestions).
 
-// The most a room takes and saves. Without a limit, guests could fill the
-// server with them.
+// The most that wait in a room: one more, and the oldest drops out. Without a
+// limit, guests could fill the server with them.
 const MAX_WAITING = 200;
 
 // Each holds who made it, so none waits longer than 28 days: the privacy

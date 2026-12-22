@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// The suggestions that wait for the owner's approval: each video once, and no
-// more than MAX_WAITING. Only the owner sees them, so nothing may tell a guest
+// The suggestions that wait for the owner's approval: each video once, and the
+// newest MAX_WAITING. Only the owner sees them, so nothing may tell a guest
 // that somebody else suggested the same video before.
 
 const { describe, it, before, beforeEach, after, afterEach } = require('node:test');
@@ -17,8 +17,6 @@ const SECOND = { id: 'guest-2', name: 'Guest', isGuest: true, guestTag: 'BBBB' }
 
 const SUBMITTED = { type: 'info', message: 'Submitted' };
 const ADDED = { type: 'success', message: 'Added' };
-const full = (max) => ({ type: 'error', message: `Queue is full. Max size is ${max}.` });
-const FULL = full(MAX_WAITING);
 
 const videoId = (n) => `vid${String(n).padStart(8, '0')}`;
 const link = (n) => `https://youtu.be/${videoId(n)}`;
@@ -26,7 +24,7 @@ const track = (id, by = FIRST) => ({
   id: `s-${id}`, videoId: id, title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {},
   suggestedBy: by.id, suggestedByUsername: by.name, suggestedAt: Date.now(),
 });
-const fullList = () => Array.from({ length: MAX_WAITING }, (_, n) => track(`w${n}`));
+const fullList = () => Array.from({ length: MAX_WAITING }, (_, n) => track(`w${n}`, { id: `guest-w${n}`, name: 'Guest' }));
 
 // YouTube: finds the video a search names, and knows every video.
 const thumbnails = { high: { url: 'https://i.ytimg.com/t.jpg' } };
@@ -154,58 +152,28 @@ describe('The suggestions that wait for approval', () => {
     });
   });
 
-  describe(`are at most ${MAX_WAITING}`, () => {
-    it('and the next one gets the answer of a full queue, before YouTube is asked', async () => {
-      for (const smartQueue of [true, false]) {
-        const queue = ['now', 'next'].map((n) => track(n));
-        const room = newRoom({ maxQueueSize: 2, queue, currentTrack: queue[0], smartQueue });
-        assert.deepEqual(await suggest(room, link(10)), [full(2)], 'a full queue');
+  describe(`are the newest ${MAX_WAITING}`, () => {
+    const videos = (list) => list.map((t) => t.videoId);
+
+    it('so the oldest makes way for one more, and the owner sees that at once', async () => {
+      const room = newRoom({ pendingSuggestions: fullList() });
+      const owner = join(room, OWNER);
+      for (const what of ['a new one', 'the same again']) {
+        assert.deepEqual(await suggest(room, link(10)), [SUBMITTED], what);
+        const left = [...videos(fullList()).slice(1), videoId(10)];
+        assert.deepEqual(videos(room.state.pendingSuggestions), left, what);
+        assert.deepEqual(videos(db.loadRoomState(room.id).pendingSuggestions), left, 'in the table');
+        if (what === 'a new one') assert.deepEqual(videos(owner.news()[0][1].payload.pendingSuggestions), left, 'on the screen');
       }
+    });
+
+    it('and a full list turns nobody away, least of all with a video approved before', async () => {
       const room = newRoom({ pendingSuggestions: fullList() });
       const before = room.state.pendingSuggestions;
-      for (const query of [link(10), 'a song nobody searched for']) assert.deepEqual(await suggest(room, query), [FULL], query);
-      assert.deepEqual(asked, []);
+      room.knownVideos.add(videoId(15));
+      assert.deepEqual(await suggest(room, '15'), [ADDED], 'which only YouTube can tell');
       assert.equal(room.state.pendingSuggestions, before);
-      before.pop();
-      assert.deepEqual(await suggest(room, link(10)), [SUBMITTED], 'one place is free again');
-    });
-
-    it('also when several come in while YouTube is asked', async () => {
-      const room = newRoom({ pendingSuggestions: fullList().slice(1) });
-      const answers = await Promise.all([suggest(room, link(11), FIRST), suggest(room, link(12), SECOND)]);
-      assert.deepEqual(answers, [[SUBMITTED], [FULL]]);
-      assert.equal(room.state.pendingSuggestions.length, MAX_WAITING);
-    });
-
-    it('and a full list does not tell which ones', async () => {
-      const room = newRoom({ pendingSuggestions: [...fullList().slice(1), track(videoId(13))] });
-      assert.deepEqual(await suggest(room, link(13)), [FULL]);
-    });
-
-    it('which holds up nothing that needs no approval', async () => {
-      const room = newRoom({ pendingSuggestions: fullList() });
-      for (const n of [14, 15]) room.knownVideos.add(videoId(n));
-      assert.deepEqual(await suggest(newRoom(), '15'), [SUBMITTED], 'a search made before');
-      for (const query of [link(14), '15']) assert.deepEqual(await suggest(room, query), [ADDED], query);
-
-      room.state.autoApproveKnown = false;
-      assert.deepEqual(await suggest(room, link(14)), [FULL], 'approved before, but each one is asked for again');
-      assert.deepEqual(await suggest(room, link(16), OWNER), [ADDED], 'the owner, who needs none');
-      room.state.ownerBypass = false;
-      assert.deepEqual(await suggest(room, link(17), OWNER), [FULL], 'the owner, who does');
-      room.state.suggestionMode = 'auto';
-      assert.deepEqual(await suggest(room, link(18)), [ADDED], 'nobody needs any');
-      assert.deepEqual(room.state.queue.map((s) => s.videoId), [14, 15, 16, 18].map(videoId));
-    });
-
-    it('in an Apple room as well, where only the search tells which title is meant', async () => {
-      const found = (term) => ({ videoId: `am:song:${term}`, provider: 'apple', kind: 'song', title: term, artist: 'Artist', thumbnail: '', duration: 200 });
-      Room.setAppleCatalog({ search: async (_storefront, term) => ({ videos: [], songs: [found(term)] }) });
-      const room = newRoom({ pendingSuggestions: fullList() }, { provider: 'apple', apple_storefront: 'nl' });
-      room.knownVideos.add('am:song:approved');
-      assert.deepEqual(await suggest(room, 'approved'), [ADDED]);
-      assert.deepEqual(await suggest(room, 'unknown'), [FULL]);
-      assert.equal(room.state.pendingSuggestions.length, MAX_WAITING);
+      assert.deepEqual(await suggest(room, '16'), [SUBMITTED]);
     });
   });
 });
