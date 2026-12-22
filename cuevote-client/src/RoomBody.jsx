@@ -743,8 +743,9 @@ function RoomBody() {
         // Strict TOS Minimum in Cinema Mode (200x200)
         tooSmall = window.innerWidth < 200 || window.innerHeight < 200;
       } else {
-        // Standard UI Minimum (360x400)
-        tooSmall = window.innerWidth < 360 || window.innerHeight < 400;
+        // Standard UI Minimum (320x400). A phone with a large display size is
+        // that narrow, and nobody can widen it. The player keeps its 200x200.
+        tooSmall = window.innerWidth < 320 || window.innerHeight < 400;
       }
       setIsWindowTooSmall(tooSmall);
     };
