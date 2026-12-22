@@ -363,6 +363,8 @@ export default {
 		"saved": "저장됨",
 		"notSaved": "저장되지 않음",
 		"offline": "연결이 없습니다. 연결이 돌아오면 다시 변경할 수 있습니다.",
+		"signedOut": "로그인이 만료되었습니다. 프로그램을 변경하려면 다시 로그인하세요.",
+		"signedOutUnsaved": "로그인이 만료되었고 마지막 변경 사항이 아직 저장되지 않았습니다. 저장하려면 다시 로그인하세요.",
 		"runningTitle": "블록이 진행 중입니다",
 		"runningText": "{time}에 끝납니다. 그때까지는 그대로 유지됩니다.",
 		"runningTextOpen": "끝날 때까지 그대로 유지됩니다.",

@@ -369,6 +369,8 @@ export default {
 		"saved": "Guardado",
 		"notSaved": "No guardado",
 		"offline": "Sin conexión. Podrás hacer cambios de nuevo cuando vuelva.",
+		"signedOut": "Tu sesión ha caducado. Inicia sesión de nuevo para cambiar el programa.",
+		"signedOutUnsaved": "Tu sesión ha caducado y tu último cambio aún no se ha guardado. Inicia sesión de nuevo para guardarlo.",
 		"runningTitle": "El bloque está en curso",
 		"runningText": "Termina a las {time}. Hasta entonces se queda como está.",
 		"runningTextOpen": "Hasta que termine, se queda como está.",

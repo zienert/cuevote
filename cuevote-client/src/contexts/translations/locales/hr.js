@@ -369,6 +369,8 @@ export default {
 		"saved": "Spremljeno",
 		"notSaved": "Nije spremljeno",
 		"offline": "Nema veze. Kad se vrati, opet možete unositi promjene.",
+		"signedOut": "Vaša prijava je istekla. Prijavite se ponovno kako biste promijenili program.",
+		"signedOutUnsaved": "Vaša prijava je istekla, a vaša zadnja promjena još nije spremljena. Prijavite se ponovno kako bi se spremila.",
 		"runningTitle": "Blok je u tijeku",
 		"runningText": "Završava u {time}. Do tada ostaje kakav jest.",
 		"runningTextOpen": "Dok ne završi, ostaje kakav jest.",

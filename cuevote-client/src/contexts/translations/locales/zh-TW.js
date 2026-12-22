@@ -363,6 +363,8 @@ export default {
 		"saved": "已儲存",
 		"notSaved": "未儲存",
 		"offline": "沒有連線。連線恢復後，你可以再次修改。",
+		"signedOut": "你的登入已過期。請重新登入以修改節目單。",
+		"signedOutUnsaved": "你的登入已過期，上次的修改還沒有儲存。請重新登入以儲存。",
 		"runningTitle": "時段正在進行",
 		"runningText": "將在 {time} 結束。在此之前保持不變。",
 		"runningTextOpen": "結束之前保持不變。",

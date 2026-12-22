@@ -363,6 +363,8 @@ export default {
 		"saved": "Disimpan",
 		"notSaved": "Tidak disimpan",
 		"offline": "Tiada sambungan. Anda boleh membuat perubahan semula apabila sambungan kembali.",
+		"signedOut": "Log masuk anda telah tamat tempoh. Log masuk semula untuk mengubah atur cara.",
+		"signedOutUnsaved": "Log masuk anda telah tamat tempoh, dan perubahan terakhir anda belum disimpan. Log masuk semula untuk menyimpannya.",
 		"runningTitle": "Slot sedang berjalan",
 		"runningText": "Tamat pukul {time}. Sehingga itu, slot kekal seperti sekarang.",
 		"runningTextOpen": "Sehingga tamat, slot kekal seperti sekarang.",

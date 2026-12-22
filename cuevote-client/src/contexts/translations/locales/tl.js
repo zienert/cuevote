@@ -366,6 +366,8 @@ export default {
 		"saved": "Na-save",
 		"notSaved": "Hindi na-save",
 		"offline": "Walang koneksyon. Puwede ka ulit gumawa ng pagbabago kapag bumalik na ito.",
+		"signedOut": "Nag-expire na ang iyong pag-log in. Mag-log in ulit para baguhin ang programa.",
+		"signedOutUnsaved": "Nag-expire na ang iyong pag-log in, at hindi pa nase-save ang huli mong pagbabago. Mag-log in ulit para ma-save ito.",
 		"runningTitle": "Tumatakbo ang block",
 		"runningText": "Matatapos ito nang {time}. Hanggang doon, mananatili itong ganito.",
 		"runningTextOpen": "Hanggang matapos ito, mananatili itong ganito.",

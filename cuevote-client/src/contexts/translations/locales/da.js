@@ -366,6 +366,8 @@ export default {
 		"saved": "Gemt",
 		"notSaved": "Ikke gemt",
 		"offline": "Ingen forbindelse. Du kan lave ændringer igen, når den er tilbage.",
+		"signedOut": "Dit login er udløbet. Log ind igen for at ændre programmet.",
+		"signedOutUnsaved": "Dit login er udløbet, og din seneste ændring er ikke gemt endnu. Log ind igen for at gemme den.",
 		"runningTitle": "Blokken kører",
 		"runningText": "Den slutter kl. {time}. Indtil da forbliver den, som den er.",
 		"runningTextOpen": "Indtil den slutter, forbliver den, som den er.",

@@ -366,6 +366,8 @@ export default {
 		"saved": "Tallennettu",
 		"notSaved": "Ei tallennettu",
 		"offline": "Ei yhteyttä. Voit tehdä muutoksia taas, kun yhteys palaa.",
+		"signedOut": "Kirjautumisesi on vanhentunut. Kirjaudu uudelleen, jotta voit muuttaa ohjelmaa.",
+		"signedOutUnsaved": "Kirjautumisesi on vanhentunut, eikä viimeisintä muutostasi ole vielä tallennettu. Kirjaudu uudelleen, niin se tallennetaan.",
 		"runningTitle": "Osio on käynnissä",
 		"runningText": "Se päättyy klo {time}. Siihen asti se pysyy ennallaan.",
 		"runningTextOpen": "Se pysyy ennallaan, kunnes se päättyy.",
