@@ -882,6 +882,9 @@ function RoomBody() {
   const isOwnerRef = useLatestRef(isOwner);
   const programmeEntryRef = useLatestRef(programmeEntry);
   const switchedOnRef = useLatestRef(switchedOn);
+  // Which entry of a block the player holds. The video id does not tell: one
+  // long video can come twice in a row, as two parts with their own cuts.
+  const loadedEntryRef = useRef(null);
 
   // YouTube, Required Minimum Functionality, "Autoplay and scripted
   // playbacks": a script may start a video only while more than half of the
@@ -1116,6 +1119,12 @@ function RoomBody() {
             }
             if ([100, 101, 150, 153].includes(errorCode)) {
               if (isOwnerRef.current) {
+                // A block plays where the owner switched it on. A device that
+                // only shows its entry, still, says nothing about it: the
+                // block would go on early for everyone who hears it. Nor does
+                // the entry before, whose error comes late.
+                const entry = currentTrackRef.current;
+                if (isProgrammeEntry(entry) && (!switchedOnRef.current || loadedEntryRef.current !== entry.id)) return;
                 if (import.meta.env.DEV) {
                   console.warn("[Player] Video error. Sending to server for verification...", currentTrackRef.current?.title);
                 }
@@ -1195,9 +1204,6 @@ function RoomBody() {
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
 
-  // Which entry of a block the player holds. The video id does not tell: one
-  // long video can come twice in a row, as two parts with their own cuts.
-  const loadedEntryRef = useRef(null);
   const entryLoaded = useCallback((track) => !!track
     && loadedEntryRef.current === track.id
     && playerRef.current?.getVideoData?.()?.video_id === track.videoId, []);
