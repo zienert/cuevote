@@ -1317,6 +1317,19 @@ function RoomBody() {
     }
   }, [isPlayerReady, currentTrack, previewTrack, progressRef, loadVideo]);
 
+  // Tells the server that the owner's player plays the current track, as every
+  // start does (onStateChange), for the cases in which nothing starts anew.
+  const reportPlaying = useCallback(() => {
+    if (!isOwner || previewTrack || !isPlayerReady || !playerRef.current) return;
+    if (playerRef.current.getPlayerState?.() !== YouTubeState.PLAYING) return;
+    const track = currentTrackRef.current;
+    if (!track || (isProgrammeEntry(track) ? !entryLoaded(track) : playerRef.current.getVideoData?.()?.video_id !== track.videoId)) return;
+    const duration = playerRef.current.getDuration?.();
+    if (!(duration > 0)) return;
+    const audible = !isMutedRef.current && volumeRef.current > 0;
+    sendMessage({ type: "UPDATE_DURATION", payload: { duration, trackId: track.id, audible } });
+  }, [isOwner, previewTrack, isPlayerReady, sendMessage, entryLoaded, isMutedRef, volumeRef]);
+
   // The server counts a player as one the room hears only while it is not
   // muted (UPDATE_DURATION). Muting or unmuting while a track plays changes
   // that, so the owner's player reports again whenever it does.
@@ -1326,15 +1339,18 @@ function RoomBody() {
     const before = lastAudibleRef.current;
     lastAudibleRef.current = audible;
     if (before === null || before === audible) return;
-    if (!isOwner || previewTrack || !isPlayerReady || !playerRef.current) return;
-    if (playerRef.current.getPlayerState?.() !== YouTubeState.PLAYING) return;
-    const track = currentTrackRef.current;
-    if (isProgrammeEntry(track) && !entryLoaded(track)) return;
-    const duration = playerRef.current.getDuration?.();
-    const trackId = track?.id;
-    if (!(duration > 0) || !trackId) return;
-    sendMessage({ type: "UPDATE_DURATION", payload: { duration, trackId, audible } });
-  }, [isMuted, volume, isOwner, previewTrack, isPlayerReady, sendMessage, entryLoaded]);
+    reportPlaying();
+  }, [isMuted, volume, reportPlaying]);
+
+  // The server forgets which devices play once their connection is lost, and
+  // when it restarts, and it asks anew for every track. A player that just
+  // plays on, also from one track into the next with the same video, says it
+  // again then. Otherwise an owner's second device that cannot play the video
+  // makes the room skip it, though the speakers play it.
+  const currentTrackId = currentTrack?.id;
+  useEffect(() => {
+    if (isConnected && currentTrackId) reportPlaying();
+  }, [isConnected, currentTrackId, reportPlaying]);
 
   // Loads a block's entry at the block's position, to stop at the entry's end.
   const loadEntry = useCallback((track) => {
