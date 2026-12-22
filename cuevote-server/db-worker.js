@@ -6,7 +6,7 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, purgeModerationData } = require('./cleanup-helpers');
+const { stripStateMetadata, deleteEmptyRooms, purgeModerationData } = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
@@ -67,7 +67,6 @@ const saveRoomStateAndActivityTx = db.transaction((roomId, stateJson) => {
 const runDailyCleanupTx = db.transaction(() => {
   const now = Math.floor(Date.now() / 1000);
   const twentyEightDays = now - (28 * 24 * 60 * 60);
-  const sevenDays = now - (7 * 24 * 60 * 60);
 
   const s1 = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
   logger.info(`[DB Worker Cleanup] Removed ${s1.changes} expired sessions.`);
@@ -111,16 +110,9 @@ const runDailyCleanupTx = db.transaction(() => {
     logger.info(`[DB Worker Cleanup] Cleared ${s6.changes} stale lobby preview(s).`);
   }
 
-  // Dormancy guard mirrors db.js cleanupEmptyRooms: rooms in active use can
-  // legitimately have an empty room_history (nothing played through yet, or
-  // library cleared) — only delete when last_active_at is also stale.
-  const s5 = db.prepare(`
-    DELETE FROM rooms WHERE created_at < ?
-      AND COALESCE(last_active_at, 0) < ?
-      AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-  `).run(sevenDays, sevenDays);
-  if (s5.changes > 0) {
-    logger.info(`[DB Worker Cleanup] Deleted ${s5.changes} empty channels older than 7 days.`);
+  const emptyRooms = deleteEmptyRooms(db, now);
+  if (emptyRooms > 0) {
+    logger.info(`[DB Worker Cleanup] Deleted ${emptyRooms} empty channels older than 7 days.`);
   }
 
   // Reports, guest bans: same retention as db.js runDailyCleanup.

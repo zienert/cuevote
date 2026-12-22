@@ -55,4 +55,31 @@ function purgeUserFromMemory(rooms, userId) {
     return { destroyedRooms, scrubbedRooms };
 }
 
-module.exports = { purgeUserFromMemory };
+/**
+ * Every open socket of a deleted account is signed out, as after LOGOUT, and
+ * its page hears that the session is gone (SESSION_INVALID; a page in a
+ * channel goes on as a guest). Otherwise a second tab or device, or a
+ * connected AI assistant, would keep acting as the account: its id would go
+ * back into the queues, and a ban on it would not reach them. `except`: a
+ * socket answered on its own (DELETE_ACCOUNT's). Returns how many were signed
+ * out. Shared like purgeUserFromMemory.
+ */
+function signOutSockets({ rooms, clients }, userId, except = null) {
+    let signedOut = 0;
+    for (const ws of clients || []) {
+        if (ws === except || !ws.user || ws.user.isGuest || ws.user.id !== userId) continue;
+        ws.user = null;
+        moderation.forgetTerms(ws);
+        moderation.setSocketBlocks(ws, []);
+        signedOut++;
+        try {
+            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'SESSION_INVALID' }));
+            if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
+        } catch (err) {
+            logger.warn(`[GDPR] Could not tell a signed-out socket: ${err.message}`);
+        }
+    }
+    return signedOut;
+}
+
+module.exports = { purgeUserFromMemory, signOutSockets };

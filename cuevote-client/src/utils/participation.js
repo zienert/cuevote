@@ -33,6 +33,7 @@ export function participationErrorKey(code) {
 		case 'BANNED': return 'errors.banned';
 		case 'REMOVED_FROM_ROOM': return 'errors.removedFromRoom';
 		case 'REPORT_LIMIT': return 'errors.reportLimit';
+		case 'REPORTS_OPEN': return 'errors.reportsOpen';
 		case 'REPORTS_FULL': return 'errors.reportsFull';
 		case 'TEXT_NOT_ALLOWED': return 'errors.textNotAllowed';
 		case 'TARGET_GONE': return 'errors.targetGone';

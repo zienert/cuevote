@@ -15,7 +15,7 @@ const fs = require('fs');
 const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
-const { purgeUserFromMemory } = require('./gdpr');
+const { purgeUserFromMemory, signOutSockets } = require('./gdpr');
 const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
@@ -171,7 +171,8 @@ function gdprDelete(rooms, userId) {
         return null;
     }
     const purge = purgeUserFromMemory(rooms, userId);
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}. Open reports about them kept: ${reportsKept}.`);
+    const signedOut = signOutSockets({ rooms, clients: clientsRef }, userId);
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}, sockets signed out: ${signedOut}. Open reports about them kept: ${reportsKept}.`);
     // dbDeleted, destroyedRooms, scrubbedRooms and the kept reports are what
     // the operator tool prints; `deleted` counts the rows per kind.
     return {
@@ -240,6 +241,7 @@ function banFromReport(reportId, body) {
     }
     const reason = shortText(body.reason) || `report #${reportId}: ${report.reason}`;
     const result = moderation.banUser(report.target_user, { reason, reportId });
+    if (!result.ok) return { status: 404, json: { error: 'unknown_person', message: result.message } };
     let resolved = 0;
     if (body.resolve !== false) {
         resolved = moderation.resolveReport(reportId, { status: 'resolved', resolution: shortText(body.resolution) || 'banned', scope: 'target' });
@@ -402,14 +404,17 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 200, { ok: true, lifted: db.removeBanMarker(hash) > 0 });
     }
 
-    // POST /admin/users/:id/ban {reason?, reportId?} and /unban
+    // POST /admin/users/:id/ban {reason?, reportId?} and /unban. 404 for a ban
+    // on an id that nobody has (moderation.banUser).
     if (parts[1] === 'users' && parts.length === 4 && (parts[3] === 'ban' || parts[3] === 'unban') && M === 'POST') {
         const userId = segment(parts[2]);
         if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
         if (parts[3] === 'unban') return sendJson(res, 200, moderation.unbanUser(userId));
         const body = await readBody(req);
         const reportId = Number.isSafeInteger(body.reportId) && body.reportId > 0 ? body.reportId : null;
-        return sendJson(res, 200, { ...moderation.banUser(userId, { reason: shortText(body.reason), reportId }), person: db.personTag(userId) });
+        const result = moderation.banUser(userId, { reason: shortText(body.reason), reportId });
+        if (!result.ok) return sendJson(res, 404, { error: 'unknown_person', message: result.message });
+        return sendJson(res, 200, { ...result, person: db.personTag(userId) });
     }
 
     // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.
@@ -451,11 +456,15 @@ async function handle(req, res, rooms, secrets) {
     return sendJson(res, 404, { error: 'not_found' });
 }
 
+let clientsRef = null;
+
 /**
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
- * so existing deployments are unaffected until they opt in.
+ * so existing deployments are unaffected until they opt in. `clients`: the open
+ * sockets, of which an account deletion signs out the account's.
  */
-function start({ rooms }) {
+function start({ rooms, clients = null }) {
+    clientsRef = clients;
     const adminToken = process.env.ADMIN_TOKEN || '';
     const mcpSecret = process.env.MCP_SESSION_SECRET || '';
     if (!adminToken && !mcpSecret) {

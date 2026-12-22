@@ -266,8 +266,9 @@ export function registerModerationTools(server: McpServer): void {
         "use the AI DJ; their channels leave the lobby. Their upcoming entries and " +
         "pending suggestions are removed at once, which unban_user does not restore. " +
         "With reportId, the open reports on that target are closed as resolved. " +
-        "If the account is already deleted, the ban is kept as a marker " +
-        "(list_ban_markers) and applies to this person's next account. " +
+        "While an open report about an already deleted account waits, that account " +
+        "can be banned too: the ban is kept as a marker (list_ban_markers) and " +
+        "applies to this person's next account. " +
         "Requires confirm:true.",
       inputSchema: {
         userId: z.string().min(1).max(200).optional(),

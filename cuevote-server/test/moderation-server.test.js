@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
+const { makeWorkDir, startServer, connect, request, waitFor } = require('./helpers/server');
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher', 'outdated', 'leaver'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher', 'outdated', 'leaver', 'twice', 'thrice'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -459,6 +459,30 @@ describe('user-content safety over the wire', () => {
       assert.equal((await admin('POST', `/admin/reports/${report.id}/resolve`, { status: 'resolved' })).json.changed, 1);
       assert.equal((await admin('GET', `/admin/reports/${report.id}`)).status, 404, 'decided, so nothing waits any more');
       assert.equal((await admin('POST', '/admin/users/leaver/gdpr-delete')).status, 404);
+    });
+
+    it('signs a deleted account out of its other connections, so that a ban on it holds', async () => {
+      // Two devices each. One account is deleted by its owner, on the first
+      // device, the other by the operator.
+      const deletions = {
+        twice: async (first) => request(first, { type: 'DELETE_ACCOUNT', payload: {} }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS'),
+        thrice: async () => admin('POST', '/admin/users/thrice/gdpr-delete'),
+      };
+      for (const [id, erase] of Object.entries(deletions)) {
+        const ip = id === 'twice' ? '192.0.2.86' : '192.0.2.87';
+        const [first, second] = [await signIn(id, ip), await signIn(id, ip)];
+        const heard = { first: [], second: [] };
+        first.on('message', (data) => heard.first.push(JSON.parse(data).type));
+        second.on('message', (data) => heard.second.push(JSON.parse(data).type));
+        await request(second, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+        await erase(first);
+        await waitFor(() => heard.second.includes('SESSION_INVALID'), { what: `the other device of ${id} to hear it` });
+        const vote = await request(second, { type: 'VOTE', payload: { trackId: '3', voteType: 'up' } }, (m) => m.type === 'error');
+        assert.equal(vote.code, 'NO_IDENTITY', 'it no longer acts as the account');
+        assert.equal(heard.first.includes('SESSION_INVALID'), id === 'thrice', 'the device that asked has its own answer');
+      }
+      assert.equal((await admin('POST', '/admin/users/twice/ban', { reason: 'late' })).status, 404, 'nobody has the id, and no report waits');
+      assert.ok(!(await admin('GET', '/admin/bans')).json.bans.some((b) => b.user_id === 'twice'));
     });
 
     it('bans and unbans a guest id through the path, encoded as the MCP sends it', async () => {

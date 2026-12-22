@@ -290,7 +290,7 @@ describe('moderation', () => {
       flood(moderation.REPORT_CAPS.perReporter - 1, { established: 1, reporter: db.reporterKey(eager.id) });
       try {
         assert.equal(report('e1').ok, true);
-        assert.equal(report('e2').code, 'REPORT_LIMIT');
+        assert.equal(report('e2').code, 'REPORTS_OPEN', 'waiting a few minutes does not help, so it says why');
       } finally {
         endFlood();
       }
@@ -450,6 +450,20 @@ describe('moderation', () => {
       moderation.banUser(id);
       assert.equal(moderation.isBanned(id), true);
       moderation.unbanUser(id);
+    });
+
+    it('refuses an id of no account that no open report is about', () => {
+      const { id } = oldAccount('vanished');
+      openRoom('vanishing', 'grace', [track('w0', 'owner'), track('w1', id)]);
+      moderation.fileReport(socket(account('dora'), { roomId: 'vanishing' }), { kind: 'person', trackId: 'w1', reason: 'hateful' });
+      db.deleteUser(id);
+      const { id: reportId } = db.listReports({ limit: 200 }).find((r) => r.target_user === id);
+      moderation.resolveReport(reportId, { status: 'resolved' }); // decided, and gone with it
+      for (const nobody of [id, 'mistyped-id']) {
+        assert.equal(moderation.banUser(nobody, { reason: 'late' }).code, 'UNKNOWN_PERSON', nobody);
+        assert.equal(moderation.hasBan(nobody), false);
+        assert.equal(db.getBan(nobody), undefined);
+      }
     });
   });
 
@@ -862,6 +876,9 @@ describe('moderation', () => {
           hiddenFromLobby: true,
           text: 'CueVote: 12 more reports within a minute. At least one channel is out of the lobby until you decide.',
         });
+        moderation.notifyOperator({ event: 'reports', count: 1, hiddenFromLobby: false, reportsFull: true });
+        await waitFor(() => hook.received.length > 1);
+        assert.equal(hook.received[1].body.text, 'CueVote: 1 more report within a minute. The server takes no more reports from guests and new accounts until you decide some.');
       } finally {
         delete process.env.REPORT_WEBHOOK_URL;
         hook.server.close();
@@ -879,6 +896,37 @@ describe('moderation', () => {
       } finally {
         delete process.env.REPORT_WEBHOOK_URL;
         hook.server.close();
+      }
+    });
+
+    it('says again that no more reports are taken when they fill up after a decision', (t) => {
+      const logger = require('../logger');
+      const said = [];
+      t.mock.method(logger, 'warn', (line) => said.push(line));
+      openRoom('refilled', 'grace', [track('rf0', 'owner'), track('rf1', 'owner')]);
+      const insert = rawDb().prepare(`
+        INSERT INTO reports (kind, reason, target_key, reporter, reporter_is_guest, reporter_established) VALUES ('track', 'spam', ?, ?, 1, 0)
+      `);
+      let nr = 0;
+      const fill = () => rawDb().transaction(() => {
+        for (let open = db.countReports('open').unverified; open < moderation.REPORT_CAPS.unverified; open++) insert.run(`track:refill:${++nr}`, `refill-${nr}`);
+      })();
+      const refused = () => moderation.fileReport(socket(guest.userFromId('refill-late'), { roomId: 'refilled' }), { kind: 'track', trackId: 'rf1', reason: 'spam' }).code;
+      moderation.dismissUnverifiedReports();
+      try {
+        fill();
+        assert.deepEqual([refused(), refused()], ['REPORTS_FULL', 'REPORTS_FULL']);
+        assert.equal(said.length, 1, 'once an hour');
+        moderation.resolveReport(db.listReports({ limit: 200 }).at(-1).id, { status: 'dismissed', scope: 'report' });
+        fill();
+        refused();
+        assert.equal(said.length, 1, 'one decision in a full table is no news');
+        moderation.dismissUnverifiedReports();
+        fill();
+        refused();
+        assert.equal(said.length, 2);
+      } finally {
+        rawDb().prepare("DELETE FROM reports WHERE target_key LIKE 'track:refill:%'").run();
       }
     });
   });
