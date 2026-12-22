@@ -188,6 +188,9 @@ export function WebSocketProvider({ children }) {
           message, roomId: roomIdRef.current, account: accountRef.current,
           shown: shownProgrammeRef.current?.id ?? null, held: false, socket: null, sentAt: 0, resends: 0,
         };
+        // The editor that closes with the session hands in its last change
+        // after the session has run out.
+        change.held = !mayGoOut(change);
         if (message.type === "PROGRAMME_SAVE") ownSaves.current = [...ownSaves.current.slice(-49), message.payload?.id];
         let waiting = roomChanges.current.filter(earlier => !moot.includes(earlier.message.type));
         if (message.type === "PROGRAMME_STOP") {
