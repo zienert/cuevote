@@ -74,9 +74,10 @@ describe('many guests behind one address', () => {
     assert.equal(returned.payload.user.id, first.payload.user.id, 'a stored token brings the same guest back');
   });
 
+  const cutOff = () => server.output().split('reads none of its answers').length - 1;
+
   it('cuts off a socket that asks on and on without reading, and only that one', async () => {
     const [reads, mute] = sockets;
-    const cutOff = () => server.output().split('reads none of its answers').length - 1;
     const lobby = { type: 'LIST_ROOMS', payload: { limit: 100 } };
     mute.pause();
     mute.on('error', () => { /* the server has cut it off */ });
@@ -90,5 +91,18 @@ describe('many guests behind one address', () => {
     }, { what: 'the end of the socket that reads nothing' });
     await request(reads, { type: 'PING' }, (m) => m.type === 'PONG');
     assert.equal(cutOff(), 1);
+  });
+
+  it('cuts it off as well when it asks with pings of the protocol', async () => {
+    const [reads, , mute] = sockets;
+    const before = cutOff();
+    mute.pause();
+    mute.on('error', () => { /* the server has cut it off */ });
+    await waitFor(() => {
+      for (let i = 0; i < 5000 && mute.readyState === mute.OPEN; i++) mute.ping(Buffer.alloc(125));
+      return cutOff() > before;
+    }, { what: 'the end of the socket that only pings' });
+    await request(reads, { type: 'PING' }, (m) => m.type === 'PONG');
+    assert.equal(cutOff(), before + 1);
   });
 });

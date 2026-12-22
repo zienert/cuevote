@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
 const { FIELDS, APPLE_FIELDS } = require('./helpers/room-fields');
+const { HOLD_BACK_BYTES } = require('../unread');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const MEMBER = { id: 'member-sub', email: 'member@example.test', name: 'Room Member', picture: '' };
@@ -26,7 +27,7 @@ const suggestion = (n, by = LEAVER) => ({
 // Longer than any broadcast waits (LIST_WINDOW_MAX_MS in Room.js).
 const QUIET_MS = 5000;
 // More than a socket may leave unread and still be told everything.
-const LAGGING = 64 * 1024 + 1;
+const LAGGING = HOLD_BACK_BYTES + 1;
 
 describe('what a room tells whom', () => {
   let dir;

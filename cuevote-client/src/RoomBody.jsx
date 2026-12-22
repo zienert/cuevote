@@ -72,12 +72,19 @@ const patience = (failed, tries, limit) => {
   return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
 };
 
+// A guest's device that gave up on a song and says so tries it again after this
+// long: the song lasts minutes, the trouble often seconds.
+const GAVE_UP_FOR_MS = 20 * 1000;
+
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
 const ANSWER_MS = 2 * 1000;
 // The pause that a change of video brings is followed by the new video within
 // this time.
 const AFTERMATH_MS = 100;
+// An iPhone that leaves the app stops the video up to this long before the
+// page hears that it is hidden.
+const LEAVING_MS = 1000;
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -863,8 +870,11 @@ function RoomBody() {
   const playerInitIdRef = useRef(0);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
+  // The apps do not play in the background: the phone stops the video itself
+  // when one is left. The song goes on once the viewer is back.
+  const [isAway, setIsAway] = useState(false);
   // A phone turned on its side shows no header, and no QR code with it.
-  const hasFullscreenOverlay = (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
+  const hasFullscreenOverlay = isAway || (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   const volumeRef = useLatestRef(volume);
   const isMutedRef = useLatestRef(isMuted);
@@ -882,7 +892,7 @@ function RoomBody() {
   // after the page's last call. Every call that starts or stops it goes
   // through here.
   const calledAtRef = useRef(0);
-  // What the viewer did: { timer } until that is certain, then { plays }. Old
+  // What the viewer did: { timer } until that is certain, then { plays, at }. Old
   // with the next news of the player, and with the page's next call.
   const viewerDidRef = useRef({});
   const [viewerActs, setViewerActs] = useState(0);
@@ -1071,7 +1081,7 @@ function RoomBody() {
               // nothing about the room's song. Nor is it their pause when a
               // page over the player stops it: the song goes on once it closes.
               if (previewTrackRef.current || (!plays && hasFullscreenOverlayRef.current)) return;
-              viewerDidRef.current = { plays };
+              viewerDidRef.current = { plays, at: Date.now() };
               if (!plays) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
               // Against the room as it was then. If it has changed since, the
               // device follows it.
@@ -1253,7 +1263,15 @@ function RoomBody() {
   // back, video should resume" cases.
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        if (!deviceDetection.isNativeApp()) return;
+        // A pause of a moment ago was the phone's, not the viewer's.
+        const { plays, at } = viewerDidRef.current;
+        if (plays === false && Date.now() - at < LEAVING_MS) setIsLocallyPaused(false);
+        forgetViewerDid();
+        setIsAway(true);
+      } else {
+        setIsAway(false);
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
@@ -1285,7 +1303,7 @@ function RoomBody() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, callPlayer]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, callPlayer, forgetViewerDid]);
 
   // Infinite Load Guard (Stall Detection)
   useEffect(() => {
@@ -1345,6 +1363,14 @@ function RoomBody() {
 
     return () => clearInterval(checkInterval);
   }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
+
+  // The notice takes the player's place. Without it, a new player starts where
+  // the room is. (In a preview, error 5 is YouTube's own.)
+  useEffect(() => {
+    if (playbackError !== 5 || previewTrack) return;
+    const again = setTimeout(() => setPlaybackError(null), GAVE_UP_FOR_MS);
+    return () => clearTimeout(again);
+  }, [playbackError, previewTrack]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING

@@ -7,6 +7,7 @@ const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const { keptSettings } = require("./room-settings");
+const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
@@ -114,11 +115,6 @@ const LISTS = new Set(['queue', 'history', 'pendingSuggestions', 'bannedVideos']
 // Whoever sends one of these changes a list and sees the change at once.
 const LIST_MESSAGES = new Set(['VOTE', 'SUGGEST_SONG', 'APPROVE_SUGGESTION', 'REJECT_SUGGESTION',
     'BAN_SUGGESTION', 'UNBAN_SONG', 'DELETE_SONG', 'REMOVE_FROM_LIBRARY']);
-// A socket with more than this unread gets no further changes until it has
-// read it all. On a slow line they piled up in the server's memory, and the
-// ping behind them, so that its answer came too late.
-const MAX_UNREAD_BYTES = 64 * 1024;
-
 // Adds changes to those still to be told: the keys, or null for the whole state.
 function addChanges(changes, keys) {
     const all = changes || { whole: false, keys: new Set() };
@@ -710,9 +706,10 @@ class Room {
 
     // Send one socket the state as that viewer may see it. Used when it joins,
     // and when ws.user changes mid-session (login / resume) — the copy the
-    // client already holds was projected for whoever it was at the time.
+    // client already holds was projected for whoever it was at the time. Not
+    // once it has left: on a slow line it would hear of this room in the next.
     sendStateTo(ws) {
-        this.sendChanges([ws], { whole: true });
+        if (this.clients.has(ws)) this.sendChanges([ws], { whole: true });
     }
 
     // Sends sockets what changed, with the values the state holds now. Those
@@ -730,7 +727,7 @@ class Room {
         for (const client of clients) {
             if (client.readyState !== 1) continue;
             const owed = this.missed.get(client);
-            if (client.bufferedAmount > (owed ? 0 : MAX_UNREAD_BYTES)) {
+            if (client.bufferedAmount > (owed ? 0 : HOLD_BACK_BYTES)) {
                 this.missed.set(client, addChanges(owed, whole ? null : keys));
                 continue;
             }
@@ -740,15 +737,16 @@ class Room {
                 continue;
             }
             const viewerId = viewerIdOf(client);
-            let message = byViewer.get(viewerId);
-            if (message === undefined) {
+            let news = byViewer.get(viewerId);
+            if (news === undefined) {
                 const seen = projectState(whole ? this.state : payload, viewerId, this.metadata.owner_id);
-                message = Object.keys(seen).length > 0
-                    ? JSON.stringify({ type: whole ? "state" : "state_delta", payload: seen })
-                    : null;
-                byViewer.set(viewerId, message);
+                const message = JSON.stringify({ type: whole ? "state" : "state_delta", payload: seen });
+                news = Object.keys(seen).length > 0 ? { message, bytes: Buffer.byteLength(message) } : null;
+                byViewer.set(viewerId, news);
             }
-            if (message) client.send(message);
+            if (!news) continue;
+            client.largestNews = Math.max(client.largestNews || 0, news.bytes); // unread.js
+            client.send(news.message);
         }
     }
 
@@ -766,7 +764,7 @@ class Room {
     broadcastProgress(seconds) {
         const message = JSON.stringify({ type: "progress", payload: seconds });
         for (const client of this.clients) {
-            if (client.readyState !== 1 || this.missed.has(client) || client.bufferedAmount > MAX_UNREAD_BYTES) continue;
+            if (client.readyState !== 1 || this.missed.has(client) || client.bufferedAmount > HOLD_BACK_BYTES) continue;
             client.send(message);
         }
     }

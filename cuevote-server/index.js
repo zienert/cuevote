@@ -146,6 +146,7 @@ const Room = require('./Room');
 const schemas = require('./schemas');
 const { createAppleCatalog } = require('./apple-catalog');
 const { createYouTubeQuota } = require('./youtube-quota');
+const { readsNothing } = require('./unread');
 
 // The day's YouTube searches and units, kept in the database so a restart
 // does not start the day's count from zero. Set the two only if Google granted
@@ -313,10 +314,15 @@ function passwordRefusal(check) {
     };
 }
 
-// A socket that leaves this much unread and asks for more is cut off: its
-// answers would fill the memory. Nobody who reads gets there, because a room
-// holds its news back from 64 KB on (Room.js).
-const MAX_UNREAD_BYTES = 1024 * 1024;
+// Cuts off a socket that asks on and on and reads none of its answers.
+function cutOffUnread(ws) {
+    if (!readsNothing(ws)) return false;
+    if (ws.readyState === WebSocket.OPEN) {
+        logger.warn(`[Security] Cutting off a client that reads none of its answers (id: ${ws.id})`);
+        ws.terminate();
+    }
+    return true;
+}
 
 logger.info("WebSocket server started on port", process.env.PORT || 8080);
 
@@ -380,15 +386,11 @@ wss.on("connection", (ws, req) => {
     }
     */
 
+    ws.on("ping", () => cutOffUnread(ws)); // ws has answered it by itself
+
     ws.on("message", async (message) => {
         try {
-            if (ws.bufferedAmount > MAX_UNREAD_BYTES) {
-                if (ws.readyState === WebSocket.OPEN) {
-                    logger.warn(`[Security] Cutting off a client that reads none of its answers (id: ${ws.id})`);
-                    ws.terminate();
-                }
-                return;
-            }
+            if (cutOffUnread(ws)) return;
 
             // Per-message rate limit: 60 messages per 10 seconds per socket
             const now = Date.now();
