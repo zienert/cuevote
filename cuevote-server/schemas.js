@@ -105,7 +105,8 @@ const FetchSuggestionsPayload = z.object({
 const DurationSeconds = z.number().finite().positive().max(86400);
 const UpdateDurationPayload = z.union([
   DurationSeconds,
-  z.object({ duration: DurationSeconds, trackId: z.string().min(1).max(100) }),
+  // audible: the reporting player is not muted, so the room hears it.
+  z.object({ duration: DurationSeconds, trackId: z.string().min(1).max(100), audible: z.boolean().optional() }),
 ]);
 
 // The host's player reports why the current track failed: a YouTube IFrame
@@ -115,6 +116,8 @@ const PlaybackErrorPayload = z.object({
   errorCode: z.union([z.number().int(), z.string().max(60)]).optional(),
   // The queue entry that failed: the same song can be queued twice in a row.
   trackId: z.string().min(1).max(100).optional(),
+  // Whether the failing player is one the room hears (not muted).
+  audible: z.boolean().optional(),
 });
 
 const PlayPausePayload = z.boolean();

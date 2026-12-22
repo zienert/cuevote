@@ -72,6 +72,7 @@ export function Header({
 
   useEffect(() => {
     onFullscreenOverlay?.(showExitConfirm || showProfileModal);
+    return () => onFullscreenOverlay?.(false);
   }, [showExitConfirm, showProfileModal, onFullscreenOverlay]);
   const pillsRef = useRef(null);
   const dragRef = useRef({ startX: 0, startScrollLeft: 0, isDragging: false });

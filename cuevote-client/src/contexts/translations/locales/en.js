@@ -213,7 +213,6 @@ export default {
 		"connectionIssue": "Connection Issue",
 		"takingTooLong": "Taking longer than usual...",
 		"checkConnection": "Please check your internet connection.",
-		"networkThrottle": "YouTube has blocked this network's IP. Playback paused. Try switching to a mobile hotspot.",
 		"retryPlayback": "Retry",
 		"tapToUnmute": "Tap to Unmute"
 	},

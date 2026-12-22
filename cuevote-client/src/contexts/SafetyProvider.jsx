@@ -61,7 +61,7 @@ function useLastValue(value) {
 
 export function SafetyProvider({ children }) {
 	const { t } = Language.useLanguage();
-	const { sendMessage, addMessageListener, user } = useWebSocketContext();
+	const { sendMessage, subscribe, user } = useWebSocketContext();
 	const userRef = useLatestRef(user);
 
 	// One sheet at a time: { type: 'report' | 'blocked' | 'terms' | 'room' | 'removed', ... }.
@@ -109,7 +109,7 @@ export function SafetyProvider({ children }) {
 		termsNextRef.current = null;
 	}, [stopReportTimer]);
 
-	useEffect(() => addMessageListener((message) => {
+	useEffect(() => subscribe((message) => {
 		const payload = message.payload || {};
 		switch (message.type) {
 			case "LOGIN_SUCCESS": {
@@ -185,6 +185,9 @@ export function SafetyProvider({ children }) {
 				setRemoved(Array.isArray(payload.items) ? payload.items : []);
 				break;
 			case "error":
+				// A join the server is too busy for goes again by itself and
+				// shows no error (useJoinRetry): no answer to a report.
+				if (message.code === "SERVER_BUSY") break;
 				// The server wants the current rules accepted before a
 				// suggestion or a new channel. Ask; the person tries again.
 				if (message.code === "TERMS_REQUIRED") {
@@ -208,7 +211,7 @@ export function SafetyProvider({ children }) {
 			default:
 				break;
 		}
-	}), [addMessageListener, sendMessage, saveLocalBlocks, userRef, t, stopReportTimer]);
+	}), [subscribe, sendMessage, saveLocalBlocks, userRef, t, stopReportTimer]);
 
 	// A guest by this device's answer, an account by its own.
 	const isAccountUser = !!user && !user.isGuest;
@@ -335,7 +338,11 @@ export function SafetyProvider({ children }) {
 	}, []);
 
 	const isAccount = !!user && !user.isGuest;
+	const sheetOpen = !!sheet;
 	const value = useMemo(() => ({
+		// Whether one of the sheets lies over the page: a channel's player
+		// stops under it (RoomBody).
+		sheetOpen,
 		termsAccepted,
 		requireTerms,
 		openReport,
@@ -344,7 +351,7 @@ export function SafetyProvider({ children }) {
 		openRemoved,
 		block,
 		removeParticipant,
-	}), [termsAccepted, requireTerms, openReport, openRoomMenu, openBlocked, openRemoved, block, removeParticipant]);
+	}), [sheetOpen, termsAccepted, requireTerms, openReport, openRoomMenu, openBlocked, openRemoved, block, removeParticipant]);
 
 	const room = useLastValue(sheet?.type === "room" ? sheet.room : null);
 	const reportTarget = useLastValue(sheet?.type === "report" ? sheet.target : null);

@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Sự cố kết nối",
 		"takingTooLong": "Mất nhiều thời gian hơn bình thường...",
 		"checkConnection": "Vui lòng kiểm tra kết nối internet của bạn.",
-		"networkThrottle": "YouTube đã chặn IP của mạng này. Phát đã tạm dừng. Hãy thử chuyển sang điểm phát di động.",
 		"retryPlayback": "Thử lại",
 		"tapToUnmute": "Chạm để bật âm thanh"
 	},

@@ -81,10 +81,10 @@ export function WebSocketProvider({ children }) {
   const [applePlayerLease, setApplePlayerLease] = useState(null);
   const leaseRoomRef = useRef(null);
 
-  // Code that must see a message even when another one follows at once (the
-  // shared lastMessage keeps only the newest): reports, blocks, identity.
+  // Components that must not miss a message, such as a refused join or the
+  // answer to a report, listen here; the function returned unsubscribes.
   const listenersRef = useRef(new Set());
-  const addMessageListener = useCallback((listener) => {
+  const subscribe = useCallback((listener) => {
     listenersRef.current.add(listener);
     return () => listenersRef.current.delete(listener);
   }, []);
@@ -177,6 +177,10 @@ export function WebSocketProvider({ children }) {
     const connect = () => {
       if (disposed) return;
       cleanupConnectionListeners();
+      // Resume and online do not wait for a dead socket to finish closing, and
+      // handleClose ignores its late close. The page still has to see the gap:
+      // a room joins again only when a connection follows none.
+      if (ws.current) setIsConnected(false);
 
       const wsUrl = new URL(WEBSOCKET_URL);
       wsUrl.searchParams.append("clientId", clientId);
@@ -256,11 +260,14 @@ export function WebSocketProvider({ children }) {
             return;
           }
 
+          // Listeners hear every message as it arrives: none is lost when
+          // React batches two into one render, and none is replayed to a
+          // component that subscribes later (see `lastMessage`).
           for (const listener of listenersRef.current) {
             try {
               listener(message);
-            } catch (listenerError) {
-              console.error("Message listener failed:", listenerError);
+            } catch (err) {
+              console.error("[WebSocket] A message listener failed:", err);
             }
           }
 
@@ -323,7 +330,9 @@ export function WebSocketProvider({ children }) {
             }
           } else {
             setLastMessage(message);
-            if (message.type === "error") {
+            // A join the server is too busy for goes again by itself, and the
+            // password prompt says so (useJoinRetry): nothing went wrong yet.
+            if (message.type === "error" && message.code !== "SERVER_BUSY") {
               if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
               setLastError(message.message);
               setLastErrorCode(message.code || null);
@@ -437,7 +446,7 @@ export function WebSocketProvider({ children }) {
   }, [clientId]);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, addMessageListener, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

@@ -200,7 +200,6 @@ export default {
 		"connectionIssue": "Verbindingsprobleem",
 		"takingTooLong": "Duurt langer dan gewoonlijk...",
 		"checkConnection": "Controleer je internetverbinding.",
-		"networkThrottle": "YouTube heeft het IP-adres van dit netwerk geblokkeerd. Afspelen gepauzeerd. Probeer over te schakelen naar een mobiele hotspot.",
 		"retryPlayback": "Opnieuw",
 		"reconnecting": "Opnieuw verbinden",
 		"attempt": "Poging",

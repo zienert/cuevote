@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Kapcsolódási probléma",
 		"takingTooLong": "A szokásosnál tovább tart...",
 		"checkConnection": "Kérjük, ellenőrizd az internetkapcsolatot.",
-		"networkThrottle": "A YouTube blokkolta ennek a hálózatnak az IP-jét. A lejátszás szünetel. Próbálj meg mobil hotspotra váltani.",
 		"retryPlayback": "Újrapróbálkozás",
 		"tapToUnmute": "Koppints a némítás feloldásához"
 	},
