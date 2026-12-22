@@ -232,6 +232,19 @@ describe('room password guard', () => {
     assert.equal((await attempt(guard, 'secret', 'guest:inside', { passwordHash: 'another-hash' })).reason, 'limited', 'only while the room keeps its password');
   });
 
+  it('knows somebody in the room under the identity they have now', async () => {
+    const guard = guardWith(fakeBcrypt('secret'), { now: clock() });
+    guard.rememberInside(ROOM.roomId, ROOM.passwordHash, 'too-early'); // nobody got in yet: nothing to remember
+    await attempt(guard, 'secret', 'guest:a');
+    guard.rememberInside(ROOM.roomId, ROOM.passwordHash, 'account-a');
+    guard.rememberInside(ROOM.roomId, ROOM.passwordHash, null);
+    guard.rememberInside(ROOM.roomId, 'another-hash', 'account-b');
+    await emptyRoom(guard);
+    for (const who of ['guest:a', 'account-a']) assert.deepEqual(await attempt(guard, 'secret', who), { ok: true }, who);
+    for (const who of ['too-early', 'account-b', null]) assert.equal((await attempt(guard, 'secret', who)).reason, 'crowded', String(who));
+    assert.equal((await attempt(guard, 'guess-0', 'account-a')).reason, 'crowded', 'only with the right password');
+  });
+
   it('forgets who got in twelve hours after their last join', async () => {
     const now = clock();
     const guard = guardWith(fakeBcrypt('secret'), { now });

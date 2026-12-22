@@ -254,6 +254,15 @@ const roomPasswords = roomPassword.createRoomPasswordGuard();
 setInterval(() => roomPasswords.prune((roomId) => readRoom(roomId)?.passwordHash ?? null), 60 * 1000).unref();
 let passwordBusyLoggedAt = 0;
 
+// Someone in a password room under the identity their socket has now (just
+// joined, signed in, or a guest again after signing out): their next reconnect
+// gets in at once, also while somebody is guessing at the room.
+function rememberInside(ws) {
+    const room = rooms.get(ws.roomId);
+    if (!ws.user || !room?.metadata.password || !room.clients.has(ws)) return;
+    roomPasswords.rememberInside(room.id, room.metadata.password, ws.user.id);
+}
+
 // Logs a refused room password attempt, never the password: each wrong one,
 // but not one that was known to be wrong, and a run of attempts over a budget
 // once, so a script hammering the limit cannot flood the log. `clientId` is
@@ -438,6 +447,7 @@ wss.on("connection", (ws, req) => {
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
+                        rememberInside(ws);
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we
                         // know who they are.
@@ -494,6 +504,7 @@ wss.on("connection", (ws, req) => {
 
                     ws.user = guest.userFromId(guestId);
                     ws.guestToken = guestToken;
+                    rememberInside(ws);
                     ws.send(JSON.stringify({
                         type: "GUEST_SESSION_OK",
                         payload: { user: ws.user, guestToken }
@@ -520,6 +531,7 @@ wss.on("connection", (ws, req) => {
                             const previousIdentity = ws.user;
                             ws.user = user;
                             adoptGuestIdentity(ws, previousIdentity);
+                            rememberInside(ws);
                             const resumePayload = { user: ws.user, sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
@@ -689,6 +701,7 @@ wss.on("connection", (ws, req) => {
                     logger.info(`Client ${ws.id} joining room: ${room.id}`);
                     ws.roomId = room.id;
                     room.addClient(ws);
+                    rememberInside(ws);
                     db.updateRoomActivity(room.id);
                     sendAck();
                     return;

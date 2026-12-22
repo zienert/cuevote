@@ -21,6 +21,11 @@ const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner'
 const OWNER_TOKEN = 'f'.repeat(64);
 const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Owner', picture: '' };
 const LEAVER_TOKEN = 'e'.repeat(64);
+// Guests with an account: one signs in at the party, the other signs out.
+const VISITORS = ['in', 'out'].map((name, i) => ({
+  user: { id: `visitor-${name}`, email: `${name}@example.test`, name: `Signs ${name}`, picture: '' },
+  token: String(i + 1).repeat(64),
+}));
 const RIGHT = 'party-4711';
 const wrong = (n) => `wrong-guess-${n}`;
 
@@ -65,6 +70,8 @@ describe('JOIN_ROOM with a room password', () => {
     return reply.payload.guestToken;
   };
 
+  const signIn = (ws, token) => request(ws, { type: 'RESUME_SESSION', payload: { token } }, (m) => m.type === 'LOGIN_SUCCESS');
+
   // A room's lobby entry, which says whether the room is loaded and running.
   const lobbyEntry = async (roomId, type) => {
     const ws = await open();
@@ -86,6 +93,10 @@ describe('JOIN_ROOM with a room password', () => {
 
     db.upsertUser(OWNER);
     db.createSession(OWNER_TOKEN, OWNER.id, Math.floor(Date.now() / 1000) + 3600);
+    for (const { user, token } of VISITORS) {
+      db.upsertUser(user);
+      db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
+    }
     const room = (id, password, isPublic = 0) => db.createRoom({
       id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: isPublic, password,
     });
@@ -198,6 +209,19 @@ describe('JOIN_ROOM with a room password', () => {
     const inside = await open();
     const token = await beGuest(inside);
     assert.equal((await joinRoom(inside, ROOM_GUESSED, RIGHT)).type, 'state');
+    // Three more got in, and are somebody else to the server by now: one
+    // signed in, one signed out, one had no identity yet when they joined.
+    const [signsIn, signsOut] = VISITORS;
+    const guestThenAccount = await open();
+    await beGuest(guestThenAccount);
+    const accountThenGuest = await open();
+    await signIn(accountThenGuest, signsOut.token);
+    const strangerThenGuest = await open();
+    const changed = [guestThenAccount, accountThenGuest, strangerThenGuest];
+    for (const ws of changed) assert.equal((await joinRoom(ws, ROOM_GUESSED, RIGHT)).type, 'state');
+    await signIn(guestThenAccount, signsIn.token);
+    accountThenGuest.send(JSON.stringify({ type: 'LOGOUT', payload: { token: signsOut.token } }));
+    const guestTokens = [await beGuest(accountThenGuest), await beGuest(strangerThenGuest)];
 
     // 100 devices guess at once, four times each: 300 guesses get an answer,
     // and one more every 2 s.
@@ -222,6 +246,12 @@ describe('JOIN_ROOM with a room password', () => {
     const phone = await open();
     await beGuest(phone, token);
     assert.equal((await joinRoom(phone, ROOM_GUESSED, RIGHT)).type, 'state');
+    // So are the others, each under the identity they had last.
+    for (const ws of changed) ws.terminate();
+    const back = await openMany(3);
+    await signIn(back[0], signsIn.token);
+    await Promise.all(guestTokens.map((guestToken, i) => beGuest(back[i + 1], guestToken)));
+    for (const [i, ws] of back.entries()) assert.equal((await joinRoom(ws, ROOM_GUESSED, RIGHT)).type, 'state', `changed ${i}`);
 
     // Guessing at this room leaves the others alone.
     const neighbour = await open();
