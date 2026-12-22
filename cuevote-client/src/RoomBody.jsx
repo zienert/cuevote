@@ -872,7 +872,8 @@ function RoomBody() {
   }, []);
   const placeInRoomRef = useRef(NEW_DEVICE);
   const loadVideo = useCallback((...video) => {
-    changingVideoRef.current = true;
+    // One that has not started says so only once, and has nothing to pause.
+    changingVideoRef.current = playerRef.current?.getPlayerState?.() !== YouTubeState.UNSTARTED;
     loadingSinceRef.current = Date.now();
     playerRef.current?.loadVideoById?.(...video);
   }, []);
