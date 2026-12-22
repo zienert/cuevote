@@ -279,9 +279,11 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	// says so with its plan (`unsaved`), for the owner's other devices that
 	// show it.
 	const answered = !unanswered || !unanswered();
+	// The block was deleted on another device: what stands here is on no server.
+	const gone = !programme && !editor.sentKey && !editor.pending && (!!draft.title || draft.entries.length > 0);
 	let saveState;
 	if (running) saveState = undefined;
-	else if (refused || lost || (editor.problem && changedAt > 0)) saveState = 'notSaved';
+	else if (refused || lost || gone || (editor.problem && changedAt > 0)) saveState = 'notSaved';
 	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered
 		|| (editor.sentKey && programme?.unsaved)) saveState = 'saving';
 	else if (editor.sentKey) saveState = 'saved';
