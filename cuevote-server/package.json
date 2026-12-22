@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "test": "node --test --test-concurrency=1 --test-timeout=60000 --test-force-exit test/*.test.js",
     "start": "node index.js",
     "dev": "node --watch index.js",
     "lint": "eslint ."
