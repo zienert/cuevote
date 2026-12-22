@@ -2232,6 +2232,87 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('goes on with the queue when the host plans the next block in the second one ends', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('justEnded', 2);
+    let outage = null;
+    try {
+      mock.timers.tick(30 * MIN);
+      queueTrack(room);
+      await save(room, host, plan(list.slice(0, 1)));
+      await run(room, 239);
+      assert.equal(room.isProgrammePlaying(), true);
+      // The block is over, and the room's clock has not ticked yet.
+      outage = hangYouTube();
+      mock.timers.tick(1000);
+      await save(room, host, plan(list, { startsAt: Date.now() + 60 * MIN }));
+      await run(room, 1);
+      assert.equal(room.programmeChecking, true, 'YouTube has not answered yet');
+      assert.equal(room.state.currentTrack.id, 'queued-1');
+      assert.equal(room.state.programme.phase, 'upcoming');
+      await run(room, 5);
+      assert.equal(room.state.currentTrack.id, 'queued-1', 'the clock goes on');
+    } finally {
+      if (outage) await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('does not bring back an entry of the block before after a restart while YouTube is asked', async () => {
+    const room = makeRoom();
+    const host = owner();
+    const list = known('olderBlock', 1);
+    try {
+      mock.timers.tick(30 * MIN);
+      queueTrack(room);
+      await save(room, host, plan(list));
+      await run(room, 3);
+      assert.equal(room.isProgrammePlaying(), true);
+    } finally {
+      room.destroy();
+    }
+    // The database holds the entry, and by now another block.
+    db.saveRoomProgramme({ ...db.getRoomProgramme(room.id), id: 'the-next-block', starts_at: Date.now() + 60 * MIN, lengths_json: null });
+    const outage = hangYouTube();
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      assert.equal(again.isProgrammePlaying(), true, 'as the room last saved itself');
+      await run(again, 1);
+      assert.equal(again.programmeChecking, true);
+      assert.equal(again.state.currentTrack.id, 'queued-1');
+    } finally {
+      await outage.timeOut();
+      again.destroy();
+    }
+  });
+
+  it('plays its entry on after a restart while YouTube is asked for lengths the database does not hold', async () => {
+    const room = makeRoom();
+    const host = owner();
+    try {
+      mock.timers.tick(30 * MIN);
+      queueTrack(room);
+      await save(room, host, plan(known('noLengths', 1)));
+      await run(room, 3);
+      assert.equal(room.isProgrammePlaying(), true);
+    } finally {
+      room.destroy();
+    }
+    db.saveRoomProgramme({ ...db.getRoomProgramme(room.id), lengths_json: null });
+    const outage = hangYouTube();
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      await run(again, 5);
+      assert.equal(again.programmeChecking, true);
+      assert.equal(again.isProgrammePlaying(), true);
+      assert.equal(again.state.queue[0].id, 'queued-1');
+    } finally {
+      await outage.timeOut();
+      again.destroy();
+    }
+  });
+
   it('keeps a block over that could not be checked by its start, also after a restart', async () => {
     const room = makeRoom();
     youtube.jjjjjjjjjjj = { seconds: 240, title: 'Freed from Desire' };

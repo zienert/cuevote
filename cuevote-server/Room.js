@@ -1844,7 +1844,14 @@ class Room {
                 logger.error({ err }, `[Room ${this.id}] Programme check failed`));
         }
         // Until YouTube has answered, nothing says how long the entries run.
-        if (this.programmeWaits(now)) return playingEntry;
+        if (this.programmeWaits(now)) {
+            if (!playingEntry || current.programmeId === programme.id) return playingEntry;
+            // The last entry of the block before this one: the host planned
+            // this one in the second that one ended, or the server stopped
+            // before the room had left it. It does not play on meanwhile.
+            this.endProgrammePlayback();
+            return false;
+        }
 
         // From the start on the lengths are fixed (schedule()), also when no
         // entry has one: a block that could not be checked by then stays
