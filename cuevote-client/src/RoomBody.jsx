@@ -71,6 +71,8 @@ const SLOW_START_MS = 6 * 1000;
 
 // How far a device may be from the room, in seconds, before it jumps there.
 const AWAY_S = 3;
+// The furthest a slow device may stay from the room.
+const AWAY_SLOW_S = 12;
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -918,8 +920,10 @@ function RoomBody() {
   // load as a start (measured in the Android app: about 4 s on a slow phone):
   // where one ended far behind, the next would too, and the device would jump
   // on and on instead of playing. `at` and `to`: when the last jump was, and to
-  // where, until followRoom has seen where it ended.
-  const jumpsRef = useRef({ trackId: null, allowed: AWAY_S, at: 0, to: 0 });
+  // where, until followRoom has seen where it ended. `late`: whether that was
+  // far behind. Once can be a gap in the connection or a look at another app;
+  // two in a row, also over two tracks, are the device.
+  const jumpsRef = useRef({ trackId: null, allowed: AWAY_S, at: 0, to: 0, late: false });
   // Every video the page starts goes into the player here. While one plays,
   // YouTube answers with a pause first and the new video (UNSTARTED) right
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
@@ -1346,18 +1350,22 @@ function RoomBody() {
     const cuedEntry = isProgrammeEntry(track) && state === YouTubeState.CUED;
     if (!localProgress && !cuedEntry) return;
     const away = Math.abs(localProgress - wanted);
-    if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { trackId: track?.id, allowed: AWAY_S, at: 0, to: 0 };
+    if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { ...jumpsRef.current, trackId: track?.id, allowed: AWAY_S, at: 0 };
     const jumps = jumpsRef.current;
     const since = (Date.now() - jumps.at) / 1000;
-    // The player still tells its old place: it has yet to answer the jump.
-    if (since < 1) return;
-    // The first look after a jump: this far behind they end here. Not if the
-    // room itself jumped or stood still since: its owner moved on again.
-    if (jumps.at && state === YouTubeState.PLAYING && Math.abs(wanted - jumps.to - since) < 1.5) {
-      jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
+    // Or the room itself jumped or stood still since: its owner moved on again.
+    const ranOn = Math.abs(wanted - jumps.to - since) < 1.5;
+    // Right after a jump the player still tells its old place.
+    const answered = since >= 1;
+    if (!answered && ranOn) return;
+    // The first look after a jump: this far behind they end here.
+    if (jumps.at && state === YouTubeState.PLAYING && ranOn) {
+      const late = away > AWAY_S;
+      jumps.allowed = late && jumps.late ? Math.min(away + AWAY_S, AWAY_SLOW_S) : AWAY_S;
+      jumps.late = late;
     }
     jumps.at = 0;
-    if (away <= jumps.allowed) return;
+    if (answered && away <= jumps.allowed) return;
     // A video paused here plays on from there later: how far behind it is by
     // then does not tell how long a jump takes.
     if (starts || state === YouTubeState.PLAYING) {
