@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
 const schemas = require('../schemas');
+const { cleanRoomStates } = require('../cleanup-helpers');
 const { makeWorkDir } = require('./helpers/server');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -436,7 +437,30 @@ describe('what a room keeps', () => {
       db.runDailyCleanup();
       assert.deepEqual(JSON.parse(savedJson(mixed)), { ...state, pendingSuggestions: [soon] });
       assert.deepEqual([fresh, none].map(savedJson), others);
-      assert.equal(db.cleanupOldSuggestions(), 0, 'a state without any is not written again');
+      assert.equal(db.cleanupRoomStates(), 0, 'a state without any is not written again');
+    });
+
+    it('the clean-up goes room by room: the others can save meanwhile, and what they save stays', () => {
+      const ids = Array.from({ length: 4 }, newRoomId);
+      for (const id of ids) putState(id, { queue: [suggestion(1)] }, 29);
+      // The second room saves while its state is in work, and another one is deleted.
+      const read = [];
+      const watched = {
+        prepare(sql) {
+          const statement = raw.prepare(sql);
+          return !sql.startsWith('SELECT state_json') ? statement : { get(id) {
+            const row = statement.get(id);
+            if (ids.includes(id) && read.push(id) === 2) {
+              db.saveRoomState(id, { queue: [suggestion(2)] });
+              db.deleteRoom(ids.find((other) => !read.includes(other)));
+            }
+            return row;
+          } };
+        },
+      };
+      cleanRoomStates(watched);
+      const titles = read.map(savedJson).map((json) => json && JSON.parse(json).queue[0].title);
+      assert.deepEqual(titles.sort(), ['Song 2', null, null, undefined]);
     });
 
     it('it does not come back when the room is loaded before the clean-up', () => {
@@ -481,7 +505,7 @@ describe('what a room keeps', () => {
       const state = { queue: [], currentTrack: null, bannedVideos: [ban(2, 1234)] };
       putState(old, state, 29);
       putState(recent, state, 27);
-      db.cleanupStaleRoomStateMetadata();
+      db.cleanupRoomStates();
       const nothing = { title: null, artist: null, thumbnail: null };
       assert.deepEqual(JSON.parse(savedJson(old)), { ...state, bannedVideos: [{ videoId: videoId(2), ...nothing, bannedAt: 1234 }] });
       assert.deepEqual(JSON.parse(savedJson(recent)), state);
