@@ -4,9 +4,9 @@
 // A suggestion whose answer from YouTube or Apple comes after the socket has
 // stopped speaking for whoever made it: their account was deleted, or the
 // socket signed in as someone else. The answer was queued all the same, under
-// the deleted account or under whoever the socket was by then, and the name
-// went to everyone in the room. On a socket that had signed out, it ended in
-// an error.
+// the deleted account or with the name of whoever the socket was by then, and
+// the name went to everyone in the room. On a socket that had signed out, it
+// ended in an error.
 //
 // Room by room, with the questions held until the test answers them. The
 // deletion is the admin's (admin.js, in this process); account-deletion.test.js
@@ -484,7 +484,8 @@ describe('a suggestion answered after its socket stopped speaking for the member
     });
   }
 
-  // Only a refusal lifts the five seconds between two suggestions.
+  // Only a refusal with IDENTITY_CHANGED lifts the five seconds between two
+  // suggestions.
   for (const [provider, query, kind, answer] of [
     ['youtube', 'https://youtu.be/latevideo07', 'fetch', reply({ items: [ytVideo('latevideo07')] })],
     ['apple', appleLink(112), 'lookup', new Map([[appleKey(112), appleVideo(112, 'Twelve')]])],

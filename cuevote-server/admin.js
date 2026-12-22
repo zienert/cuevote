@@ -156,9 +156,9 @@ function deleteRoom(rooms, roomId) {
 
 function gdprDelete(rooms, clients, userId) {
     const dbDeleted = db.deleteUser(userId);
-    // Its open sockets act no more under the account (gdpr.js). Started
-    // without index.js's list of them, as a test may start it, this server
-    // can sign out none: `signedOut` is then null, not a count.
+    // Its sockets act no more under the account (gdpr.js). Started without
+    // index.js's list of them, as a test may start it, this server can sign
+    // out none: `signedOut` is then null, not a count.
     let signedOut = null;
     if (clients) signedOut = signOutSockets(clients, userId);
     else logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
@@ -306,9 +306,10 @@ async function handle(req, res, rooms, clients, secrets) {
 
 /**
  * Start the admin HTTP server. No-op (returns null) unless ADMIN_TOKEN is set,
- * so existing deployments are unaffected until they opt in. `clients` are
- * index.js's open sockets: a GDPR deletion signs the account out of them.
- * Without them, a deletion signs out none and says so (gdprDelete).
+ * so existing deployments are unaffected until they opt in. `clients` are the
+ * server's sockets, each until it has closed (index.js): a GDPR deletion signs
+ * the account out of them. Without them, it signs out none and says so
+ * (gdprDelete).
  */
 function start({ rooms, clients = null }) {
     const adminToken = process.env.ADMIN_TOKEN || '';

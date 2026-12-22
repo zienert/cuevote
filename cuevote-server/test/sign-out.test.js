@@ -4,8 +4,9 @@
 // An account deletion signs the account out of every socket that carries it
 // (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT) or by
 // the admin (admin.js). account-deletion.test.js covers both on the real
-// server; this covers the sockets it cannot reach there: one still closing,
-// and an admin API started without the list of open sockets.
+// server; this covers what it cannot reach there: which sockets are told and
+// which are not, one that cannot be told, and an admin API started without the
+// list of sockets.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -36,7 +37,7 @@ describe('signing a deleted account out of its sockets', () => {
   it('signs out every socket of the account, open, asking, closing or closed, and tells only the open ones', () => {
     const open = socket(MEMBER);
     const asking = socket(MEMBER);
-    const closing = socket(MEMBER, 2); // CLOSING: still in index.js's list until it has closed
+    const closing = socket(MEMBER, 2); // CLOSING: what it sends is still handled
     const closed = socket(MEMBER, 3);
     const other = socket({ id: 'other-sub', name: 'Someone Else' });
     const visitor = socket({ id: 'guest:abc', name: 'Guest', isGuest: true });

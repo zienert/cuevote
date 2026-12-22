@@ -625,6 +625,13 @@ export function Lobby() {
     const submitCreateRoom = (e) => {
         e.preventDefault();
         if (!newRoomName.trim()) return;
+        // Signed out while this window was open: the account was deleted on
+        // another device, or the session has ended.
+        if (!isSignedIn(user)) {
+            setIsCreatingRoom(false);
+            alert(t('lobby.loginToCreate'));
+            return;
+        }
 
         sendMessage({
             type: "CREATE_ROOM",
