@@ -612,6 +612,23 @@ describe('what a room keeps', () => {
       assert.equal(asked.length, 2);
     });
 
+    it('an answer without any of several videos deletes nothing', async (t) => {
+      const songs = Array.from({ length: 4 }, (_, n) => nameless({ videoId: videoId(n + 1), playedAt: NOW - DAY_MS }));
+      const left = async (count, answer) => {
+        const room = load(newRoomId());
+        room.apiKey = 'test-key';
+        room.state.history = songs.slice(0, count);
+        for (const song of room.state.history) db.addToRoomHistory(room.id, song);
+        t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => answer }));
+        await room.rehydrateVisibleMetadata();
+        assert.equal(db.getRoomHistory(room.id).length, room.state.history.length);
+        return room.state.history.length;
+      };
+      assert.equal(await left(4, { items: [] }), 4);
+      assert.equal(await left(3, { items: [] }), 0, 'so few may all be gone');
+      assert.equal(await left(1, {}), 1, 'an answer without a list says nothing');
+    });
+
     it('a ban keeps its id where Apple knows the title under another one', async () => {
       const { room } = wake({ bannedVideos: [nameless(ban(1, 1234))] }, { [videoId(1)]: { ...fresh(1), videoId: 'am:video:9' } });
       await room.rehydrateVisibleMetadata();

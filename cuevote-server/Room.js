@@ -1378,7 +1378,13 @@ class Room {
 
                 const data = await response.json();
 
-                if (data.items) {
+                // What YouTube does not return counts as gone and is deleted
+                // for good. Nothing at all for several videos is rather a
+                // faulty answer: they count as not checked.
+                if (!data.items || (data.items.length === 0 && chunk.length > 3)) {
+                    logger.warn(`[AutoRefill] API returned none of ${chunk.length} video(s).`);
+                    for (const id of chunk) validVideos.set(id, null);
+                } else {
                     for (const item of data.items) {
                         const status = item.status;
                         if (status) {
