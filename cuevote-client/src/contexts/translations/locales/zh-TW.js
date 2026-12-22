@@ -333,7 +333,7 @@ export default {
 	},
 	"programme": {
 		"title": "節目單",
-		"settingsHint": "在設定時間播放的影片列表",
+		"settingsHint": "在設定時間播放的影片清單",
 		"help": {
 			"title": "節目單如何運作",
 			"what": "節目單是一組 YouTube 連結，會在此頻道的固定時間作為一個時段播放。只有播放 YouTube 的私密頻道才有節目單。",
@@ -371,7 +371,7 @@ export default {
 		"stop": "結束時段",
 		"confirmStop": "現在結束時段？之後佇列會為所有人恢復播放。",
 		"endedTitle": "上一個時段已結束",
-		"endedText": "名稱和列表仍在這裡。設定開始時間，然後安排下一個時段。",
+		"endedText": "名稱和清單仍在這裡。設定開始時間，然後安排下一個時段。",
 		"planBlock": "安排這個時段",
 		"name": "名稱",
 		"namePlaceholder": "90 年代時段",
@@ -413,7 +413,7 @@ export default {
 		"restNotLinks": "其餘內容不是 YouTube 連結，仍留在這裡。請修正或刪除。",
 		"full": "時段已滿。最多可容納 {count} 個影片。",
 		"delete": "刪除節目單",
-		"confirmDelete": "刪除節目單？名稱、開始時間和列表都會消失。",
+		"confirmDelete": "刪除節目單？名稱、開始時間和清單都會消失。",
 		"confirmDeleteRunning": "刪除節目單？時段會立即結束，佇列恢復播放。",
 		"cancel": "取消",
 		"status": {
