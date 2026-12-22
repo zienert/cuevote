@@ -708,6 +708,7 @@ class Room {
                 continue;
             }
             if (owed) {
+                client.unreadAnswers = 0; // It has read everything (unread.js).
                 this.missed.delete(client);
                 this.sendChanges([client], addChanges(owed, whole ? null : keys));
                 continue;
@@ -1634,9 +1635,9 @@ class Room {
             ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
             return;
         }
-        // Who suggests, and for an account since when it exists. After each
-        // answer from YouTube or Apple, the suggestion goes on only while the
-        // socket still speaks for them.
+        // Who suggests, and for an account since when it exists. Once YouTube
+        // or Apple has answered, the suggestion goes on only while the socket
+        // still speaks for them.
         const who = suggester(ws);
         const userId = who.id; // Trust server-side user object
 

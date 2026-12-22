@@ -208,6 +208,12 @@ export function Lobby() {
     });
     */
 
+    // "My channels" lists the account's. Once that is signed out, by hand or
+    // because it was deleted on another device, the page shows the public ones.
+    useEffect(() => {
+        if (!isSignedIn(user)) setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+    }, [user]);
+
     // Handle Messages
     useEffect(() => {
         if (isConnected) {
@@ -623,6 +629,13 @@ export function Lobby() {
     const submitCreateRoom = (e) => {
         e.preventDefault();
         if (!newRoomName.trim()) return;
+        // Signed out while this window was open: the account was deleted on
+        // another device, or the session has ended.
+        if (!isSignedIn(user)) {
+            setIsCreatingRoom(false);
+            alert(t('lobby.loginToCreate'));
+            return;
+        }
 
         sendMessage({
             type: "CREATE_ROOM",

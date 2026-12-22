@@ -252,8 +252,11 @@ function wakeRoom(roomId) {
 const clients = new Set();
 
 // Localhost-only admin API for ops tooling (no-op unless ADMIN_TOKEN is set).
-// Its GDPR deletion signs the account out of `clients` (gdpr.js).
-adminApi.start({ rooms, clients });
+// Its GDPR deletion signs the account out of every socket of the server
+// (gdpr.js): wss.clients, not `clients`. The sweep below takes a socket out of
+// `clients` while it is still closing, and until it has closed, what it sends
+// is still handled.
+adminApi.start({ rooms, clients: wss.clients });
 
 // A socket that was a guest and has just signed in: hand its votes to the
 // account. Guest ids never appear in `users`, so nothing else would ever
@@ -410,7 +413,21 @@ wss.on("connection", (ws, req) => {
     }
     */
 
-    ws.on("ping", () => cutOffUnread(ws)); // ws has answered it by itself
+    // ws answers pings of the protocol by itself. No page sends any, so whoever
+    // sends more than 60 in 10 seconds only keeps the server busy.
+    let pings = 0;
+    let pingsSince = 0;
+    ws.on("ping", () => {
+        if (ws.readyState !== WebSocket.OPEN || cutOffUnread(ws)) return;
+        const now = Date.now();
+        if (now - pingsSince > 10000) {
+            pings = 0;
+            pingsSince = now;
+        }
+        if (++pings <= 60) return;
+        logger.warn(`[Security] Cutting off a client that floods the server with pings (id: ${ws.id})`);
+        ws.terminate();
+    });
 
     ws.on("message", async (message) => {
         try {
@@ -668,8 +685,9 @@ wss.on("connection", (ws, req) => {
                     // its other tabs and devices and the remote DJ would go on
                     // voting and suggesting under it. This socket is counted
                     // too; it hears DELETE_ACCOUNT_SUCCESS below, not
-                    // SESSION_INVALID. Shared with the admin GDPR endpoint.
-                    const signedOut = gdpr.signOutSockets(clients, userId, { except: ws });
+                    // SESSION_INVALID. Shared with the admin GDPR endpoint. All
+                    // of wss.clients, not `clients`: see adminApi.start above.
+                    const signedOut = gdpr.signOutSockets(wss.clients, userId, { except: ws });
                     logger.info(`[GDPR] Signed the account out of ${signedOut} socket(s).`);
 
                     // 2 + 2b. Destroy owned rooms and scrub the user's PII from
