@@ -1246,7 +1246,8 @@ function RoomBody() {
                 pausedAtRef.current = Date.now();
                 if (deviceDetection.isNativeApp() && document.hidden) pausedByPhoneRef.current = true;
               }
-              setIsLocallyPaused(isPlayingRef.current);
+              // The viewer's own pause stays one, also when the room is paused by the time its news comes.
+              setIsLocallyPaused((own) => own || isPlayingRef.current);
               setIsLocallyPlaying(false);
             }
           },
