@@ -13,11 +13,12 @@
 // under the deleted account. A suggestion whose answer from YouTube came after
 // the deletion was queued under the deleted account as well, also when it came
 // from a socket that had closed. Either way, the account's id and name went
-// back into the room, to everyone in it, and into room_state.
+// back into the room and into room_state, and the name to everyone in it.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -116,6 +117,9 @@ describe('an account deleted while the person is connected elsewhere', () => {
   let count = 0;
 
   before(() => {
+    // Otherwise logger.js writes through a thread, which now and then kept
+    // sign-out.test.js from ending.
+    process.env.NODE_ENV = 'production';
     dir = makeWorkDir();
     const cwd = process.cwd();
     process.chdir(dir); // db.js opens ./cuevote.db
@@ -141,8 +145,8 @@ describe('an account deleted while the person is connected elsewhere', () => {
   // A member with two devices, a room of somebody else's with two tracks
   // (paused, so nothing moves on), and a server on all of it.
   // `run(scene)` gets everything; the server stops after it, also when it
-  // fails.
-  async function withScene(run) {
+  // fails. `preload` names more modules for the server to load first.
+  async function withScene(run, { preload = [] } = {}) {
     const n = ++count;
     const member = { id: `member-${n}-sub`, email: `member-${n}@example.test`, name: `Deleted Member ${n}`, picture: '' };
     db.upsertUser(member);
@@ -156,7 +160,7 @@ describe('an account deleted while the person is connected elsewhere', () => {
     const adminPort = await freePort();
     const server = await startServer({
       cwd: dir,
-      preload: [path.join(__dirname, 'helpers', 'held-fetch.js')],
+      preload: [path.join(__dirname, 'helpers', 'held-fetch.js'), ...preload],
       env: { ADMIN_TOKEN, ADMIN_PORT: String(adminPort), YOUTUBE_API_KEY: 'test-key', CUEVOTE_TEST_FETCH_DIR: fetchDir },
     });
     server.adminPort = adminPort;
@@ -270,6 +274,56 @@ describe('an account deleted while the person is connected elsewhere', () => {
       // The laptop's own connection: told meanwhile, but not necessarily heard yet.
       await waitFor(() => room.laptopHeard.some((m) => m.type === 'SESSION_INVALID'), { timeoutMs: 5_000, what: 'SESSION_INVALID on the laptop' });
     });
+  });
+
+  // The server closes the phone's connection, as it does when a room is
+  // deleted, and hears nothing back: the phone's line is down in that
+  // direction. For up to 30 s more it handles what the phone sends, although
+  // it has already taken the connection off index.js's list of clients.
+  for (const [how, remove] of [['on another device', deleteOnLaptop], ['by the admin', deleteByAdmin]]) {
+    it(`${how} while the server is closing the phone's connection: the phone can no longer suggest as them`, TIME_LIMIT, async () => {
+      await withScene(async (scene) => {
+        const room = await gather(scene);
+        const { phone } = room;
+        const { server, roomId } = scene;
+        const deletedRoom = `${roomId}-deleted`;
+        db.createRoom({ id: deletedRoom, name: deletedRoom, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null });
+        assert.equal((await joinRoom(phone, deletedRoom)).type, 'state');
+        phone.pause();
+        assert.equal((await admin(server, 'DELETE', `/admin/rooms/${deletedRoom}`)).status, 200);
+        await waitFor(() => server.logLines().some((line) => /^\[Sweep\] Cleaned 1 /.test(line.msg)), { what: 'the sweep' });
+
+        await remove({ ...scene, ...room });
+        phone.send(JSON.stringify({ type: 'JOIN_ROOM', payload: { roomId } }));
+        await waitFor(async () => (await admin(server, 'GET', `/admin/rooms/${roomId}`)).body.listeners === 3, { what: 'the phone to be back in the room' });
+        phone.send(JSON.stringify({ type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${KNOWN_VIDEO.id}` } }));
+        // Now the phone hears that the server is closing, and answers: by the
+        // time it has closed, the server has handled the suggestion.
+        const closed = once(phone, 'close');
+        phone.resume();
+        await closed;
+        await assertNothingOfThem(scene, room, { open: ['other', 'guest'] });
+      }, { preload: [path.join(__dirname, 'helpers', 'fast-sweep.js')] });
+    });
+  }
+
+  // The account is still there, so its sockets go on speaking for it.
+  it('control, the deletion fails: nobody is signed out', TIME_LIMIT, async () => {
+    await withScene(async (scene) => {
+      const room = await gather(scene);
+      const refused = await request(room.laptop, { type: 'DELETE_ACCOUNT' }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
+      assert.equal(refused.message, 'Failed to delete account data.');
+      assert.equal((await admin(scene.server, 'POST', `/admin/users/${scene.member.id}/gdpr-delete`)).status, 500);
+
+      assert.equal((await answerTo(room.phone, { type: 'VOTE', payload: { trackId: 't-2', voteType: 'up' } })).type, 'ACK');
+      const live = await admin(scene.server, 'GET', `/admin/rooms/${scene.roomId}`);
+      assert.deepEqual(live.body.state.queue.map((t) => [t.id, t.score]), [['t-1', 0], ['t-2', 1]], 'the phone votes as the member');
+      await caughtUp(room.laptop);
+      for (const messages of [room.heard.phone, room.laptopHeard]) {
+        assert.equal(messages.some((m) => m.type === 'SESSION_INVALID'), false, 'nobody is told that their session has ended');
+      }
+      assert.equal(db.getUser(scene.member.id).name, scene.member.name, 'the account is still there');
+    }, { preload: [path.join(__dirname, 'helpers', 'failing-deletion.js')] });
   });
 
   // A suggestion by link to a video the server has not seen: it asks YouTube
