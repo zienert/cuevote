@@ -1260,6 +1260,44 @@ describe('Room', () => {
         room.destroy();
       });
 
+      it('shows the owner every change of a list at once', async (t) => {
+        const { room, sockets } = full(t, 'full-own-list');
+        const owner = mockWs({ id: 'owner-1', name: 'Owner' });
+        room.addClient(owner);
+        const entry = (n) => ({ id: n, videoId: `v-${n}`, title: n, score: 0, voters: {} });
+        room.state.pendingSuggestions = ['a', 'b', 'c'].map(entry);
+        room.state.history = [entry('old')];
+        room.updateState({ votesEnabled: false });
+        for (const [type, payload, list] of [
+          ['APPROVE_SUGGESTION', { trackId: 'a' }, 'queue'],
+          ['REJECT_SUGGESTION', { trackId: 'b' }, 'pendingSuggestions'],
+          ['BAN_SUGGESTION', { trackId: 'c' }, 'bannedVideos'],
+          ['UNBAN_SONG', { videoId: 'v-c' }, 'bannedVideos'],
+          ['DELETE_SONG', { trackId: 'next' }, 'queue'],
+          ['REMOVE_FROM_LIBRARY', { videoId: 'v-old' }, 'history'],
+        ]) {
+          owner._messages.length = 0;
+          await room.handleMessage(owner, { type, payload });
+          assert.equal(owner._messages.length, 1, type);
+          assert.ok(list in owner._messages[0].payload, `${type} changes ${list}`);
+        }
+        assert.equal(sockets[0]._messages.length, 1, 'the others wait');
+        room.destroy();
+      });
+
+      it('sends no list for a message that changed nothing', async (t) => {
+        const { room, sockets } = full(t, 'full-refused');
+        const [first, second, third] = sockets;
+        await room.handleMessage(first, vote());
+        await room.handleMessage(second, vote());
+        for (const message of [vote('gone'), { type: 'VOTE', payload: {} }, { type: 'DELETE_SONG', payload: { trackId: 'next' } }]) {
+          await room.handleMessage(third, message);
+        }
+        const lists = third._messages.filter((m) => m.type === 'state_delta');
+        assert.equal(lists.length, 1, 'the broadcast of the first vote');
+        room.destroy();
+      });
+
       it('sends a whole state no more often than the lists', (t) => {
         const { room, sockets } = full(t, 'full-whole');
         for (let i = 0; i < 5; i++) room.broadcastState();

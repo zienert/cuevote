@@ -1347,6 +1347,7 @@ class Room {
                 ws.send(JSON.stringify({ type: "ACK", msgId: message.msgId }));
             }
         };
+        const before = this.state;
 
         switch (message.type) {
             case "SUGGEST_SONG": {
@@ -1509,7 +1510,7 @@ class Room {
                 break;
             }
         }
-        if (LIST_MESSAGES.has(message.type)) this.showOwnChange(ws);
+        if (LIST_MESSAGES.has(message.type) && this.state !== before) this.showOwnChange(ws);
     }
 
     // Look a video up among the tracks this room actually holds. Used to keep
