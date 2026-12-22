@@ -33,6 +33,11 @@ function planKey({ title, startsAt, items }) {
 	]);
 }
 
+const withEntry = (draft, key, values) => ({
+	...draft,
+	entries: draft.entries.map(entry => (entry.key === key ? { ...entry, ...values } : entry)),
+});
+
 /** The plan a draft stands for, as the editor sends it. */
 function planOf(draft) {
 	return {
@@ -58,10 +63,12 @@ function draftProblem(draft, now) {
  * own copy, taken when it opens, and sends the whole plan to the server a
  * moment after every change (`save`), so there is no save button to forget.
  * What YouTube said about each video comes back with the server's programme.
- * `sentKey` is the plan this editor sent last, and `confirmed` says whether
- * the server's programme is that plan now. A plan another device of the
- * owner saved meanwhile replaces the copy, unless a change made here still
- * waits to go out, could not go out or is on its way: that one wins.
+ * `sentKey` is the plan this editor sent last, or the one it kept when the
+ * room went on to another while a change made here could not go out, and
+ * `confirmed` says whether the server's programme is that plan now. A plan
+ * another device of the owner saved meanwhile replaces the copy, unless a
+ * change made here still waits to go out, could not go out or is on its way:
+ * that one wins.
  *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => void} save
@@ -91,7 +98,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const replacedRef = useLatestRef(replaced);
 	const [sentKey, setSentKey] = useState(opening.key);
 	// Whether the host changed or sent the plan in this editor since it
-	// opened, also a change that could not go out (`stuck`). The ref
+	// opened, also a change that could not go out (`stuck`, `typed`). The ref
 	// says so at once, also to an effect that runs before the next render.
 	const [editedHere, setEditedHere] = useState(false);
 	const editedRef = useRef(false);
@@ -136,8 +143,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		setPending(false);
 	}, [saveRef]);
 
-	const change = useCallback((update) => {
-		if (!editable) return;
+	const edit = useCallback((update) => {
 		editedRef.current = true;
 		setEditedHere(true);
 		setDraft(previous => {
@@ -145,12 +151,17 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			latestRef.current = next;
 			return next;
 		});
+	}, []);
+
+	const change = useCallback((update) => {
+		if (!editable) return;
+		edit(update);
 		stuckRef.current = null;
 		setStuck(null);
 		setPending(true);
 		clearTimeout(timerRef.current);
 		timerRef.current = setTimeout(send, delay);
-	}, [delay, editable, send]);
+	}, [delay, edit, editable, send]);
 
 	// Closing the editor sends what is still waiting.
 	const flush = useCallback(() => {
@@ -194,10 +205,18 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		}
 		if (programme.phase !== 'upcoming' || !editable) return;
 		// A change here that could not go out (a start in the past, say) stays
-		// in view until the host fixes it.
-		if (stuckRef.current) return;
+		// in view until the host fixes it, and so does a part typed into a row
+		// that leaves nothing to play, while the block it is for can still be
+		// changed. The room runs another plan than this one now: the line says
+		// so (`lost` in ProgrammePage), also when nothing went out from here.
+		const current = latestRef.current;
+		if (stuckRef.current || (current.entries.some(entry => entry.typed) && !draftProblem(current, Date.now()))) {
+			sentKeyRef.current ??= planKey(planOf(current));
+			setSentKey(sentKeyRef.current);
+			return;
+		}
 		// The plan as it stands here, saved once more: the rows stay as they are.
-		if (planKey(planOf(latestRef.current)) !== serverKey) {
+		if (planKey(planOf(current)) !== serverKey) {
 			const next = draftFrom(programme);
 			latestRef.current = next;
 			setDraft(next);
@@ -263,12 +282,14 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			return { ...d, entries };
 		}),
 		// start and end in seconds; end null plays the video to its end.
-		setCut: (key, { start, end }) => change(d => ({
-			...d,
-			entries: d.entries.map(entry => (entry.key === key
-				? { ...entry, start: Math.max(0, Math.min(start, PROGRAMME_LIMITS.seconds)), end: end == null ? null : Math.max(1, Math.min(end, PROGRAMME_LIMITS.seconds)) }
-				: entry)),
+		setCut: (key, { start, end }) => change(d => withEntry(d, key, {
+			start: Math.max(0, Math.min(start, PROGRAMME_LIMITS.seconds)),
+			end: end == null ? null : Math.max(1, Math.min(end, PROGRAMME_LIMITS.seconds)),
+			typed: null,
 		})),
+		// A part typed into a row that leaves nothing to play: it stays with
+		// the row until the host corrects it, and out of the plan.
+		holdCut: (key, typed) => editable && edit(d => withEntry(d, key, { typed })),
 		flush,
 		save: saveNow,
 	};

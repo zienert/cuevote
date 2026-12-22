@@ -46,11 +46,13 @@ function cutProblem(start, end, duration) {
 }
 
 // The two fields of an entry's part. What is typed goes to the plan as soon
-// as it makes a part; what does not stays in the fields, and says why once
-// the host has left them, not while a time is half typed.
-function useCut(entry, duration, onCut) {
-	const [from, setFrom] = useState(entry.start > 0 ? formatTime(entry.start) : '');
-	const [to, setTo] = useState(entry.end != null ? formatTime(entry.end) : '');
+// as it makes a part (onCut); what does not stays in the fields (onHold, and
+// `entry.typed` from then on), and says why once the host has left them, not
+// while a time is half typed.
+function useCut(entry, duration, onCut, onHold) {
+	const shown = entry.typed ?? entry;
+	const [from, setFrom] = useState(shown.start > 0 ? formatTime(shown.start) : '');
+	const [to, setTo] = useState(shown.end != null ? formatTime(shown.end) : '');
 	const [inside, setInside] = useState(false);
 	const start = secondsOf(from) ?? 0;
 	const end = secondsOf(to);
@@ -63,7 +65,8 @@ function useCut(entry, duration, onCut) {
 		setTo(nextTo);
 		const nextStart = secondsOf(nextFrom) ?? 0;
 		const nextEnd = secondsOf(nextTo);
-		if (!cutProblem(nextStart, nextEnd, duration)) onCut({ start: nextStart, end: nextEnd });
+		const report = cutProblem(nextStart, nextEnd, duration) ? onHold : onCut;
+		report({ start: nextStart, end: nextEnd });
 	};
 
 	return {
@@ -222,6 +225,7 @@ export function ProgrammeEntry({
 	onMove,
 	onRemove,
 	onCut,
+	onHold,
 }) {
 	const { t, language } = Language.useLanguage();
 	const [open, setOpen] = useState(false);
@@ -232,7 +236,7 @@ export function ProgrammeEntry({
 	const status = info ? info.status : null;
 	const checking = status == null;
 	const duration = info && info.duration > 0 ? info.duration : null;
-	const cut = useCut(entry, duration, onCut);
+	const cut = useCut(entry, duration, onCut, onHold);
 	const plays = entry.length > 0;
 	// Out of the block: the check is in, and nothing of this video plays.
 	const skipped = !checking && !plays;
@@ -424,4 +428,5 @@ ProgrammeEntry.propTypes = {
 	onMove: PropTypes.func,
 	onRemove: PropTypes.func,
 	onCut: PropTypes.func,
+	onHold: PropTypes.func,
 };

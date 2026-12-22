@@ -263,7 +263,8 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed;
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
-	// delete (WebSocketProvider). Once the block is over, also one still on
+	// delete (WebSocketProvider). Also one kept here while the room went on to
+	// another (useProgrammeDraft). Once the block is over, also one still on
 	// its way that the room showed and replaced since: the editor does not go
 	// on from the room's plan then (useProgrammeDraft), and the room never
 	// shows that one again.
@@ -653,6 +654,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 											onMove={(delta, button) => move(row.key, delta, button)}
 											onRemove={() => editor.remove(row.key)}
 											onCut={(cut) => editor.setCut(row.key, cut)}
+											onHold={(cut) => editor.holdCut(row.key, cut)}
 										/>
 									))}
 								</ReorderList>
