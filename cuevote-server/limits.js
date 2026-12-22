@@ -1,17 +1,26 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey), a room. Each budget is a token bucket held in memory:
-// `capacity` attempts at once, refilled evenly over `windowMs`. A budget of 5
-// per minute therefore allows a burst of 5, then one more every 12 seconds.
+// Budgets for work that costs the server something, counted per key: a person,
+// a device, a room. Never a network: a venue's guests, hundreds of them, share
+// one. Each budget is a token bucket held in memory: `capacity` attempts at
+// once, refilled evenly over `windowMs`. A budget of 5 per minute therefore
+// allows a burst of 5, then one more every 12 seconds.
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
-    // Wrong room passwords. Each one costs a bcrypt comparison on the event
-    // loop (~70 ms) and is a guess at somebody's party.
-    roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
-    roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
+    // Wrong room passwords (room-password.js); right ones never count. Per
+    // device and room: 10 at once, then one every 6 s.
+    roomPasswordPerDevice: Object.freeze({ capacity: 10, windowMs: 60 * 1000 }),
+    // Per room, whoever sends them: 30 a minute, with 60 in reserve for the
+    // typos of a crowd that arrives at once. A four-digit PIN takes nearly
+    // three hours to guess on average.
+    roomPasswordPerRoom: Object.freeze({ capacity: 60, windowMs: 2 * 60 * 1000 }),
+    // YouTube searches no cache could answer, per identity (an account or a
+    // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
+    // service has a pot of 100 searches a day (youtube-quota.js), which caps
+    // the total for everybody.
+    youtubeSearchPerIdentity: Object.freeze({ capacity: 3, windowMs: 12 * 1000 }),
 });
 
 /**
@@ -49,10 +58,13 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
             return true;
         },
 
-        /** Gives a token back, e.g. when the attempt turned out to be fine. */
+        /**
+         * Gives back a token that was taken for work that cost nothing in the
+         * end (a right password). Never past the capacity.
+         */
         refund(key) {
-            if (!buckets.has(key)) return;
-            store(key, Math.min(capacity, tokensOf(key) + 1), buckets.get(key).denied);
+            const bucket = buckets.get(key);
+            if (bucket) store(key, Math.min(capacity, tokensOf(key) + 1), bucket.denied);
         },
 
         /**

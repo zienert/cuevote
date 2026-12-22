@@ -291,6 +291,7 @@ describe('Room', () => {
       // moment it was told. Told nothing on play, it added the pause.
       owner._messages.length = 0;
       await room.handleMessage(owner, { type: 'PLAY_PAUSE', payload: true });
+      room.flushBroadcast(); // the end of the broadcast window the pause opened
       const delta = owner._messages.find(m => m.type === 'state_delta' && m.payload.isPlaying === true);
       assert.ok(delta, 'a play delta is sent');
       assert.equal(delta.payload.progress, 60);
@@ -377,6 +378,135 @@ describe('Room', () => {
 
       room.updateState({ musicOnly: true });
       assert.equal(ws._messages.length, 0);
+      room.destroy();
+    });
+
+    // A little longer than the broadcast window in Room.js (100 ms).
+    const windowEnds = () => new Promise((resolve) => setTimeout(resolve, 150));
+    const venue = (id, guests) => {
+      const room = new Room(id, 'Venue', null, { owner_id: 'owner-1' });
+      room.state.queue = [
+        { id: 'now', videoId: 'v0', title: 'Now', score: 0, voters: {} },
+        { id: 'next', videoId: 'v1', title: 'Next', score: 0, voters: {} },
+      ];
+      room.state.currentTrack = room.state.queue[0];
+      const sockets = Array.from({ length: guests }, (_, i) => mockWs({ id: `guest:venue${i}`, name: `Guest ${i}`, isGuest: true }));
+      for (const ws of sockets) room.addClient(ws);
+      for (const ws of sockets) ws._messages.length = 0;
+      return { room, sockets };
+    };
+
+    it('merges the changes inside one window into a single broadcast of the latest state', async () => {
+      const { room, sockets } = venue('coalesce-votes', 50);
+      for (const ws of sockets) room.handleVote(ws, { trackId: 'next', voteType: 'up' });
+
+      // The first vote goes out at once, the other 49 wait for the window's end.
+      for (const ws of sockets) assert.equal(ws._messages.length, 1);
+      assert.equal(sockets[0]._messages[0].payload.queue[1].score, 1);
+
+      await windowEnds();
+      for (const ws of sockets) assert.equal(ws._messages.length, 2, 'one broadcast for the rest');
+      const merged = sockets[7]._messages[1];
+      assert.equal(merged.type, 'state_delta');
+      assert.deepEqual(Object.keys(merged.payload), ['queue']);
+      assert.equal(merged.payload.queue[1].score, 50);
+      assert.equal(merged.payload.queue[1].myVote, 'up', 'still projected for each viewer');
+      assert.equal(merged.payload.queue[1].voters, undefined);
+      room.destroy();
+    });
+
+    it('merges different changes into one delta with the values they ended at', async () => {
+      const { room, sockets } = venue('coalesce-keys', 2);
+      room.updateState({ votesEnabled: false });
+      room.updateState({ musicOnly: true });
+      room.updateState({ votesEnabled: true, maxQueueSize: 20 });
+      assert.equal(sockets[0]._messages.length, 1);
+
+      await windowEnds();
+      assert.equal(sockets[0]._messages.length, 2);
+      assert.deepEqual(sockets[0]._messages[1].payload, { musicOnly: true, votesEnabled: true, maxQueueSize: 20 });
+      room.destroy();
+    });
+
+    it('sends the whole state when one is due, with the changes made since', async () => {
+      const { room, sockets } = venue('coalesce-whole', 1);
+      room.updateState({ votesEnabled: false });
+      room.broadcastState();
+      room.updateState({ musicOnly: true });
+
+      await windowEnds();
+      const messages = sockets[0]._messages;
+      assert.deepEqual(messages.map((m) => m.type), ['state_delta', 'state']);
+      assert.equal(messages[1].payload.musicOnly, true);
+      assert.equal(messages[1].payload.votesEnabled, false);
+      room.destroy();
+    });
+
+    it('answers the sender at once while a broadcast waits', async () => {
+      const { room, sockets } = venue('coalesce-replies', 2);
+      const [voter, other] = sockets;
+      await room.handleMessage(voter, { type: 'VOTE', payload: { trackId: 'next', voteType: 'up' }, msgId: 'm1' });
+      await room.handleMessage(voter, { type: 'VOTE', payload: { trackId: 'next', voteType: 'down' }, msgId: 'm2' });
+      const anonymous = mockWs(null);
+      room.addClient(anonymous);
+      room.handleVote(anonymous, { trackId: 'next', voteType: 'up' });
+
+      assert.deepEqual(voter._messages.map((m) => m.type), ['state_delta', 'ACK', 'ACK'], 'the second vote waits, its ACK does not');
+      assert.equal(anonymous._messages.at(-1).code, 'NO_IDENTITY', 'an error goes out at once');
+      await windowEnds();
+      assert.equal(other._messages.length, 2);
+      assert.equal(other._messages[1].payload.queue[1].score, -1);
+      room.destroy();
+    });
+
+    it('opens the next window with the broadcast at the end of one', async () => {
+      const { room, sockets } = venue('coalesce-next', 1);
+      const sent = () => sockets[0]._messages.length;
+      room.updateState({ votesEnabled: false });
+      room.updateState({ musicOnly: true });
+      await windowEnds();
+      assert.equal(sent(), 2);
+      room.updateState({ smartQueue: false });
+      assert.equal(sent(), 2, 'inside the window the last broadcast opened');
+      await windowEnds();
+      assert.equal(sent(), 3);
+      await windowEnds();
+      room.updateState({ smartQueue: true });
+      assert.equal(sent(), 4, 'after a quiet window: at once');
+      room.destroy();
+    });
+
+    it('drops a waiting broadcast when the room is destroyed', async () => {
+      const { room, sockets } = venue('coalesce-destroyed', 1);
+      room.updateState({ votesEnabled: false });
+      room.updateState({ musicOnly: true });
+      assert.ok(room.broadcastTimer, 'a broadcast waits');
+      room.destroy();
+      assert.equal(room.broadcastTimer, null);
+      room.updateState({ smartQueue: false });
+      assert.equal(room.broadcastTimer, null, 'a destroyed room starts no new one');
+      await windowEnds();
+      assert.equal(sockets[0]._messages.length, 1);
+    });
+
+    it('drops a waiting broadcast when the last socket leaves', async () => {
+      const { room, sockets } = venue('coalesce-empty', 2);
+      room.updateState({ votesEnabled: false });
+      room.updateState({ musicOnly: true });
+      room.removeClient(sockets[0]);
+      assert.ok(room.broadcastTimer, 'somebody is still there');
+      room.removeClient(sockets[1]);
+      assert.equal(room.broadcastTimer, null);
+      room.updateState({ smartQueue: false });
+      assert.equal(room.broadcastTimer, null, 'nobody to tell');
+
+      // Who joins next gets the whole state, then broadcasts as before.
+      const late = mockWs({ id: 'guest:late', name: 'Late', isGuest: true });
+      room.addClient(late);
+      assert.equal(late._messages[0].type, 'state');
+      assert.equal(late._messages[0].payload.smartQueue, false);
+      await windowEnds();
+      assert.equal(late._messages.length, 1);
       room.destroy();
     });
   });
@@ -602,6 +732,31 @@ describe('Room', () => {
       assert.equal(lastMsg.type, 'error');
       assert.equal(lastMsg.code, 'ACCOUNT_REQUIRED');
       room.destroy();
+    });
+
+    it('fetches no suggestions from YouTube once the day\'s searches are spent', async () => {
+      const { createYouTubeQuota } = require('../youtube-quota');
+      // A pot of no searches at all: the day's searches are spent.
+      Room.setYouTubeQuota(createYouTubeQuota({ searchCalls: 0 }));
+      const originalFetch = global.fetch;
+      let calls = 0;
+      global.fetch = async () => { calls++; throw new Error('no network'); };
+      const room = new Room('quota-spent-room', 'Quota', 'test-key', { owner_id: 'owner-1' });
+      try {
+        const ws = mockWs({ id: 'user-1', name: 'User' });
+        room.addClient(ws);
+        room.state.queue = [{ id: 't1', videoId: 'dQw4w9WgXcQ', title: 'Song', artist: 'Artist', score: 0, voters: {} }];
+
+        await room.handleFetchSuggestions(ws, { videoId: 'dQw4w9WgXcQ' });
+
+        const lastMsg = ws._messages[ws._messages.length - 1];
+        assert.equal(lastMsg.code, 'SEARCH_PAUSED');
+        assert.equal(calls, 0);
+      } finally {
+        global.fetch = originalFetch;
+        Room.setYouTubeQuota(null);
+        room.destroy();
+      }
     });
 
     it('never sends a guest id to other clients', () => {
@@ -1375,6 +1530,7 @@ describe('Room', () => {
       owner._messages.length = 0;
       await room.handleMessage(owner, { type: 'APPLE_PLAYER_STATUS', payload: { state: 'playing' } });
       assert.equal(room.state.waitingForHost, false);
+      room.flushBroadcast(); // the end of the broadcast window the wait opened
       const back = owner._messages.find(m => m.type === 'state_delta' && m.payload.waitingForHost === false);
       assert.equal(back?.payload.progress, held, 'the clients are told where it goes on');
       room.tick();

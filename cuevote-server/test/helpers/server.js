@@ -3,10 +3,11 @@
 //
 // The real server (index.js) in a child process, for tests that need what only
 // it does: connections, limits, JOIN_ROOM. Each server gets a working
-// directory of its own (db.js opens ./cuevote.db there), a free port,
-// production mode, no network, and a probe that records every bcrypt call
-// (server-probe.js). Connections come from 127.0.0.1, a trusted proxy, so the
-// X-Real-IP header picks the address the server counts them under.
+// directory of its own (db.js opens ./cuevote.db there), a free port on
+// loopback, production mode, no network, and a probe that records every bcrypt
+// call (server-probe.js). Given a YOUTUBE_API_KEY, it talks to a made-up
+// YouTube, which counts the calls. Connections come from 127.0.0.1, like
+// nginx's in production, and carry the visitor's address in X-Real-IP.
 
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
@@ -76,6 +77,9 @@ async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) 
   const port = await freePort();
   const bcryptLog = path.join(cwd, 'bcrypt-calls.log');
   fs.writeFileSync(bcryptLog, '');
+  // Kept over a restart in the same directory, like the database.
+  const youtubeLog = path.join(cwd, 'youtube-calls.log');
+  if (!fs.existsSync(youtubeLog)) fs.writeFileSync(youtubeLog, '');
 
   const child = spawn(
     process.execPath,
@@ -92,6 +96,7 @@ async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) 
         PORT: String(port),
         ALLOWED_ORIGINS: ORIGIN,
         CUEVOTE_TEST_BCRYPT_LOG: bcryptLog,
+        ...(env.YOUTUBE_API_KEY ? { CUEVOTE_TEST_YOUTUBE_LOG: youtubeLog } : {}),
         ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -155,6 +160,17 @@ async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) 
       }
       return calls;
     },
+    /**
+     * Calls to the made-up YouTube Data API, which answers when the server is
+     * started with a YOUTUBE_API_KEY: { search, videos }.
+     */
+    youtubeCalls: () => {
+      const calls = { search: 0, videos: 0 };
+      for (const line of fs.readFileSync(youtubeLog, 'utf8').split('\n')) {
+        if (line in calls) calls[line]++;
+      }
+      return calls;
+    },
     /** How many password comparisons bcrypt has started, either way. */
     passwordChecks: () => {
       const lines = fs.readFileSync(bcryptLog, 'utf8').split('\n');
@@ -163,7 +179,7 @@ async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) 
   };
 }
 
-/** A WebSocket the server counts under `ip`. */
+/** A WebSocket, as nginx passes on one of a visitor at `ip`. */
 function connect(port, { ip } = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/?clientId=${randomUUID()}`, {

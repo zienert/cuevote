@@ -63,23 +63,13 @@ NODE_ENV=production
 ACTIVE_CHANNEL_DAYS=60
 # LOG_LEVEL=info
 #
-# Which peers may speak for a client. The per-IP socket cap identifies clients
-# by X-Real-IP / X-Forwarded-For, but only when the connection arrives from one
-# of these addresses — otherwise by the socket address. The default covers the
-# usual "nginx on the same host" layout; set this only if nginx (or another
-# reverse proxy) runs elsewhere. Never list an address you do not control: a
-# peer on this list can name itself anything and the cap stops counting.
-# TRUSTED_PROXY_IPS=127.0.0.1,::1,::ffff:127.0.0.1
-# MAX_SOCKETS_PER_IP=20
-#
-# How many NEW guest identities one address may obtain per 10 minutes. A guest
-# identity is what stops one person voting a track up repeatedly, so minting
-# them has to cost something; a socket gets exactly one, and this bounds how
-# many can be had by opening more connections. A device mints once and then
-# re-presents its stored token, so the budget is spent by NEW devices — the
-# default comfortably covers a large party behind a single NAT. Raise it for a
-# venue with heavy turnover; lower it if you see vote manipulation.
-# MAX_GUEST_MINTS_PER_IP=60
+# The YouTube Data API quota per day; YouTube resets it at midnight Pacific
+# Time. Searches have a pot of their own (default 100 calls a day); every other
+# call shares the daily units (default 10000, a metadata lookup costs 1).
+# Searches stop when their pot is spent; links and playback checks keep
+# working. Set these only if Google granted the project more.
+# YOUTUBE_SEARCH_DAILY_CALLS=100
+# YOUTUBE_DAILY_UNITS=10000
 #
 # Signing secret for guest identities (people who vote without an account).
 # Optional: when unset the server generates one on first start and keeps it in
@@ -395,10 +385,8 @@ sudo ufw status
 ```
 
 > **Do not open 8080 (or 8081/8082).** The backend binds `0.0.0.0`, so the only
-> thing keeping it behind nginx is the firewall. Reached directly, a client is
-> no longer a trusted proxy's forwarded request, and — by design — is then
-> identified by its socket address rather than by any header it sends. Keeping
-> the port closed is what makes `X-Real-IP` meaningful in the first place.
+> thing keeping it behind nginx is the firewall. Reached directly, a client
+> skips TLS, nginx's access log and everything Cloudflare filters.
 
 ## 8. Security Hardening (Recommended)
 

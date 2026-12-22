@@ -9,10 +9,39 @@ const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
+const { createYouTubeQuota, isQuotaExceeded } = require("./youtube-quota");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
 let appleCatalog = null;
+
+// The day's YouTube quota, shared by all rooms (youtube-quota.js). index.js
+// sets one that keeps its count in the database (Room.setYouTubeQuota).
+let youtubeQuota = createYouTubeQuota();
+
+// What the sender of a search hears when the quota turns it away: 'paused'
+// (the day's searches are spent) or 'identity' (too fast, with retryAfter).
+// Only the sender; the room goes on. The suggest field takes YouTube links,
+// which need no search.
+function searchRefusal({ reason, retryAfter }, { forSuggestion }) {
+    if (reason === 'paused') {
+        return {
+            type: "error",
+            code: "SEARCH_PAUSED",
+            message: forSuggestion
+                ? "Search is paused until YouTube's daily limit resets. Paste a YouTube link instead, links still work."
+                : "Suggestions are paused until YouTube's daily limit resets. You can still add songs by YouTube link.",
+        };
+    }
+    return {
+        type: "error",
+        code: "SEARCH_RATE_LIMITED",
+        retryAfter,
+        message: forSuggestion
+            ? `You are searching too fast. Please try again in ${retryAfter} seconds, or paste a YouTube link.`
+            : `Please wait ${retryAfter} seconds before fetching more suggestions.`,
+    };
+}
 
 // MusicKit errors that concern only the item being played. Every other error
 // (sign-in, subscription, DRM, another device streaming, blocked autoplay, a
@@ -49,6 +78,14 @@ const SEEK_AFTER_CHANGE_MS = 2000;
 // the body, so a request that hangs can take five minutes or longer (found
 // 12.12.2026).
 const YOUTUBE_TIMEOUT_MS = 10 * 1000;
+
+// A room sends its state to all its sockets at most once in this window. Every
+// vote changed the state of every socket in the room, so a burst of votes cost
+// sockets × votes sends: one guest on 300 sockets, 60 votes each, held the
+// server for 17 s (20.12.2026). The first change after a quiet window goes out
+// at once; the changes inside the window go out together at its end, with the
+// state as it is then. Messages to one socket are never held back.
+const BROADCAST_WINDOW_MS = 100;
 
 // Helper to check ownership
 function isOwner(room, ws) {
@@ -173,6 +210,11 @@ class Room {
             apple_storefront: isStorefront(metadata.apple_storefront) ? metadata.apple_storefront : null
         };
         this.clients = new Set();
+        // State changes not yet broadcast (BROADCAST_WINDOW_MS): the keys that
+        // changed, or the whole state. The timer sends them at the window's end.
+        this.pendingBroadcast = null;
+        this.broadcastTimer = null;
+        this.lastBroadcastAt = 0;
         this.knownVideos = new Set(); // Stores videoIds of approved videos
         this.ipBlockedVideos = new Map(); // videoId -> { failCount, lastFailedAt } for IP-blocked cooldown
         this.consecutiveIPErrors = 0;    // Consecutive confirmed IP-block events
@@ -476,6 +518,8 @@ class Room {
 
     removeClient(ws) {
         this.clients.delete(ws);
+        // Nobody left to tell; whoever joins gets the whole state (addClient).
+        if (this.clients.size === 0) this.cancelBroadcast();
         // The player left: another owner device on standby takes over.
         if (this.applePlayer && this.applePlayer.ws === ws) {
             this.applePlayer = null;
@@ -626,7 +670,7 @@ class Room {
     }
 
     broadcastState() {
-        this.broadcastProjected("state", this.state);
+        this.queueBroadcast(null);
     }
 
     broadcast(message) {
@@ -692,7 +736,49 @@ class Room {
     }
 
     broadcastDelta(delta) {
+        this.queueBroadcast(Object.keys(delta));
+    }
+
+    // Broadcasts a state change: the keys that changed, or null for the whole
+    // state. At once after a quiet window, else merged into the broadcast at
+    // the window's end (BROADCAST_WINDOW_MS).
+    queueBroadcast(keys) {
+        if (this.destroyed || this.deleted || this.clients.size === 0) {
+            this.cancelBroadcast();
+            return;
+        }
+        if (!this.pendingBroadcast) this.pendingBroadcast = { whole: false, keys: new Set() };
+        if (keys === null) this.pendingBroadcast.whole = true;
+        else for (const key of keys) this.pendingBroadcast.keys.add(key);
+        if (this.broadcastTimer) return;
+        // At most one window: a clock that steps back must not hold it longer.
+        const wait = Math.min(BROADCAST_WINDOW_MS, this.lastBroadcastAt + BROADCAST_WINDOW_MS - Date.now());
+        if (wait <= 0) this.flushBroadcast();
+        else this.broadcastTimer = setTimeout(() => this.flushBroadcast(), wait);
+    }
+
+    // Sends what is pending, with the values the state holds now: what the
+    // clients end up with is the same as if every change had gone out.
+    flushBroadcast() {
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastTimer = null;
+        const pending = this.pendingBroadcast;
+        this.pendingBroadcast = null;
+        if (!pending || this.destroyed || this.deleted) return;
+        this.lastBroadcastAt = Date.now();
+        if (pending.whole) {
+            this.broadcastProjected("state", this.state);
+            return;
+        }
+        const delta = {};
+        for (const key of pending.keys) delta[key] = this.state[key];
         this.broadcastProjected("state_delta", delta);
+    }
+
+    cancelBroadcast() {
+        if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
+        this.broadcastTimer = null;
+        this.pendingBroadcast = null;
     }
 
     persistLobbyPreview() {
@@ -1088,6 +1174,7 @@ class Room {
             // A room destroyed meanwhile asks no more and caches nothing.
             if (this.destroyed) return unchecked();
             const chunk = videoIds.slice(i, i + chunkSize);
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=status,snippet,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
@@ -1347,10 +1434,11 @@ class Room {
         // "More from this artist" is a YouTube search; Apple rooms do not offer it.
         if (this.metadata.provider === 'apple') return;
 
-        // The most expensive call in the room: a cache miss is a Search at ~100
-        // of the 10.000 daily quota units. Suggesting and voting were opened to
-        // guests deliberately; this was not, and `!ws.user` stopped meaning
-        // "signed in" the moment guests got an identity.
+        // The scarcest call in the room: a cache miss is a Search, out of a pot
+        // of 100 a day for the whole service (youtube-quota.js). Suggesting and
+        // voting were opened to guests deliberately; this was not, and
+        // `!ws.user` stopped meaning "signed in" the moment guests got an
+        // identity.
         if (!guest.hasAccount(ws)) {
             ws.send(JSON.stringify({ type: "error", code: "ACCOUNT_REQUIRED", message: "You must be logged in to fetch suggestions." }));
             return;
@@ -1386,6 +1474,12 @@ class Room {
                 return;
             }
 
+            const quota = youtubeQuota.startSearch(ws.user.id);
+            if (!quota.ok) {
+                ws.send(JSON.stringify(searchRefusal(quota, { forSuggestion: false })));
+                return;
+            }
+
             // 2. Fetch from API (Search by keyword)
             // Strategy: Search for the ARTIST to get "More from this artist".
             //Searching for "Title + Artist" mostly returns covers/versions of the same video.
@@ -1406,6 +1500,11 @@ class Room {
             const data = await response.json();
             if (this.destroyed) return;
             logger.info("[Suggestions] YouTube Response: items:", data.items?.length ?? 0);
+            if (isQuotaExceeded(data)) {
+                youtubeQuota.searchesRanOut();
+                ws.send(JSON.stringify(searchRefusal({ reason: 'paused' }, { forSuggestion: false })));
+                return;
+            }
 
             if (data.items) {
                 const suggestions = data.items
@@ -1502,6 +1601,9 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "Please wait before suggesting another video." }));
             return;
         }
+        // A suggestion turned away for the YouTube quota below gives this back,
+        // so the guest can paste a link straight away.
+        const previousSuggestionTime = ws.lastSuggestionTime;
         ws.lastSuggestionTime = now;
 
         // Apple Music rooms resolve suggestions in Apple's catalog, never on YouTube.
@@ -1513,6 +1615,9 @@ class Room {
 
         // const { query } = payload; // Already destructured above
         let videoId = null;
+        // A search term can only be cached once its video is in the videos
+        // table (foreign key): for a new video, after the lookup below.
+        let searchedTerm = null;
 
         // 1. Resolve Video ID (URL or Search)
         const urlMatch = query.match(/(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/);
@@ -1526,6 +1631,12 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
+                const quota = youtubeQuota.startSearch(userId);
+                if (!quota.ok) {
+                    ws.lastSuggestionTime = previousSuggestionTime;
+                    ws.send(JSON.stringify(searchRefusal(quota, { forSuggestion: true })));
+                    return;
+                }
                 // Search via API
                 try {
                     // Fetch up to 5 results to find a non-livestream
@@ -1539,6 +1650,12 @@ class Room {
                     const searchData = await searchRes.json();
                     if (this.destroyed) return;
                     if (!speaksFor(ws, who)) return endSuggestion(ws);
+                    if (isQuotaExceeded(searchData)) {
+                        youtubeQuota.searchesRanOut();
+                        ws.lastSuggestionTime = previousSuggestionTime;
+                        ws.send(JSON.stringify(searchRefusal({ reason: 'paused' }, { forSuggestion: true })));
+                        return;
+                    }
 
                     if (searchData.items && searchData.items.length > 0) {
                         // Find first non-livestream
@@ -1553,6 +1670,7 @@ class Room {
                         // Cache the result
                         if (videoId) {
                             db.cacheSearchTerm(query, videoId);
+                            searchedTerm = query;
                         }
                     }
                 } catch (err) {
@@ -1621,6 +1739,7 @@ class Room {
             };
 
         } else if (this.apiKey) {
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=contentDetails,snippet,status&key=${this.apiKey}`;
                 const response = await fetch(apiUrl, {
@@ -1702,6 +1821,7 @@ class Room {
                         category_id: videoData.snippet.categoryId,
                         language: track.language
                     });
+                    if (searchedTerm) db.cacheSearchTerm(searchedTerm, videoId);
                 } else {
                     logger.info(`[DEBUG API] Video Details Response Missing Items. Status: ${response.status}. Error: ${data.error?.message || 'no items'}.`);
                 }
@@ -2091,6 +2211,7 @@ class Room {
             // passes the entry guard again and would skip twice.
             if (this.videoStatusChecksInFlight.has(videoId)) return;
             this.videoStatusChecksInFlight.add(videoId);
+            youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
                 const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
@@ -2526,11 +2647,16 @@ class Room {
         clearInterval(this.interval);
         clearInterval(this.stateSaveInterval);
         clearInterval(this.cacheCleanupInterval);
+        // No state broadcast waits or starts from here on.
+        this.destroyed = true;
+        this.cancelBroadcast();
         try { db.saveRoomState(this.id, this.state); } catch (e) { /* ignore */ }
     }
 }
 
 // index.js hands over the Apple Music catalog when MusicKit is configured.
 Room.setAppleCatalog = (catalog) => { appleCatalog = catalog || null; };
+// index.js hands over the YouTube quota that keeps its count in the database.
+Room.setYouTubeQuota = (quota) => { youtubeQuota = quota || createYouTubeQuota(); };
 
 module.exports = Room;

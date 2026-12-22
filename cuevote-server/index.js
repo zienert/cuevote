@@ -23,7 +23,6 @@ const db = require('./db');
 const dbAsync = require('./db-async');
 const gdpr = require('./gdpr');
 const guest = require('./guest');
-const clientIp = require('./client-ip');
 const roomPassword = require('./room-password');
 const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
@@ -146,6 +145,24 @@ async function verifyGoogleToken(token) {
 const Room = require('./Room');
 const schemas = require('./schemas');
 const { createAppleCatalog } = require('./apple-catalog');
+const { createYouTubeQuota } = require('./youtube-quota');
+
+// The day's YouTube searches and units, kept in the database so a restart
+// does not start the day's count from zero. Set the two only if Google granted
+// more than the defaults (100 searches, 10,000 units a day).
+const positiveInt = (value) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+};
+const youtubeQuota = createYouTubeQuota({
+    searchCalls: positiveInt(process.env.YOUTUBE_SEARCH_DAILY_CALLS),
+    dailyUnits: positiveInt(process.env.YOUTUBE_DAILY_UNITS),
+    load: () => JSON.parse(db.getConfig('youtube_quota_day') || 'null'),
+    save: (day) => db.setConfig('youtube_quota_day', JSON.stringify(day)),
+    onLimit: (kind, used) => logger.warn({ event: 'youtube_quota_reached', kind, used }, '[YouTube] Daily quota reached until midnight Pacific Time'),
+});
+Room.setYouTubeQuota(youtubeQuota);
+setInterval(() => youtubeQuota.prune(), 60 * 1000).unref();
 
 // Apple rooms resolve suggestions in Apple's catalog with a server-only token.
 if (appleMusicTokens.enabled) {
@@ -224,100 +241,71 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
-// Per-IP socket cap. The existing per-socket message rate limit
-// (60 msg / 10s) is trivially bypassed by opening many sockets;
-// this caps the concurrent footprint. Generous default (20) covers
-// a normal user with several tabs and the mobile app open at once,
-// while a single misbehaving client maxes out at 20× the per-socket
-// quota instead of unlimited.
-const MAX_SOCKETS_PER_IP = parseInt(process.env.MAX_SOCKETS_PER_IP || '20', 10);
-const ipSocketCount = new Map(); // ip -> active socket count
-
-// A guest identity is what keeps one person from voting a track up repeatedly,
-// so minting them has to cost something. A socket gets exactly one (see
-// GUEST_SESSION); this caps how many a single address can obtain by churning
-// connections. A device mints once and then re-presents its stored token, so
-// the budget is consumed by NEW devices — 60 per 10 minutes behind one NAT
-// covers a large party while bounding a script.
-const MAX_GUEST_MINTS_PER_IP = parseInt(process.env.MAX_GUEST_MINTS_PER_IP || '60', 10);
-const GUEST_MINT_WINDOW_MS = 10 * 60 * 1000;
-const guestMintsByIp = new Map(); // ip -> { count, windowStart }
-
-function claimGuestMint(ip) {
-    const now = Date.now();
-    const entry = guestMintsByIp.get(ip);
-    if (!entry || now - entry.windowStart > GUEST_MINT_WINDOW_MS) {
-        guestMintsByIp.set(ip, { count: 1, windowStart: now });
-        return true;
-    }
-    if (entry.count >= MAX_GUEST_MINTS_PER_IP) return false;
-    entry.count++;
-    return true;
-}
-
-// The map only grows while an address keeps minting; drop windows that lapsed.
-setInterval(() => {
-    const cutoff = Date.now() - GUEST_MINT_WINDOW_MS;
-    for (const [ip, entry] of guestMintsByIp) {
-        if (entry.windowStart < cutoff) guestMintsByIp.delete(ip);
-    }
-}, GUEST_MINT_WINDOW_MS).unref();
-
-// The address each connection counts under: the visitor's, not the Cloudflare
-// edge server's or a header a direct client made up. See client-ip.js.
-const getClientIp = clientIp.resolverFromEnv();
-
-// Room passwords: guesses per network and per room are paid for before bcrypt
-// runs, and bcrypt runs asynchronously, at most two at a time
-// (room-password.js). Budgets that have refilled are dropped every minute.
+// Room passwords (room-password.js). Wrong ones count per device and per room,
+// never per network, and right ones do not count. bcrypt runs asynchronously,
+// at most two at a time. Every minute the guard forgets what it no longer
+// needs, also the right passwords of rooms that are gone or have another
+// password now.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
-setInterval(() => roomPasswords.prune(), 60 * 1000).unref();
+const currentPasswordHash = (roomId) => {
+    const target = findRoom(roomId);
+    return target ? target.passwordHash : null;
+};
+setInterval(() => roomPasswords.prune(currentPasswordHash), 60 * 1000).unref();
+let passwordBusyLoggedAt = 0;
 
-// Logs a refused room password attempt, never the password: every wrong one,
-// and a run of attempts over the budget once, so a script hammering the limit
-// cannot flood the log.
+// Logs a refused room password attempt, never the password: each wrong one,
+// but not one that was known to be wrong, and a run of attempts over a budget
+// once, so a script hammering the limit cannot flood the log. `clientId` is
+// also in nginx's access log, next to the address.
 function logPasswordRefusal(ws, roomId, check) {
     if (check.reason === 'wrong') {
-        logger.warn({ event: 'room_password_wrong', roomId, netKey: ws.netKey }, '[JoinRoom] Wrong room password');
+        if (!check.again) logger.warn({ event: 'room_password_wrong', roomId, clientId: ws.id }, '[JoinRoom] Wrong room password');
     } else if (check.reason === 'limited' && check.firstDenial) {
         logger.warn(
-            { event: 'room_password_limited', roomId, netKey: ws.netKey, scope: check.scope, retryAfter: check.retryAfter },
-            '[JoinRoom] Room password attempts over budget'
+            { event: 'room_password_limited', scope: 'device', roomId, clientId: ws.id, retryAfter: check.retryAfter },
+            '[JoinRoom] Too many wrong room passwords from one device'
         );
+    } else if (check.reason === 'crowded' && check.firstDenial) {
+        logger.warn(
+            { event: 'room_password_limited', scope: 'room', roomId, retryAfter: check.retryAfter },
+            '[JoinRoom] Too many wrong passwords for one room: somebody may be guessing'
+        );
+    } else if (check.reason === 'busy' && Date.now() - passwordBusyLoggedAt > 60 * 1000) {
+        passwordBusyLoggedAt = Date.now();
+        logger.warn({ event: 'room_password_busy' }, '[JoinRoom] Too many room password checks waiting');
     }
 }
 
 // What the client is told when its password attempt was refused.
 function passwordRefusal(check) {
-    if (check.reason !== 'limited') {
+    if (check.reason === 'wrong') {
         return { type: "error", code: "PASSWORD_REQUIRED", message: "Password required" };
     }
     const seconds = check.retryAfter === 1 ? '1 second' : `${check.retryAfter} seconds`;
+    if (check.reason === 'limited') {
+        return {
+            type: "error",
+            code: "RATE_LIMITED",
+            retryAfter: check.retryAfter,
+            message: `Too many password attempts. Please try again in ${seconds}.`
+        };
+    }
+    // 'crowded' and 'busy' are not about this guest: the app waits and sends
+    // the join again by itself.
     return {
         type: "error",
-        code: "RATE_LIMITED",
+        code: "SERVER_BUSY",
         retryAfter: check.retryAfter,
-        message: `Too many password attempts. Please try again in ${seconds}.`
+        message: `Many people are entering passwords right now. Please try again in ${seconds}.`
     };
 }
 
 logger.info("WebSocket server started on port", process.env.PORT || 8080);
 
 wss.on("connection", (ws, req) => {
-    // Per-IP socket cap (before any other work — fail fast).
-    const ip = getClientIp(req);
-    const ipCount = ipSocketCount.get(ip) || 0;
-    if (ipCount >= MAX_SOCKETS_PER_IP) {
-        logger.warn(`[RateLimit] IP ${ip} exceeded socket cap (${ipCount}/${MAX_SOCKETS_PER_IP}). Rejecting connection.`);
-        try {
-            ws.send(JSON.stringify({ type: "error", code: "IP_RATE_LIMIT", message: "Too many connections from this network. Please try again later." }));
-            ws.close(1013, 'Too many connections from this IP');
-        } catch { /* socket already dead */ }
-        return;
-    }
-    ipSocketCount.set(ip, ipCount + 1);
-    ws.ip = ip; // marker that this socket is counted
-    ws.netKey = clientIp.netKey(ip); // what per-network budgets count under
+    // Nothing is counted per address, sockets included: the guests of one
+    // venue, hundreds of them, share its network and its public address.
     ws.joinSeq = 0; // numbers this socket's JOIN_ROOMs; the latest one wins
 
     // Country of the connection as Cloudflare sees it ("XX" unknown, "T1" Tor).
@@ -464,12 +452,12 @@ wss.on("connection", (ws, req) => {
                     // A guest identity is what lets someone who scanned the QR
                     // code vote without an account.
                     //
-                    // A socket gets exactly ONE, for the whole reason the
-                    // identity exists: it keys `track.voters`, so a socket able
-                    // to mint a second one can vote on the same track twice.
-                    // Sending this again is answered with the identity the
-                    // socket already has, never a new one — a signed-in user is
-                    // likewise never downgraded to a guest.
+                    // A socket holds one identity at a time, because the
+                    // identity keys `track.voters`. Sending this again is
+                    // answered with the identity the socket already has, never
+                    // a new one, and a signed-in user is never downgraded to a
+                    // guest. After LOGOUT the next GUEST_SESSION mints a new
+                    // identity, as a new socket would.
                     if (guest.hasAccount(ws)) {
                         sendAck();
                         return;
@@ -498,15 +486,8 @@ wss.on("connection", (ws, req) => {
                     let guestToken = presented;
 
                     if (!guestId) {
-                        if (!claimGuestMint(ws.ip)) {
-                            logger.warn(`[RateLimit] IP ${ws.ip} exhausted its guest identity budget (${MAX_GUEST_MINTS_PER_IP} per ${GUEST_MINT_WINDOW_MS / 60000} min).`);
-                            ws.send(JSON.stringify({
-                                type: "error",
-                                code: "GUEST_LIMIT",
-                                message: "Too many new guests from this network. Please sign in to continue."
-                            }));
-                            return;
-                        }
+                        // A new identity for this socket. New guests are not
+                        // counted per address: a venue's guests share one.
                         guestToken = guest.issueToken();
                         guestId = guest.verifyToken(guestToken);
                     }
@@ -677,15 +658,22 @@ wss.on("connection", (ws, req) => {
                             ws.send(JSON.stringify({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" }));
                             return;
                         }
-                        // The guess is paid for before bcrypt runs: past the
-                        // budget an attempt costs nothing and reveals nothing.
                         let check;
                         try {
-                            check = await roomPasswords.verify({ password, passwordHash: target.passwordHash, netKey: ws.netKey, roomId: target.id });
+                            check = await roomPasswords.verify({
+                                password,
+                                passwordHash: target.passwordHash,
+                                roomId: target.id,
+                                // Proven by a session or a signed guest token.
+                                identity: ws.user ? ws.user.id : null,
+                                client: ws,
+                                // Still waiting for this answer: open, and no other room asked for since.
+                                wanted: () => ws.readyState === WebSocket.OPEN && ws.joinSeq === joinSeq,
+                            });
                         } catch (err) {
                             logger.error({ err, roomId: target.id }, '[JoinRoom] Room password check failed');
                             if (ws.readyState === WebSocket.OPEN) {
-                                ws.send(JSON.stringify({ type: "error", message: "Could not check the password. Please try again." }));
+                                ws.send(JSON.stringify({ type: "error", code: "PASSWORD_CHECK_FAILED", message: "Could not check the password. Please try again." }));
                             }
                             return;
                         }
@@ -694,7 +682,7 @@ wss.on("connection", (ws, req) => {
                         // closed or asked for another room since is past this
                         // join: an answer would land in the wrong screen, and a
                         // closed socket added to a room would keep it loaded.
-                        if (ws.readyState !== WebSocket.OPEN || ws.joinSeq !== joinSeq) return;
+                        if (ws.readyState !== WebSocket.OPEN || ws.joinSeq !== joinSeq || check.reason === 'dropped') return;
                         if (!check.ok) {
                             ws.send(JSON.stringify(passwordRefusal(check)));
                             return;
@@ -779,6 +767,8 @@ wss.on("connection", (ws, req) => {
 
                             db.createRoom(roomData);
                             rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
+                            // Known right from the start: no bcrypt for the guests.
+                            if (passwordHash) roomPasswords.remember(id, passwordHash, password);
 
                             const { password: _hash, ...safeRoomData } = roomData;
                             ws.send(JSON.stringify({ type: "ROOM_CREATED", payload: safeRoomData }));
@@ -998,21 +988,12 @@ wss.on("connection", (ws, req) => {
         }
     });
 
-    const releaseIpSlot = () => {
-        if (!ws.ip) return;
-        const count = ipSocketCount.get(ws.ip);
-        if (!count || count <= 1) ipSocketCount.delete(ws.ip);
-        else ipSocketCount.set(ws.ip, count - 1);
-        ws.ip = null; // idempotent: don't double-decrement on close+error
-    };
-
     ws.on("error", (err) => {
         logger.error(`[WS Error] Client ${ws.id}:`, err.message);
         clients.delete(ws);
         if (ws.roomId && rooms.has(ws.roomId)) {
             rooms.get(ws.roomId).removeClient(ws);
         }
-        releaseIpSlot();
     });
 
     ws.on("close", (code, reason) => {
@@ -1022,7 +1003,6 @@ wss.on("connection", (ws, req) => {
         if (ws.roomId && rooms.has(ws.roomId)) {
             rooms.get(ws.roomId).removeClient(ws);
         }
-        releaseIpSlot();
     });
 });
 
