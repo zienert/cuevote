@@ -20,9 +20,11 @@ export function roomPositionNow(progressRef, progressAtRef, running) {
 export const AWAY_S = 3;
 // No jump counts as slower than this: a lost connection is no slow device.
 const SLOWEST_S = 10;
+// Slow starts and jumps within this time may have met one gap in the connection.
+const ONE_GAP_MS = 30 * 1000;
 
 /** A device that has not jumped yet. A jump counts as free until two show their cost. */
-export const NEW_DEVICE = { cost: 0, last: 0, from: null, jump: false };
+export const NEW_DEVICE = { cost: 0, last: 0, slowSince: null, movedAt: 0, from: null, jump: false };
 
 /**
  * The player was told to play from a position. The next look at it tells how
@@ -33,7 +35,8 @@ export const NEW_DEVICE = { cost: 0, last: 0, from: null, jump: false };
  * @param {boolean} jumped within its video, not into a new one
  */
 export function sentTo(device, to, jumped) {
-	return { ...device, from: { to, jumped, at: Date.now() }, jump: jumped };
+	const at = Date.now();
+	return { ...device, from: { to, jumped, at }, movedAt: at, jump: jumped };
 }
 
 /**
@@ -43,7 +46,9 @@ export function sentTo(device, to, jumped) {
  * playing. So a jump has to win more than it costs. One slow jump alone shows
  * no slow device: it may have met a gap in the connection. The time before it
  * must have been slow as well, be it a jump or a start. A start never raises
- * the cost: a slow one may have been an advertisement.
+ * the cost: a slow one may have been an advertisement. Were all the slow ones
+ * close together, the device jumps once more after a while: one gap in the
+ * connection does not keep it behind for the rest of a long video.
  *
  * @param {typeof NEW_DEVICE} device what the last look returned
  * @param {number} room where the room is, in seconds
@@ -53,9 +58,9 @@ export function sentTo(device, to, jumped) {
  * @returns {typeof NEW_DEVICE} to keep for the next look; jump: do it now
  */
 export function placeInRoom(device, room, here, still) {
-	const { from } = device;
-	let { cost, last } = device;
-	if (still) return { cost, last, from: null, jump: Math.abs(room - here) > AWAY_S };
+	const { from, movedAt } = device;
+	let { cost, last, slowSince } = device;
+	if (still) return { ...device, from: null, jump: Math.abs(room - here) > AWAY_S };
 	if (from) {
 		const since = (Date.now() - from.at) / 1000;
 		// Right after a jump the player still tells its old place. What the
@@ -65,7 +70,10 @@ export function placeInRoom(device, room, here, still) {
 		const took = Math.min(Math.max(since - (here - from.to), 0), SLOWEST_S);
 		cost = Math.min(took, from.jumped ? last : cost);
 		last = took;
+		slowSince = took > AWAY_S ? slowSince ?? from.at : null;
 	}
-	const jump = room - here > 2 * cost + AWAY_S || here - room > AWAY_S;
-	return jump ? sentTo({ cost, last }, room, true) : { cost, last, from: null, jump };
+	const oneGap = cost > AWAY_S && slowSince !== null && movedAt - slowSince < ONE_GAP_MS;
+	const worthIt = oneGap && Date.now() - movedAt > ONE_GAP_MS ? AWAY_S : 2 * cost + AWAY_S;
+	const now = { cost, last, slowSince, movedAt, from: null, jump: false };
+	return room - here > worthIt || here - room > AWAY_S ? sentTo(now, room, true) : now;
 }
