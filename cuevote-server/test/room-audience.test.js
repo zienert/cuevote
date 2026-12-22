@@ -25,7 +25,7 @@ const suggestion = (n, by = LEAVER) => ({
 
 // Longer than any broadcast waits (LIST_WINDOW_MAX_MS in Room.js).
 const QUIET_MS = 5000;
-// More than a socket may leave unread (MAX_UNREAD_BYTES).
+// More than a socket may leave unread and still be told everything.
 const LAGGING = 64 * 1024 + 1;
 
 describe('what a room tells whom', () => {
@@ -240,7 +240,7 @@ describe('what a room tells whom', () => {
       assert.deepEqual(waitingIn(states(laptop)[1]), [first]);
       laptop.send(JSON.stringify({ type: 'LOGOUT', payload: { token: tokens.borrowed } }));
       await waitFor(() => states(laptop).length === 3, { what: 'the state after the sign-out' });
-      const afterwards = laptop.heard.length - 1;
+      const signedOut = laptop.heard.indexOf(states(laptop)[2]);
 
       await request(guest, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
       await joinRoom(guest, roomId);
@@ -251,13 +251,16 @@ describe('what a room tells whom', () => {
       await waitFor(() => waitingIn(states(host).at(-1))?.length === 2, { what: 'the suggestion' });
       assert.deepEqual(guest.heard.slice(suggested).map((m) => m.message ?? m.type), ['Submitted', 'ACK']);
 
+      // An account goes: everybody is sent the whole state again.
+      const known = [host, laptop, guest, leaver].map((ws) => [ws, states(ws).length]);
       await request(leaver, { type: 'DELETE_ACCOUNT' }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS');
-      await waitFor(() => waitingIn(states(host).at(-1))[0][1] === '[deleted]', { what: 'the state after the deletion' });
-      assert.equal(waitingIn(states(host).at(-1)).length, 2);
-      await waitFor(() => [laptop, guest, leaver].every((ws) => states(ws).at(-1).type === 'state'), { what: 'the state for the others' });
+      await waitFor(() => known.every(([ws, n]) => states(ws).length > n), { what: 'the state after the deletion' });
+      assert.deepEqual(waitingIn(states(host).at(-1)).map(([id]) => id), [videoId(1), videoId(2)]);
+      assert.equal(waitingIn(states(host).at(-1))[0][1], '[deleted]');
 
-      // None of the others was ever sent the list, whoever they were.
-      for (const [who, messages] of Object.entries({ laptop: laptop.heard.slice(afterwards), guest: guest.heard, leaver: leaver.heard })) {
+      // Whoever was not the owner at the time was never sent the list.
+      for (const [who, messages] of Object.entries({ laptop: laptop.heard.slice(signedOut), guest: guest.heard, leaver: leaver.heard })) {
+        assert.equal(messages.filter((m) => m.type === 'state').at(-1).payload.isOwner, false, who);
         assert.equal(JSON.stringify(messages).includes('pendingSuggestions'), false, who);
       }
     } finally {
