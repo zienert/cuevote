@@ -102,7 +102,7 @@ describe('Apple server notifications', () => {
     fs.writeFileSync(log, '');
     server = await startServer({
       cwd: dir,
-      preload: [path.join(__dirname, 'helpers', 'apple-probe.js')],
+      preload: ['apple-probe.js', 'fast-sweep.js'].map((file) => path.join(__dirname, 'helpers', file)),
       env: {
         APPLE_TEAM_ID: 'TEAM123456',
         APPLE_SIWA_KEY_ID: 'KEY1234567',
@@ -158,6 +158,25 @@ describe('Apple server notifications', () => {
     assert.equal(await resume(first.sessionToken), 'SESSION_INVALID');
     await waitForLog('Server notification account-delete: account erased (channels destroyed: 1, sockets signed out: 2).');
     assert.ok(!logged('had no stored refresh token'));
+  });
+
+  // The server closes a connection, as it does when its channel is deleted, and
+  // hears nothing back. It has taken it off index.js's list of clients by then,
+  // and still handles for up to 30 s what the phone sends.
+  it('signs the account out of a connection the server is still closing too', async () => {
+    const host = await signIn('208.apple');
+    const created = await request(host.ws, { type: 'CREATE_ROOM', payload: { name: 'Closing Soon' } }, (m) => m.type === 'ROOM_CREATED' || m.type === 'error');
+    assert.equal(created.type, 'ROOM_CREATED');
+    const { ws: phone } = await signIn('209.apple');
+    assert.equal((await joinRoom(host.ws, created.payload.id)).type, 'state');
+    assert.equal((await joinRoom(phone, created.payload.id)).type, 'state');
+    phone.pause();
+    host.ws.send(JSON.stringify({ type: 'DELETE_ROOM' }));
+    await waitForLog('[Sweep] Cleaned ');
+
+    assert.equal(await notify('account-delete', '209.apple'), 200);
+    await waitForLog('Server notification account-delete: account erased (channels destroyed: 0, sockets signed out: 1).');
+    phone.resume();
   });
 
   it('ends every session of an Apple ID that stopped using Sign in with Apple, and keeps the account', async () => {
@@ -227,7 +246,7 @@ describe('Apple server notifications', () => {
 
   it('writes no Apple ID and no address to the log', () => {
     const output = server.output();
-    for (const sub of ['200.apple', '201.apple', '202.apple', '203.apple', '204.apple', '205.apple', '206.apple', '207.apple']) {
+    for (const sub of ['200.apple', '201.apple', '202.apple', '203.apple', '204.apple', '205.apple', '206.apple', '207.apple', '208.apple', '209.apple']) {
       assert.ok(!output.includes(sub), `${sub} is in the log`);
     }
     assert.ok(!output.includes('privaterelay'));
