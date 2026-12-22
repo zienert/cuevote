@@ -52,11 +52,13 @@ describe('a room over a restart of the server', () => {
     process.chdir(dir); // db.js opens ./cuevote.db
     db = require('../db');
     process.chdir(cwd);
-    for (const { token, ...user } of [OWNER, MEMBER, LEAVER]) {
-      db.upsertUser(user);
-      db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
-    }
+    for (const person of [OWNER, MEMBER, LEAVER]) signUp(person);
   });
+
+  function signUp({ token, ...user }) {
+    db.upsertUser(user);
+    db.createSession(token, user.id, Math.floor(Date.now() / 1000) + 3600);
+  }
 
   afterEach(async () => {
     for (const ws of sockets) ws.terminate();
@@ -187,9 +189,9 @@ describe('a room over a restart of the server', () => {
   // has everybody in it.
   it('keeps out whoever was removed or banned before it, and hides from each viewer whom they block', TIME_LIMIT, async () => {
     const [removed, barred, blocked] = ['removed', 'barred', 'blocked'].map((name) => (
-      { id: `${name}-sub`, email: `${name}@example.test`, name: `Person ${name}`, picture: '' }
+      { id: `${name}-sub`, email: `${name}@example.test`, name: `Person ${name}`, picture: '', token: `restart-${name}-session` }
     ));
-    for (const person of [removed, barred, blocked]) db.upsertUser(person);
+    for (const person of [removed, barred, blocked]) signUp(person);
     const roomId = 'guarded-room';
     createRoom(roomId);
     const people = [OWNER, removed, barred, blocked, MEMBER];
@@ -228,6 +230,29 @@ describe('a room over a restart of the server', () => {
     back.ws.send(JSON.stringify({ type: 'BLOCKS_SYNC', payload: { items: [{ token: onItsDevice.token, name: onItsDevice.name }] } }));
     await waitFor(() => back.state.queue.length === 2, { what: 'the list without the person' });
     assert.equal(JSON.stringify(back.state).includes(blocked.name), false);
+
+    // Nor do the two get in, or take part, once more.
+    await assert.rejects(enter(roomId, removed), /'error' !== 'state'/);
+    assert.match(await suggest(await enter(roomId, barred), NEW), /can no longer take part/);
+    assert.deepEqual(names(host.state.pendingSuggestions), [blocked.name, MEMBER.name]);
+  });
+
+  it('is out of the lobby still while the reports about it wait', TIME_LIMIT, async () => {
+    const [reported, other] = ['reported-room', 'other-room'];
+    for (const id of [reported, other]) createRoom(id);
+    const report = { kind: 'room', reason: 'hateful', target_key: `room:${reported}`, room_id: reported, reporter_established: 1 };
+    for (const who of ['a', 'b', 'c']) db.insertReport({ ...report, reporter: db.reporterKey(who) });
+    const lobby = async () => {
+      const ws = await connect(server.port, { ip: '198.51.100.200' });
+      sockets.push(ws);
+      const { payload } = await request(ws, { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST');
+      return [reported, other].filter((id) => payload.some((room) => room.id === id));
+    };
+    for (let time = 0; time < 2; time++) {
+      await start();
+      assert.deepEqual(await lobby(), [other]);
+      await server.stop();
+    }
   });
 
   it('has nothing of a member who deleted the account before it, whether awake or asleep', TIME_LIMIT, async () => {

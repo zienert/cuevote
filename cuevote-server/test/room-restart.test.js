@@ -57,6 +57,8 @@ describe('what a room keeps', () => {
   let db;
   let raw; // a second connection: db.js exposes no SQL
   let Room;
+  let moderation;
+  let gdpr;
   let rooms = [];
   let count = 0;
 
@@ -68,6 +70,8 @@ describe('what a room keeps', () => {
     raw = new Database('cuevote.db');
     process.chdir(cwd);
     Room = require('../Room');
+    moderation = require('../moderation');
+    gdpr = require('../gdpr');
     db.upsertUser(OWNER);
     db.upsertUser(OTHER);
   });
@@ -120,6 +124,20 @@ describe('what a room keeps', () => {
 
   const savedJson = (id) => raw.prepare('SELECT state_json FROM room_state WHERE room_id = ?').get(id)?.state_json;
 
+  // Puts people into rooms that are in use, as moderation.js and gdpr.js find
+  // them: `join(user, room)` gives the socket.
+  function live(...inUse) {
+    const ctx = { rooms: new Map(inUse.map((room) => [room.id, room])), clients: new Set() };
+    moderation.init(ctx);
+    const join = (user, room) => {
+      const ws = Object.assign(socket(user), { roomId: room.id });
+      ctx.clients.add(ws);
+      room.addClient(ws);
+      return ws;
+    };
+    return { ...ctx, join };
+  }
+
   it('is in the table as soon as the room saves it, every 30 s while it holds a track', (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
     for (const held of [{ queue: [suggestion(1)] }, { currentTrack: suggestion(1) }, { pendingSuggestions: [waiting(1)] }]) {
@@ -132,6 +150,33 @@ describe('what a room keeps', () => {
     const idle = load();
     t.mock.timers.tick(30_000);
     assert.equal(savedJson(idle.id), undefined);
+  });
+
+  // Removals, blocks, reports and accepted rules have tables of their own, and
+  // each ends in a way of its own. In a room's saved state they would go on.
+  it('is these fields and no others, also with somebody removed, blocked and reported in it', () => {
+    const [viewer, removed] = [newMember(), newMember()];
+    const room = load();
+    const { join } = live(room);
+    Object.assign(room.state, { queue: [suggestion(1), suggestion(2, removed)], pendingSuggestions: [waiting(3, removed), waiting(4)] });
+    const [host, member] = [join(OWNER, room), join(viewer, room)];
+    assert.equal(moderation.fileReport(member, { kind: 'person', trackId: 's-2', reason: 'spam' }).ok, true);
+    assert.equal(moderation.block(member, 's-2').ok, true);
+    assert.equal(moderation.acceptTerms(member, 1).ok, true);
+    room.handleRemoveParticipant(host, { trackId: 's-2' });
+    assert.equal(db.isRemovedFromRoom(room.id, removed.id), true);
+
+    for (const save of ['saveState', 'destroy']) {
+      db.deleteRoomState(room.id);
+      room[save]();
+      const { queue, pendingSuggestions, ...saved } = JSON.parse(savedJson(room.id));
+      assert.deepEqual([queue, pendingSuggestions], [[suggestion(1)], [waiting(4)]], save);
+      assert.deepEqual(Object.keys(saved).sort(), [
+        'allowPrelisten', 'autoApproveKnown', 'bannedVideos', 'currentTrack', 'duplicateCooldown', 'isPlaying', 'knownVideos',
+        'maxDuration', 'maxQueueSize', 'musicOnly', 'ownerBypass', 'ownerPopups', 'ownerQueueBypass', 'playlistViewMode',
+        'progress', 'smartQueue', 'suggestionMode', 'suggestionsEnabled', 'votesEnabled',
+      ], save);
+    }
   });
 
   it('is saved no more once the room was unloaded or deleted', (t) => {
@@ -346,6 +391,47 @@ describe('what a room keeps', () => {
       Object.assign(room.state, stateWith(member));
       room.scrubDeletedUser(member.id);
       assertNothingOf(member, room.state);
+    });
+
+    // The privacy notice, "Reports": what is kept until the report is decided.
+    it('no table names it but an open report, which keeps what the privacy notice says', () => {
+      const member = newMember();
+      const [room, own] = [load(), load()];
+      own.metadata.owner_id = member.id;
+      raw.prepare("UPDATE rooms SET owner_id = ?, description = ? WHERE id = ?").run(member.id, `Hosted by ${member.name}`, own.id);
+      const asleep = newRoomId();
+      putState(asleep, stateWith(member));
+      const { rooms, clients, join } = live(room, own);
+      for (const { state } of [room, own]) Object.assign(state, stateWith(member));
+      const [host, other] = [join(OWNER, room), join(OTHER, room)];
+      const theirs = [room, own].map((where) => join({ ...member }, where));
+      assert.equal(moderation.block(other, 's-3').ok, true);
+      db.addRoomRemoval(asleep, member.id, member.name);
+      assert.equal(moderation.fileReport(other, { kind: 'person', trackId: 's-3', reason: 'spam', note: 'Again and again' }).ok, true);
+      for (const { sent } of [host, other, ...theirs]) sent.length = 0;
+
+      const { signedOut, reportsKept } = gdpr.eraseAccount({ rooms, clients }, member.id);
+      assert.deepEqual([signedOut, reportsKept, rooms.has(own.id)], [2, 1, false]);
+      assertNothingOf(member, room.state);
+      assertNothingOf(member, JSON.parse(savedJson(asleep)));
+      room.handleUpdateSettings({ maxDuration: 300 }); // saves at once
+      room.flushBroadcast();
+      const told = JSON.stringify([host, other, ...theirs].map(({ sent }) => sent));
+      const traces = (text) => [member.id, member.name, member.email].filter((trace) => text.includes(trace));
+      assert.deepEqual(traces(told), [], 'nor is anybody told of it again');
+
+      const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all();
+      const rowsOf = (table) => raw.prepare(`SELECT * FROM "${table}"`).all();
+      assert.deepEqual(tables.filter((table) => traces(JSON.stringify(rowsOf(table))).length > 0), ['reports']);
+      const kept = rowsOf('reports').find((row) => row.target_user === member.id);
+      assert.ok(kept.expires_at <= Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60, 'at most 30 more days');
+      assert.deepEqual({ ...kept, id: 0, created_at: 0, expires_at: 0 }, {
+        id: 0, kind: 'person', reason: 'spam', note: 'Again and again', created_at: 0, expires_at: 0,
+        target_key: `person:${member.id}`, target_user: member.id, target_name: member.name,
+        room_id: room.id, room_name: room.name, video_id: videoId(3), video_title: 'Song 3',
+        reporter: db.reporterKey(OTHER.id), reporter_is_guest: 0, reporter_established: 0,
+        status: 'open', resolution: null, resolved_at: null,
+      });
     });
 
     it('a save from just before does not bring it back', (t) => {
