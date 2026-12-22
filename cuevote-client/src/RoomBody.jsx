@@ -81,12 +81,19 @@ const patience = (failed, tries, limit) => {
   return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
 };
 
+// A guest's device that gave up on a song and says so tries it again after this
+// long: the song lasts minutes, the trouble often seconds.
+const GAVE_UP_FOR_MS = 20 * 1000;
+
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
 const ANSWER_MS = 2 * 1000;
 // The pause that a change of video brings is followed by the new video within
 // this time.
 const AFTERMATH_MS = 100;
+// An iPhone that leaves the app stops the video up to this long before the
+// page hears that it is hidden.
+const LEAVING_MS = 1000;
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -1017,10 +1024,6 @@ function RoomBody() {
   // on a cued entry here (null: nobody has yet). A slow device plays seconds
   // later, and a pause may be newer than the tap by then.
   const tappedInPauseRef = useRef(null);
-  // The phone pauses an app that goes to the background: an iPhone about 0.3 s
-  // before the page is hidden, others may do it after. That pause is not the
-  // viewer's, and a block goes on when the app is in front again.
-  const pausedByPhoneRef = useRef(false);
   // The load that is going on: since when, and whether the player failed at
   // it. Null while nothing loads.
   const loadRef = useRef(null);
@@ -1033,9 +1036,8 @@ function RoomBody() {
   // after the page's last call. Every call that starts or stops it goes
   // through here.
   const calledAtRef = useRef(0);
-  // What the viewer did: { timer } until that is certain, then { plays }. Old
-  // with the next news of the player, and with the page's next call. pausedAt
-  // is when the player paused by itself.
+  // What the viewer did: { timer } until that is certain, then { plays, at }. Old
+  // with the next news of the player, and with the page's next call.
   const viewerDidRef = useRef({});
   const [viewerActs, setViewerActs] = useState(0);
   const forgetViewerDid = useCallback(() => {
@@ -1126,8 +1128,11 @@ function RoomBody() {
   // Not for a block nobody switched on here: the Play button of the player
   // bar does that, and this overlay would lie over the player.
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
+  // The apps do not play in the background: the phone stops the video itself
+  // when one is left. The song goes on once the viewer is back.
+  const [isAway, setIsAway] = useState(false);
   // A phone turned on its side shows no header, and no QR code with it.
-  const hasFullscreenOverlay = (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
+  const hasFullscreenOverlay = isAway || (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   // Someone scrolled the player away, and the block's next entry waits for it.
   // The Play button says so, and a press on it starts the entry at once.
@@ -1285,13 +1290,9 @@ function RoomBody() {
             }
             const plays = state === YouTubeState.PLAYING;
             if (plays === wantsPlayRef.current) return; // As the page asked.
-            if (!plays && !hasFullscreenOverlayRef.current) {
-              // At its end, the page stops an entry itself (below).
-              const entry = currentTrackRef.current;
-              if (entryLoaded(entry) && event.target.getCurrentTime() > entry.end - 0.5) return;
-              viewerDidRef.current.pausedAt = Date.now();
-              if (deviceDetection.isNativeApp() && document.hidden) pausedByPhoneRef.current = true;
-            }
+            // At its end, the page stops an entry itself (below).
+            const entry = currentTrackRef.current;
+            if (!plays && entryLoaded(entry) && event.target.getCurrentTime() > entry.end - 0.5) return;
             // YouTube's own start button on a block's entry nobody switched on.
             const tapped = plays && programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current;
             const roomPlayed = tapped ? tappedInPauseRef.current === false : isPlayingRef.current;
@@ -1302,7 +1303,7 @@ function RoomBody() {
               if (previewTrackRef.current || (!plays && hasFullscreenOverlayRef.current)) return;
               const isEntry = entryLoaded(currentTrackRef.current);
               if (tapped && !isEntry) return;
-              viewerDidRef.current = { plays, pausedAt: viewerDidRef.current.pausedAt };
+              viewerDidRef.current = { plays, at: Date.now() };
               if (!plays) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
               // Against the room as it was then. If it has changed since, the
               // device follows it.
@@ -1644,19 +1645,17 @@ function RoomBody() {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        if (deviceDetection.isNativeApp() && Date.now() - viewerDidRef.current.pausedAt < 1000) pausedByPhoneRef.current = true;
+        if (!deviceDetection.isNativeApp()) return;
+        // A pause of a moment ago was the phone's, not the viewer's.
+        const { plays, at } = viewerDidRef.current;
+        if (plays === false && Date.now() - at < LEAVING_MS) setIsLocallyPaused(false);
+        forgetViewerDid();
+        setIsAway(true);
       } else {
+        setIsAway(false);
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
-        const pausedByPhone = pausedByPhoneRef.current;
-        pausedByPhoneRef.current = false;
-        if (pausedByPhone && programmeEntry && switchedOn && !previewTrack && !hasFullscreenOverlay) {
-          const mayStart = playerInView || entryStageRef.current !== 'shown';
-          if (isPlaying && mayStart) resumeLive();
-          else setIsLocallyPaused(false);
-          return;
-        }
         // A block's entry: the entry effect loads it once the player is in
         // view, and a device nobody switched on is not nudged at all.
         const entryWaits = programmeEntry && (!switchedOn || !entryLoaded(currentTrack));
@@ -1691,7 +1690,7 @@ function RoomBody() {
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, playerInView, entryLoaded, resumeLive, followRoom, callPlayer]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, entryLoaded, followRoom, callPlayer, forgetViewerDid]);
 
   // Infinite Load Guard (Stall Detection)
   useEffect(() => {
@@ -1760,6 +1759,14 @@ function RoomBody() {
 
     return () => clearInterval(checkInterval);
   }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, loadEntry, wantsPlayRef, hasFullscreenOverlayRef, switchedOnRef, playerVisibleRef]);
+
+  // The notice takes the player's place. Without it, a new player starts where
+  // the room is. (In a preview, error 5 is YouTube's own.)
+  useEffect(() => {
+    if (playbackError !== 5 || previewTrack) return;
+    const again = setTimeout(() => setPlaybackError(null), GAVE_UP_FOR_MS);
+    return () => clearTimeout(again);
+  }, [playbackError, previewTrack]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
