@@ -130,6 +130,9 @@ export function WebSocketProvider({ children }) {
   // The room of the last full state, and whether this socket has had it.
   const roomIdRef = useRef(null);
   const inRoomRef = useRef(false);
+  // How many sockets of this page a room has taken in: with a new one, the
+  // server knows nothing of what the page told it on the last.
+  const [joins, setJoins] = useState(0);
   // The block this page showed last (programmeOver).
   const shownProgrammeRef = useRef(null);
   const pendingAcks = useRef(new Map());
@@ -407,6 +410,7 @@ export function WebSocketProvider({ children }) {
           if (message.type === "state") {
             setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
+            if (!inRoomRef.current) setJoins(count => count + 1);
             inRoomRef.current = true;
             if (shownBlocks.current.instance !== (message.payload?.instance ?? null)) {
               shownBlocks.current = { instance: message.payload?.instance ?? null, ids: [] };
@@ -655,7 +659,7 @@ export function WebSocketProvider({ children }) {
   const roomTookSave = useCallback((id) => !!id && (shownBlocks.current.ids.includes(id) || replacedSaves.current.includes(id)), []);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, joins, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

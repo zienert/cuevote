@@ -176,6 +176,7 @@ function RoomBody() {
   const {
     state: serverState,
     isConnected,
+    joins,
     sendMessage,
     subscribe,
     waitingRoomChange,
@@ -1561,8 +1562,8 @@ function RoomBody() {
   // makes the room skip it, though the speakers play it.
   const currentTrackId = currentTrack?.id;
   useEffect(() => {
-    if (isConnected && currentTrackId) reportPlaying();
-  }, [isConnected, currentTrackId, reportPlaying]);
+    if (joins && currentTrackId) reportPlaying();
+  }, [joins, currentTrackId, reportPlaying]);
 
   // Loads a block's entry at the block's position, to stop at the entry's end.
   const loadEntry = useCallback((track) => {
@@ -2035,10 +2036,21 @@ function RoomBody() {
   }, [isPlayingRef, loadEntry, volumeRef]);
 
   // The owner plays a block that they paused for the room: this device has
-  // started with the tap, and the room follows.
+  // started with the tap, and the room follows. Without a connection the room
+  // does not hear the tap: it is told once this page is back in it, if this
+  // device still plays alone then.
+  const roomShouldPlayRef = useRef(false);
   const endPause = () => {
-    if (isOwner && !isPlaying) sendMessage({ type: "PLAY_PAUSE", payload: true });
+    if (!isOwner || isPlaying) return;
+    roomShouldPlayRef.current = true;
+    if (isConnected) sendMessage({ type: "PLAY_PAUSE", payload: true });
   };
+  useEffect(() => {
+    if (isPlaying || !isLocallyPlaying) roomShouldPlayRef.current = false;
+  }, [isPlaying, isLocallyPlaying]);
+  useEffect(() => {
+    if (roomShouldPlayRef.current) sendMessage({ type: "PLAY_PAUSE", payload: true });
+  }, [joins, sendMessage]);
 
   const handlePlayPause = () => {
     // What a press on this page starts is no start by script.
