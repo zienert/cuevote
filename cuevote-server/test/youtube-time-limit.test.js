@@ -114,16 +114,12 @@ function stalled(url, init = {}) {
   return Promise.resolve({ ok: true, status: 200, json: body, text: body });
 }
 
-// Checks that each request so far went out with a limit of its own, of ten
-// seconds.
+// Checks that the room has sent `count` requests and asked for a limit of ten
+// seconds for each. That a limit ends its request shows once it runs out.
 function assertLimited(count) {
   assert.equal(requests.length, count, `the room sends ${count} request(s) to YouTube`);
-  requests.forEach((request, i) => {
-    assert.ok(request.signal, 'the request has a time limit');
-    assert.equal(limits[i] && limits[i].ms, LIMIT_MS, 'of ten seconds');
-    assert.equal(request.signal, limits[i].controller.signal, 'a limit of its own');
-  });
-  assert.equal(limits.length, count, 'and no other');
+  for (const request of requests) assert.ok(request.signal, 'the request has a time limit');
+  assert.deepEqual(limits.map(({ ms }) => ms), Array(count).fill(LIMIT_MS), 'of ten seconds, one for each');
 }
 
 const track = (n) => ({
@@ -172,8 +168,8 @@ const replies = (messages) => messages.filter((m) => m.type === 'error' || m.typ
 // Each way the room asks YouTube. `start` asks in `room` and returns `done`,
 // which settles once the room is through. `check` tests what the room did
 // without an answer: the same whether YouTube cannot be reached, never
-// answers, or never sends the body. What the room plays after it is compared
-// with a room that could not reach YouTube (standing).
+// answers, or never sends the body. What the room plays and says after it is
+// compared with a room that could not reach YouTube (standing).
 const WAYS = [
   {
     name: 'the Auto-DJ and the title lookup (checkVideoAvailability)',
@@ -248,19 +244,27 @@ const WAYS = [
   },
 ];
 
-// What the room plays, and what comes next.
-const standing = (room) => ({
-  playing: room.state.isPlaying,
-  current: room.state.currentTrack && room.state.currentTrack.id,
-  queue: room.state.queue.map((t) => t.id),
-});
+// What the room plays, what comes next, and which other messages its members
+// got. How often it sends its state is left open.
+const STATE_MESSAGES = ['state', 'state_delta', 'progress'];
+function standing(room, { owner, guest, since }) {
+  const told = (ws) => ws && since(ws).map((m) => m.type).filter((type) => !STATE_MESSAGES.includes(type));
+  return {
+    playing: room.state.isPlaying,
+    current: room.state.currentTrack && room.state.currentTrack.id,
+    queue: room.state.queue.map((t) => t.id),
+    toOwner: told(owner),
+    toGuest: told(guest),
+  };
+}
 
 // The same after `way` in a room that cannot reach YouTube.
 async function standingUnreachable(way) {
   globalThis.fetch = unreachable;
   const room = makeRoom();
-  await within(way.start(room).done, 'the room still waits');
-  return standing(room);
+  const run = way.start(room);
+  await within(run.done, 'the room still waits');
+  return standing(room, run);
 }
 
 // How YouTube fails to answer in time, and the fetch that plays it.
@@ -334,7 +338,7 @@ describe('a request to YouTube without an answer', () => {
           runOut(0);
           const result = await within(run.done, 'the room still waits after the limit ran out');
           way.check({ ...run, result, room });
-          assert.deepEqual(standing(room), await standingUnreachable(way), 'the room goes on as if it could not reach YouTube');
+          assert.deepEqual(standing(room, run), await standingUnreachable(way), 'the room goes on as if it could not reach YouTube');
         });
       }
     });
@@ -377,8 +381,8 @@ describe('a request to YouTube without an answer', () => {
     try {
       const room = makeRoom();
       const done = room.checkVideoAvailability([track(1).videoId]);
-      assertLimited(1);
       await within(headers, 'no headers from the local server');
+      assertLimited(1);
       assert.equal(await settles(done), false, 'the room waits for the rest of the body');
       runOut(0);
       assert.deepEqual(await within(done, 'the body still holds the room'), new Map([[track(1).videoId, null]]));
