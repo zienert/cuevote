@@ -24,8 +24,7 @@ const ORIGIN = 'http://localhost:5173';
 // run: --test-force-exit ends it with process.exit() once its tests are
 // through, even if a test or hook did not stop its server, and Node 20 and 22
 // end a file that runs past --test-timeout with SIGTERM, before its after()
-// hooks run. The servers are killed when the file's process exits, so none
-// goes on running on its own.
+// hooks run. In both cases its servers are killed as the process exits.
 const running = new Set();
 function killRunning() {
   for (const child of running) child.kill('SIGKILL');
