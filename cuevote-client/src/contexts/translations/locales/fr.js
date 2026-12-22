@@ -200,7 +200,6 @@ export default {
 		"connectionIssue": "Problème de connexion",
 		"takingTooLong": "Cela prend plus de temps que d'habitude...",
 		"checkConnection": "Veuillez vérifier votre connexion internet.",
-		"networkThrottle": "YouTube a bloqué l'IP de ce réseau. Lecture en pause. Essayez de passer à un point d'accès mobile.",
 		"retryPlayback": "Réessayer",
 		"reconnecting": "Reconnexion",
 		"attempt": "Tentative",

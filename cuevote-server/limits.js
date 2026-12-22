@@ -1,17 +1,26 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js netKey), a room. Each budget is a token bucket held in memory:
-// `capacity` attempts at once, refilled evenly over `windowMs`. A budget of 5
-// per minute therefore allows a burst of 5, then one more every 12 seconds.
+// Budgets for work that costs the server something, counted per key: a person,
+// a device, a room. Never a network: a venue's guests, hundreds of them, share
+// one. Each budget is a token bucket held in memory: `capacity` attempts at
+// once, refilled evenly over `windowMs`. A budget of 5 per minute therefore
+// allows a burst of 5, then one more every 12 seconds.
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
-    // Wrong room passwords. Each one costs a bcrypt comparison on the event
-    // loop (~70 ms) and is a guess at somebody's party.
-    roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
-    roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
+    // Wrong room passwords (room-password.js); right ones never count. Per
+    // device and room: 10 at once, then one every 6 s.
+    roomPasswordPerDevice: Object.freeze({ capacity: 10, windowMs: 60 * 1000 }),
+    // Per room, whoever sends them: 30 a minute, with 300 in reserve for the
+    // typos of a crowd that arrives at once. A four-digit PIN still takes more
+    // than two and a half hours to guess on average.
+    roomPasswordPerRoom: Object.freeze({ capacity: 300, windowMs: 10 * 60 * 1000 }),
+    // YouTube searches no cache could answer, per identity (an account or a
+    // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
+    // service has a pot of 100 searches a day (youtube-quota.js), which caps
+    // the total for everybody.
+    youtubeSearchPerIdentity: Object.freeze({ capacity: 3, windowMs: 12 * 1000 }),
 });
 
 /**
@@ -45,20 +54,26 @@ function createTokenBuckets({ capacity, windowMs }, { now = Date.now } = {}) {
         take(key) {
             const tokens = tokensOf(key);
             if (tokens < 1) return false;
-            store(key, tokens - 1, 0);
+            // Rested: it had more than the one token that just came in.
+            const rested = tokens >= Math.min(2, capacity);
+            store(key, tokens - 1, rested ? 0 : (buckets.get(key)?.denied || 0));
             return true;
         },
 
-        /** Gives a token back, e.g. when the attempt turned out to be fine. */
+        /**
+         * Gives back a token that was taken for work that cost nothing in the
+         * end (a right password). Never past the capacity.
+         */
         refund(key) {
-            if (!buckets.has(key)) return;
-            store(key, Math.min(capacity, tokensOf(key) + 1), buckets.get(key).denied);
+            const bucket = buckets.get(key);
+            if (bucket) store(key, Math.min(capacity, tokensOf(key) + 1), bucket.denied);
         },
 
         /**
          * Notes that `key` was turned away. Returns how many times in a row:
-         * 1 for the first refusal since it last got a token, so a caller can
-         * log a run of refusals once instead of once per message.
+         * 1 for the first refusal since it last had a token to spare, so a
+         * caller can log a run of refusals once. A key that spends each token
+         * as it comes in is still in the same run.
          */
         noteDenied(key) {
             const denied = (buckets.get(key)?.denied || 0) + 1;

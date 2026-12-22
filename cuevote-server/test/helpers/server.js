@@ -3,10 +3,11 @@
 //
 // The real server (index.js) in a child process, for tests that need what only
 // it does: connections, limits, JOIN_ROOM. Each server gets a working
-// directory of its own (db.js opens ./cuevote.db there), a free port,
-// production mode, no network, and a probe that records every bcrypt call
-// (server-probe.js). Connections come from 127.0.0.1, a trusted proxy, so the
-// X-Real-IP header picks the address the server counts them under.
+// directory of its own (db.js opens ./cuevote.db there), a free port on
+// loopback, production mode, no network, and a probe that records every bcrypt
+// call (server-probe.js). Given a YOUTUBE_API_KEY, it talks to a made-up
+// YouTube, which counts the calls. Connections come from 127.0.0.1, like
+// nginx's in production, and carry the visitor's address in X-Real-IP.
 
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
@@ -54,15 +55,24 @@ function healthy(port) {
  * Starts index.js with `cwd` as its working directory and resolves once it
  * answers /health. Extra `env` is added to a minimal environment, so nothing
  * from the developer's shell (ADMIN_TOKEN, API keys) leaks into the test.
+ * `preload` names more modules to load after server-probe.js, such as
+ * held-fetch.js.
  */
-async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
+async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) {
   const port = await freePort();
   const bcryptLog = path.join(cwd, 'bcrypt-calls.log');
   fs.writeFileSync(bcryptLog, '');
+  // Kept over a restart in the same directory, like the database.
+  const youtubeLog = path.join(cwd, 'youtube-calls.log');
+  if (!fs.existsSync(youtubeLog)) fs.writeFileSync(youtubeLog, '');
 
   const child = spawn(
     process.execPath,
-    ['--require', path.join(__dirname, 'server-probe.js'), path.join(SERVER_DIR, 'index.js')],
+    [
+      '--require', path.join(__dirname, 'server-probe.js'),
+      ...preload.flatMap((file) => ['--require', file]),
+      path.join(SERVER_DIR, 'index.js'),
+    ],
     {
       cwd,
       env: {
@@ -71,6 +81,7 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
         PORT: String(port),
         ALLOWED_ORIGINS: ORIGIN,
         CUEVOTE_TEST_BCRYPT_LOG: bcryptLog,
+        ...(env.YOUTUBE_API_KEY ? { CUEVOTE_TEST_YOUTUBE_LOG: youtubeLog } : {}),
         ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -122,6 +133,17 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
       }
       return calls;
     },
+    /**
+     * Calls to the made-up YouTube Data API, which answers when the server is
+     * started with a YOUTUBE_API_KEY: { search, videos }.
+     */
+    youtubeCalls: () => {
+      const calls = { search: 0, videos: 0 };
+      for (const line of fs.readFileSync(youtubeLog, 'utf8').split('\n')) {
+        if (line in calls) calls[line]++;
+      }
+      return calls;
+    },
     /** How many password comparisons bcrypt has started, either way. */
     passwordChecks: () => {
       const lines = fs.readFileSync(bcryptLog, 'utf8').split('\n');
@@ -130,7 +152,7 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
   };
 }
 
-/** A WebSocket the server counts under `ip`. */
+/** A WebSocket, as nginx passes on one of a visitor at `ip`. */
 function connect(port, { ip } = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/?clientId=${randomUUID()}`, {
@@ -184,4 +206,34 @@ function joinRoom(ws, roomId, password) {
   return request(ws, { type: 'JOIN_ROOM', payload }, (m) => m.type === 'state' || m.type === 'error');
 }
 
-module.exports = { ORIGIN, makeWorkDir, startServer, connect, request, joinRoom, waitFor };
+// For a server started with held-fetch.js: what it has logged in `dir`, its
+// CUEVOTE_TEST_FETCH_DIR. Questions are { n, url }, answers { n, answered }.
+function fetchLog(dir) {
+  const file = path.join(dir, 'calls.log');
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+}
+
+/** Resolves with the first question to YouTube whose URL `matches`. */
+async function heldQuestion(dir, matches, what = 'a question to YouTube') {
+  let found;
+  await waitFor(() => (found = fetchLog(dir).find((entry) => entry.url && matches(entry.url))), { what });
+  return found;
+}
+
+/**
+ * Answers question `n` with `body` and resolves once the server has the
+ * answer. Its own handling of the answer then runs before anything else the
+ * server does, such as answering a message sent after this.
+ */
+async function answerHeld(dir, n, body) {
+  const file = path.join(dir, `answer-${n}.json`);
+  // Whole or not at all: held-fetch.js may look at any moment.
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(body));
+  fs.renameSync(`${file}.tmp`, file);
+  await waitFor(() => fetchLog(dir).some((entry) => entry.n === n && entry.answered), { what: `the answer to question ${n}` });
+}
+
+module.exports = {
+  ORIGIN, makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor, fetchLog, heldQuestion, answerHeld,
+};

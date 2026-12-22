@@ -195,7 +195,6 @@ export default {
 		"unmuteAndPlay": "Riattiva audio e riproduci",
 		"reconnecting": "Riconnessione",
 		"attempt": "Tentativo",
-		"networkThrottle": "YouTube ha bloccato l'IP di questa rete. Riproduzione in pausa. Prova a passare a un hotspot mobile.",
 		"retryPlayback": "Riprova",
 		"tapToUnmute": "Tocca per riattivare l'audio"
 	},

@@ -36,24 +36,19 @@ describe('token buckets', () => {
     assert.equal(buckets.take('b'), true);
   });
 
-  it('gives a refunded token back, never beyond capacity', () => {
-    const now = clock();
-    const buckets = createTokenBuckets({ capacity: 2, windowMs: 60_000 }, { now });
-    buckets.take('a');
-    buckets.take('a');
+  it('gives a token back, never past the capacity', () => {
+    const buckets = createTokenBuckets({ capacity: 2, windowMs: 60_000 }, { now: clock() });
     buckets.refund('a');
+    assert.equal(buckets.size, 0, 'a full key holds no memory');
+    assert.equal(buckets.take('a'), true);
     assert.equal(buckets.take('a'), true);
     assert.equal(buckets.take('a'), false);
-
+    buckets.refund('a');
+    assert.equal(buckets.take('a'), true, 'the token given back');
     buckets.refund('a');
     buckets.refund('a');
     buckets.refund('a');
-    assert.equal(buckets.take('a'), true);
-    assert.equal(buckets.take('a'), true);
-    assert.equal(buckets.take('a'), false, 'three refunds still make only two tokens');
-
-    buckets.refund('never-seen');
-    assert.equal(buckets.size, 1, 'refunding an unknown key stores nothing');
+    assert.equal(buckets.size, 0, 'full again, and forgotten');
   });
 
   it('counts refusals in a row, starting over after a successful take', () => {
@@ -65,6 +60,20 @@ describe('token buckets', () => {
     now.advance(1000);
     assert.equal(buckets.take('a'), true);
     assert.equal(buckets.noteDenied('a'), 1);
+  });
+
+  it('counts refusals as one run while each token goes as it comes in', () => {
+    const now = clock();
+    const buckets = createTokenBuckets({ capacity: 3, windowMs: 3000 }, { now });
+    for (let i = 0; i < 3; i++) buckets.take('a');
+    assert.equal(buckets.noteDenied('a'), 1);
+    now.advance(1000);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.noteDenied('a'), 2, 'still the same run');
+    now.advance(2000);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.take('a'), true);
+    assert.equal(buckets.noteDenied('a'), 1, 'a new one after a pause');
   });
 
   it('forgets keys that have refilled, and only those', () => {
@@ -92,8 +101,18 @@ describe('token buckets', () => {
 });
 
 describe('budget table', () => {
-  it('limits room password guesses to 5 per network and 30 per room each minute', () => {
-    assert.deepEqual(BUDGETS.roomPasswordPerNet, { capacity: 5, windowMs: 60_000 });
-    assert.deepEqual(BUDGETS.roomPasswordPerRoom, { capacity: 30, windowMs: 60_000 });
+  it('limits wrong room passwords to 10 a minute per device and 30 per room, with 300 in reserve', () => {
+    assert.deepEqual(BUDGETS.roomPasswordPerDevice, { capacity: 10, windowMs: 60_000 });
+    const perRoom = BUDGETS.roomPasswordPerRoom;
+    assert.equal(perRoom.capacity, 300);
+    assert.equal((perRoom.capacity / perRoom.windowMs) * 60_000, 30);
+  });
+
+  it('counts nothing per network', () => {
+    for (const name of Object.keys(BUDGETS)) assert.doesNotMatch(name, /net|ip|address/i);
+  });
+
+  it('lets an identity start 3 YouTube searches at once, then one every 4 seconds', () => {
+    assert.deepEqual(BUDGETS.youtubeSearchPerIdentity, { capacity: 3, windowMs: 12_000 });
   });
 });

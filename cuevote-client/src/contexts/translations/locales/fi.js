@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Yhteysongelma",
 		"takingTooLong": "Kestää tavallista pidempään...",
 		"checkConnection": "Tarkista internet-yhteytesi.",
-		"networkThrottle": "YouTube on estänyt tämän verkon IP:n. Toisto keskeytetty. Yritä vaihtaa mobiilihotspotiin.",
 		"retryPlayback": "Yritä uudelleen",
 		"tapToUnmute": "Napauta vaimennuksen poistamiseksi"
 	},

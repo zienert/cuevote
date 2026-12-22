@@ -15,7 +15,8 @@ import { AppleContentNotice } from "./components/AppleContentNotice";
 import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
-import { roomPositionNow } from "./utils/roomPosition";
+import { NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
+import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -25,6 +26,7 @@ import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
 import { canParticipate, participationErrorKey } from "./utils/participation";
+import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { BannedVideosPage } from "./components/BannedVideos"; // Added this import
@@ -35,7 +37,6 @@ import { useWebSocketContext } from "./hooks/useWebSocketContext";
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
-
 
 
 const YouTubeState = {
@@ -55,6 +56,31 @@ const YouTubeState = {
 // during normal playback the anchor stays fresh and the deadline never
 // triggers — it only fires when the player genuinely never reaches PLAYING.
 const STUCK_DEADLINE_MS = 15 * 1000;
+
+// A player that loads for this long is started again, and each further try
+// gets a little more: on a slow network a load takes seconds, and begun again
+// too early each time, it would never end. After an outage nothing comes of
+// the old load, so the next try must not wait until the room has moved on.
+const STALLED_AFTER_MS = 10 * 1000;
+const STALLED_AGAIN_AFTER_MS = 15 * 1000;
+// A player that failed is started again at once, and then after this long.
+const FAILED_AGAIN_AFTER_MS = 3 * 1000;
+// Past the limit of tries the waits grow: another device may play the song to
+// its end, and until then this one must not ask YouTube every few seconds.
+const patience = (failed, tries, limit) => {
+  if (tries === 0) return failed ? 0 : STALLED_AFTER_MS;
+  return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
+};
+
+// How long the player may take to answer a call of this page: 20 ms on a
+// laptop, up to half a second on a slow phone.
+const ANSWER_MS = 2 * 1000;
+// The pause that a change of video brings is followed by the new video within
+// this time.
+const AFTERMATH_MS = 100;
+// An iPhone that leaves the app stops the video up to this long before the
+// page hears that it is hidden.
+const LEAVING_MS = 1000;
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -115,6 +141,7 @@ function RoomBody() {
     state: serverState,
     isConnected,
     sendMessage,
+    subscribe,
     lastError,
     lastErrorCode,
     lastErrorTimestamp,
@@ -351,6 +378,25 @@ function RoomBody() {
     };
   }, [isPhoneLayout]);
 
+  // On a small phone the room does not fit above the keyboard, and the field
+  // at the bottom would be cut off. The header and the playback controls then
+  // make way (data-tight) for the player and the field.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const room = bottomBar?.parentElement;
+    if (!isPhoneLayout || !viewport || !room) return undefined;
+    const fit = () => {
+      room.toggleAttribute('data-tight', false);
+      room.toggleAttribute('data-tight', isTyping() && bottomBar.offsetTop + bottomBar.offsetHeight > room.clientHeight);
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      room.removeAttribute('data-tight');
+    };
+  }, [isPhoneLayout, bottomBar]);
+
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
     sendMessage({ type: "APPROVE_SUGGESTION", payload: { trackId } });
@@ -378,16 +424,27 @@ function RoomBody() {
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState("");
-  const lastPasswordAttemptRef = useRef(null); // Track the last password we sent
+  const lastPasswordAttemptRef = useRef(null); // The password of the latest join, until its answer
   const knownPasswordRef = useRef(null); // Password that successfully joined this room (reused on rejoin)
+  const lobbyPasswordRefusedRef = useRef(false); // The server turned away the password the lobby got in with
   const prevIsConnectedRef = useRef(false);
+  const joinRetry = useJoinRetry();
 
   // Password retention is per-room: switching rooms must not leak the
   // previous room's password into the next join attempt.
   useEffect(() => {
     lastPasswordAttemptRef.current = null;
     knownPasswordRef.current = null;
-  }, [activeRoomId]);
+    lobbyPasswordRefusedRef.current = false;
+    joinRetry.reset();
+  }, [activeRoomId, joinRetry]);
+
+  // A password the server accepted for this room: the one this view got in
+  // with, or the one the lobby got in with, until the server says it is wrong.
+  const acceptedPassword = useCallback(
+    () => knownPasswordRef.current || (lobbyPasswordRefusedRef.current ? undefined : location.state?.password),
+    [location.state],
+  );
 
   useEffect(() => {
     if (isConnected) {
@@ -415,29 +472,65 @@ function RoomBody() {
         }
       }
 
-      // Prefer a password the user is currently trying or one that already
-      // worked. The server re-checks the password on every JOIN_ROOM (and
-      // removes the client from the room before doing so), so a rejoin with
-      // an undefined password would kick the user back to the modal.
-      const password = lastPasswordAttemptRef.current || knownPasswordRef.current || location.state?.password;
+      // The password from the prompt that has no answer yet, also one typed
+      // while there was no connection, or else one the server accepted. The
+      // server re-checks it on every JOIN_ROOM (and removes the client from
+      // the room before doing so), so a rejoin without it would kick the user
+      // back to the modal. One it called wrong is not sent again: the prompt
+      // asks for it.
+      joinRetry.reset();
+      const password = lastPasswordAttemptRef.current || acceptedPassword();
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
     } else {
       prevIsConnectedRef.current = false;
+      // A retry that is due without a connection would wait in the queue and
+      // go out next to the next connection's join, which takes the password
+      // along.
+      joinRetry.reset();
     }
-  }, [isConnected, activeRoomId, sendMessage, location.state, serverRoomId]);
+  }, [isConnected, activeRoomId, sendMessage, location.state, serverRoomId, acceptedPassword, joinRetry]);
 
-  // Handle Password Required Error
-  useEffect(() => {
-    if (lastErrorCode === "PASSWORD_REQUIRED") {
-      setShowPasswordModal(true);
-      if (lastPasswordAttemptRef.current) {
-        setPasswordError("wrong");
-      } else {
-        setPasswordError("");
-      }
+  // A refused join ends in the password prompt, also the automatic rejoin
+  // with the stored password after a reconnect: the old room must not stay on
+  // screen, frozen. The refusal comes through a listener, not `lastMessage`,
+  // which can lose it to the next message or hand an old one to a room view
+  // that opens later.
+  const handleJoinRefusalRef = useLatestRef((refusal) => {
+    const attempt = lastPasswordAttemptRef.current;
+    // Neither 'busy' nor the device's limit judges the password, so the same
+    // one goes again, for a while. After the limit only one that got in
+    // before: for a guest who is guessing, the limit is the answer. A room
+    // entered from the lobby is on screen before its own join has an answer;
+    // the attempt is settled by then, and its password is the accepted one.
+    const accepted = acceptedPassword();
+    const password = attempt || accepted;
+    const again = refusal.code === "SERVER_BUSY"
+      || (refusal.code === "RATE_LIMITED" && !!password && password === accepted);
+    if (again && joinRetry.schedule(refusal.retryAfter, () => {
+      lastPasswordAttemptRef.current = password;
+      sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
+    })) {
+      setPasswordError("retrying"); // in an open prompt, or as a line over the room
+      return;
     }
-  }, [lastErrorCode, lastErrorTimestamp]);
+
+    lastPasswordAttemptRef.current = null;
+    setShowPasswordModal(true);
+    if (refusal.code !== "PASSWORD_REQUIRED") {
+      // The server's own words: the toast is hidden behind the prompt.
+      setPasswordError(refusal.message || "");
+    } else if (attempt) {
+      // Wrong: never sent again on its own, also when it got in before.
+      if (attempt === knownPasswordRef.current) knownPasswordRef.current = null;
+      if (attempt === location.state?.password) lobbyPasswordRefusedRef.current = true;
+      setPasswordError("wrong");
+    }
+    // Refused for having none: what the prompt says already stays.
+  });
+  useEffect(() => subscribe((message) => {
+    if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
+  }), [subscribe, handleJoinRefusalRef]);
 
   const [showQRModal, setShowQRModal] = useState(false);
   const [headerOverlay, setHeaderOverlay] = useState(false);
@@ -448,6 +541,7 @@ function RoomBody() {
     if (serverState && serverRoomId && activeRoomId && serverRoomId.toLowerCase() === activeRoomId.toLowerCase()) {
       setShowPasswordModal(false);
       setPasswordError("");
+      joinRetry.reset();
       if (lastPasswordAttemptRef.current) {
         // Remember the password that worked so reconnect rejoins (which the
         // server re-validates) don't bounce the user back to the modal.
@@ -462,14 +556,17 @@ function RoomBody() {
         navigate(location.pathname, { replace: true, state: { ...location.state, showShareOnLoad: false } });
       }
     }
-  }, [serverState, serverRoomId, activeRoomId, location.state, location.pathname, navigate]);
+  }, [serverState, serverRoomId, activeRoomId, location.state, location.pathname, navigate, joinRetry]);
 
 
   const submitPasswordJoin = (e) => {
     e.preventDefault();
     setPasswordError(""); // Clear previous errors
+    // A retry still waiting would send a second join.
+    joinRetry.reset();
     lastPasswordAttemptRef.current = passwordInput; // Track it
-    sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: passwordInput } });
+    // Without a connection, the join of the next one takes it along.
+    if (isConnected) sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: passwordInput } });
     // Do NOT close modal here. Wait for success or error.
     // setShowPasswordModal(false); 
     // setPasswordInput("");
@@ -477,37 +574,42 @@ function RoomBody() {
 
   // Connected-but-no-state guard: if WebSocket is connected but we never received
   // state (e.g. JOIN_ROOM was lost, or server response was corrupted), retry.
+  // A refusal is an answer: with the prompt open, nothing was lost.
   useEffect(() => {
-    if (!isConnected || serverState) return;
+    if (!isConnected || serverState || showPasswordModal) return;
     const timer = setTimeout(() => {
+      if (joinRetry.isWaiting()) return; // answered with 'busy': it goes again on its own
       if (import.meta.env.DEV) {
         console.warn("[App] Connected but no state received in 5s. Resending JOIN_ROOM.");
       }
-      const password = lastPasswordAttemptRef.current || knownPasswordRef.current || location.state?.password;
+      const password = lastPasswordAttemptRef.current || acceptedPassword();
+      lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
     }, 5000);
     return () => clearTimeout(timer);
-  }, [isConnected, serverState, activeRoomId, sendMessage, location.state]);
+  }, [isConnected, serverState, showPasswordModal, activeRoomId, sendMessage, acceptedPassword, joinRetry]);
 
   // Stale State Guard: If we switched rooms but serverState is still from the old room, show loading.
   const isStaleState = serverState && serverRoomId && (serverRoomId.toString().trim().toLowerCase() !== activeRoomId.toString().trim().toLowerCase());
 
   useEffect(() => {
     let timeout;
-    if (isConnected && isStaleState) {
+    if (isConnected && isStaleState && !showPasswordModal) {
       if (import.meta.env.DEV) {
         console.warn(`[STALE DEBUG] Wanted: ${activeRoomId}, Got: ${serverRoomId}. Retrying in 3s...`);
       }
       timeout = setTimeout(() => {
+        if (joinRetry.isWaiting()) return;
         if (import.meta.env.DEV) {
           console.warn(`[STALE DEBUG] Sending JOIN_ROOM for ${activeRoomId}`);
         }
-        const password = lastPasswordAttemptRef.current || knownPasswordRef.current || location.state?.password;
+        const password = lastPasswordAttemptRef.current || acceptedPassword();
+        lastPasswordAttemptRef.current = password;
         sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
       }, 3000);
     }
     return () => clearTimeout(timeout);
-  }, [isConnected, isStaleState, activeRoomId, serverRoomId, sendMessage, location.state]);
+  }, [isConnected, isStaleState, showPasswordModal, activeRoomId, serverRoomId, sendMessage, acceptedPassword, joinRetry]);
 
   // Local UI state
   const [expandedTrackId, setExpandedTrackId] = useState(null);
@@ -522,7 +624,6 @@ function RoomBody() {
   const [manualSuggestions, setManualSuggestions] = useState([]);
   const [activeSuggestionId, setActiveSuggestionId] = useState(null);
   const [isFetchingSuggestions, setIsFetchingSuggestions] = useState(false);
-  const [networkThrottle, setNetworkThrottle] = useState(null); // { until: timestamp } when YouTube throttles the venue IP
   const THROTTLE_DISMISS_KEY = 'cuevote_throttle_dismissed_until';
   const isThrottleDismissActive = useCallback(() => {
     try {
@@ -534,10 +635,6 @@ function RoomBody() {
   const dismissThrottle = useCallback(() => {
     try { localStorage.setItem(THROTTLE_DISMISS_KEY, String(Date.now() + 30 * 60 * 1000)); } catch { /* localStorage may be unavailable (Safari private mode) */ }
     setThrottleDismissed(true);
-  }, []);
-  const clearThrottleDismiss = useCallback(() => {
-    try { localStorage.removeItem(THROTTLE_DISMISS_KEY); } catch { /* localStorage may be unavailable */ }
-    setThrottleDismissed(false);
   }, []);
 
   // Fix: Use Ref to track showSuggeststate to suppress global toasts when bar is open
@@ -573,7 +670,8 @@ function RoomBody() {
       }
       // A coded error was already shown translated by the effect above; showing
       // the server's English text here would overwrite it in the same render.
-      else if (lastMessage.type === 'error' && !participationErrorKey(lastMessage.code)) {
+      // A busy join goes again by itself (handleJoinRefusalRef).
+      else if (lastMessage.type === 'error' && lastMessage.code !== 'SERVER_BUSY' && !participationErrorKey(lastMessage.code)) {
         setToast({ message: lastMessage.message, type: "error" });
       }
     }
@@ -591,8 +689,8 @@ function RoomBody() {
     // fire for both true IP blocks and per-video embed restrictions, indistinguishable
     // client-side. Remove server-confirmed unavailable entries so two unrelated
     // unembeddable videos in a session can't combine to falsely trigger the overlay.
-    // ip_blocked/check_failed/no_api_key come with NETWORK_THROTTLE — that path is
-    // the authoritative IP-block signal, so no client-side counter is needed.
+    // ip_blocked/check_failed/check_skipped/no_api_key mean the server moves on to the next
+    // track as well, so no client-side counter is needed.
     // Refresh the playback timer on a server-confirmed unavailable skip so the
     // "stuck while supposed to be playing" detector doesn't mistake a series of
     // legitimate skips (auto-DJ refill of stale items, music-only filter
@@ -612,28 +710,12 @@ function RoomBody() {
       const title = lastMessage.payload?.title
         || (currentTrack?.videoId === videoId ? currentTrack.title : null)
         || 'Track';
-      if (status === 'ip_blocked' || status === 'check_failed' || status === 'no_api_key') {
-        // NETWORK_THROTTLE banner follows immediately — no toast needed to avoid duplicate messaging
-      } else {
-        setToast({
-          message: t('playlist.skippedRestricted', { title }),
-          type: "error"
-        });
-      }
+      setToast({
+        message: t('playlist.skippedRestricted', { title }),
+        type: "error"
+      });
     }
   }, [lastMessage, isOwner, currentTrack, t]);
-
-  // Handle NETWORK_THROTTLE from server (venue IP is being throttled by YouTube)
-  useEffect(() => {
-    if (!lastMessage || lastMessage.type !== "NETWORK_THROTTLE") return;
-    const { until } = lastMessage.payload || {};
-    setNetworkThrottle({ until: until || (Date.now() + 15 * 60 * 1000) });
-    if (!isThrottleDismissActive()) setIpBlockDetected(true);
-  }, [lastMessage, isThrottleDismissActive]);
-
-  // No auto-clear for network throttle — IP blocks last hours, not minutes.
-  // The banner clears only when the owner presses Retry and playback succeeds
-  // (server resets state on PLAY_PAUSE:true and UPDATE_DURATION).
 
   // Handle manual suggestion results from server
   useEffect(() => {
@@ -676,6 +758,9 @@ function RoomBody() {
 
   useEffect(() => {
     const handleResize = () => {
+      // Above an open keyboard a small phone would count as too small, and the
+      // field being typed into would go.
+      if (isKeyboardUp()) return;
       setWindowHeight(window.innerHeight);
 
       let tooSmall = false;
@@ -683,8 +768,9 @@ function RoomBody() {
         // Strict TOS Minimum in Cinema Mode (200x200)
         tooSmall = window.innerWidth < 200 || window.innerHeight < 200;
       } else {
-        // Standard UI Minimum (360x400)
-        tooSmall = window.innerWidth < 360 || window.innerHeight < 400;
+        // Standard UI Minimum (320x400). A phone with a large display size is
+        // that narrow, and nobody can widen it. The player keeps its 200x200.
+        tooSmall = window.innerWidth < 320 || window.innerHeight < 400;
       }
       setIsWindowTooSmall(tooSmall);
     };
@@ -703,29 +789,30 @@ function RoomBody() {
 
     const mediaQuery = window.matchMedia("(orientation: landscape)");
 
-    const handleOrientationChange = (e) => {
-      const isLandscape = e.matches;
-
-      // Auto-Enter Cinema Mode in Landscape
-      if (isLandscape) {
-        setIsCinemaMode(true);
-      }
-      // Auto-Exit Cinema Mode in Portrait
-      else {
-        setIsCinemaMode(false);
-      }
-    };
+    // Above an open keyboard a small phone matches landscape, too.
+    const inLandscape = () => mediaQuery.matches && !isKeyboardUp();
 
     // Check initially
-    // We manually trigger it based on current matches to set initial state correctly
-    if (mediaQuery.matches && !isCinemaMode) {
+    let isLandscape = inLandscape();
+    if (isLandscape && !isCinemaMode) {
       setIsCinemaMode(true);
     }
 
-    // Add Listener
-    mediaQuery.addEventListener("change", handleOrientationChange);
-    return () => mediaQuery.removeEventListener("change", handleOrientationChange);
-  }, [isCinemaMode]); // Dependency mainly for access to current state if needed, though media query is robust
+    // Auto-Enter Cinema Mode in Landscape, Auto-Exit in Portrait
+    const handleTurn = () => {
+      if (inLandscape() === isLandscape) return;
+      isLandscape = !isLandscape;
+      setIsCinemaMode(isLandscape);
+    };
+
+    mediaQuery.addEventListener("change", handleTurn);
+    // Turned with the keyboard open, the query matches before and after.
+    window.addEventListener("resize", handleTurn);
+    return () => {
+      mediaQuery.removeEventListener("change", handleTurn);
+      window.removeEventListener("resize", handleTurn);
+    };
+  }, [isCinemaMode]);
 
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
@@ -778,10 +865,64 @@ function RoomBody() {
   const playerRef = useRef(null);
   const playerInitIdRef = useRef(0);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
+  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
+  // The apps do not play in the background: the phone stops the video itself
+  // when one is left. The song goes on once the viewer is back.
+  const [isAway, setIsAway] = useState(false);
+  // A phone turned on its side shows no header, and no QR code with it.
+  const hasFullscreenOverlay = isAway || (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
+  const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   const volumeRef = useLatestRef(volume);
   const isMutedRef = useLatestRef(isMuted);
   const isPlayingRef = useLatestRef(isPlaying); // Latest server state, for event handlers bound once
   const isOwnerRef = useLatestRef(isOwner);
+  // The load that is going on: since when, and whether the player failed at
+  // it. Null while nothing loads.
+  const loadRef = useRef(null);
+  const stallRetriesRef = useRef(0); // Tries since the song last played for a few seconds
+  // The player answers late, and part of what it says is nobody's doing: a
+  // start from before this page's pause, or the pause that a change of video
+  // brings. Taken for the viewer's own, it kept a device silent in a room that
+  // plays, or playing in one that is paused. So what the player does against
+  // the page's wish counts as the viewer's only if it still does it a while
+  // after the page's last call. Every call that starts or stops it goes
+  // through here.
+  const calledAtRef = useRef(0);
+  // What the viewer did: { timer } until that is certain, then { plays, at }. Old
+  // with the next news of the player, and with the page's next call.
+  const viewerDidRef = useRef({});
+  const [viewerActs, setViewerActs] = useState(0);
+  const forgetViewerDid = useCallback(() => {
+    clearTimeout(viewerDidRef.current.timer);
+    viewerDidRef.current = {};
+  }, []);
+  const wantsPlay = !!previewTrack || ((isPlaying || isLocallyPlaying) && !isLocallyPaused);
+  const wantsPlayRef = useLatestRef(wantsPlay);
+  const callPlayer = useCallback((method, ...args) => {
+    calledAtRef.current = Date.now();
+    forgetViewerDid();
+    playerRef.current?.[method]?.(...args);
+  }, [forgetViewerDid]);
+  const placeInRoomRef = useRef(NEW_DEVICE);
+  const pausePlayer = useCallback(() => {
+    // What stood still is behind for that, not for a slow jump.
+    placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
+    callPlayer('pauseVideo');
+  }, [callPlayer]);
+  // The video the player was last given. It names that one itself only once it
+  // has answered: asked before, the page would start the same load again.
+  const givenVideoRef = useRef(null);
+  const loadVideo = useCallback((videoId, start) => {
+    givenVideoRef.current = videoId;
+    loadRef.current = { since: Date.now(), failed: false };
+    callPlayer('loadVideoById', videoId, start);
+  }, [callPlayer]);
+  // Whether the player's news are about the room's song. With two changes close
+  // together, the first song can still start after the second was given.
+  const tellsRoomSong = useCallback(() => {
+    const videoId = playerRef.current?.getVideoData?.()?.video_id;
+    return !previewTrackRef.current && (!videoId || videoId === currentTrackRef.current?.videoId);
+  }, []);
 
 
 
@@ -861,6 +1002,7 @@ function RoomBody() {
         try { playerRef.current.destroy(); } catch { /* already gone */ }
         playerRef.current = null;
       }
+      givenVideoRef.current = null;
       playerRef.current = new YT.Player(container, {
         host: 'https://www.youtube.com',
         playerVars: {
@@ -897,45 +1039,52 @@ function RoomBody() {
           },
           onStateChange: (event) => {
             const state = event.data;
+            forgetViewerDid();
+            if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
+            else loadRef.current ??= { since: Date.now(), failed: false };
             if (state === YouTubeState.PLAYING) {
-              setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
-              stallRetriesRef.current = 0;
               stuckReportedRef.current = false;
               hasEverPlayedRef.current = true;
               // A confirmed PLAYING means playback is healthy right now. Auto-
-              // clear any block overlay / throttle banner that may have been
-              // raised by an earlier transient — the user shouldn't be staring
-              // at a "playback restricted" screen while the video is playing.
-              // Real blocks re-fire from NETWORK_THROTTLE or the stuck-deadline
-              // detector below the moment playback breaks again.
+              // clear any block overlay that may have been raised by an
+              // earlier transient — the user shouldn't be staring at a
+              // "playback restricted" screen while the video is playing. Real
+              // blocks re-fire from the stuck-deadline detector below the
+              // moment playback breaks again.
               setIpBlockDetected(false);
-              setNetworkThrottle(null);
               setPlaybackError(null);
-
-              // Only set override if the SERVER is not currently playing.
-              // If Server IS playing, then this event is likely just a sync result, so we are synced (local=false).
-              // If Server is PAUSED (!isPlaying), and we play, it's a manual override.
-              if (!isPlayingRef.current) {
-                setIsLocallyPlaying(true);
-              } else {
-                setIsLocallyPlaying(false);
-              }
 
               // Never report a preview's duration: the server writes the
               // payload into currentTrack.duration and would cut the room's
               // track short (or hold it open) for everyone.
+              // The entry travels along, so a late report cannot count for
+              // the next entry: the server stays with a track that plays.
               const duration = event.target.getDuration();
-              if (duration && duration > 0 && !previewTrackRef.current) {
-                sendMessage({ type: "UPDATE_DURATION", payload: duration });
+              if (duration && duration > 0 && tellsRoomSong()) {
+                const trackId = currentTrackRef.current?.id;
+                const audible = !isMutedRef.current && volumeRef.current > 0;
+                sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
               }
-            } else if (state === YouTubeState.PAUSED) {
-              // If user pauses manually in the iframe, respect it locally
-              // BUT: if this pause comes from a server sync (i.e. server is paused), we shouldn't treat it as a local override.
-              // We only want to set isLocallyPaused=true if we are pausing *against* the server state (i.e. server is playing).
-              setIsLocallyPaused(isPlayingRef.current);
-              setIsLocallyPlaying(false);
+            } else if (state !== YouTubeState.PAUSED) {
+              return;
             }
+            const plays = state === YouTubeState.PLAYING;
+            if (plays === wantsPlayRef.current) return; // As the page asked.
+            const roomPlayed = isPlayingRef.current;
+            viewerDidRef.current.timer = setTimeout(() => {
+              // The viewer clicked on the video itself. In a preview, that says
+              // nothing about the room's song. Nor is it their pause when a
+              // page over the player stops it: the song goes on once it closes.
+              if (previewTrackRef.current || (!plays && hasFullscreenOverlayRef.current)) return;
+              viewerDidRef.current = { plays, at: Date.now() };
+              if (!plays) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
+              // Against the room as it was then. If it has changed since, the
+              // device follows it.
+              setIsLocallyPaused(!plays && roomPlayed);
+              setIsLocallyPlaying(plays && !roomPlayed && !isPlayingRef.current);
+              setViewerActs((acts) => acts + 1);
+            }, Math.max(ANSWER_MS - (Date.now() - calledAtRef.current), AFTERMATH_MS));
           },
           onError: (event) => {
             if (import.meta.env.DEV) {
@@ -943,28 +1092,25 @@ function RoomBody() {
             }
             const errorCode = event.data;
             // The owner is the source of truth for genuine playback issues:
-            // forward the error to the server so its API check can decide
-            // whether the video is unavailable (skip it) or the network is
-            // blocked (broadcast NETWORK_THROTTLE). Guests just surface a
-            // local indicator — multi-error counting on the client is what
-            // produced the false-positive overlays we kept hitting, so the
-            // overlay is now driven purely by NETWORK_THROTTLE and the
-            // stuck-deadline detector.
+            // forward the error to the server, which moves on to the next
+            // track either way; its API check only decides how. Guests just
+            // surface a local indicator — multi-error counting on the client
+            // is what produced the false-positive overlays we kept hitting,
+            // so the overlay is now driven purely by the stuck-deadline
+            // detector.
             //
             // Error 153 was added by YouTube in late 2025 and indicates the
             // request didn't include a valid HTTP Referer / API Client
             // identification. It surfaces in WebViews and any context where
             // the referer is stripped. Treat it the same as 100/101/150 —
             // the server's API check disambiguates "video unavailable" from
-            // "network can't authenticate the embed" and broadcasts
-            // NETWORK_THROTTLE in the latter case.
+            // "network can't authenticate the embed".
             //
             // Errors while a prelisten is loaded belong to the preview video,
             // not the room's current track. Reporting them as PLAYBACK_ERROR
-            // would make the server API-check the (perfectly fine) current
-            // track and conclude "IP block" — pausing the whole room under a
-            // 6h network throttle. Surface them locally in the preview
-            // overlay instead.
+            // would make the server move on from the (perfectly fine)
+            // current track. Surface them locally in the preview overlay
+            // instead.
             if (previewTrackRef.current) {
               setPlaybackError(errorCode);
               return;
@@ -978,6 +1124,8 @@ function RoomBody() {
                   type: "PLAYBACK_ERROR",
                   payload: {
                     videoId: currentTrackRef.current?.videoId,
+                    trackId: currentTrackRef.current?.id,
+                    audible: !isMutedRef.current && volumeRef.current > 0,
                     errorCode
                   }
                 });
@@ -988,15 +1136,15 @@ function RoomBody() {
                 setPlaybackError(errorCode);
               }
             } else {
-              if (!isOwnerRef.current) {
-                setPlaybackError(errorCode);
-              }
+              // The player failed, not the video: the stall check loads it
+              // again, the first time at its next look.
+              loadRef.current = { since: Date.now(), failed: true };
             }
           },
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomSong, forgetViewerDid]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1016,11 +1164,12 @@ function RoomBody() {
           }
         }
         playerRef.current = null;
+        forgetViewerDid();
         setIsPlayerReady(false);
         stallRetriesRef.current = 0;
       }
     }
-  }, [initializePlayer, hasConsent, isAppleRoom]);
+  }, [initializePlayer, hasConsent, isAppleRoom, forgetViewerDid]);
 
   // Main playback logic. The player starts muted by default (isMuted=true),
   // which lets the browser allow muted autoplay even before any user
@@ -1030,47 +1179,74 @@ function RoomBody() {
   useEffect(() => {
     const targetTrack = previewTrack || currentTrack;
     if (isPlayerReady && playerRef.current && targetTrack) {
-      const currentVideoIdInPlayer = playerRef.current.getVideoData?.()?.video_id;
-      if (targetTrack.videoId !== currentVideoIdInPlayer) {
+      if (targetTrack.videoId !== givenVideoRef.current) {
         const startTime = previewTrack ? 0 : progressRef.current;
-        playerRef.current.loadVideoById?.(targetTrack.videoId, startTime);
+        placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
+        stallRetriesRef.current = 0; // A new song starts with all its tries.
+        loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
-      playerRef.current.stopVideo?.();
+      givenVideoRef.current = null;
+      callPlayer('stopVideo');
     }
-  }, [isPlayerReady, currentTrack, previewTrack, progressRef]);
+  }, [isPlayerReady, currentTrack, previewTrack, progressRef, loadVideo, callPlayer]);
 
-  const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
-
+  // The server counts a player as one the room hears only while it is not
+  // muted (UPDATE_DURATION). Muting or unmuting while a track plays changes
+  // that, so the owner's player reports again whenever it does.
+  const lastAudibleRef = useRef(null);
   useEffect(() => {
-    if (isPlayerReady && playerRef.current) {
-      if (hasFullscreenOverlay) {
-        playerRef.current.pauseVideo?.();
-      } else if (previewTrack) {
-        playerRef.current.playVideo?.();
-      } else if ((isPlaying || isLocallyPlaying) && !isLocallyPaused) {
-        playerRef.current.playVideo?.();
-      } else {
-        playerRef.current.pauseVideo?.();
-      }
-    }
-  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay]);
+    const audible = !isMuted && volume > 0;
+    const before = lastAudibleRef.current;
+    lastAudibleRef.current = audible;
+    if (before === null || before === audible) return;
+    if (!isOwner || !isPlayerReady || !playerRef.current || !tellsRoomSong()) return;
+    if (playerRef.current.getPlayerState?.() !== YouTubeState.PLAYING) return;
+    const duration = playerRef.current.getDuration?.();
+    const trackId = currentTrackRef.current?.id;
+    if (!(duration > 0) || !trackId) return;
+    sendMessage({ type: "UPDATE_DURATION", payload: { duration, trackId, audible } });
+  }, [isMuted, volume, isOwner, isPlayerReady, sendMessage, tellsRoomSong]);
 
+  // Whoever pressed play in a paused room plays on their own until the room
+  // plays again. Its next pause is theirs, too.
+  useEffect(() => {
+    if (isPlaying) setIsLocallyPlaying(false);
+  }, [isPlaying]);
+
+  // Once for every song, for every wish and after what the viewer did on the
+  // video. Not with each piece of news about the same song: until the page
+  // knows of the viewer's doing, that would undo it.
+  const songId = previewTrack?.id ?? currentTrack?.id;
+  useEffect(() => {
+    if (!isPlayerReady || !playerRef.current) return;
+    const shouldPlay = wantsPlay && !hasFullscreenOverlay;
+    if (viewerDidRef.current.plays === shouldPlay) return; // They have done it.
+    if (shouldPlay) callPlayer('playVideo');
+    else pausePlayer();
+  }, [isPlayerReady, songId, wantsPlay, viewerActs, hasFullscreenOverlay, pausePlayer, callPlayer]);
+
+  // Takes the player to where the room is, if it is too far away from it. The
+  // server tells the position every five seconds, so it is counted on from
+  // there: taken as it was told, it lay up to five seconds back and pulled the
+  // song back with it. After ten seconds without news the connection is down
+  // or this device was asleep: then it stays where it is.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
-      if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
+      const state = playerRef.current?.getPlayerState?.();
+      // While it loads there is nothing to compare, and a jump would start
+      // the loading over.
+      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
+      if (Date.now() - progressAtRef.current > 10000) return;
+      const roomProgress = roomPositionNow(progressRef, progressAtRef, true);
       const localProgress = playerRef.current?.getCurrentTime?.();
-      if (localProgress && Math.abs(localProgress - progressRef.current) > 3) {
-        playerRef.current?.seekTo?.(progressRef.current);
-      }
+      if (!localProgress) return;
+      placeInRoomRef.current = placeInRoom(placeInRoomRef.current, roomProgress, localProgress, state === YouTubeState.PAUSED);
+      if (placeInRoomRef.current.jump) playerRef.current?.seekTo?.(roomProgress);
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef]);
-
-  // Infinite Load Guard (Stall Detection)
-  const stallRetriesRef = useRef(0); // Track number of stall retries
+  }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
 
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
@@ -1083,7 +1259,15 @@ function RoomBody() {
   // back, video should resume" cases.
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        if (!deviceDetection.isNativeApp()) return;
+        // A pause of a moment ago was the phone's, not the viewer's.
+        const { plays, at } = viewerDidRef.current;
+        if (plays === false && Date.now() - at < LEAVING_MS) setIsLocallyPaused(false);
+        forgetViewerDid();
+        setIsAway(true);
+      } else {
+        setIsAway(false);
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
@@ -1108,78 +1292,73 @@ function RoomBody() {
           // briefly replay the just-finished track until currentTrack
           // changes. Let the playback effect load the next track instead.
           if (state !== YouTubeState.PLAYING && state !== YouTubeState.ENDED) {
-            try { playerRef.current.playVideo?.(); } catch { /* gone */ }
+            try { callPlayer('playVideo'); } catch { /* gone */ }
           }
         }
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack]);
+  }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, callPlayer, forgetViewerDid]);
 
-  useEffect(() => {
-    // Reset retries when track changes
-    stallRetriesRef.current = 0;
-  }, [currentTrack]);
-
+  // Infinite Load Guard (Stall Detection)
   useEffect(() => {
     if (!isPlaying || !isPlayerReady || !playerRef.current) return;
 
     const checkInterval = setInterval(() => {
-      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
-      // would falsely flag an IP block. Same for the slow first-load before any track has played.
-      if (document.hidden) return;
-      if (!hasEverPlayedRef.current) return;
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
-      const state = playerRef.current.getPlayerState?.();
-      if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
-        stallRetriesRef.current += 1;
-        if (import.meta.env.DEV) {
-          console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}).`);
-        }
-
-        const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
-        if (stallRetriesRef.current > stallLimit) {
-          if (isOwner) {
-            if (import.meta.env.DEV) {
-              console.warn("[Player] Stall limit exceeded for owner. Reporting as playback error.");
-            }
-            sendMessage({
-              type: "PLAYBACK_ERROR",
-              payload: {
-                videoId: currentTrackRef.current?.videoId,
-                errorCode: 'stall'
-              }
-            });
-          } else {
-            // Guests just surface a local indicator; the overlay is driven by
-            // NETWORK_THROTTLE and the stuck-deadline detector below, which
-            // already escalates a guest-side total stuck condition.
-            if (import.meta.env.DEV) {
-              console.warn("[Player] Stall limit exceeded for guest. Surfacing local indicator.");
-            }
-            setPlaybackError(100);
-          }
-          clearInterval(checkInterval);
-          return;
-        }
-
-        if (import.meta.env.DEV) {
-          console.warn("[Player] Force-reloading video...");
-        }
-        const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
-        playerRef.current.loadVideoById?.(currentTrackRef.current?.videoId, currentTime);
-      } else {
-        if (state === YouTubeState.PLAYING) {
-          stallRetriesRef.current = 0;
-        }
+      const state = playerRef.current?.getPlayerState?.();
+      if (state !== YouTubeState.BUFFERING && state !== YouTubeState.UNSTARTED) {
+        // Each look that finds the song playing takes one try back.
+        if (state === YouTubeState.PLAYING) stallRetriesRef.current = Math.max(0, stallRetriesRef.current - 1);
+        return;
       }
-    }, 8000);
+      const failed = !!loadRef.current?.failed;
+      // Silent on purpose: paused here, or under a page that stops the player.
+      const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current;
+      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
+      // would falsely flag an IP block. Same for the slow first-load before any track has played.
+      // A player that failed is not slow, and starts again only here.
+      const excused = !failed && (document.hidden || !hasEverPlayedRef.current);
+      if (silenced || excused) {
+        if (!failed) loadRef.current = null; // It gets the full time afterwards.
+        return;
+      }
+      loadRef.current ??= { since: Date.now(), failed: false };
+      const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
+      if (Date.now() - loadRef.current.since < patience(failed, stallRetriesRef.current, stallLimit)) return;
+      stallRetriesRef.current += 1;
+      if (import.meta.env.DEV) {
+        console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
+      }
+
+      if (stallRetriesRef.current > stallLimit && !isOwner) {
+        // Guests just surface a local indicator; the overlay is driven by
+        // the stuck-deadline detector below, which already escalates a
+        // guest-side total stuck condition.
+        setPlaybackError(5);
+        return;
+      }
+      if (stallRetriesRef.current === stallLimit + 1) {
+        // The room gives the song a while after this, so the tries go on.
+        sendMessage({
+          type: "PLAYBACK_ERROR",
+          payload: {
+            videoId: currentTrackRef.current?.videoId,
+            trackId: currentTrackRef.current?.id,
+            audible: !isMutedRef.current && volumeRef.current > 0,
+            errorCode: 'stall'
+          }
+        });
+      }
+      const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
+      loadVideo(currentTrackRef.current?.videoId, currentTime);
+    }, 2000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
@@ -1198,8 +1377,7 @@ function RoomBody() {
   // window exceeds STUCK_DEADLINE_MS while the server says we should
   // be playing and we're not currently in PLAYING state, we escalate:
   //   - Owner: send PLAYBACK_ERROR errorCode='stuck_on_load'. The
-  //     server's API check decides — server-playable -> owner-IP-blocked
-  //     -> NETWORK_THROTTLE broadcast; server-unplayable -> genuine skip.
+  //     server moves on to the next track either way.
   //   - Guest: fire the overlay locally. The server can't help when
   //     only the guest's network is the broken one (Tor private tab,
   //     restricted Wi-Fi, etc.).
@@ -1261,6 +1439,8 @@ function RoomBody() {
           type: "PLAYBACK_ERROR",
           payload: {
             videoId: currentTrackRef.current?.videoId,
+            trackId: currentTrackRef.current?.id,
+            audible: !isMutedRef.current && volumeRef.current > 0,
             errorCode: 'stuck_on_load',
           },
         });
@@ -1269,7 +1449,7 @@ function RoomBody() {
       }
     }, 2000);
     return () => clearInterval(interval);
-  }, [hasConsent, currentTrack, isPlayerReady, isPlaying, isLocallyPaused, previewTrack, hasFullscreenOverlay, isOwner, sendMessage, isThrottleDismissActive]);
+  }, [hasConsent, currentTrack, isPlayerReady, isPlaying, isLocallyPaused, previewTrack, hasFullscreenOverlay, isOwner, sendMessage, isThrottleDismissActive, isMutedRef, volumeRef]);
 
   // Progress bar update (polls ref to avoid re-renders from progress messages)
   useEffect(() => {
@@ -1352,12 +1532,12 @@ function RoomBody() {
         // User wants to PAUSE
         setIsLocallyPaused(true);
         setIsLocallyPlaying(false);
-        playerRef.current?.pauseVideo?.();
+        pausePlayer();
       } else {
         // User wants to PLAY
         setIsLocallyPaused(false);
-        setIsLocallyPlaying(true);
-        playerRef.current?.playVideo?.();
+        setIsLocallyPlaying(!isPlaying);
+        callPlayer('playVideo');
       }
     }
   };
@@ -1544,7 +1724,11 @@ function RoomBody() {
     const seconds = (percentage / 100) * duration;
     if (isOwner) {
       sendMessage({ type: "SEEK_TO", payload: seconds });
+      placeInRoomRef.current = sentTo(placeInRoomRef.current, seconds, true);
       playerRef.current.seekTo(seconds, true);
+      // The room is there now; the server's answer says the same a moment later.
+      progressRef.current = seconds;
+      progressAtRef.current = Date.now();
     }
   };
 
@@ -1645,12 +1829,12 @@ function RoomBody() {
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder={t('lobby.passwordInputPlaceholder')}
-              className={`w-full bg-[#050505] border ${passwordError ? 'border-red-500 focus:border-red-500' : 'border-neutral-800 focus:border-orange-500'} rounded-xl px-4 py-3 text-white focus:outline-none transition-colors`}
+              className={`w-full bg-[#050505] border ${passwordError && passwordError !== "retrying" ? 'border-red-500 focus:border-red-500' : 'border-neutral-800 focus:border-orange-500'} rounded-xl px-4 py-3 text-white focus:outline-none transition-colors`}
               autoFocus
             />
             {passwordError && (
-              <div className="text-red-500 text-sm mt-2 font-medium animate-in slide-in-from-top-1">
-                {t('lobby.wrongPassword')}
+              <div className={`${passwordError === "retrying" ? 'text-neutral-400' : 'text-red-500'} text-sm mt-2 font-medium animate-in slide-in-from-top-1`}>
+                {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError === "retrying" ? t('app.retrying') : passwordError}
               </div>
             )}
           </div>
@@ -1694,20 +1878,24 @@ function RoomBody() {
 
 
 
-  const showThrottleBar = networkThrottle && !ipBlockDetected && !throttleDismissed;
-
-  // The connection dropped while the room is open (brief drops show nothing).
-  const connectionBar = showReconnectBanner ? (
-    <StatusBar
-      icon={WifiOff}
-      busy={isOnline}
-      action={reconnectAttempt > 3 ? (
-        <StatusBarButton onClick={forceReconnect}>{t('app.retry', 'Retry')}</StatusBarButton>
-      ) : null}
-    >
-      {isOnline ? `${t('app.reconnecting', 'Reconnecting')}...` : t('app.noInternet', 'No Internet Connection')}
-    </StatusBar>
-  ) : null;
+  // The room on screen is old: the connection dropped (brief drops show
+  // nothing), or it is back and the server asked us to join again in a moment.
+  let connectionBar = null;
+  if (showReconnectBanner) {
+    connectionBar = (
+      <StatusBar
+        icon={WifiOff}
+        busy={isOnline}
+        action={reconnectAttempt > 3 ? (
+          <StatusBarButton onClick={forceReconnect}>{t('app.retry', 'Retry')}</StatusBarButton>
+        ) : null}
+      >
+        {isOnline ? `${t('app.reconnecting', 'Reconnecting')}...` : t('app.noInternet', 'No Internet Connection')}
+      </StatusBar>
+    );
+  } else if (passwordError === "retrying" && !showPasswordModal) {
+    connectionBar = <StatusBar busy>{t('app.retrying')}</StatusBar>;
+  }
 
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
@@ -1733,7 +1921,7 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`group/room text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
       // parts share that height; elsewhere the playback controls float over
       // the bottom edge and the room leaves them room.
@@ -1784,7 +1972,7 @@ function RoomBody() {
         <div className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
       )}
       {!isCinemaMode && (
-        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line">
+        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
           <Header
             showYouTubeAttribution={!isAppleRoom}
             onGoHome={() => navigate("/")}
@@ -1843,29 +2031,6 @@ function RoomBody() {
             hasPlayerView={!isVenueMode}
           />
           {connectionBar}
-          {showThrottleBar && (
-            <div className="bg-yellow-600/95 text-white text-center py-1.5 text-xs font-medium">
-              <div className="flex items-center justify-center gap-2 px-2">
-                <AlertTriangle size={12} className="shrink-0" />
-                <span className="truncate">{t('app.networkThrottle', "YouTube has blocked this network's IP. Playback paused. Try switching to a mobile hotspot.")}</span>
-                {isOwner && (
-                  <button
-                    onClick={() => { clearThrottleDismiss(); setNetworkThrottle(null); sendMessage({ type: "PLAY_PAUSE", payload: true }); }}
-                    className="shrink-0 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 transition-colors"
-                  >
-                    {t('app.retryPlayback', 'Retry')}
-                  </button>
-                )}
-                <button
-                  onClick={dismissThrottle}
-                  className="shrink-0 p-0.5 rounded hover:bg-white/20 transition-colors"
-                  aria-label="Dismiss"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-          )}
           {showSuggest && !isPhoneLayout && (
             <div className="px-4 pb-3">
               {suggestForm(false)}
@@ -1906,7 +2071,7 @@ function RoomBody() {
 
       {showPendingPage && previewTrack && (
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-8 animate-fadeIn">
-          <div className="w-full max-w-5xl aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
+          <div className="w-full max-w-5xl aspect-video min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
             <PlayerErrorBoundary>
               {hasConsent ? (
                 playbackError ? (
@@ -1952,9 +2117,6 @@ function RoomBody() {
         }
         style={{
           bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
-          ...(!isCinemaMode && !isAnyPlaylistView && !isQueueMinimized && showThrottleBar
-            ? { maxHeight: 'calc(60vh - 1.75rem)' }
-            : {})
         }}
       >
         <div
@@ -2209,6 +2371,8 @@ function RoomBody() {
           onClose={() => setToast(null)}
         />
       )}
+      {/* A rejoin turned away after a reconnect: the room on screen is old. */}
+      {passwordModalContent}
       {showSettings && (
         <div className="fixed inset-0 z-[200] w-full h-screen bg-[#1a1a1a] text-white overflow-hidden">
           <SettingsView
