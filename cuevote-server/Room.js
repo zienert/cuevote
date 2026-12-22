@@ -7,7 +7,7 @@ const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const { keptSettings } = require("./room-settings");
-const { MAX_WAITING, stillWaits } = require("./review-list");
+const { MAX_WAITING, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
@@ -1770,6 +1770,7 @@ class Room {
                 logger.info(`[Search Cache] Hit for "${query}" -> ${cachedSearchId}`);
                 videoId = cachedSearchId;
             } else if (this.apiKey) {
+                if (this.hasEnoughWaiting(ws, null)) return;
                 const quota = youtubeQuota.startSearch(userId);
                 if (!quota.ok) {
                     ws.lastSuggestionTime = previousSuggestionTime;
@@ -1831,6 +1832,7 @@ class Room {
             ws.send(JSON.stringify({ type: "error", message: "This video has been banned from this channel." }));
             return;
         }
+        if (this.hasEnoughWaiting(ws, videoId)) return;
 
         // Check Video DB Cache
         let cachedVideo = db.getVideo(videoId);
@@ -2039,6 +2041,18 @@ class Room {
         };
     }
 
+    // Whether whoever suggests has as many waiting as one person may, and tells
+    // them so. The owner may have any number, and a video approved before does
+    // not wait. `videoId` is null while only YouTube could tell which one is
+    // meant. What waits already gets the same answer: it is not theirs to know.
+    hasEnoughWaiting(ws, videoId) {
+        const { suggestionMode, autoApproveKnown, pendingSuggestions } = this.state;
+        if (suggestionMode !== 'manual' || isOwner(this, ws) || (autoApproveKnown && this.knownVideos.has(videoId))) return false;
+        if (pendingSuggestions.filter(t => t.suggestedBy === ws.user.id).length < MAX_PER_PERSON) return false;
+        ws.send(JSON.stringify({ type: "error", message: `You already have ${MAX_PER_PERSON} suggestions waiting. Please wait until the host has looked at them.` }));
+        return true;
+    }
+
     // What every suggestion goes through once it is resolved, whatever the
     // provider: the duplicate check, smart replacement, manual review, the queue.
     queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId }) {
@@ -2077,6 +2091,8 @@ class Room {
                 logger.info(`[Auto-Approve] Video ${track.title} (${track.videoId}) is known. Bypassing review.`);
                 // Fallthrough to add to queue and send success at the end
             } else {
+                // Others of theirs may have come in during the lookup.
+                if (this.hasEnoughWaiting(ws, track.videoId)) return;
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
                 // Once the list is full, the oldest makes way.

@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// The suggestions that wait for the owner's approval: each video once, and the
-// newest MAX_WAITING. Only the owner sees them, so nothing may tell a guest
-// that somebody else suggested the same video before.
+// The suggestions that wait for the owner's approval: each video once, the
+// newest MAX_WAITING, and MAX_PER_PERSON of one person. Only the owner sees
+// them, so nothing may tell a guest that somebody else suggested the same
+// video before.
 
 const { describe, it, before, beforeEach, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { makeWorkDir } = require('./helpers/server');
-const { MAX_WAITING } = require('../review-list');
+const { MAX_WAITING, MAX_PER_PERSON } = require('../review-list');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const FIRST = { id: 'guest-1', name: 'Guest', isGuest: true, guestTag: 'AAAA' };
@@ -17,6 +18,7 @@ const SECOND = { id: 'guest-2', name: 'Guest', isGuest: true, guestTag: 'BBBB' }
 
 const SUBMITTED = { type: 'info', message: 'Submitted' };
 const ADDED = { type: 'success', message: 'Added' };
+const ENOUGH = { type: 'error', message: 'You already have 10 suggestions waiting. Please wait until the host has looked at them.' };
 
 const videoId = (n) => `vid${String(n).padStart(8, '0')}`;
 const link = (n) => `https://youtu.be/${videoId(n)}`;
@@ -25,6 +27,7 @@ const track = (id, by = FIRST) => ({
   suggestedBy: by.id, suggestedByUsername: by.name, suggestedAt: Date.now(),
 });
 const fullList = () => Array.from({ length: MAX_WAITING }, (_, n) => track(`w${n}`, { id: `guest-w${n}`, name: 'Guest' }));
+const listOf = (person, length = MAX_PER_PERSON) => Array.from({ length }, (_, n) => track(`${person.id}-${n}`, person));
 
 // YouTube: finds the video a search names, and knows every video.
 const thumbnails = { high: { url: 'https://i.ytimg.com/t.jpg' } };
@@ -174,6 +177,66 @@ describe('The suggestions that wait for approval', () => {
       assert.deepEqual(await suggest(room, '15'), [ADDED], 'which only YouTube can tell');
       assert.equal(room.state.pendingSuggestions, before);
       assert.deepEqual(await suggest(room, '16'), [SUBMITTED]);
+    });
+  });
+
+  describe(`are at most ${MAX_PER_PERSON} of one person`, () => {
+    it('whose next one is refused before YouTube is asked, whichever device it comes from', async () => {
+      const others = [track(videoId(20), FIRST)];
+      const room = newRoom({ pendingSuggestions: [...others, ...listOf(SECOND)] });
+      const before = room.state.pendingSuggestions;
+      for (const query of [link(21), 'a song nobody searched for', link(20), `https://youtu.be/${before.at(-1).videoId}`]) {
+        assert.deepEqual(await suggest(room, query), [ENOUGH], query);
+      }
+      assert.deepEqual(asked, []);
+      assert.equal(room.state.pendingSuggestions, before);
+      assert.deepEqual(await suggest(room, link(21), FIRST), [SUBMITTED], 'somebody else');
+      room.handleRejectSuggestion({ trackId: before.at(-1).id });
+      assert.deepEqual(await suggest(room, link(22)), [SUBMITTED], 'the host has looked at one');
+      assert.deepEqual(await suggest(room, link(23)), [ENOUGH]);
+    });
+
+    it('also when several come in while YouTube is asked', async () => {
+      const room = newRoom({ pendingSuggestions: listOf(SECOND, MAX_PER_PERSON - 1) });
+      const answers = await Promise.all([24, 25, 26].map((n) => suggest(room, link(n))));
+      assert.deepEqual(answers, [[SUBMITTED], [ENOUGH], [ENOUGH]]);
+      assert.equal(room.state.pendingSuggestions.length, MAX_PER_PERSON);
+    });
+
+    it('while what needs no approval goes into the queue', async () => {
+      const room = newRoom({ pendingSuggestions: listOf(SECOND) });
+      room.knownVideos.add(videoId(27));
+      assert.deepEqual(await suggest(room, link(27)), [ADDED], 'approved before');
+      room.state.autoApproveKnown = false;
+      assert.deepEqual(await suggest(room, link(27)), [ENOUGH], 'approved before, but each time is asked for');
+      room.state.suggestionMode = 'auto';
+      assert.deepEqual(await suggest(room, link(28)), [ADDED], 'the host asks for no approval any more');
+    });
+
+    it('but any number of the owner', async () => {
+      const room = newRoom({ pendingSuggestions: listOf(OWNER) });
+      assert.deepEqual(await suggest(room, link(29), OWNER), [ADDED]);
+      room.state.ownerBypass = false;
+      assert.deepEqual(await suggest(room, link(30), OWNER), [SUBMITTED]);
+    });
+
+    it('who has signed in meanwhile', async () => {
+      const room = newRoom({ pendingSuggestions: listOf(SECOND) });
+      const account = { id: 'account-sub', email: 'account@example.test', name: 'Account', picture: '' };
+      db.upsertUser(account);
+      assert.deepEqual(await suggest(room, link(31), account), [SUBMITTED]);
+      room.mergeIdentity(SECOND.id, account.id, account.name);
+      assert.deepEqual(await suggest(room, link(32), account), [ENOUGH]);
+    });
+
+    it('in an Apple room as well', async () => {
+      const found = (term) => ({ videoId: `am:song:${term}`, provider: 'apple', kind: 'song', title: term, artist: 'Artist', thumbnail: '', duration: 200 });
+      Room.setAppleCatalog({ search: async (_storefront, term) => ({ videos: [], songs: [found(term)] }) });
+      const room = newRoom({ pendingSuggestions: listOf(SECOND) }, { provider: 'apple', apple_storefront: 'nl' });
+      room.knownVideos.add('am:song:approved');
+      assert.deepEqual(await suggest(room, 'approved'), [ADDED]);
+      assert.deepEqual(await suggest(room, 'unknown'), [ENOUGH]);
+      assert.deepEqual(await suggest(room, 'unknown', FIRST), [SUBMITTED]);
     });
   });
 });
