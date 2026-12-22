@@ -630,7 +630,8 @@ function RoomBody() {
       }
       // A coded error was already shown translated by the effect above; showing
       // the server's English text here would overwrite it in the same render.
-      else if (lastMessage.type === 'error' && !participationErrorKey(lastMessage.code)) {
+      // A busy join goes again by itself (handleJoinRefusalRef).
+      else if (lastMessage.type === 'error' && lastMessage.code !== 'SERVER_BUSY' && !participationErrorKey(lastMessage.code)) {
         setToast({ message: lastMessage.message, type: "error" });
       }
     }

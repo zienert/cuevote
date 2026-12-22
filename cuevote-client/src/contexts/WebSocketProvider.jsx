@@ -316,7 +316,9 @@ export function WebSocketProvider({ children }) {
               }
             }
             setLastMessage(message);
-            if (message.type === "error") {
+            // A join the server is too busy for goes again by itself, and the
+            // password prompt says so (useJoinRetry): nothing went wrong yet.
+            if (message.type === "error" && message.code !== "SERVER_BUSY") {
               if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
               setLastError(message.message);
               setLastErrorCode(message.code || null);
