@@ -87,19 +87,21 @@ function signOutSockets({ rooms, clients }, userId, except = null) {
  * queue), what the loaded rooms hold of it, its other open sockets, and
  * CueVote's access at Apple. DELETE_ACCOUNT, the admin GDPR delete and Apple's
  * account-delete notification all go through here, so they erase the same.
- * `found` is false when nothing was stored under the id; then nothing else is
- * touched.
+ * `found` is false when nothing was erased under the id; then nothing else is
+ * touched. Open reports about the account outlast it until they are decided
+ * (`reportsKept`, `reportsKeptUntil`), also when it went earlier.
  */
 function eraseAccount({ rooms, clients = null, appleSignIn = null }, userId, { except = null } = {}) {
     // Read before the rows go: whether there is a token to revoke at Apple.
     const appleIdentities = db.appleIdentitiesOf(userId);
-    const deleted = db.deleteUser(userId);
+    const { reportsKept, reportsKeptUntil, ...deleted } = db.deleteUser(userId);
+    const kept = { reportsKept, reportsKeptUntil };
     const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
-    if (!found) return { found: false, deleted, purge: { destroyedRooms: [], scrubbedRooms: 0 }, signedOut: 0 };
+    if (!found) return { found: false, deleted, ...kept, purge: { destroyedRooms: [], scrubbedRooms: 0 }, signedOut: 0 };
     const purge = purgeUserFromMemory(rooms, userId);
     const signedOut = signOutSockets({ rooms, clients }, userId, except);
     if (appleSignIn) appleSignIn.accountDeleted(appleIdentities);
-    return { found: true, deleted, purge, signedOut };
+    return { found: true, deleted, ...kept, purge, signedOut };
 }
 
 module.exports = { purgeUserFromMemory, signOutSockets, eraseAccount };

@@ -118,18 +118,20 @@ function purgeParticipantsFromState(stateJson, isGone) {
 }
 
 // How long moderation data is kept (migration 013). The privacy policy names
-// these periods; change both together.
+// these periods; change both together. The cleanup runs once a day, so a row
+// can stay a day longer than its period: where the policy says "at most", the
+// period here is a day shorter.
 const MODERATION_RETENTION_DAYS = Object.freeze({
   // A report the operator has decided: long enough to see a pattern when the
   // same person or channel is reported again.
   decidedReport: 30,
   // A report nobody decided. Reports are reviewed within 24 hours, so one this
   // old was missed; it is not kept for ever because of that.
-  openReport: 90,
-  // A report about an account that was deleted: long enough to finish the
-  // review, so that deleting an account does not end it. An upper limit; the
-  // two periods above still apply.
-  deletedTarget: 30,
+  openReport: 89,
+  // An open report about an account that was deleted: long enough to finish
+  // the review, so that deleting an account does not end it. An upper limit:
+  // it goes as soon as it is decided, and the period above still applies.
+  deletedTarget: 29,
   // A guest id is free to replace, so a ban on one is only worth so much.
   guestBan: 90,
 });

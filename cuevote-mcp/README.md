@@ -24,7 +24,7 @@ pure read-only console without ever touching the live server.
 |---|---|---|
 | **Read-only ops** — `list_rooms`, `get_room`, `find_user`, `platform_stats`, `db_health` | stdio | read access to `cuevote.db` (defaults to the sibling server DB) |
 | **Live ops / moderation** — `list_active_rooms`, `get_live_room`, `skip_track`, `ban_video`, `approve_suggestion`, `delete_room`, `gdpr_delete_user`, `run_maintenance`, … | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
-| **Reports and bans** — `list_reports`, `get_report`, `resolve_report`, `ban_user`, `unban_user`, `list_bans`, `list_ban_markers`, `lift_ban_marker` | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
+| **Reports and bans** — `list_reports`, `get_report`, `resolve_report`, `dismiss_unverified_reports`, `ban_user`, `unban_user`, `list_bans`, `list_ban_markers`, `lift_ban_marker` | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
 | **Data requests** — `find_accounts_by_email` | stdio | server admin API + `CUEVOTE_ADMIN_TOKEN` |
 | **AI DJ** — `cv_list_rooms`, `cv_join_room`, `cv_now_playing`, `cv_get_queue`, `cv_suggest`, `cv_vote`, `cv_skip`, `cv_play_pause` | stdio (single-user via session token) **or** HTTP (multi-user via OAuth) | a `CUEVOTE_SESSION_TOKEN`, or the public OAuth deploy |
 
@@ -130,10 +130,17 @@ is gated on the YouTube quota review. Users then add
   printed only by `get_report`; anything shaped like an email address is taken
   out of all user text. `ban_user` takes a `reportId` (or a `userId`);
   `unban_user` takes the `P-…` that `list_bans` shows (or a `userId`).
+- `list_reports` shows open reports of accounts at least a week old first and
+  pages with `limit` and `offset`. The server keeps at most 2000 open reports
+  from guests and new accounts and refuses more; after a flood,
+  `dismiss_unverified_reports` (`confirm: true`, audit-logged) closes them all.
+- When someone deletes their account, open reports about them stay until you
+  decide them, at most 30 days. `gdpr_delete_user` says how many.
 - A ban outlives the deletion of the banned account as a marker: a keyed hash
   of the sign-in identity, which bans the next account of that identity again
-  and ends after two years. `list_ban_markers` shows them; `lift_ban_marker`
-  (`confirm: true`, audit-logged) ends one at once.
+  and ends after two years. A ban set after the deletion, from a report that
+  is still open, is kept the same way. `list_ban_markers` shows them;
+  `lift_ban_marker` (`confirm: true`, audit-logged) ends one at once.
 - The audit log also records the OAuth lifecycle of the public DJ server:
   `oauth_client_registered`, `oauth_consent_requested`, `oauth_consent_granted`,
   `oauth_consent_failed`, `oauth_token_issued`, `oauth_token_revoked`,

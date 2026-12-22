@@ -640,17 +640,10 @@ wss.on("connection", (ws, req) => {
                 }
                 case "GET_LOGIN_NONCE": {
                     // A one-time nonce for an app's Google sign-in (see
-                    // login-nonce.js). While none can be issued the answer
-                    // says why, and the page asks the person to try again:
-                    // the sign-in never goes ahead without one.
-                    const issued = googleLoginNonces.issue(ws.netKey);
-                    if (!issued.nonce && issued.inARow === 1) {
-                        logger.warn({ event: 'login_nonce_refused', reason: issued.reason, netKey: ws.netKey }, '[Login] No sign-in nonce issued');
-                    }
-                    ws.send(JSON.stringify({
-                        type: "LOGIN_NONCE",
-                        payload: issued.nonce ? { nonce: issued.nonce } : { nonce: null, reason: issued.reason },
-                    }));
+                    // login-nonce.js). The sign-in never goes ahead without
+                    // one: when no answer comes, the page asks the person to
+                    // try again.
+                    ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: googleLoginNonces.issue() }));
                     return;
                 }
                 case "GUEST_SESSION": {
@@ -931,7 +924,7 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     if (moderation.needsTerms(ws)) {
-                        const refusal = moderation.termsRefusal();
+                        const refusal = moderation.termsRefusal(ws);
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }
@@ -1280,11 +1273,12 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     // The assistant suggests songs in the person's name, so the
-                    // person accepts the current rules first. Its own socket
+                    // person accepts the current rules first, also on a page
+                    // loaded before there were any (it reloads). Its own socket
                     // says so too (cuevote-mcp wsClient.ts): without them it
                     // can look and vote, not suggest.
-                    if (moderation.needsTerms(ws)) {
-                        const refusal = moderation.termsRefusal();
+                    if (!moderation.hasAcceptedTerms(ws)) {
+                        const refusal = moderation.termsRefusal(ws);
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }

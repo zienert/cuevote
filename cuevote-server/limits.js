@@ -12,18 +12,15 @@ const BUDGETS = Object.freeze({
     // loop (~70 ms) and is a guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
-    // Nonces for the apps' Google sign-in (login-nonce.js). A nonce stores
-    // nothing until a sign-in uses it, so this only keeps a script from asking
-    // without end. The guests of a party share one address: 200 at once, then
-    // one every 3 seconds.
-    loginNoncePerNet: Object.freeze({ capacity: 200, windowMs: 10 * 60 * 1000 }),
 
     // Reports, per reporter (an account or a guest id): someone reporting a few
     // entries of one bad queue in a row. Never per network, because the guests
-    // of a venue share one. What many reporters together can do is bounded for
-    // the whole server instead (moderation.js): only accounts at least a week
-    // old take a channel out of the lobby, everyone else's open reports on one
-    // target are capped, and the operator gets at most one message a minute.
+    // of a venue share one. A guest id costs nothing, so this slows a person,
+    // not a script. What many reporters together can do is bounded elsewhere
+    // (moderation.js): only accounts at least a week old take a channel out of
+    // the lobby, the open reports of everyone else are capped per target and
+    // reason and for the whole server (REPORT_CAPS), and the operator gets at
+    // most one message a minute.
     reportPerReporter: Object.freeze({ capacity: 5, windowMs: 10 * 60 * 1000 }),
 });
 

@@ -5,7 +5,7 @@
 // Appends a line per bcrypt call to the file named by CUEVOTE_TEST_BCRYPT_LOG
 // ('compare' when one starts, 'compare:done' when its promise settles), so a
 // test can tell whether an attempt reached bcrypt at all. Keeps the server off
-// the network, and keeps its daily backup (written next to the source, not into
+// the network (a stand-in on 127.0.0.1 is the test's own), and keeps its daily backup (written next to the source, not into
 // the test's directory) from running.
 
 const fs = require('node:fs');
@@ -31,6 +31,8 @@ for (const name of ['compare', 'compareSync', 'hash', 'hashSync']) {
   };
 }
 
-globalThis.fetch = async (url) => {
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (new URL(String(url)).hostname === '127.0.0.1') return realFetch(url, options);
   throw new Error(`No network in tests: ${url}`);
 };

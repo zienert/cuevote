@@ -51,11 +51,13 @@ export const adminClient = {
   findAccountsByEmail: (email: string) => req("POST", "/admin/accounts/find-by-email", { email }),
   maintenance: (task: string, body?: unknown) =>
     req("POST", `/admin/maintenance/${task}`, body),
-  listReports: (status: string, limit: number) =>
-    req("GET", `/admin/reports?status=${id(status)}&limit=${limit}`),
+  listReports: (status: string, limit: number, offset: number) =>
+    req("GET", `/admin/reports?status=${id(status)}&limit=${limit}&offset=${offset}`),
   getReport: (reportId: number) => req("GET", `/admin/reports/${reportId}`),
   resolveReport: (reportId: number, body: unknown) =>
     req("POST", `/admin/reports/${reportId}/resolve`, body),
+  dismissUnverifiedReports: (body: unknown) =>
+    req("POST", "/admin/reports/dismiss-unverified", body),
   banFromReport: (reportId: number, body: unknown) =>
     req("POST", `/admin/reports/${reportId}/ban`, body),
   banUser: (userId: string, body: unknown) => req("POST", `/admin/users/${id(userId)}/ban`, body),

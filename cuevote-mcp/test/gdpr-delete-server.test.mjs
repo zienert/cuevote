@@ -121,6 +121,7 @@ describe("gdpr_delete_user against the real server", { skip }, () => {
     const done = await client.callTool({ name: "gdpr_delete_user", arguments: { userId: id, confirm: true } });
     assert.ok(!done.isError);
     assert.equal(rows(id), 0);
+    assert.match(done.content[0].text, /GDPR-deleted user .* No reports about them are stored\./);
     assert.match(audited(), /"action":"gdpr_delete_user"/);
   });
 
@@ -139,5 +140,26 @@ describe("gdpr_delete_user against the real server", { skip }, () => {
     // Waiting to be revoked at Apple: this server has Sign in with Apple off.
     assert.deepEqual(raw.prepare("SELECT token FROM apple_revocations").all().map((r) => r.token), [stored]);
     assert.ok(!server.output().includes(subject), "no Apple ID in the server log");
+  });
+
+  it("names the open reports that outlast the deletion, also when asked again, until they are decided", async () => {
+    const id = "apple:000888.00112233445566778899aabbccddeeff.0888";
+    account(id);
+    raw.prepare(`INSERT INTO reports (kind, reason, target_key, target_user, target_name, reporter)
+                 VALUES ('person', 'spam', ?, ?, 'Test Person', 'some-hash')`).run(`person:${id}`, id);
+    const erase = async () => (await client.callTool({ name: "gdpr_delete_user", arguments: { userId: id, confirm: true } }));
+    const until = new Date(Date.now() + 29 * 86400_000).toISOString().slice(0, 10);
+    const first = (await erase()).content[0].text;
+    assert.match(first, /^✓ GDPR-deleted user /);
+    assert.ok(first.includes(`still stored: 1, until ${until} at the latest`), first);
+    const second = (await erase()).content[0].text;
+    assert.match(second, /was deleted before; nothing else was stored/);
+    assert.ok(second.includes(`still stored: 1, until ${until} at the latest`), second);
+
+    const { id: report } = raw.prepare("SELECT id FROM reports WHERE target_user = ?").get(id);
+    assert.equal((await adminClient.resolveReport(report, { status: "dismissed" })).json.changed, 1);
+    assert.equal((await erase()).isError, true, "nothing is stored about them any more");
+    assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM reports WHERE target_user = ?").get(id).n, 0);
+    assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM report_dismissals WHERE target_key LIKE '%' || ? || '%'").get(id).n, 0);
   });
 });
