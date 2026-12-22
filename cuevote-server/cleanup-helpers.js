@@ -7,8 +7,14 @@
 // (id, videoId, score, voters, suggestedBy, timestamps, …) is intentionally kept.
 const YT_METADATA_FIELDS = ['title', 'artist', 'thumbnail', 'duration', 'category_id', 'language'];
 
+// Every track in a parsed state, whichever list it is in: the metadata limit
+// and an account deletion go for all of them.
+function tracksOf(state) {
+  return [state.currentTrack, state.queue, state.history, state.pendingSuggestions, state.bannedVideos]
+    .flat().filter((track) => track && typeof track === 'object');
+}
+
 function stripTrackMetadata(track) {
-  if (!track || typeof track !== 'object') return false;
   let changed = false;
   for (const field of YT_METADATA_FIELDS) {
     if (track[field] != null) {
@@ -38,11 +44,8 @@ function stripStateMetadata(stateJson) {
   }
 
   let changed = false;
-  if (stripTrackMetadata(state.currentTrack)) changed = true;
-  if (Array.isArray(state.queue)) {
-    for (const track of state.queue) {
-      if (stripTrackMetadata(track)) changed = true;
-    }
+  for (const track of tracksOf(state)) {
+    if (stripTrackMetadata(track)) changed = true;
   }
 
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
@@ -67,8 +70,7 @@ function scrubUserFromState(stateJson, userId) {
 
   const id = String(userId).trim();
   let changed = false;
-  const scrubTrack = (track) => {
-    if (!track || typeof track !== 'object') return;
+  for (const track of tracksOf(state)) {
     if (track.voters && track.voters[id] !== undefined) {
       delete track.voters[id];
       changed = true;
@@ -78,14 +80,7 @@ function scrubUserFromState(stateJson, userId) {
       track.suggestedByUsername = '[deleted]';
       changed = true;
     }
-  };
-
-  scrubTrack(state.currentTrack);
-  if (Array.isArray(state.queue)) state.queue.forEach(scrubTrack);
-  // Current snapshots persist only queue + currentTrack, but older ones may
-  // still carry these collections — scrub them too if present.
-  if (Array.isArray(state.history)) state.history.forEach(scrubTrack);
-  if (Array.isArray(state.pendingSuggestions)) state.pendingSuggestions.forEach(scrubTrack);
+  }
 
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }

@@ -2908,18 +2908,9 @@ class Room {
             return next;
         };
 
-        const newQueue = (this.state.queue || []).map(scrubTrack);
-        const newHistory = (this.state.history || []).map(scrubTrack);
-        const newPending = (this.state.pendingSuggestions || []).map(scrubTrack);
-        const newCurrentTrack = this.state.currentTrack ? scrubTrack(this.state.currentTrack) : null;
-
-        this.state = {
-            ...this.state,
-            queue: newQueue,
-            history: newHistory,
-            pendingSuggestions: newPending,
-            currentTrack: newCurrentTrack
-        };
+        const scrubbed = { currentTrack: scrubTrack(this.state.currentTrack) };
+        for (const key of TRACK_COLLECTIONS) scrubbed[key] = (this.state[key] || []).map(scrubTrack);
+        this.state = { ...this.state, ...scrubbed };
         this.broadcastState();
     }
 
