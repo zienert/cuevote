@@ -856,7 +856,8 @@ function RoomBody() {
   const playerInitIdRef = useRef(0);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
-  const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
+  // A phone turned on its side shows no header, and no QR code with it.
+  const hasFullscreenOverlay = (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   const volumeRef = useLatestRef(volume);
   const isMutedRef = useLatestRef(isMuted);
