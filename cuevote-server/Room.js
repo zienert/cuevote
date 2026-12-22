@@ -21,9 +21,15 @@ const PROGRAMME_PRECHECK_FRESH_MS = 30 * 60 * 1000;
 // In those last minutes a video YouTube has not answered for is asked again
 // this often: the lengths are fixed at the start.
 const PROGRAMME_RETRY_MS = 60 * 1000;
-// videos.list calls one room may make for its programme in ten minutes.
+// videos.list calls one room may make for its programme: this many at once,
+// and one of them comes back every PROGRAMME_CHECK_CALL_MS. A check without a
+// call left waits for its turn, and the room then asks about every video still
+// open together (tickProgramme).
 const PROGRAMME_CHECK_CALLS = 20;
-const PROGRAMME_CHECK_WINDOW_MS = 10 * 60 * 1000;
+const PROGRAMME_CHECK_CALL_MS = 30 * 1000;
+// From the start on nothing can wait for its turn: the check of a block that
+// starts may make up to this many calls more.
+const PROGRAMME_START_CALLS = 10;
 // How long the check waits for YouTube before it counts as no answer.
 const PROGRAMME_CHECK_TIMEOUT_MS = 10 * 1000;
 // How long a block entry the player refused waits for YouTube's answer:
@@ -241,7 +247,11 @@ class Room {
         this.programmeAskedAt = 0;
         this.programmeRenewedAt = 0;
         this.programmeChecking = false;
-        this.programmeCheckCalls = [];
+        // The calls left to the check, as counted at programmeCallsAt, and how
+        // many a check needs that waits for its turn (0: none waits).
+        this.programmeCalls = PROGRAMME_CHECK_CALLS;
+        this.programmeCallsAt = 0;
+        this.programmeHeld = 0;
         // Whether the last read of the programme failed, and when the room
         // last tried (loadProgramme). Whether the database does not hold the
         // programme as the room runs it, and when the room last wrote
@@ -1576,12 +1586,24 @@ class Room {
     // Whether the block waits for YouTube to say how long its entries run:
     // until YouTube has answered, nothing says it. From the start on, a check
     // on its way holds the block only while it can bring an answer that is
-    // missing; one that renews answers does not delay it. Once the lengths
-    // are fixed (tickProgramme), it waits no more.
+    // missing; one that renews answers does not delay it. One whose turn has
+    // come holds it as well: tickProgramme sends it. Once the lengths are
+    // fixed (tickProgramme), it waits no more.
     programmeWaits(now = Date.now()) {
         const programme = this.programme;
         return !!programme && !programme.lengths && (!this.programmeChecked
-            || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered())));
+            || (this.programmeChecking && (now < programme.startsAt || this.programmeUnanswered()))
+            || this.programmeCheckDue(now));
+    }
+
+    // Whether a check of a block still to come waits for its turn
+    // (PROGRAMME_CHECK_CALLS), and whether its turn has come.
+    programmeCheckHeld() {
+        return this.programmeHeld > 0 && !!this.programme && !this.programme.lengths && this.programme.endedAt == null;
+    }
+
+    programmeCheckDue(now) {
+        return this.programmeCheckHeld() && this.mayCallProgrammeCheck(this.programmeHeld, now);
     }
 
     // The moment the room shows its block at and decides by. A block that
@@ -1598,7 +1620,7 @@ class Room {
     projectedProgramme(now = Date.now()) {
         if (!this.programme) return null;
         return programmes.projectProgramme(this.programme, this.programmeChecks, this.programmeShownAt(now), {
-            checking: !this.programmeChecked || this.programmeChecking,
+            checking: !this.programmeChecked || this.programmeChecking || this.programmeCheckHeld(),
             unsaved: this.programmeUnsaved,
         });
     }
@@ -1615,6 +1637,7 @@ class Room {
     async refreshProgrammeChecks({ fresh = false, follows = false } = {}) {
         const programme = this.programme;
         if (!programme || this.programmeChecking) return;
+        this.programmeHeld = 0;
         const now = Date.now();
         const maxAge = fresh ? PROGRAMME_PRECHECK_FRESH_MS : PROGRAMME_CHECK_REUSE_MS;
         const videos = [...new Set(programme.items.map(item => item.videoId))];
@@ -1697,10 +1720,24 @@ class Room {
         const answers = new Map();
         const chunks = [];
         for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
-        if (!this.apiKey || !this.mayCallProgrammeCheck(chunks.length)) {
+        if (!this.apiKey) {
             for (const id of ids) answers.set(id, this.cachedProgrammeCheck(id));
             return answers;
         }
+        const now = Date.now();
+        if (!this.mayCallProgrammeCheck(chunks.length, now)) {
+            // The check waits for its turn (tickProgramme). Until then a video
+            // the videos cache does not know stays open, as while YouTube is
+            // asked: nothing says it cannot play.
+            this.programmeHeld = chunks.length;
+            for (const id of ids) {
+                const cached = this.cachedProgrammeCheck(id);
+                if (cached.unverified) answers.set(id, cached);
+            }
+            return answers;
+        }
+        this.programmeCalls = this.programmeCallsLeft(now) - chunks.length;
+        this.programmeCallsAt = now;
         for (const chunk of chunks) {
             // A room destroyed meanwhile asks YouTube no more and keeps
             // nothing; refreshProgrammeChecks drops its answers.
@@ -1743,7 +1780,7 @@ class Room {
         return answers;
     }
 
-    // Without an answer from YouTube (no key, quota, the limit below): the
+    // Without an answer from YouTube (no key, no answer, no call left): the
     // videos cache, if it knows the length. Such an entry plays unchecked; the
     // player's error skips it if YouTube refuses it after all.
     cachedProgrammeCheck(id) {
@@ -1765,13 +1802,17 @@ class Room {
         };
     }
 
-    // A host who keeps saving new links must not use up the quota.
-    mayCallProgrammeCheck(calls) {
-        const now = Date.now();
-        this.programmeCheckCalls = this.programmeCheckCalls.filter(at => now - at < PROGRAMME_CHECK_WINDOW_MS);
-        if (this.programmeCheckCalls.length + calls > PROGRAMME_CHECK_CALLS) return false;
-        for (let i = 0; i < calls; i++) this.programmeCheckCalls.push(now);
-        return true;
+    // The calls left to the check. A host who keeps saving new links must not
+    // use up the quota. Below zero while the calls a start took on top
+    // (PROGRAMME_START_CALLS) have not come back.
+    programmeCallsLeft(now) {
+        const back = Math.max(0, now - this.programmeCallsAt) / PROGRAMME_CHECK_CALL_MS;
+        return Math.min(PROGRAMME_CHECK_CALLS, this.programmeCalls + back);
+    }
+
+    mayCallProgrammeCheck(calls, now) {
+        const started = !!this.programme && now >= this.programme.startsAt;
+        return this.programmeCallsLeft(now) + (started ? PROGRAMME_START_CALLS : 0) >= calls;
     }
 
     // The programme's share of the room's clock, once a second (tick). True
@@ -1786,6 +1827,12 @@ class Room {
             return false;
         }
         const now = Date.now();
+        // A check that waited for its turn: when a call comes back, at the
+        // latest when the block starts.
+        if (this.programmeCheckDue(now)) {
+            this.refreshProgrammeChecks().catch(err =>
+                logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+        }
         // Until YouTube has answered, nothing says how long the entries run.
         if (this.programmeWaits(now)) return playingEntry;
 
@@ -1795,8 +1842,11 @@ class Room {
         // Not past the 28 days, after which the cleanup clears them.
         if (!programme.lengths && programme.endedAt == null && now >= programme.startsAt
             && now - programme.startsAt < PROGRAMME_KEEP_MS) {
+            const held = this.programmeCheckHeld();
             programme.lengths = programmes.programmeAt(programme, this.programmeChecks, now).lengths;
             this.persistProgramme();
+            // No call was left even for the start: nothing is checked any more.
+            if (held) this.publishProgramme();
         }
         const at = programmes.programmeAt(programme, this.programmeChecks, now);
         if (at.phase !== 'running') {
