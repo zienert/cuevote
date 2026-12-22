@@ -72,10 +72,6 @@ const patience = (failed, tries, limit) => {
   return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
 };
 
-// A guest's device that gave up on a song and says so tries it again after this
-// long: the song lasts minutes, the trouble often seconds.
-const GAVE_UP_FOR_MS = 20 * 1000;
-
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
 const ANSWER_MS = 2 * 1000;
@@ -1363,14 +1359,6 @@ function RoomBody() {
 
     return () => clearInterval(checkInterval);
   }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
-
-  // The notice takes the player's place. Without it, a new player starts where
-  // the room is. (In a preview, error 5 is YouTube's own.)
-  useEffect(() => {
-    if (playbackError !== 5 || previewTrack) return;
-    const again = setTimeout(() => setPlaybackError(null), GAVE_UP_FOR_MS);
-    return () => clearTimeout(again);
-  }, [playbackError, previewTrack]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
