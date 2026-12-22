@@ -1011,8 +1011,11 @@ function RoomBody() {
       script.src = "https://www.youtube.com/iframe_api";
       script.onload = () => {
         // An older request may have been answered first.
-        if (window.YT?.Player) resolve(window.YT);
-        else window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+        if (window.YT?.Player) return resolve(window.YT);
+        const earlier = window.onYouTubeIframeAPIReady; // Of a request that still waits.
+        window.onYouTubeIframeAPIReady = () => { earlier?.(); resolve(window.YT); };
+        // This script loads a second one. Without that, nothing would come.
+        document.getElementById('www-widgetapi-script')?.addEventListener('error', reject);
       };
       script.onerror = (error) => { script.remove(); reject(error); };
       document.head.appendChild(script);
