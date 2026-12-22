@@ -1601,10 +1601,18 @@ function RoomBody() {
       // Cued at the very start of the video, it is at 0.
       if (!localProgress && state !== YouTubeState.CUED) return;
     } else {
-      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
       // After ten seconds without news the connection is down or this device
       // was asleep: a song stays where it is then. A block goes by its clock.
       if (!localProgress || Date.now() - progressAtRef.current > 10000) return;
+      // The song has ended here, and the host went back in it: it starts anew.
+      if (state === YouTubeState.ENDED && wantsPlayRef.current) {
+        const room = roomPositionNow(progressRef, progressAtRef, true);
+        if (localProgress - room <= AWAY_S) return;
+        placeInRoomRef.current = sentTo(placeInRoomRef.current, room, false);
+        loadVideo(track.videoId, room);
+        return;
+      }
+      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
     }
     const wanted = isEntry ? entrySeekPosition(track, livePositionRef.current()) : roomPositionNow(progressRef, progressAtRef, true);
     placeInRoomRef.current = placeInRoom(placeInRoomRef.current, wanted, localProgress, state !== YouTubeState.PLAYING);
@@ -1613,7 +1621,7 @@ function RoomBody() {
     // then does not tell how long a jump takes.
     if (starts || state === YouTubeState.PLAYING) jumpTo(wanted);
     else playerRef.current?.seekTo?.(wanted, true);
-  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo]);
+  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo, loadVideo, wantsPlayRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
   // over the player here. As the room plays again the server tells where the
