@@ -18,6 +18,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -274,6 +275,37 @@ describe('an account deleted while the person is connected elsewhere', () => {
       await waitFor(() => room.laptopHeard.some((m) => m.type === 'SESSION_INVALID'), { timeoutMs: 5_000, what: 'SESSION_INVALID on the laptop' });
     });
   });
+
+  // The server closes the phone's connection, as it does when a room is
+  // deleted, and hears nothing back: the phone's line is down in that
+  // direction. For up to 30 s more it handles what the phone sends, although
+  // it has already taken the connection off index.js's list of clients.
+  for (const [how, remove] of [['on another device', deleteOnLaptop], ['by the admin', deleteByAdmin]]) {
+    it(`${how} while the server is closing the phone's connection: the phone can no longer suggest as them`, TIME_LIMIT, async () => {
+      await withScene(async (scene) => {
+        const room = await gather(scene);
+        const { phone } = room;
+        const { server, roomId } = scene;
+        const deletedRoom = `${roomId}-deleted`;
+        db.createRoom({ id: deletedRoom, name: deletedRoom, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null });
+        assert.equal((await joinRoom(phone, deletedRoom)).type, 'state');
+        phone.pause();
+        assert.equal((await admin(server, 'DELETE', `/admin/rooms/${deletedRoom}`)).status, 200);
+        await waitFor(() => server.logLines().some((line) => /^\[Sweep\] Cleaned 1 /.test(line.msg)), { what: 'the sweep' });
+
+        await remove({ ...scene, ...room });
+        phone.send(JSON.stringify({ type: 'JOIN_ROOM', payload: { roomId } }));
+        await waitFor(async () => (await admin(server, 'GET', `/admin/rooms/${roomId}`)).body.listeners === 3, { what: 'the phone to be back in the room' });
+        phone.send(JSON.stringify({ type: 'SUGGEST_SONG', payload: { query: `https://youtu.be/${KNOWN_VIDEO.id}` } }));
+        // Now the phone hears that the server is closing, and answers: by the
+        // time it has closed, the server has handled the suggestion.
+        const closed = once(phone, 'close');
+        phone.resume();
+        await closed;
+        await assertNothingOfThem(scene, room, { open: ['other', 'guest'] });
+      }, { preload: [path.join(__dirname, 'helpers', 'fast-sweep.js')] });
+    });
+  }
 
   // The account is still there, so its sockets go on speaking for it.
   it('control, the deletion fails: nobody is signed out', TIME_LIMIT, async () => {

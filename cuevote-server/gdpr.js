@@ -57,8 +57,9 @@ function purgeUserFromMemory(rooms, userId) {
  * its id and name go back into the rooms and their saved state.
  *
  * Each of them is told SESSION_INVALID, as it would be on its next reconnect;
- * the web client then goes on as a guest. `except` is the socket that asked
- * for the deletion: index.js answers it with DELETE_ACCOUNT_SUCCESS.
+ * the web client then signs out, and in a room it goes on as a guest. `except`
+ * is the socket that asked for the deletion: index.js answers it with
+ * DELETE_ACCOUNT_SUCCESS. `clients` must hold a socket until it has closed.
  * Shared by the WebSocket DELETE_ACCOUNT handler and the admin GDPR endpoint.
  *
  * @returns {number} how many sockets were signed out
