@@ -885,6 +885,9 @@ function RoomBody() {
   // Which entry of a block the player holds. The video id does not tell: one
   // long video can come twice in a row, as two parts with their own cuts.
   const loadedEntryRef = useRef(null);
+  const entryLoaded = useCallback((track) => !!track
+    && loadedEntryRef.current === track.id
+    && playerRef.current?.getVideoData?.()?.video_id === track.videoId, []);
 
   // YouTube, Required Minimum Functionality, "Autoplay and scripted
   // playbacks": a script may start a video only while more than half of the
@@ -1052,7 +1055,10 @@ function RoomBody() {
               // YouTube's own start button on a block's entry: someone
               // switched this device on, as with the Play button, and the
               // entry goes on where the block is now, not where it was cued.
-              if (programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current) {
+              // Not the song or the preview that played before it, whose
+              // news comes late.
+              if (programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current
+                && entryLoaded(currentTrackRef.current)) {
                 setSwitchedOn(true);
                 setIsMuted(false);
                 event.target.unMute?.();
@@ -1153,7 +1159,7 @@ function RoomBody() {
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, livePositionRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1204,10 +1210,6 @@ function RoomBody() {
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
-
-  const entryLoaded = useCallback((track) => !!track
-    && loadedEntryRef.current === track.id
-    && playerRef.current?.getVideoData?.()?.video_id === track.videoId, []);
 
   // Loads a block's entry at the block's position, to stop at the entry's end.
   const loadEntry = useCallback((track) => {
