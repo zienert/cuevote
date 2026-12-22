@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
+const db = require('./db');
 const logger = require('./logger');
 const moderation = require('./moderation');
 
@@ -13,8 +14,7 @@ const moderation = require('./moderation');
  *
  * DB-side erasure (users, sessions, owned rooms, and room_state snapshots) is
  * handled separately by db.deleteUser; this covers only the live Room objects.
- * Shared by the WebSocket DELETE_ACCOUNT handler and the admin GDPR endpoint so
- * both paths behave identically.
+ * Part of eraseAccount, which every way of deleting an account goes through.
  *
  * @returns {{ destroyedRooms: string[], scrubbedRooms: number }}
  */
@@ -63,15 +63,15 @@ function purgeUserFromMemory(rooms, userId) {
  * not reach them.
  *
  * Each of them is signed out as after LOGOUT: the rules it accepted and the
- * people it blocks were the account's. It is told SESSION_INVALID, as it would
- * be on its next reconnect; the web client then goes on as a guest. A socket
- * in one of `rooms` gets its state again, which was made for the account.
- * `except` is the socket that asked for the deletion: index.js answers it with
- * DELETE_ACCOUNT_SUCCESS.
- * Shared by the WebSocket DELETE_ACCOUNT handler and the admin GDPR endpoint.
- * Both call it after purgeUserFromMemory, so that no state sent here still
- * names the account. A guest id has no session to end: its device comes back
- * with it.
+ * people it blocks were the account's. Each open one is told SESSION_INVALID,
+ * as it would be on its next reconnect; the web client then signs out, and in
+ * a room it goes on as a guest. An open one in one of `rooms` also gets its
+ * state again, which was made for the account. `except` is the socket that
+ * asked for the deletion: index.js answers it with DELETE_ACCOUNT_SUCCESS.
+ * `clients` must hold a socket until it has closed.
+ * A deletion does this after purgeUserFromMemory (eraseAccount), so that no
+ * state sent here still names the account. A guest id has no session to end:
+ * its device comes back with it.
  *
  * @returns {number} how many sockets were signed out
  */
@@ -90,10 +90,31 @@ function signOutSockets(clients, userId, { except = null, rooms = null } = {}) {
             const room = rooms && ws.roomId ? rooms.get(ws.roomId) : null;
             if (room) room.sendStateTo(ws);
         } catch (err) {
-            logger.error('[GDPR] Failed to tell a socket that its session has ended:', err);
+            logger.error(`[GDPR] Failed to tell a socket that its session has ended: ${err.message}`);
         }
     }
     return signedOut;
 }
 
-module.exports = { purgeUserFromMemory, signOutSockets };
+/**
+ * Erases an account: its rows (db.deleteUser, which also keeps the ban, block
+ * and removal markers), what the loaded rooms hold of it, and its open sockets.
+ * DELETE_ACCOUNT and the admin GDPR delete both go through here, so they erase
+ * the same.
+ *
+ * `found` is false when the database had nothing under the id. The rooms and
+ * the sockets are cleared all the same: an account that went earlier may still
+ * act on an open socket. `signedOut` is null, not a count, for a caller
+ * without the open sockets (`clients`). Open reports about the account outlast
+ * it until they are decided (`reportsKept`, `reportsKeptUntil`), also when it
+ * went earlier.
+ */
+function eraseAccount({ rooms, clients = null }, userId, { except = null } = {}) {
+    const { reportsKept, reportsKeptUntil, ...deleted } = db.deleteUser(userId);
+    const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
+    const purge = purgeUserFromMemory(rooms, userId);
+    const signedOut = clients ? signOutSockets(clients, userId, { except, rooms }) : null;
+    return { found, deleted, reportsKept, reportsKeptUntil, purge, signedOut };
+}
+
+module.exports = { purgeUserFromMemory, signOutSockets, eraseAccount };

@@ -19,7 +19,8 @@ export async function mintSessionToken(userId: string): Promise<string> {
     body: JSON.stringify({ userId }),
   });
   if (!res.ok) {
-    throw new Error(`mint-session failed (${res.status}) for user ${userId}`);
+    // The tools hand this message to the AI client, so it names no account.
+    throw new Error(`mint-session failed (${res.status})`);
   }
   const json = (await res.json()) as { token?: string };
   if (!json.token) throw new Error("mint-session returned no token");

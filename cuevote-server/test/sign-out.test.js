@@ -3,9 +3,11 @@
 //
 // An account deletion signs the account out of every socket that carries it
 // (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT) or by
-// the admin (admin.js). account-deletion.test.js covers both on the real
-// server; this covers the sockets it cannot reach there: one still closing,
-// and an admin API started without the list of open sockets.
+// the admin (admin.js), both through gdpr.eraseAccount.
+// account-deletion.test.js covers both on the real server; this covers what it
+// cannot reach there: which sockets are told and which are not, one that cannot
+// be told, an account that went earlier, and an admin API started without the
+// list of sockets.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -15,6 +17,10 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 
+// Otherwise logger.js writes through a thread, which now and then keeps this
+// file from ending.
+process.env.NODE_ENV = 'production';
+
 const MEMBER = { id: 'member-sub', name: 'Deleted Member' };
 
 let workDir;
@@ -22,16 +28,16 @@ let originalCwd;
 let db;
 let moderation;
 let signOutSockets;
+let eraseAccount;
 
 before(() => {
-  process.env.NODE_ENV = 'test';
   originalCwd = process.cwd();
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-sign-out-'));
   // db.js opens ./cuevote.db as it loads, and gdpr.js loads it (moderation.js).
   process.chdir(workDir);
   db = require('../db');
   moderation = require('../moderation');
-  ({ signOutSockets } = require('../gdpr'));
+  ({ signOutSockets, eraseAccount } = require('../gdpr'));
 });
 
 after(() => {
@@ -53,7 +59,7 @@ describe('signing a deleted account out of its sockets', () => {
   it('signs out every socket of the account, open, asking, closing or closed, and tells only the open ones', () => {
     const open = socket(MEMBER);
     const asking = socket(MEMBER);
-    const closing = socket(MEMBER, 2); // CLOSING: still in index.js's list until it has closed
+    const closing = socket(MEMBER, 2); // CLOSING: what it sends is still handled
     const closed = socket(MEMBER, 3);
     const other = socket({ id: 'other-sub', name: 'Someone Else' });
     const visitor = socket({ id: 'guest:abc', name: 'Guest', isGuest: true });
@@ -118,6 +124,18 @@ describe('signing a deleted account out of its sockets', () => {
     assert.equal(signOutSockets(new Set([visitor]), 'guest:abc'), 0);
     assert.equal(visitor.user.id, 'guest:abc');
     assert.deepEqual(visitor.heard, []);
+  });
+});
+
+describe('erasing an account', () => {
+  it('takes an account that went earlier off its open sockets and out of the rooms all the same', () => {
+    const open = socket({ id: 'gone-sub', name: 'Went Earlier' });
+    const scrubbed = [];
+    const rooms = new Map([['party', { metadata: { owner_id: 'other-sub' }, scrubDeletedUser: (id) => scrubbed.push(id) }]]);
+
+    const erased = eraseAccount({ rooms, clients: new Set([open]) }, 'gone-sub');
+    assert.deepEqual([erased.found, erased.signedOut], [false, 1]);
+    assert.deepEqual([scrubbed, open.user, open.heard], [['gone-sub'], null, ['SESSION_INVALID']]);
   });
 });
 

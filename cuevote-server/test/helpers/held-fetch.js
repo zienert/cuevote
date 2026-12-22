@@ -5,7 +5,7 @@
 // test asks YouTube and waits until the test answers, so the test can act
 // while the server waits, as a slow answer leaves time to. Every question is
 // appended to calls.log in CUEVOTE_TEST_FETCH_DIR as { n, url }, its answer
-// is the JSON body the test writes to answer-<n>.json there (answerFetch in
+// is the JSON body the test writes to answer-<n>.json there (answerHeld in
 // server.js), and { n, answered: true } follows once the server has it.
 // Every other request still fails, as in server-probe.js.
 

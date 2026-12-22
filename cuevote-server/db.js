@@ -4,9 +4,11 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
 const {
-  stripStateMetadata, scrubUserFromState, purgeParticipantsFromState,
+  stripStateMetadata, dropOldSuggestions, banToSave, scrubUserFromState, purgeParticipantsFromState,
   forgetRoomInModeration, deleteRooms, deleteEmptyRooms, purgeModerationData, MODERATION_RETENTION_DAYS,
 } = require('./cleanup-helpers');
+const { keptSettings } = require('./room-settings');
+const { MAX_WAITING, stillWaits } = require('./review-list');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -506,11 +508,10 @@ module.exports = {
   // rooms, whose state in memory is the one that counts). Returns how many
   // entries left.
   purgeParticipantsFromRoomStates: (isGone, skipRoomIds = new Set()) => {
-    const rows = db.prepare('SELECT room_id, state_json FROM room_state').all();
     const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
     let removed = 0;
     const tx = db.transaction(() => {
-      for (const row of rows) {
+      for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
         if (skipRoomIds.has(row.room_id)) continue;
         const result = purgeParticipantsFromState(row.state_json, isGone);
         if (!result.changed) continue;
@@ -518,7 +519,7 @@ module.exports = {
         removed += result.removed;
       }
     });
-    tx();
+    tx.immediate();
     return removed;
   },
 
@@ -584,12 +585,18 @@ module.exports = {
     return result.changes;
   },
 
-  saveRoomState: (roomId, state) => {
+  // `knownVideos`: the ids of the videos approved in the room, newest last.
+  saveRoomState: (roomId, state, knownVideos = []) => {
     const minimal = {
       queue: state.queue || [],
       currentTrack: state.currentTrack || null,
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
+      ...keptSettings(state),
+      // At most the newest of these two; the room itself holds more approved ones.
+      pendingSuggestions: (state.pendingSuggestions || []).filter(stillWaits).slice(-MAX_WAITING),
+      knownVideos: [...knownVideos].slice(-500),
+      bannedVideos: (state.bannedVideos || []).map(banToSave),
     };
     const json = JSON.stringify(minimal);
     db.prepare(`
@@ -616,9 +623,9 @@ module.exports = {
   },
 
   // Atomic room checkpoint: save state + update activity in one transaction
-  saveRoomStateAndActivity: (roomId, state) => {
+  saveRoomStateAndActivity: (roomId, state, knownVideos) => {
     const transaction = db.transaction(() => {
-      module.exports.saveRoomState(roomId, state);
+      module.exports.saveRoomState(roomId, state, knownVideos);
       module.exports.updateRoomActivity(roomId);
     });
     transaction();
@@ -665,6 +672,24 @@ module.exports = {
       logger.info(`[DB Cleanup] Stripped stale metadata from ${cleared} room state(s).`);
     }
     return cleared;
+  },
+
+  // GDPR: a suggestion that waits for approval holds who made it. Looks into
+  // every state: `saved_at` does not tell how long one has waited.
+  cleanupOldSuggestions: () => {
+    const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
+    let changedStates = 0;
+    for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
+      const { json, changed } = dropOldSuggestions(row.state_json);
+      if (changed) {
+        update.run(json, row.room_id);
+        changedStates++;
+      }
+    }
+    if (changedStates > 0) {
+      logger.info(`[DB Cleanup] Ended old suggestions in ${changedStates} room state(s).`);
+    }
+    return changedStates;
   },
 
   cleanupSearchCache: () => {
@@ -1130,6 +1155,7 @@ module.exports = {
       module.exports.cleanupExpiredSessions();
       module.exports.cleanupStaleVideoMetadata();
       module.exports.cleanupStaleRoomStateMetadata();
+      module.exports.cleanupOldSuggestions();
       module.exports.cleanupSearchCache();
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();

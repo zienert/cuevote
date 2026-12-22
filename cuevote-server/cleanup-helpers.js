@@ -6,13 +6,20 @@
 
 const crypto = require('crypto');
 const { withoutParticipants } = require('./queue-order');
+const { stillWaits } = require('./review-list');
 
 // YouTube-derived fields subject to the API's metadata retention limit. App data
 // (id, videoId, score, voters, suggestedBy, timestamps, …) is intentionally kept.
 const YT_METADATA_FIELDS = ['title', 'artist', 'thumbnail', 'duration', 'category_id', 'language'];
 
+// Every track in a parsed state, whichever list it is in: the metadata limit
+// and an account deletion go for all of them.
+function tracksOf(state) {
+  return [state.currentTrack, state.queue, state.history, state.pendingSuggestions, state.bannedVideos]
+    .flat().filter((track) => track && typeof track === 'object');
+}
+
 function stripTrackMetadata(track) {
-  if (!track || typeof track !== 'object') return false;
   let changed = false;
   for (const field of YT_METADATA_FIELDS) {
     if (track[field] != null) {
@@ -42,14 +49,41 @@ function stripStateMetadata(stateJson) {
   }
 
   let changed = false;
-  if (stripTrackMetadata(state.currentTrack)) changed = true;
-  if (Array.isArray(state.queue)) {
-    for (const track of state.queue) {
-      if (stripTrackMetadata(track)) changed = true;
-    }
+  for (const track of tracksOf(state)) {
+    if (stripTrackMetadata(track)) changed = true;
   }
 
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
+}
+
+/**
+ * Take the suggestions nobody decided on in time out of a persisted room_state
+ * JSON blob. A loaded room does the same with its own list (Room.js).
+ *
+ * @returns {{ json: string, changed: boolean }} like stripStateMetadata.
+ */
+function dropOldSuggestions(stateJson) {
+  let state;
+  try {
+    state = JSON.parse(stateJson);
+  } catch {
+    return { json: stateJson, changed: false };
+  }
+
+  const waiting = state.pendingSuggestions;
+  if (!Array.isArray(waiting) || waiting.every(stillWaits)) return { json: stateJson, changed: false };
+  return { json: JSON.stringify({ ...state, pendingSuggestions: waiting.filter(stillWaits) }), changed: true };
+}
+
+/**
+ * A ban as it is saved. It has no end, but the title that came from YouTube
+ * with it does: after 28 days only the id and the date are left, and the next
+ * join asks for the title again. stripStateMetadata goes by the last save,
+ * which never gets that old in a room that is in use.
+ */
+function banToSave(ban) {
+  const days = (Date.now() - ban.bannedAt) / (24 * 60 * 60 * 1000);
+  return days > 28 ? { videoId: ban.videoId, bannedAt: ban.bannedAt } : ban;
 }
 
 /**
@@ -71,8 +105,7 @@ function scrubUserFromState(stateJson, userId) {
 
   const id = String(userId).trim();
   let changed = false;
-  const scrubTrack = (track) => {
-    if (!track || typeof track !== 'object') return;
+  for (const track of tracksOf(state)) {
     if (track.voters && track.voters[id] !== undefined) {
       delete track.voters[id];
       changed = true;
@@ -82,14 +115,7 @@ function scrubUserFromState(stateJson, userId) {
       track.suggestedByUsername = '[deleted]';
       changed = true;
     }
-  };
-
-  scrubTrack(state.currentTrack);
-  if (Array.isArray(state.queue)) state.queue.forEach(scrubTrack);
-  // Current snapshots persist only queue + currentTrack, but older ones may
-  // still carry these collections — scrub them too if present.
-  if (Array.isArray(state.history)) state.history.forEach(scrubTrack);
-  if (Array.isArray(state.pendingSuggestions)) state.pendingSuggestions.forEach(scrubTrack);
+  }
 
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
@@ -113,7 +139,6 @@ function purgeParticipantsFromState(stateJson, isGone) {
   const next = withoutParticipants(state.queue, state.pendingSuggestions, isGone);
   if (!next) return { json: stateJson, changed: false, removed: 0 };
   state.queue = next.queue;
-  // Current snapshots keep no pending suggestions; older ones may.
   if (Array.isArray(state.pendingSuggestions)) state.pendingSuggestions = next.pendingSuggestions;
   return { json: JSON.stringify(state), changed: true, removed: next.removed };
 }
@@ -230,6 +255,8 @@ function purgeModerationData(db, nowSeconds = Math.floor(Date.now() / 1000)) {
 
 module.exports = {
   stripStateMetadata,
+  dropOldSuggestions,
+  banToSave,
   scrubUserFromState,
   purgeParticipantsFromState,
   forgetRoomInModeration,
