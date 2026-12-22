@@ -2125,12 +2125,21 @@ class Room {
         };
     }
 
+    // Whoever the owner blocks. The owner is not shown what they suggest
+    // (projectState), so nobody decides on it: it must neither fill the list
+    // of what waits, nor keep somebody else's suggestion of the same video out.
+    blockedByOwner() {
+        return new Set(db.listBlocks(this.metadata.owner_id).map((b) => b.blocked_id));
+    }
+
     // Whether a suggestion would have to wait for approval while no more can.
     // One approved before need not. `videoId` is null while only YouTube could
     // tell which video is meant.
     reviewIsFull(videoId, canBypass) {
         const { suggestionMode, autoApproveKnown, pendingSuggestions } = this.state;
         if (suggestionMode !== 'manual' || canBypass || pendingSuggestions.length < MAX_WAITING) return false;
+        const blocked = this.blockedByOwner();
+        if (pendingSuggestions.some(t => blocked.has(t.suggestedBy))) return false;
         return !(autoApproveKnown && this.knownVideos.has(videoId));
     }
 
@@ -2185,9 +2194,14 @@ class Room {
             } else {
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
+                // The same for somebody the owner blocks, whose suggestion is
+                // not kept; what they suggested before makes way in a full list.
                 const pending = this.state.pendingSuggestions;
-                const isNew = !pending.some(t => t.videoId === track.videoId);
-                const newPending = isNew ? [...pending, { ...track, suggestedAt: Date.now() }] : pending;
+                const blocked = this.blockedByOwner();
+                const shown = pending.filter(t => !blocked.has(t.suggestedBy));
+                const isNew = !blocked.has(track.suggestedBy) && !shown.some(t => t.videoId === track.videoId);
+                const kept = pending.length < MAX_WAITING ? pending : shown;
+                const newPending = isNew ? [...kept, { ...track, suggestedAt: Date.now() }] : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;

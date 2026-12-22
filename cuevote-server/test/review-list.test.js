@@ -3,7 +3,8 @@
 //
 // The suggestions that wait for the owner's approval: each video once, and no
 // more than MAX_WAITING. Only the owner sees them, so nothing may tell a guest
-// that somebody else suggested the same video before.
+// that somebody else suggested the same video before, or that the owner blocks
+// them.
 
 const { describe, it, before, beforeEach, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -196,6 +197,40 @@ describe('The suggestions that wait for approval', () => {
       room.state.suggestionMode = 'auto';
       assert.deepEqual(await suggest(room, link(18)), [ADDED], 'nobody needs any');
       assert.deepEqual(room.state.queue.map((s) => s.videoId), [14, 15, 16, 18].map(videoId));
+    });
+
+    describe('without those of somebody the owner blocks, which nobody could decide on', () => {
+      before(() => db.addBlock(OWNER.id, FIRST.id));
+      after(() => db.removeBlock(OWNER.id, FIRST.id));
+
+      // What the owner is shown: whose suggestion of which video.
+      const shown = (room) => {
+        const ws = { readyState: 1, user: OWNER, bufferedAmount: 0, blocks: new Set([FIRST.id]), blockSig: 'x', send(data) { this.got = JSON.parse(data).payload; } };
+        room.addClient(ws);
+        room.removeClient(ws);
+        return ws.got.pendingSuggestions.map((t) => [t.videoId, t.suggestedByGuestTag]);
+      };
+
+      it('they do not fill the list, and make way in a full one', async () => {
+        const room = newRoom({ pendingSuggestions: [...fullList().slice(1), track(videoId(1), OWNER)] });
+        for (const query of [link(20), '21']) assert.deepEqual(await suggest(room, query), [SUBMITTED], query);
+        assert.deepEqual(waiting(room), [[videoId(1), OWNER.id], [videoId(20), SECOND.id], [videoId(21), SECOND.id]]);
+      });
+
+      it('they do not keep out the same video from somebody else', async () => {
+        const room = newRoom({ pendingSuggestions: [track(videoId(1))] });
+        for (let time = 0; time < 2; time++) assert.deepEqual(await suggest(room, link(1)), [SUBMITTED]);
+        assert.deepEqual(waiting(room), [[videoId(1), FIRST.id], [videoId(1), SECOND.id]], 'what waited stays, in case the owner unblocks them');
+        assert.deepEqual(shown(room), [[videoId(1), SECOND.guestTag]]);
+      });
+
+      it('a new one of theirs gets the answer of any other, and is not kept', async () => {
+        const room = newRoom({ pendingSuggestions: [track(videoId(1), SECOND)] });
+        for (const n of [1, 2]) assert.deepEqual(await suggest(room, link(n), FIRST), [SUBMITTED]);
+        assert.deepEqual(waiting(room), [[videoId(1), SECOND.id]]);
+        const others = Array.from({ length: MAX_WAITING }, (_, n) => track(`w${n}`, SECOND));
+        assert.deepEqual(await suggest(newRoom({ pendingSuggestions: others }), link(3), FIRST), [FULL]);
+      });
     });
 
     it('in an Apple room as well, where only the search tells which title is meant', async () => {
