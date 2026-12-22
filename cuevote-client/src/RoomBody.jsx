@@ -1607,7 +1607,8 @@ function RoomBody() {
       // The song has ended here, and the host went back in it: it starts anew.
       if (state === YouTubeState.ENDED && wantsPlayRef.current) {
         const room = roomPositionNow(progressRef, progressAtRef, true);
-        if (localProgress - room <= AWAY_S) return;
+        // With a load on its way, the next video is only not there yet.
+        if (loadRef.current || localProgress - room <= AWAY_S) return;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, room, false);
         loadVideo(track.videoId, room);
         return;
