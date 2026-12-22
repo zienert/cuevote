@@ -193,7 +193,7 @@ export function PlaybackControls({
       <footer
         ref={footerRef}
         className={`w-full bg-page/95 backdrop-blur-md border-t border-line px-4 pt-3 flex flex-col gap-3 select-none md:px-6 ${docked
-          ? 'relative flex-none pb-3'
+          ? 'relative flex-none pb-3 group-data-[tight]/room:hidden'
           : `fixed bottom-0 left-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-[70] transition-transform duration-300 ease-cv ${shouldShow ? 'translate-y-0' : 'translate-y-full'}`}`}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}

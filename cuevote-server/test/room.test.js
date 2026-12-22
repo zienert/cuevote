@@ -1037,8 +1037,10 @@ describe('Room', () => {
       room.destroy();
     });
 
-    // A little longer than the broadcast window in Room.js (100 ms).
+    // A little longer than the broadcast window in Room.js (100 ms), and than
+    // the one of the lists (500 ms).
     const windowEnds = () => new Promise((resolve) => setTimeout(resolve, 150));
+    const listWindowEnds = () => new Promise((resolve) => setTimeout(resolve, 550));
     const venue = (id, guests) => {
       const room = new Room(id, 'Venue', null, { owner_id: 'owner-1' });
       room.state.queue = [
@@ -1060,7 +1062,7 @@ describe('Room', () => {
       for (const ws of sockets) assert.equal(ws._messages.length, 1);
       assert.equal(sockets[0]._messages[0].payload.queue[1].score, 1);
 
-      await windowEnds();
+      await listWindowEnds();
       for (const ws of sockets) assert.equal(ws._messages.length, 2, 'one broadcast for the rest');
       const merged = sockets[7]._messages[1];
       assert.equal(merged.type, 'state_delta');
@@ -1107,9 +1109,11 @@ describe('Room', () => {
       room.addClient(anonymous);
       room.handleVote(anonymous, { trackId: 'next', voteType: 'up' });
 
-      assert.deepEqual(voter._messages.map((m) => m.type), ['state_delta', 'ACK', 'ACK'], 'the second vote waits, its ACK does not');
+      assert.deepEqual(voter._messages.map((m) => m.type), ['state_delta', 'ACK', 'ACK', 'state_delta'], 'the second vote waits, but not for the voter');
+      assert.equal(voter._messages[3].payload.queue[1].myVote, 'down');
       assert.equal(anonymous._messages.at(-1).code, 'NO_IDENTITY', 'an error goes out at once');
-      await windowEnds();
+      assert.equal(other._messages.length, 1);
+      await listWindowEnds();
       assert.equal(other._messages.length, 2);
       assert.equal(other._messages[1].payload.queue[1].score, -1);
       room.destroy();
@@ -1164,6 +1168,192 @@ describe('Room', () => {
       await windowEnds();
       assert.equal(late._messages.length, 1);
       room.destroy();
+    });
+
+    describe('in a full room', () => {
+      const vote = (trackId = 'next') => ({ type: 'VOTE', payload: { trackId, voteType: 'up' } });
+      const full = (t, id, guests = 500) => {
+        t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+        return venue(id, guests);
+      };
+
+      it('sends the lists once a second to 500 guests, and what plays at once', (t) => {
+        const { room, sockets } = full(t, 'full-lists');
+        const other = sockets[499]._messages;
+        for (let i = 0; i < 10; i++) room.handleVote(sockets[i], vote().payload);
+        assert.equal(other.length, 1, 'the first vote goes out at once');
+        t.mock.timers.tick(999);
+        assert.equal(other.length, 1);
+        t.mock.timers.tick(1);
+        assert.equal(other.length, 2);
+        assert.equal(other[1].payload.queue[1].score, 10);
+
+        // A pause does not wait for the lists' window, and takes the vote along.
+        room.handleVote(sockets[10], vote().payload);
+        t.mock.timers.tick(150);
+        assert.equal(other.length, 2);
+        room.updateState({ isPlaying: false });
+        assert.equal(other.length, 3);
+        assert.equal(other[2].payload.isPlaying, false);
+        assert.equal(other[2].payload.queue[1].score, 11);
+
+        // Within the short window it waits for that one alone.
+        room.handleVote(sockets[11], vote().payload);
+        room.updateState({ isPlaying: true });
+        assert.equal(other.length, 3);
+        t.mock.timers.tick(100);
+        assert.equal(other.length, 4);
+        t.mock.timers.tick(5000);
+        assert.equal(other.length, 4, 'and nothing goes out twice');
+        room.destroy();
+      });
+
+      it('lets the lists wait for half a second to two', () => {
+        for (const [guests, ms] of [[1, 500], [250, 500], [600, 1200], [1500, 2000]]) {
+          const { room } = venue(`full-window-${guests}`, guests);
+          assert.equal(room.listWindowMs(), ms, `${guests} guests`);
+          room.destroy();
+        }
+      });
+
+      it('shows whoever changed a list the change at once', async (t) => {
+        const { room, sockets } = full(t, 'full-own-vote');
+        const [first, second, other] = sockets;
+        await room.handleMessage(first, vote());
+        await room.handleMessage(second, vote());
+        assert.equal(second._messages.length, 2, 'the broadcast of the first vote and the own one');
+        const own = second._messages[1];
+        assert.deepEqual(Object.keys(own.payload), ['queue']);
+        assert.equal(own.payload.queue[1].score, 2);
+        assert.equal(own.payload.queue[1].myVote, 'up');
+        assert.equal(other._messages.length, 1, 'the others wait');
+        t.mock.timers.tick(1000);
+        for (const ws of [first, other]) {
+          assert.equal(ws._messages.length, 2);
+          assert.equal(ws._messages[1].payload.queue[1].score, 2);
+        }
+
+        // Nothing for a socket that has left the room meanwhile.
+        room.updateState({ queue: [...room.state.queue] });
+        room.updateState({ queue: [...room.state.queue] });
+        room.removeClient(second);
+        second._messages.length = 0;
+        room.showOwnChange(second);
+        assert.equal(second._messages.length, 0);
+        room.destroy();
+      });
+
+      it('sends a whole state no more often than the lists', (t) => {
+        const { room, sockets } = full(t, 'full-whole');
+        for (let i = 0; i < 5; i++) room.broadcastState();
+        t.mock.timers.tick(999);
+        assert.equal(sockets[0]._messages.length, 1);
+        t.mock.timers.tick(1);
+        assert.deepEqual(sockets[0]._messages.map((m) => m.type), ['state', 'state']);
+        room.destroy();
+      });
+    });
+
+    describe('to a socket on a slow line', () => {
+      const FULL = 64 * 1024 + 1;
+      const slowVenue = (id) => {
+        const { room, sockets } = venue(id, 3);
+        const [slow, voter, other] = sockets;
+        slow.bufferedAmount = FULL;
+        return { room, slow, voter, other };
+      };
+
+      it('sends nothing more until it has read everything, then only what it ends at', async () => {
+        const { room, slow, voter, other } = slowVenue('slow-latest');
+        for (const change of [{ votesEnabled: false }, { musicOnly: true }, { votesEnabled: true }]) {
+          room.updateState(change);
+          await windowEnds();
+        }
+        room.handleVote(voter, { trackId: 'next', voteType: 'up' });
+        await listWindowEnds();
+        room.broadcastProgress(42);
+        assert.equal(other._messages.length, 5);
+        assert.equal(slow._messages.length, 0);
+
+        slow.bufferedAmount = 1;
+        room.tick();
+        assert.equal(slow._messages.length, 0, 'it is still reading');
+        slow.bufferedAmount = 0;
+        room.tick();
+        assert.equal(slow._messages.length, 1);
+        assert.equal(slow._messages[0].type, 'state_delta');
+        assert.deepEqual(Object.keys(slow._messages[0].payload).sort(), ['musicOnly', 'queue', 'votesEnabled']);
+        assert.equal(slow._messages[0].payload.votesEnabled, true);
+        assert.equal(slow._messages[0].payload.queue[1].score, 1);
+        assert.equal(slow._messages[0].payload.queue[1].voters, undefined, 'projected like every other');
+
+        // From here on it is told like the others.
+        room.tick();
+        assert.equal(slow._messages.length, 1);
+        room.updateState({ musicOnly: false });
+        assert.equal(slow._messages.length, 2);
+        room.destroy();
+      });
+
+      it('is not told a newer change before what it missed', async () => {
+        const { room, slow } = slowVenue('slow-order');
+        room.updateState({ maxQueueSize: 10 });
+        await windowEnds();
+        slow.bufferedAmount = 0;
+        // Read by now, but not told yet: a newer change must not overtake.
+        room.updateState({ maxQueueSize: 20 });
+        assert.equal(slow._messages.length, 0);
+        room.tick();
+        assert.deepEqual(slow._messages.map((m) => m.payload), [{ maxQueueSize: 20 }]);
+        room.destroy();
+      });
+
+      it('gets the whole state when it missed one', async () => {
+        const { room, slow } = slowVenue('slow-whole');
+        room.updateState({ votesEnabled: false });
+        room.broadcastState();
+        await listWindowEnds();
+        slow.bufferedAmount = 0;
+        room.tick();
+        assert.deepEqual(slow._messages.map((m) => m.type), ['state']);
+        assert.equal(slow._messages[0].payload.votesEnabled, false);
+        room.destroy();
+      });
+
+      it('is owed nothing after it left, or after it got the whole state', () => {
+        const { room, slow, voter } = slowVenue('slow-left');
+        voter.bufferedAmount = FULL;
+        room.updateState({ votesEnabled: false });
+        assert.equal(room.missed.size, 2);
+        room.removeClient(slow);
+        room.sendStateTo(voter);
+        assert.equal(room.missed.size, 0);
+        assert.deepEqual(voter._messages.map((m) => m.type), ['state']);
+        room.destroy();
+      });
+    });
+  });
+
+  describe('Approving a suggestion', () => {
+    const pendingRoom = (id) => {
+      const room = new Room(id, 'Approval', null, { owner_id: 'owner-1' });
+      room.state.pendingSuggestions = ['a', 'b'].map((n) => ({ id: n, videoId: `v-${n}`, title: n, score: 0, voters: {} }));
+      return room;
+    };
+
+    it('starts the first one, also where play was pressed in the empty room', async () => {
+      for (const isPlaying of [false, true]) {
+        const room = pendingRoom(`approve-${isPlaying}`);
+        const owner = mockWs({ id: 'owner-1' });
+        await room.handleMessage(owner, { type: 'PLAY_PAUSE', payload: isPlaying });
+        await room.handleMessage(owner, { type: 'APPROVE_SUGGESTION', payload: { trackId: 'a' } });
+        assert.equal(room.state.currentTrack?.id, 'a', `play pressed before: ${isPlaying}`);
+        assert.equal(room.state.isPlaying, true);
+        await room.handleMessage(owner, { type: 'APPROVE_SUGGESTION', payload: { trackId: 'b' } });
+        assert.equal(room.state.currentTrack.id, 'a', 'the second one waits its turn');
+        assert.deepEqual(room.state.queue.map((q) => q.id), ['a', 'b']);
+        room.destroy();
+      }
     });
   });
 

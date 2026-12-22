@@ -15,7 +15,8 @@ import { AppleContentNotice } from "./components/AppleContentNotice";
 import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
-import { roomPositionNow } from "./utils/roomPosition";
+import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
+import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
 import { programmeClock } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
@@ -65,14 +66,20 @@ const OVER = 'over';
 // triggers — it only fires when the player genuinely never reaches PLAYING.
 const STUCK_DEADLINE_MS = 15 * 1000;
 
-// A slow device needs seconds to start a block's entry, or to jump in it. Only
-// one that buffers for longer has stalled, and gets the entry loaded anew.
-const SLOW_START_MS = 6 * 1000;
-
-// How far a device may be from the room, in seconds, before it jumps there.
-const AWAY_S = 3;
-// The furthest a slow device may stay from the room.
-const AWAY_SLOW_S = 12;
+// A player that loads for this long is started again, and each further try
+// gets a little more: on a slow network a load takes seconds, and begun again
+// too early each time, it would never end. After an outage nothing comes of
+// the old load, so the next try must not wait until the room has moved on.
+const STALLED_AFTER_MS = 10 * 1000;
+const STALLED_AGAIN_AFTER_MS = 15 * 1000;
+// A player that failed is started again at once, and then after this long.
+const FAILED_AGAIN_AFTER_MS = 3 * 1000;
+// Past the limit of tries the waits grow: another device may play the song to
+// its end, and until then this one must not ask YouTube every few seconds.
+const patience = (failed, tries, limit) => {
+  if (tries === 0) return failed ? 0 : STALLED_AFTER_MS;
+  return (failed ? FAILED_AGAIN_AFTER_MS : STALLED_AGAIN_AFTER_MS) * Math.max(1, tries - limit);
+};
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -437,6 +444,25 @@ function RoomBody() {
       root.style.removeProperty('--bar-safe-bottom');
     };
   }, [isPhoneLayout]);
+
+  // On a small phone the room does not fit above the keyboard, and the field
+  // at the bottom would be cut off. The header and the playback controls then
+  // make way (data-tight) for the player and the field.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const room = bottomBar?.parentElement;
+    if (!isPhoneLayout || !viewport || !room) return undefined;
+    const fit = () => {
+      room.toggleAttribute('data-tight', false);
+      room.toggleAttribute('data-tight', isTyping() && bottomBar.offsetTop + bottomBar.offsetHeight > room.clientHeight);
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      room.removeAttribute('data-tight');
+    };
+  }, [isPhoneLayout, bottomBar]);
 
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
@@ -845,6 +871,9 @@ function RoomBody() {
 
   useEffect(() => {
     const handleResize = () => {
+      // Above an open keyboard a small phone would count as too small, and the
+      // field being typed into would go.
+      if (isKeyboardUp()) return;
       setWindowHeight(window.innerHeight);
       setWindowWidth(window.innerWidth);
 
@@ -853,8 +882,9 @@ function RoomBody() {
         // Strict TOS Minimum in Cinema Mode (200x200)
         tooSmall = window.innerWidth < 200 || window.innerHeight < 200;
       } else {
-        // Standard UI Minimum (360x400)
-        tooSmall = window.innerWidth < 360 || window.innerHeight < 400;
+        // Standard UI Minimum (320x400). A phone with a large display size is
+        // that narrow, and nobody can widen it. The player keeps its 200x200.
+        tooSmall = window.innerWidth < 320 || window.innerHeight < 400;
       }
       setIsWindowTooSmall(tooSmall);
     };
@@ -873,29 +903,30 @@ function RoomBody() {
 
     const mediaQuery = window.matchMedia("(orientation: landscape)");
 
-    const handleOrientationChange = (e) => {
-      const isLandscape = e.matches;
-
-      // Auto-Enter Cinema Mode in Landscape
-      if (isLandscape) {
-        setIsCinemaMode(true);
-      }
-      // Auto-Exit Cinema Mode in Portrait
-      else {
-        setIsCinemaMode(false);
-      }
-    };
+    // Above an open keyboard a small phone matches landscape, too.
+    const inLandscape = () => mediaQuery.matches && !isKeyboardUp();
 
     // Check initially
-    // We manually trigger it based on current matches to set initial state correctly
-    if (mediaQuery.matches && !isCinemaMode) {
+    let isLandscape = inLandscape();
+    if (isLandscape && !isCinemaMode) {
       setIsCinemaMode(true);
     }
 
-    // Add Listener
-    mediaQuery.addEventListener("change", handleOrientationChange);
-    return () => mediaQuery.removeEventListener("change", handleOrientationChange);
-  }, [isCinemaMode]); // Dependency mainly for access to current state if needed, though media query is robust
+    // Auto-Enter Cinema Mode in Landscape, Auto-Exit in Portrait
+    const handleTurn = () => {
+      if (inLandscape() === isLandscape) return;
+      isLandscape = !isLandscape;
+      setIsCinemaMode(isLandscape);
+    };
+
+    mediaQuery.addEventListener("change", handleTurn);
+    // Turned with the keyboard open, the query matches before and after.
+    window.addEventListener("resize", handleTurn);
+    return () => {
+      mediaQuery.removeEventListener("change", handleTurn);
+      window.removeEventListener("resize", handleTurn);
+    };
+  }, [isCinemaMode]);
 
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
@@ -975,14 +1006,6 @@ function RoomBody() {
   // 'asked' to start; or 'played'. One that never played starts by script, also
   // when it was stopped while it loaded and the room plays again.
   const entryStageRef = useRef('shown');
-  // How far from the room this device may play a track. A jump takes as long to
-  // load as a start (measured in the Android app: about 4 s on a slow phone):
-  // where one ended far behind, the next would too, and the device would jump
-  // on and on instead of playing. `at` and `to`: when the last jump was, and to
-  // where, until followRoom has seen where it ended. `late`: whether that was
-  // far behind. Once can be a gap in the connection or a look at another app;
-  // two in a row, also over two tracks, are the device.
-  const jumpsRef = useRef({ trackId: null, allowed: AWAY_S, at: 0, to: 0, late: false });
   // Every video the page starts goes into the player here. While one plays,
   // YouTube answers with a pause first and the new video (UNSTARTED) right
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
@@ -997,6 +1020,10 @@ function RoomBody() {
   // viewer's, and a block goes on when the app is in front again.
   const pausedAtRef = useRef(0);
   const pausedByPhoneRef = useRef(false);
+  // The load that is going on: since when, and whether the player failed at
+  // it. Null while nothing loads.
+  const loadRef = useRef(null);
+  const stallRetriesRef = useRef(0); // Tries since the song last played for a few seconds
   // Every pause this page makes itself goes into the player here. YouTube
   // answers up to 60 ms later (one that loads: seconds), and what comes first
   // can be old news: a start from before the pause, or the pause itself while
@@ -1018,11 +1045,23 @@ function RoomBody() {
     standsStillRef.current = false;
     playerRef.current?.playVideo?.();
   }, []);
-  const loadVideo = useCallback((...video) => {
-    changingVideoRef.current = true;
-    standsStillRef.current = false;
-    playerRef.current?.loadVideoById?.(...video);
+  // How far this device may be from the room (placeInRoom), and its jumps to
+  // where the room is.
+  const placeInRoomRef = useRef(NEW_DEVICE);
+  const jumpTo = useCallback((seconds) => {
+    placeInRoomRef.current = sentTo(placeInRoomRef.current, seconds, true);
+    playerRef.current?.seekTo?.(seconds, true);
   }, []);
+  // One that has not started says so only once, and has nothing to pause.
+  const beforeNewVideo = useCallback(() => {
+    changingVideoRef.current = playerRef.current?.getPlayerState?.() !== YouTubeState.UNSTARTED;
+    standsStillRef.current = false;
+  }, []);
+  const loadVideo = useCallback((...video) => {
+    beforeNewVideo();
+    loadRef.current = { since: Date.now(), failed: false };
+    playerRef.current?.loadVideoById?.(...video);
+  }, [beforeNewVideo]);
 
   // YouTube, Required Minimum Functionality, "Autoplay and scripted
   // playbacks": a script may start a video only while more than half of the
@@ -1188,8 +1227,10 @@ function RoomBody() {
               // video's, which gave way to the second (changingVideoRef).
               if (stoodStill && Date.now() - pausedAtRef.current < 1000) setIsLocallyPaused(false);
             }
+            if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
+            else loadRef.current ??= { since: Date.now(), failed: false };
             // What stood still is behind for that, not for a slow jump.
-            if (state === YouTubeState.PAUSED) jumpsRef.current.at = 0;
+            if (state === YouTubeState.PAUSED && !changingVideoRef.current) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
             // A video that is over for the room stays still, also when its
             // start comes late or someone clicks on it. Its pause is nobody's.
             if (loadedEntryRef.current === OVER) {
@@ -1211,12 +1252,11 @@ function RoomBody() {
                 // on where the block is now, as with the button (resumeLive).
                 if (isLocallyPausedRef.current && isPlayingRef.current && switchedOnRef.current && !previewTrackRef.current) {
                   const now = entrySeekPosition(currentTrackRef.current, livePositionRef.current());
-                  if (Math.abs(event.target.getCurrentTime() - now) > AWAY_S) event.target.seekTo?.(now, true);
+                  if (Math.abs(event.target.getCurrentTime() - now) > AWAY_S) jumpTo(now);
                 }
               }
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
-              stallRetriesRef.current = 0;
               stuckReportedRef.current = false;
               hasEverPlayedRef.current = true;
               // A confirmed PLAYING means playback is healthy right now. Auto-
@@ -1246,7 +1286,7 @@ function RoomBody() {
                   pausePlayer();
                   return;
                 }
-                event.target.seekTo?.(entrySeekPosition(currentTrackRef.current, livePositionRef.current()), true);
+                jumpTo(entrySeekPosition(currentTrackRef.current, livePositionRef.current()));
                 if (isOwnerRef.current && !isPlayingRef.current) sendMessage({ type: "PLAY_PAUSE", payload: true });
               }
 
@@ -1348,15 +1388,15 @@ function RoomBody() {
                 setPlaybackError(errorCode);
               }
             } else {
-              if (!isOwnerRef.current) {
-                setPlaybackError(errorCode);
-              }
+              // The player failed, not the video: the stall check loads it
+              // again, the first time at its next look.
+              loadRef.current = { since: Date.now(), failed: true };
             }
           },
         },
       });
     });
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, isLocallyPausedRef, wantsPlayRef, pausePlayer]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, isLocallyPausedRef, wantsPlayRef, pausePlayer, jumpTo]);
 
   const playerContainerRef = useCallback(node => {
     if (!hasConsent) return;
@@ -1399,6 +1439,8 @@ function RoomBody() {
         if (!previewTrack && isProgrammeEntry(targetTrack)) return;
         const startTime = previewTrack ? 0 : progressRef.current;
         loadedEntryRef.current = null;
+        placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
+        stallRetriesRef.current = 0; // A new song starts with all its tries.
         loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
@@ -1447,7 +1489,9 @@ function RoomBody() {
     loadedEntryRef.current = track.id;
     entryStageRef.current = 'asked';
     setWaitingEntryId(null);
-    loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
+    const startSeconds = entrySeekPosition(track, livePosition());
+    placeInRoomRef.current = sentTo(placeInRoomRef.current, startSeconds, false);
+    loadVideo({ videoId: track.videoId, startSeconds, endSeconds: track.end });
   }, [livePosition, loadVideo]);
 
   // Takes the player to where the room is, if it is too far away from it. The
@@ -1456,47 +1500,32 @@ function RoomBody() {
   // video back with it. `starts`: a Play follows at once.
   const followRoom = useCallback((starts = false) => {
     const state = playerRef.current?.getPlayerState?.();
-    if (state === YouTubeState.ENDED) return;
-    // A seek on a cued video starts it: a block's entry nobody switched on, or
-    // one the viewer paused here, stays still, and one still waiting to load
-    // is not this video.
     const track = currentTrackRef.current;
-    if (isProgrammeEntry(track) && (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track))) return;
-    // Nor does it start one out of view: the effect below lets it wait.
-    if (isProgrammeEntry(track) && entryStageRef.current === 'shown' && !playerVisibleRef.current) return;
-    // After ten seconds without news the connection is down or this device was
-    // asleep: a song stays where it is then. A block goes by its clock.
-    if (!isProgrammeEntry(track) && Date.now() - progressAtRef.current > 10000) return;
-    const wanted = isProgrammeEntry(track) ? entrySeekPosition(track, livePositionRef.current()) : roomPositionNow(progressRef, progressAtRef, true);
+    const isEntry = isProgrammeEntry(track);
     const localProgress = playerRef.current?.getCurrentTime?.();
-    // Cued at the very start of the video while the room was paused.
-    const cuedEntry = isProgrammeEntry(track) && state === YouTubeState.CUED;
-    if (!localProgress && !cuedEntry) return;
-    const away = Math.abs(localProgress - wanted);
-    if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { ...jumpsRef.current, trackId: track?.id, allowed: AWAY_S, at: 0 };
-    const jumps = jumpsRef.current;
-    const since = (Date.now() - jumps.at) / 1000;
-    // Or the room itself jumped or stood still since: its owner moved on again.
-    const ranOn = Math.abs(wanted - jumps.to - since) < 1.5;
-    // Right after a jump the player still tells its old place.
-    const answered = since >= 1;
-    if (!answered && ranOn) return;
-    // The first look after a jump: this far behind they end here.
-    if (jumps.at && state === YouTubeState.PLAYING && ranOn) {
-      const late = away > AWAY_S;
-      jumps.allowed = late && jumps.late ? Math.min(away + AWAY_S, AWAY_SLOW_S) : AWAY_S;
-      jumps.late = late;
+    if (isEntry) {
+      // A seek on a cued video starts it: an entry nobody switched on, or one
+      // the viewer paused here, stays still, and one still waiting to load is
+      // not this video. One that ended here waits for the next.
+      if (state === YouTubeState.ENDED || !switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track)) return;
+      // Nor does it start one out of view: the effect below lets it wait.
+      if (entryStageRef.current === 'shown' && !playerVisibleRef.current) return;
+      // Cued at the very start of the video, it is at 0.
+      if (!localProgress && state !== YouTubeState.CUED) return;
+    } else {
+      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
+      // After ten seconds without news the connection is down or this device
+      // was asleep: a song stays where it is then. A block goes by its clock.
+      if (!localProgress || Date.now() - progressAtRef.current > 10000) return;
     }
-    jumps.at = 0;
-    if (answered && away <= jumps.allowed) return;
+    const wanted = isEntry ? entrySeekPosition(track, livePositionRef.current()) : roomPositionNow(progressRef, progressAtRef, true);
+    placeInRoomRef.current = placeInRoom(placeInRoomRef.current, wanted, localProgress, state !== YouTubeState.PLAYING);
+    if (!placeInRoomRef.current.jump) return;
     // A video paused here plays on from there later: how far behind it is by
     // then does not tell how long a jump takes.
-    if (starts || state === YouTubeState.PLAYING) {
-      jumps.at = Date.now();
-      jumps.to = wanted;
-    }
-    playerRef.current?.seekTo?.(wanted);
-  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef]);
+    if (starts || state === YouTubeState.PLAYING) jumpTo(wanted);
+    else playerRef.current?.seekTo?.(wanted, true);
+  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo]);
 
   // A block goes on while its owner pauses the room, and while a page lies
   // over the player here. As the room plays again the server tells where the
@@ -1529,8 +1558,7 @@ function RoomBody() {
       loadedEntryRef.current = currentTrack.id;
       entryStageRef.current = 'shown';
       setWaitingEntryId(null);
-      changingVideoRef.current = true;
-      standsStillRef.current = false;
+      beforeNewVideo();
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
@@ -1544,9 +1572,9 @@ function RoomBody() {
       return;
     }
     if (import.meta.env.DEV) console.log("[Programme] Loads", currentTrack.videoId, "at", Math.round(livePosition()), "to", currentTrack.end);
+    stallRetriesRef.current = 0; // As a new song, it starts with all its tries.
     loadEntry(currentTrack);
-  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded]);
-
+  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded, beforeNewVideo]);
 
   useEffect(() => {
     if (isPlayerReady && playerRef.current) {
@@ -1599,14 +1627,10 @@ function RoomBody() {
   const resumeLive = useCallback(() => {
     setIsLocallyPaused(false);
     setIsLocallyPlaying(false);
-    const player = playerRef.current;
-    if (!player) return;
-    player.seekTo?.(entrySeekPosition(currentTrackRef.current, livePosition()), true);
+    if (!playerRef.current) return;
+    jumpTo(entrySeekPosition(currentTrackRef.current, livePosition()));
     startPlayer();
-  }, [livePosition, startPlayer]);
-
-  // Infinite Load Guard (Stall Detection)
-  const stallRetriesRef = useRef(0); // Track number of stall retries
+  }, [livePosition, jumpTo, startPlayer]);
 
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
@@ -1669,83 +1693,73 @@ function RoomBody() {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, programmeEntry, switchedOn, playerInView, entryLoaded, resumeLive, followRoom, startPlayer]);
 
-  useEffect(() => {
-    // Reset retries when track changes
-    stallRetriesRef.current = 0;
-  }, [currentTrack]);
-
+  // Infinite Load Guard (Stall Detection)
   useEffect(() => {
     if (!isPlaying || !isPlayerReady || !playerRef.current) return;
 
     const checkInterval = setInterval(() => {
-      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
-      // would falsely flag an IP block. Same for the slow first-load before any track has played.
-      if (document.hidden) return;
-      if (!hasEverPlayedRef.current) return;
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
-      // A block's entry reloads only on a device switched on, not paused by
-      // its viewer, with the player in view and no page over it: a reload is a
-      // start by script. One that waits for that has not loaded yet, and is
-      // not stalled.
-      const entry = currentTrackRef.current;
-      if (isProgrammeEntry(entry) && (!switchedOnRef.current || isLocallyPausedRef.current || !playerVisibleRef.current
-        || hasFullscreenOverlayRef.current || loadedEntryRef.current !== entry.id)) return;
-      const state = playerRef.current.getPlayerState?.();
-      if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
-        if (isProgrammeEntry(entry) && Date.now() - lastSuccessfulPlayRef.current < SLOW_START_MS) return;
-        stallRetriesRef.current += 1;
-        if (import.meta.env.DEV) {
-          console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}).`);
-        }
-
-        const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
-        if (stallRetriesRef.current > stallLimit) {
-          if (isOwner) {
-            if (import.meta.env.DEV) {
-              console.warn("[Player] Stall limit exceeded for owner. Reporting as playback error.");
-            }
-            sendMessage({
-              type: "PLAYBACK_ERROR",
-              payload: {
-                videoId: currentTrackRef.current?.videoId,
-                trackId: currentTrackRef.current?.id,
-                audible: !isMutedRef.current && volumeRef.current > 0,
-                errorCode: 'stall'
-              }
-            });
-          } else {
-            // Guests just surface a local indicator; the overlay is driven by
-            // the stuck-deadline detector below, which already escalates a
-            // guest-side total stuck condition.
-            if (import.meta.env.DEV) {
-              console.warn("[Player] Stall limit exceeded for guest. Surfacing local indicator.");
-            }
-            setPlaybackError(100);
-          }
-          clearInterval(checkInterval);
-          return;
-        }
-
-        if (import.meta.env.DEV) {
-          console.warn("[Player] Force-reloading video...");
-        }
-        const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
-        if (isProgrammeEntry(entry)) {
-          loadEntry(entry);
-        } else {
-          loadVideo(currentTrackRef.current?.videoId, currentTime);
-        }
-      } else {
-        if (state === YouTubeState.PLAYING) {
-          stallRetriesRef.current = 0;
-        }
+      // A block's entry that nobody switched on here, or that waits for the
+      // player to be in view, has not been asked for.
+      const entry = isProgrammeEntry(currentTrackRef.current) ? currentTrackRef.current : null;
+      if (entry && (!switchedOnRef.current || loadedEntryRef.current !== entry.id)) return;
+      const state = playerRef.current?.getPlayerState?.();
+      if (state !== YouTubeState.BUFFERING && state !== YouTubeState.UNSTARTED) {
+        // Each look that finds the song playing takes one try back.
+        if (state === YouTubeState.PLAYING) stallRetriesRef.current = Math.max(0, stallRetriesRef.current - 1);
+        return;
       }
-    }, 8000);
+      const failed = !!loadRef.current?.failed;
+      // Silent on purpose: paused here, or under a page that stops the player.
+      // An entry starts by script only in view (see playerVisible).
+      const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current || (entry && !playerVisibleRef.current);
+      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
+      // would falsely flag an IP block. Same for the slow first-load before any track has played.
+      // A player that failed is not slow, and starts again only here.
+      const excused = !failed && (document.hidden || !hasEverPlayedRef.current);
+      if (silenced || excused) {
+        if (!failed) loadRef.current = null; // It gets the full time afterwards.
+        return;
+      }
+      loadRef.current ??= { since: Date.now(), failed: false };
+      const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
+      if (Date.now() - loadRef.current.since < patience(failed, stallRetriesRef.current, stallLimit)) return;
+      stallRetriesRef.current += 1;
+      if (import.meta.env.DEV) {
+        console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
+      }
+
+      if (stallRetriesRef.current > stallLimit && !isOwner) {
+        // Guests just surface a local indicator; the overlay is driven by
+        // the stuck-deadline detector below, which already escalates a
+        // guest-side total stuck condition.
+        setPlaybackError(5);
+        return;
+      }
+      if (stallRetriesRef.current === stallLimit + 1) {
+        // The room gives the song a while after this, so the tries go on.
+        sendMessage({
+          type: "PLAYBACK_ERROR",
+          payload: {
+            videoId: currentTrackRef.current?.videoId,
+            trackId: currentTrackRef.current?.id,
+            audible: !isMutedRef.current && volumeRef.current > 0,
+            errorCode: 'stall'
+          }
+        });
+      }
+      if (entry) {
+        loadEntry(entry);
+        return;
+      }
+      const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
+      loadVideo(currentTrackRef.current?.videoId, currentTime);
+    }, 2000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, isLocallyPausedRef, playerVisibleRef, hasFullscreenOverlayRef, isMutedRef, volumeRef, loadEntry, loadVideo]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, loadEntry, wantsPlayRef, hasFullscreenOverlayRef, switchedOnRef, playerVisibleRef]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
@@ -2170,7 +2184,10 @@ function RoomBody() {
     const seconds = (percentage / 100) * duration;
     if (isOwner) {
       sendMessage({ type: "SEEK_TO", payload: seconds });
-      playerRef.current.seekTo(seconds, true);
+      jumpTo(seconds);
+      // The room is there now; the server's answer says the same a moment later.
+      progressRef.current = seconds;
+      progressAtRef.current = Date.now();
     }
   };
 
@@ -2367,7 +2384,7 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || isBeside || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`group/room text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || isBeside || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
       // parts share that height; elsewhere the playback controls float over
       // the bottom edge and the room leaves them room.
@@ -2419,7 +2436,7 @@ function RoomBody() {
         <div className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
       )}
       {!isCinemaMode && (
-        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line">
+        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
           <Header
             showYouTubeAttribution={!isAppleRoom}
             onGoHome={() => navigate("/")}
@@ -2519,7 +2536,7 @@ function RoomBody() {
 
       {showPendingPage && previewTrack && (
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-8 animate-fadeIn">
-          <div className="w-full max-w-5xl aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
+          <div className="w-full max-w-5xl aspect-video min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
             <PlayerErrorBoundary>
               {hasConsent ? (
                 playbackError ? (
