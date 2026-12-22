@@ -52,6 +52,10 @@ const YouTubeState = {
   CUED: 5,
 };
 
+// What the player holds once its video is over for the room, while the entry
+// that comes next waits for the player to be in view (see loadedEntryRef).
+const OVER = 'over';
+
 // "Stuck while supposed to be playing" deadline. If the server says playback
 // is on but no PLAYING event has fired for this long, we escalate. Tuned to
 // be longer than any reasonable buffering / first-load on a slow network so
@@ -885,8 +889,9 @@ function RoomBody() {
   const isOwnerRef = useLatestRef(isOwner);
   const programmeEntryRef = useLatestRef(programmeEntry);
   const switchedOnRef = useLatestRef(switchedOn);
-  // Which entry of a block the player holds. The video id does not tell: one
-  // long video can come twice in a row, as two parts with their own cuts.
+  // Which entry of a block the player holds, or OVER for a video that is over
+  // for the room and stands still here. The video id does not tell: one long
+  // video can come twice in a row, as two parts with their own cuts.
   const loadedEntryRef = useRef(null);
   const entryLoaded = useCallback((track) => !!track
     && loadedEntryRef.current === track.id
@@ -926,6 +931,8 @@ function RoomBody() {
   }, [playerArea]);
   const playerVisible = pageVisible && playerInView;
   const playerVisibleRef = useLatestRef(playerVisible);
+  // The entry that waits here for that, on a device switched on.
+  const [waitingEntryId, setWaitingEntryId] = useState(null);
 
   // Where the block is now: the position the server last told, counted on.
   const livePosition = useCallback(
@@ -939,6 +946,9 @@ function RoomBody() {
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
+  // Someone scrolled the player away, and the block's next entry waits for it.
+  // The Play button says so, and a press on it starts the entry at once.
+  const entryAwaitsView = programmeEntry && !hasFullscreenOverlay && waitingEntryId === currentTrack?.id;
 
   const currentTrackRef = useRef(currentTrack);
   // Clear a stale playback error only when the track actually changes.
@@ -1012,6 +1022,7 @@ function RoomBody() {
       if (playerRef.current && typeof playerRef.current.destroy === 'function') {
         try { playerRef.current.destroy(); } catch { /* already gone */ }
         playerRef.current = null;
+        loadedEntryRef.current = null;
       }
       playerRef.current = new YT.Player(container, {
         host: 'https://www.youtube.com',
@@ -1050,6 +1061,12 @@ function RoomBody() {
           onStateChange: (event) => {
             const state = event.data;
             if (state === YouTubeState.UNSTARTED) changingVideoRef.current = false;
+            // A video that is over for the room stays still, also when its
+            // start comes late or someone clicks on it. Its pause is nobody's.
+            if (loadedEntryRef.current === OVER) {
+              if (state === YouTubeState.PLAYING) event.target.pauseVideo?.();
+              return;
+            }
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
@@ -1196,6 +1213,7 @@ function RoomBody() {
           }
         }
         playerRef.current = null;
+        loadedEntryRef.current = null;
         setIsPlayerReady(false);
         stallRetriesRef.current = 0;
       }
@@ -1229,6 +1247,7 @@ function RoomBody() {
   const loadEntry = useCallback((track) => {
     if (!playerRef.current || !isProgrammeEntry(track)) return;
     loadedEntryRef.current = track.id;
+    setWaitingEntryId(null);
     loadVideo({ videoId: track.videoId, startSeconds: entrySeekPosition(track, livePosition()), endSeconds: track.end });
   }, [livePosition, loadVideo]);
 
@@ -1266,20 +1285,27 @@ function RoomBody() {
   // paused room, the player only shows the entry, still, with YouTube's own
   // start button; the viewer's pause holds until they press Play again
   // (resumeLive). Switched on, the next entry starts by script, so only with
-  // the player in view (see playerVisible) and no page over it; until then
-  // the entry that ended stays ended.
+  // the player in view (see playerVisible) and no page over it. Until then it
+  // waits, and what played here is over: an entry the owner skipped, or the
+  // song a block interrupts, does not play on without the room.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
     const player = playerRef.current;
     if (entryLoaded(currentTrack)) return;
     if (!switchedOn || isLocallyPaused || !(isPlaying || isLocallyPlaying)) {
       loadedEntryRef.current = currentTrack.id;
+      setWaitingEntryId(null);
       changingVideoRef.current = true;
       player.cueVideoById?.({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
     if (!playerVisible || hasFullscreenOverlay) {
+      // Asked for already, and on its way into the player.
+      if (loadedEntryRef.current === currentTrack.id) return;
       if (import.meta.env.DEV) console.log("[Programme] The next entry waits until the player is in view:", currentTrack.videoId);
+      loadedEntryRef.current = OVER;
+      setWaitingEntryId(currentTrack.id);
+      player.pauseVideo?.();
       return;
     }
     if (import.meta.env.DEV) console.log("[Programme] Loads", currentTrack.videoId, "at", Math.round(livePosition()), "to", currentTrack.end);
@@ -1646,6 +1672,11 @@ function RoomBody() {
     if (programmeEntry && !switchedOn) {
       switchOn();
       endPause();
+      return;
+    }
+    // The entry waits for the player to come into view: the press starts it.
+    if (entryAwaitsView) {
+      loadEntry(currentTrack);
       return;
     }
     // Someone paused a block's entry here: it goes on where the block is now.
@@ -2540,7 +2571,7 @@ function RoomBody() {
         ) : (
           !isAnyPlaylistView && !showPendingPage && !programmeOpen && playerConsent && (
             <PlaybackControls
-              isPlaying={(isPlaying || isLocallyPlaying) && !isLocallyPaused && !(programmeEntry && !switchedOn)}
+              isPlaying={(isPlaying || isLocallyPlaying) && !isLocallyPaused && !(programmeEntry && !switchedOn) && !entryAwaitsView}
               onPlayPause={handlePlayPause}
               progress={progress}
               currentTrack={currentTrack}
