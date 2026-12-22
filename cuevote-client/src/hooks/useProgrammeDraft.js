@@ -99,10 +99,15 @@ function withAnswers(known, programme) {
  * the editor starts anew (`onOver`), as it does when it opens then, unless it
  * holds such a change.
  *
+ * A change that could not go out is in `kept` once the editor has closed. The
+ * room empties it when the host closed the editor. When the session ran out
+ * under it, the editor opens on that change again after the sign-in, unless
+ * the room shows another plan by then.
+ *
  * @param {object|null} programme the room's programme as the server shows it
  * @param {(plan: {title: string, startsAt: number, items: object[]}) => object} save
  *   sends a plan and gives it back as it went out, with its id
- * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null, replaced?: (plan: object) => boolean, onOver?: () => void }} options
+ * @param {{ delay?: number, editable?: boolean, onItsWay?: () => object|null, replaced?: (plan: object) => boolean, onOver?: () => void, kept?: { current: object|null } }} options
  *   editable is false while the block runs: the server refuses changes then.
  *   onItsWay gives the plan a save of this device still carries to the
  *   server, if any: an editor opened again right after closing goes on from it.
@@ -110,14 +115,18 @@ function withAnswers(known, programme) {
  *   another plan since, or none: the editor opens on what the room shows then,
  *   and one that is open goes on from it.
  */
-export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null, onOver = null } = {}) {
+export function useProgrammeDraft(programme, save, { delay = 700, editable = true, onItsWay = null, replaced = null, onOver = null, kept = null } = {}) {
 	const [opening] = useState(() => {
+		const left = kept?.current;
+		if (left && (left.id === (programme?.id ?? null) || (programme && left.sentKey === planKey(programme)))) {
+			return { ...left, plan: null, key: null, answered: true };
+		}
 		const waiting = onItsWay ? onItsWay() : null;
 		const plan = waiting && !(replaced && replaced(waiting)) ? waiting : null;
 		const key = plan ? planKey(plan) : null;
 		return { plan, key, answered: !plan || key === (programme ? planKey(programme) : null) };
 	});
-	const [draft, setDraft] = useState(() => draftFrom(opening.plan || programme));
+	const [draft, setDraft] = useState(() => opening.draft || draftFrom(opening.plan || programme));
 	const [pending, setPending] = useState(false);
 	const [now, setNow] = useState(() => Date.now());
 	const timerRef = useRef(null);
@@ -132,8 +141,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// Why the last change made here could not go out (`draftProblem`), or
 	// null. It stays until the host changes something again, also when time
 	// alone would let the plan go out: a start just past the last day.
-	const [stuck, setStuck] = useState(null);
-	const stuckRef = useRef(null);
+	const [stuck, setStuck] = useState(opening.stuck ?? null);
+	const stuckRef = useRef(stuck);
 	// The plan this editor sent last, and whether the server has shown it
 	// yet. The server takes one device's saves in order, so until it has,
 	// that plan is on its way and replaces whatever the server shows
@@ -193,10 +202,21 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		timerRef.current = setTimeout(send, wait);
 	}, [delay, edit, editable, send]);
 
-	// Closing the editor sends what is still waiting.
+	// Closing the editor sends what is still waiting. So does leaving the
+	// page: a closed tab or a locked phone may not come back to send it, and a
+	// start close by has passed when it does.
 	const flush = useCallback(() => {
 		if (timerRef.current) send();
 	}, [send]);
+	useEffect(() => {
+		const onHide = () => { if (document.hidden) flush(); };
+		document.addEventListener('visibilitychange', onHide);
+		window.addEventListener('pagehide', flush);
+		return () => {
+			document.removeEventListener('visibilitychange', onHide);
+			window.removeEventListener('pagehide', flush);
+		};
+	}, [flush]);
 
 	// Sends the plan as it stands, changed or not: a block that is over,
 	// planned again with its start still ahead. The same plan still on its
@@ -212,11 +232,16 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			&& !(replacedRef.current && replacedRef.current(waiting))) return;
 		send();
 	}, [editable, send, onItsWayRef, replacedRef]);
+	const seenRef = useRef({ id: programmeId, phase });
 	useEffect(() => () => {
 		if (timerRef.current) send();
-	}, [send]);
+		if (kept) {
+			kept.current = stuckRef.current
+				? { draft: latestRef.current, stuck: stuckRef.current, id: seenRef.current.id, sentKey: sentKeyRef.current }
+				: null;
+		}
+	}, [send, kept]);
 
-	const seenRef = useRef({ id: programmeId, phase });
 	const onOverRef = useLatestRef(onOver);
 	useEffect(() => {
 		const seen = seenRef.current;
@@ -294,6 +319,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		endsAt: plan.endsAt,
 		totalSeconds,
 		problem,
+		restored: !!opening.draft,
 		pending,
 		sentKey,
 		confirmed: sentKey != null && serverKey === sentKey,

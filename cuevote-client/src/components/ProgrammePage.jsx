@@ -215,11 +215,11 @@ Help.propTypes = {
 	open: PropTypes.bool,
 };
 
-function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, onOver, onStop, onDelete, onClose, links, setLinks, errorCode, errorAt, isConnected }) {
+function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, kept, onOver, onStop, onDelete, onClose, links, setLinks, errorCode, errorAt, isConnected }) {
 	const { t, language } = Language.useLanguage();
 	const running = programme?.phase === 'running';
 	const ended = programme?.phase === 'ended';
-	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced, onOver });
+	const editor = useProgrammeDraft(programme, onSave, { editable: !running && isConnected, onItsWay, replaced, onOver, kept });
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
@@ -237,7 +237,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 
 	// Where the last change stands: on its way (until the server's programme
 	// is the plan this editor sent, editor.confirmed), saved, or refused.
-	const [changedAt, setChangedAt] = useState(0);
+	const [changedAt, setChangedAt] = useState(() => (editor.restored ? Date.now() : 0));
 	const changing = useRef(false); // a change waits to go out
 	useEffect(() => {
 		if (!editor.pending) {
@@ -760,6 +760,7 @@ ProgrammeEditor.propTypes = {
 	onItsWay: PropTypes.func,
 	replaced: PropTypes.func,
 	unanswered: PropTypes.func,
+	kept: PropTypes.object,
 	// The block is over without this editor having seen it run.
 	onOver: PropTypes.func,
 	onStop: PropTypes.func.isRequired,
@@ -866,6 +867,8 @@ ProgrammePage.propTypes = {
 	replaced: PropTypes.func,
 	// Whether a programme change from this device waits for the room's answer.
 	unanswered: PropTypes.func,
+	// What an editor that closed held and could not save (useProgrammeDraft).
+	kept: PropTypes.object,
 	onStop: PropTypes.func.isRequired,
 	onDelete: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,

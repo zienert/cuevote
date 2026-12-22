@@ -12,7 +12,7 @@ import { PROGRAMME_LIMITS, formatTime } from '../utils/programme';
 import { textDirection } from './programmeFormat';
 
 /** The width of the run sheet's column for the part that plays. */
-export const CUT_COLUMN = 'w-44 flex-none [@media(pointer:coarse)]:w-48';
+export const CUT_COLUMN = 'w-48 flex-none';
 
 // A still of the video, 16:9, as YouTube serves it for every video.
 const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
@@ -157,9 +157,9 @@ function CutFields({ cut, compact, name, describedBy }) {
 	useEffect(() => leave, [leave]);
 	const field = compact
 		? 'h-11 w-full min-w-0 rounded-xl border border-line bg-page px-3 text-base tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70'
-		// A tablet shows the run sheet too: under a finger the fields are taller,
-		// and wider for the larger digits a phone or a tablet needs in a field.
-		: 'h-8 w-[4.5rem] flex-none rounded-lg border border-transparent bg-transparent px-2 text-center text-sm tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line focus:border-transparent focus:bg-page focus:outline-none focus:ring-2 focus:ring-accent/70 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-20 [@media(pointer:coarse)]:border-line [@media(pointer:coarse)]:px-1';
+		// Wide enough for "10:04:05". A tablet shows the run sheet too: under a
+		// finger the fields are taller, and their digits larger.
+		: 'h-8 w-20 flex-none rounded-lg border border-transparent bg-transparent px-1 text-center text-sm tabular-nums text-ink placeholder:text-ink-3 transition-[border-color,background-color,box-shadow] duration-150 hover:border-line focus:border-transparent focus:bg-page focus:outline-none focus:ring-2 focus:ring-accent/70 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:border-line';
 	const label = compact ? 'flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-ink-2' : 'contents';
 	const leaveField = (event) => { if (event.key === 'Enter') event.currentTarget.blur(); };
 
