@@ -19,8 +19,8 @@ export default {
 	"connectAi": {
 		"willSendTo": "Persetujuan akan dikirim ke",
 		"clientClaimsUnverified": "Ia menyebut dirinya “{client}” — nama yang bisa dipilih siapa saja. Lanjutkan hanya jika Anda sendiri yang memulainya dan mengenali alamat di atas.",
-		"openInBrowserTitle": "Lanjutkan di peramban",
-		"openInBrowserDesc": "Demi keamanan Anda, aplikasi CueVote tidak membuka situs eksternal. Buka halaman ini di peramban dan setujui di sana — setelah itu Anda akan diarahkan ke {host}.",
+		"openInBrowserTitle": "Lanjutkan di browser",
+		"openInBrowserDesc": "Demi keamanan Anda, aplikasi CueVote tidak membuka situs eksternal. Buka halaman ini di browser dan setujui di sana — setelah itu Anda akan diarahkan ke {host}.",
 		"requestedByNoHost": "Aplikasi native atau lokal meminta ini — lanjutkan hanya jika Anda sendiri yang memulainya.",
 		"title": "Hubungkan AI Anda",
 		"permissionDesc": "Asisten AI Anda akan dapat menyarankan lagu dan memberikan suara atas nama Anda di CueVote.",
@@ -30,7 +30,7 @@ export default {
 		"connecting": "Menghubungkan…",
 		"success": "Terhubung! Anda dapat kembali ke asisten AI Anda.",
 		"denied": "Dibatalkan. Anda dapat menutup halaman ini.",
-		"invalidLink": "Tautan ini tidak valid atau telah kedaluwarsa. Silakan mulai lagi dari asisten AI Anda.",
+		"invalidLink": "Link ini tidak valid atau telah kedaluwarsa. Silakan mulai lagi dari asisten AI Anda.",
 		"error": "Terjadi kesalahan. Silakan coba lagi dari asisten AI Anda.",
 		"waiting": "Menghubungkan ke CueVote…"
 	},
@@ -47,13 +47,13 @@ export default {
 		"noChannelsFound": "Kanal tidak ditemukan",
 		"live": "Live",
 		"hostedBy": "Tuan rumah: {name}",
-		"wrongPassword": "Kata sandi salah",
+		"wrongPassword": "Password salah",
 		"createNewChannel": "Buat Kanal Baru",
 		"channelName": "Nama Kanal",
 		"channelNamePlaceholder": "cth. Santai Malam",
 		"privacy": "Privasi",
 		"passwordOptional": "Password (Opsional)",
-		"passwordPlaceholder": "Kovideokan untuk tidak terdaftar",
+		"passwordPlaceholder": "Kosongkan untuk kanal tidak terdaftar",
 		"cancel": "Batal",
 		"enterPassword": "Masukkan Password",
 		"passwordInputPlaceholder": "Password kanal...",
@@ -91,7 +91,7 @@ export default {
 		"policy": "Baca Kebijakan Privasi kami",
 		"accept": "Terima & Putar Musik",
 		"youtubeConsent": "Kami memerlukan persetujuan Anda untuk memuat Pemutar YouTube. Harap terima cookie di bawah ini.",
-		"signInDescription": "Untuk masuk dengan Google, kami memuat login Google, yang terhubung ke server Google. Persetujuan yang sama juga memuat pemutar YouTube di saluran YouTube.",
+		"signInDescription": "Untuk masuk dengan Google, kami memuat login Google, yang terhubung ke server Google. Persetujuan yang sama juga memuat pemutar YouTube di kanal YouTube.",
 		"signInAccept": "Terima"
 	},
 	"join": {
@@ -101,7 +101,7 @@ export default {
 		"accept": "Aktifkan & Ikut Pesta",
 		"agree": "Dengan bergabung, Anda menyetujui {policy} kami.",
 		"policy": "Kebijakan Privasi",
-		"checking": "Memeriksa saluran…"
+		"checking": "Memeriksa kanal…"
 	},
 	"header": {
 		"profileSettings": "Profil & Pengaturan",
@@ -131,7 +131,7 @@ export default {
 		"smartQueue": "Antrean Pintar",
 		"smartQueueTooltip": "Ganti video vote rendah jika penuh",
 		"autoRefill": "Auto-DJ",
-		"autoRefillTooltip": "Jaga saluranmu tetap live — otomatis memutar acak dari perpustakaan saat antrean kosong.",
+		"autoRefillTooltip": "Jaga kanal Anda tetap live — otomatis memutar acak dari pustaka saat antrean kosong.",
 		"venueMode": "Mode Pesta",
 		"venueModeTooltip": "Mode Pesta: Tamu hanya lihat playlist (Tanpa Video)",
 		"allowPrelisten": "Izinkan Pradengar",
@@ -153,9 +153,9 @@ export default {
 		"close": "Tutup",
 		"back": "Kembali",
 		"suggestions": "Saran",
-		"queuePlayback": "Antrian & Pemutaran",
+		"queuePlayback": "Antrean & Pemutaran",
 		"features": "Fitur",
-		"captionsTooltip": "Tampilkan subjudul secara default untuk semua pengguna saat memuat pemutar.",
+		"captionsTooltip": "Tampilkan subtitel secara default untuk semua pengguna saat memuat pemutar.",
 		"ownerTools": "Alat Pemilik",
 		"changeLanguage": "Ubah bahasa",
 		"requireLogin": "Wajib login",
@@ -177,7 +177,7 @@ export default {
 		"windowTooSmall": "Jendela terlalu kecil",
 		"windowTooSmallMessage": "Perbesar jendela untuk terus menggunakan CueVote.",
 		"backToRadio": "Kembali ke Radio",
-		"retry": "Coba lagi koneksi",
+		"retry": "Coba hubungkan lagi",
 		"switching": "Ganti Kanal...",
 		"channelNotFound": "Kanal tidak ada",
 		"notFoundMessage": "Kanal ({roomId}) tidak ditemukan.",
@@ -213,7 +213,7 @@ export default {
 		"voteDown": "Beri suara tidak setuju"
 	},
 	"library": {
-		"searchPlaceholder": "Cari pustaka...",
+		"searchPlaceholder": "Cari di pustaka...",
 		"videos": {
 			"other": "{count} video"
 		},
@@ -226,14 +226,14 @@ export default {
 	"pending": {
 		"title": "Permintaan Tertunda",
 		"pendingReview": "Menunggu Tinjauan",
-		"bannedVideos": "Video Dilarang",
+		"bannedVideos": "Video Diblokir",
 		"empty": "Tidak ada permintaan",
 		"emptySubtitle": "Saran baru yang butuh persetujuan akan muncul di sini.",
 		"suggestedBy": "Disarankan oleh",
 		"unknown": "Tidak diketahui",
 		"by": "Oleh",
 		"preview": "Pratinjau",
-		"ban": "Larang",
+		"ban": "Blokir",
 		"decline": "Tolak",
 		"accept": "Terima",
 		"pendingCount": {
@@ -252,9 +252,9 @@ export default {
 		"volume": "Volume",
 		"cinemaMode": "Mode bioskop",
 		"exitCinemaMode": "Keluar dari mode bioskop",
-		"channelSuffix": "Saluran",
+		"channelSuffix": "Kanal",
 		"upNext": "Berikutnya",
-		"queueEmpty": "Antrean kovideo",
+		"queueEmpty": "Antrean kosong",
 		"errorNotFound": "Video tidak ditemukan",
 		"errorRestricted": "Tidak tersedia di negara Anda",
 		"skippedRestricted": "'{title}' dilewati (Tidak tersedia)",
@@ -265,7 +265,7 @@ export default {
 	"mobile": {
 		"tagline": "Jukebox Demokratis",
 		"tvDescription": "Ubah layar ini menjadi Jukebox terbaik. Biarkan tamu Anda memilih musik.",
-		"mobileDescription": "Pilih video, buat daftar putar bersama, dan biarkan musik terbaik menang.",
+		"mobileDescription": "Pilih video, buat playlist bersama, dan biarkan musik terbaik menang.",
 		"tvFeatureTitle": "Mode Bioskop",
 		"tvFeatureBody": "Instal Aplikasi TV untuk pengalaman pemutar bersama yang sempurna dengan layar Selalu Aktif.",
 		"mobileFeatureTitle": "Tuan Rumah Pesta",
@@ -284,11 +284,11 @@ export default {
 		"featVote": "Pilih & sarankan lagu",
 		"featVideo": "Tonton videonya",
 		"featPrelisten": "Dengar dulu sebelum memilih",
-		"featHost": "Jadi tuan rumah pestamu sendiri",
+		"featHost": "Jadi tuan rumah pesta Anda sendiri",
 		"continueBrowser": "Tetap lanjutkan di browser",
-		"continueNote": "Fitur terbatas. Kamu bisa mengunduh aplikasi kapan saja untuk pengalaman penuh.",
-		"footerCta": "Unduh app",
-		"modalTitle": "Lebih seru di app",
+		"continueNote": "Fitur terbatas. Anda bisa mengunduh aplikasi kapan saja untuk pengalaman penuh.",
+		"footerCta": "Unduh aplikasi",
+		"modalTitle": "Lebih seru di aplikasi",
 		"later": "Nanti saja"
 	},
 	"suggestions": {
@@ -319,13 +319,13 @@ export default {
 		"switchAccount": "Gunakan akun lain",
 		"problemOtherDevice": "Akun Apple Anda sedang memutar di perangkat lain.",
 		"problemGeneric": "Apple Music menghentikan pemutaran.",
-		"contentNotice": "Sampul album dan pratinjau di saluran ini berasal dari Apple. Saat dimuat, Apple dapat melihat alamat IP Anda.",
+		"contentNotice": "Sampul album dan pratinjau di kanal ini berasal dari Apple. Saat dimuat, Apple dapat melihat alamat IP Anda.",
 		"contentAccept": "Aktifkan",
 		"previewFailed": "Pratinjau ini tidak dapat diputar.",
-		"standby": "Saluran ini sedang diputar di perangkat Anda yang lain.",
+		"standby": "Kanal ini sedang diputar di perangkat Anda yang lain.",
 		"playHere": "Putar di sini",
 		"waitingForHost": "Dijeda sampai tuan rumah memutar lagi.",
-		"playsOnComputer": "Apple Music diputar di komputer. Buka saluran ini di sana dan hubungkan Apple Music."
+		"playsOnComputer": "Apple Music diputar di komputer. Buka kanal ini di sana dan hubungkan Apple Music."
 	},
 	"attribution": {
 		"youtube": "Dikembangkan dengan YouTube"
