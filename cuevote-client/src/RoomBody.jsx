@@ -1021,6 +1021,23 @@ function RoomBody() {
     }
   }, [isPlayerReady, currentTrack, previewTrack, progressRef]);
 
+  // The server counts a player as one the room hears only while it is not
+  // muted (UPDATE_DURATION). Muting or unmuting while a track plays changes
+  // that, so the owner's player reports again whenever it does.
+  const lastAudibleRef = useRef(null);
+  useEffect(() => {
+    const audible = !isMuted && volume > 0;
+    const before = lastAudibleRef.current;
+    lastAudibleRef.current = audible;
+    if (before === null || before === audible) return;
+    if (!isOwner || previewTrack || !isPlayerReady || !playerRef.current) return;
+    if (playerRef.current.getPlayerState?.() !== YouTubeState.PLAYING) return;
+    const duration = playerRef.current.getDuration?.();
+    const trackId = currentTrackRef.current?.id;
+    if (!(duration > 0) || !trackId) return;
+    sendMessage({ type: "UPDATE_DURATION", payload: { duration, trackId, audible } });
+  }, [isMuted, volume, isOwner, previewTrack, isPlayerReady, sendMessage]);
+
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || tvUnmuteVisible;
 
