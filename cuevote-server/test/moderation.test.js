@@ -51,6 +51,8 @@ const track = (id, suggestedBy, extra = {}) => ({
   id, videoId: `vid-${id}`, title: `Song ${id}`, artist: 'Artist', score: 0, voters: {},
   suggestedBy, suggestedByUsername: suggestedBy ? `Person ${suggestedBy}` : null, ...extra,
 });
+// One that waits for approval.
+const waiting = (id, suggestedBy) => track(id, suggestedBy, { suggestedAt: Date.now() });
 
 function openRoom(id, ownerId, queue = []) {
   db.createRoom({ id, name: `Room ${id}`, description: '', owner_id: ownerId, color: 'x', is_public: 1, password: null });
@@ -392,15 +394,16 @@ describe('moderation', () => {
       const head = track('s0', 'yuri');
       db.saveRoomState('ban-asleep', {
         queue: [head, track('s1', 'yuri'), track('s2', 'alice', { voters: { yuri: 'up', alice: 'up' }, score: 2 }), track('s3', 'yuri')],
-        currentTrack: head, progress: 12, isPlaying: true,
+        currentTrack: head, progress: 12, isPlaying: true, pendingSuggestions: [waiting('s4', 'yuri'), waiting('s5', 'alice')],
       });
       const live = openRoom('ban-awake', 'owner', [track('w0', 'owner'), track('w1', 'yuri')]);
 
-      assert.equal(moderation.banUser('yuri').removedEntries, 3, 'one loaded, two saved');
+      assert.equal(moderation.banUser('yuri').removedEntries, 4, 'one loaded, three saved');
       const saved = db.loadRoomState('ban-asleep');
       assert.deepEqual(saved.queue.map((t) => t.id), ['s0', 's2'], 'what plays now stays');
       assert.deepEqual(saved.queue[1].voters, { alice: 'up' });
       assert.equal(saved.queue[1].score, 1);
+      assert.deepEqual(saved.pendingSuggestions.map((t) => t.id), ['s5']);
       assert.equal(saved.currentTrack.id, 's0');
       assert.deepEqual(live.state.queue.map((t) => t.id), ['w0']);
       moderation.unbanUser('yuri');
@@ -413,12 +416,13 @@ describe('moderation', () => {
       const head = track('z0', 'owner');
       db.saveRoomState('ban-wake', {
         queue: [head, track('z1', 'zed'), track('z2', 'owner', { voters: { zed: 'down' }, score: -1 })],
-        currentTrack: head, progress: 0, isPlaying: false,
+        currentTrack: head, progress: 0, isPlaying: false, pendingSuggestions: [waiting('z3', 'zed'), waiting('z4', 'alice')],
       });
       const room = new Room('ban-wake', 'Wake', null, db.getRoom('ban-wake'));
       try {
         assert.deepEqual(room.state.queue.map((t) => t.id), ['z0', 'z2']);
         assert.equal(room.state.queue[1].score, 0);
+        assert.deepEqual(room.state.pendingSuggestions.map((t) => t.id), ['z4']);
       } finally {
         room.destroy();
         moderation.unbanUser('zed');
@@ -660,6 +664,33 @@ describe('moderation', () => {
       assert.equal(list.length, 1);
       assert.equal(list[0].name, 'Person bob');
       assert.equal(JSON.stringify(list).includes('"bob"'), false, 'names only, no ids');
+    });
+
+    // The server stops right after the removal, before the room's next save.
+    it('keeps their entries and votes out when the channel comes back from a state saved before', async () => {
+      const room = openRoom('rm-crash', 'owner', [
+        track('rc0', 'bob'),
+        track('rc1', 'bob'),
+        track('rc2', 'alice', { voters: { bob: 'up', alice: 'up' }, score: 2 }),
+      ]);
+      room.state.pendingSuggestions = [waiting('rc3', 'bob'), waiting('rc4', 'alice')];
+      room.knownVideos.add('vid-rc1');
+      room.saveState();
+      const owner = socket(account('owner'), { roomId: 'rm-crash' });
+      room.addClient(owner);
+      await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'rc3' });
+      assert.deepEqual(room.state.pendingSuggestions.map((t) => t.id), ['rc4']);
+      assert.equal(db.loadRoomState('rm-crash').pendingSuggestions.length, 2, 'not saved since');
+
+      const back = new Room('rm-crash', 'Room rm-crash', null, db.getRoom('rm-crash'));
+      try {
+        assert.deepEqual(back.state.queue.map((t) => t.id), ['rc0', 'rc2'], 'what plays now stays');
+        assert.deepEqual([back.state.queue[1].voters, back.state.queue[1].score], [{ alice: 'up' }, 1]);
+        assert.deepEqual(back.state.pendingSuggestions.map((t) => t.id), ['rc4']);
+        assert.deepEqual([...back.knownVideos], ['vid-rc1'], 'an approval is of the video, not of the person');
+      } finally {
+        back.destroy();
+      }
     });
 
     it('lets only the owner remove, and not themselves', async () => {

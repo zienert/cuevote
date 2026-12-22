@@ -427,14 +427,16 @@ class Room {
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
                 if (saved.isPlaying) this.state.isPlaying = saved.isPlaying;
-                // Someone banned while the room slept leaves what is still to
-                // come. A ban cleans stored states too (moderation.banUser);
-                // this catches a save that landed after it.
-                const cleaned = withoutParticipants(this.state.queue, this.state.pendingSuggestions, (id) => moderation.isBanned(id));
+                // Whoever was banned, or taken out of this channel by its
+                // owner, leaves what is still to come, also when the state was
+                // saved before that and the server stopped without another
+                // save. (A ban cleans the states of sleeping rooms as well.)
+                const takenOut = new Set(db.listRoomRemovals(this.id).map((r) => r.user_id));
+                const cleaned = withoutParticipants(this.state.queue, this.state.pendingSuggestions, (id) => takenOut.has(id) || moderation.isBanned(id));
                 if (cleaned) {
                     this.state.queue = cleaned.queue;
                     this.state.pendingSuggestions = cleaned.pendingSuggestions;
-                    logger.info(`[Room ${this.id}] Left out ${cleaned.removed} saved entr${cleaned.removed === 1 ? 'y' : 'ies'} of banned people.`);
+                    logger.info(`[Room ${this.id}] Left out ${cleaned.removed} saved entr${cleaned.removed === 1 ? 'y' : 'ies'} of banned or removed people.`);
                 }
                 // Recalculate startedAt from saved progress so tick() doesn't
                 // see a stale timestamp and immediately advance past the track,
