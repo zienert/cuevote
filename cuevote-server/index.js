@@ -23,7 +23,6 @@ const db = require('./db');
 const dbAsync = require('./db-async');
 const gdpr = require('./gdpr');
 const guest = require('./guest');
-const clientIp = require('./client-ip');
 const roomPassword = require('./room-password');
 const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
@@ -241,19 +240,11 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
-// The address each connection counts under: the visitor's, not the Cloudflare
-// edge server's or a header a direct client made up. See client-ip.js.
-const getClientIp = clientIp.resolverFromEnv();
-
-// Room passwords (room-password.js): a network with no token left for a room
-// gets the same refusal for every password, before anything else. Otherwise a
-// wrong password it has already paid for is answered from memory, and any
-// other one, the right one too, takes one of its tokens for that room before
-// it is checked. A
-// right password gives the token back at once. bcrypt runs asynchronously, at
-// most two at a time. Every minute, budgets that have refilled are dropped,
-// and so are answers unused for ten minutes and the right passwords of rooms
-// that are gone or have another password now.
+// Room passwords (room-password.js). Wrong ones count per device and per room,
+// never per network, and right ones do not count. bcrypt runs asynchronously,
+// at most two at a time. Every minute the guard forgets what it no longer
+// needs, also the right passwords of rooms that are gone or have another
+// password now.
 const roomPasswords = roomPassword.createRoomPasswordGuard();
 const currentPasswordHash = (roomId) => {
     const target = findRoom(roomId);
@@ -262,16 +253,22 @@ const currentPasswordHash = (roomId) => {
 setInterval(() => roomPasswords.prune(currentPasswordHash), 60 * 1000).unref();
 let passwordBusyLoggedAt = 0;
 
-// Logs a refused room password attempt, never the password: every wrong one,
-// and a run of attempts over the budget once, so a script hammering the limit
-// cannot flood the log.
+// Logs a refused room password attempt, never the password: each wrong one,
+// but not one that was known to be wrong, and a run of attempts over a budget
+// once, so a script hammering the limit cannot flood the log. `clientId` is
+// also in nginx's access log, next to the address.
 function logPasswordRefusal(ws, roomId, check) {
     if (check.reason === 'wrong') {
-        logger.warn({ event: 'room_password_wrong', roomId, netKey: ws.netKey }, '[JoinRoom] Wrong room password');
+        if (!check.again) logger.warn({ event: 'room_password_wrong', roomId, clientId: ws.id }, '[JoinRoom] Wrong room password');
     } else if (check.reason === 'limited' && check.firstDenial) {
         logger.warn(
-            { event: 'room_password_limited', roomId, netKey: ws.netKey, retryAfter: check.retryAfter },
-            '[JoinRoom] Room password attempts over budget'
+            { event: 'room_password_limited', scope: 'device', roomId, clientId: ws.id, retryAfter: check.retryAfter },
+            '[JoinRoom] Too many wrong room passwords from one device'
+        );
+    } else if (check.reason === 'crowded' && check.firstDenial) {
+        logger.warn(
+            { event: 'room_password_limited', scope: 'room', roomId, retryAfter: check.retryAfter },
+            '[JoinRoom] Too many wrong passwords for one room: somebody may be guessing'
         );
     } else if (check.reason === 'busy' && Date.now() - passwordBusyLoggedAt > 60 * 1000) {
         passwordBusyLoggedAt = Date.now();
@@ -281,36 +278,33 @@ function logPasswordRefusal(ws, roomId, check) {
 
 // What the client is told when its password attempt was refused.
 function passwordRefusal(check) {
-    if (check.reason === 'busy') {
-        return {
-            type: "error",
-            code: "SERVER_BUSY",
-            retryAfter: check.retryAfter,
-            message: `The server is busy checking passwords. Please try again in ${check.retryAfter} seconds.`
-        };
-    }
-    if (check.reason !== 'limited') {
+    if (check.reason === 'wrong') {
         return { type: "error", code: "PASSWORD_REQUIRED", message: "Password required" };
     }
     const seconds = check.retryAfter === 1 ? '1 second' : `${check.retryAfter} seconds`;
+    if (check.reason === 'limited') {
+        return {
+            type: "error",
+            code: "RATE_LIMITED",
+            retryAfter: check.retryAfter,
+            message: `Too many password attempts. Please try again in ${seconds}.`
+        };
+    }
+    // 'crowded' and 'busy' are not about this guest: the app waits and sends
+    // the join again by itself.
     return {
         type: "error",
-        code: "RATE_LIMITED",
+        code: "SERVER_BUSY",
         retryAfter: check.retryAfter,
-        message: `Too many password attempts. Please try again in ${seconds}.`
+        message: `Many people are entering passwords right now. Please try again in ${seconds}.`
     };
 }
 
 logger.info("WebSocket server started on port", process.env.PORT || 8080);
 
 wss.on("connection", (ws, req) => {
-    // No cap on sockets per address: the guests of one venue share its
-    // network and its public address, and every one of them needs a socket.
-    const ip = getClientIp(req);
-    ws.netKey = clientIp.netKey(ip); // the network the logs name (IPv6: the /64)
-    // What the room password guard counts under: the address for IPv4, the
-    // /48 for IPv6 (client-ip.js passwordNetKey).
-    ws.passwordNetKey = clientIp.passwordNetKey(ip);
+    // Nothing is counted per address, sockets included: the guests of one
+    // venue, hundreds of them, share its network and its public address.
     ws.joinSeq = 0; // numbers this socket's JOIN_ROOMs; the latest one wins
 
     // Country of the connection as Cloudflare sees it ("XX" unknown, "T1" Tor).
@@ -655,18 +649,14 @@ wss.on("connection", (ws, req) => {
                             ws.send(JSON.stringify({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" }));
                             return;
                         }
-                        // Without one of the network's tokens for this room
-                        // the refusal is the same for every password and says
-                        // nothing about this one. With one, a wrong password
-                        // this network has paid for is answered from memory;
-                        // any other one, the right one too, takes the token.
                         let check;
                         try {
                             check = await roomPasswords.verify({
                                 password,
                                 passwordHash: target.passwordHash,
-                                netKey: ws.passwordNetKey,
                                 roomId: target.id,
+                                // Proven by a session or a signed guest token.
+                                identity: ws.user ? ws.user.id : null,
                                 client: ws,
                                 // Still waiting for this answer: open, and no other room asked for since.
                                 wanted: () => ws.readyState === WebSocket.OPEN && ws.joinSeq === joinSeq,

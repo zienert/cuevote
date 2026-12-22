@@ -87,9 +87,15 @@ describe('token buckets', () => {
 });
 
 describe('budget table', () => {
-  it('limits room passwords to 20 new ones per network and room each minute, and nothing per room', () => {
-    assert.deepEqual(BUDGETS.roomPasswordPerNetAndRoom, { capacity: 20, windowMs: 60_000 });
-    assert.equal(Object.keys(BUDGETS).filter((name) => name.startsWith('roomPassword')).length, 1);
+  it('limits wrong room passwords to 10 a minute per device and 30 per room, with 60 in reserve', () => {
+    assert.deepEqual(BUDGETS.roomPasswordPerDevice, { capacity: 10, windowMs: 60_000 });
+    const perRoom = BUDGETS.roomPasswordPerRoom;
+    assert.equal(perRoom.capacity, 60);
+    assert.equal((perRoom.capacity / perRoom.windowMs) * 60_000, 30);
+  });
+
+  it('counts nothing per network', () => {
+    for (const name of Object.keys(BUDGETS)) assert.doesNotMatch(name, /net|ip|address/i);
   });
 
   it('lets an identity start 3 YouTube searches at once, then one every 4 seconds', () => {

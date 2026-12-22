@@ -6,9 +6,8 @@
 // directory of its own (db.js opens ./cuevote.db there), a free port on
 // loopback, production mode, no network, and a probe that records every bcrypt
 // call (server-probe.js). Given a YOUTUBE_API_KEY, it talks to a made-up
-// YouTube, which counts the calls. Connections come from 127.0.0.1, a trusted
-// proxy, so the X-Real-IP header picks the address the server counts them
-// under.
+// YouTube, which counts the calls. Connections come from 127.0.0.1, like
+// nginx's in production, and carry the visitor's address in X-Real-IP.
 
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
@@ -147,7 +146,7 @@ async function startServer({ cwd, env = {}, timeoutMs = 30_000 }) {
   };
 }
 
-/** A WebSocket the server counts under `ip`. */
+/** A WebSocket, as nginx passes on one of a visitor at `ip`. */
 function connect(port, { ip } = {}) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/?clientId=${randomUUID()}`, {

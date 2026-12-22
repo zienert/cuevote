@@ -1,25 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Budgets for work that costs the server something, counted per key: a network
-// (client-ip.js passwordNetKey) in a room, an identity. Each budget is a token
-// bucket held in memory: `capacity` attempts at once, refilled evenly over
-// `windowMs`. A budget of 5 per minute therefore allows a burst of 5, then one
-// more every 12 seconds.
+// Budgets for work that costs the server something, counted per key: a person,
+// a device, a room. Never a network: a venue's guests, hundreds of them, share
+// one. Each budget is a token bucket held in memory: `capacity` attempts at
+// once, refilled evenly over `windowMs`. A budget of 5 per minute therefore
+// allows a burst of 5, then one more every 12 seconds.
 
 // Every budget in one table, so the numbers can be read and tuned together.
 const BUDGETS = Object.freeze({
-    // Room passwords (room-password.js), per network and room: guessing at
-    // one room leaves the network's budget for other rooms alone. Each
-    // password a network has not tried yet in the room, the right one too,
-    // takes one of its tokens before it is checked; a right one gives it back
-    // at once. While the network has a token left, a wrong password it
-    // has tried is answered from memory at no cost, so the guests of a venue,
-    // who share its network, spend tokens on new typos only. Without a token,
-    // every password gets the same refusal. Each check costs
-    // a bcrypt comparison on the event loop (~70 ms), and a wrong one is a
-    // guess at somebody's party.
-    roomPasswordPerNetAndRoom: Object.freeze({ capacity: 20, windowMs: 60 * 1000 }),
+    // Wrong room passwords (room-password.js); right ones never count. Per
+    // device and room: 10 at once, then one every 6 s.
+    roomPasswordPerDevice: Object.freeze({ capacity: 10, windowMs: 60 * 1000 }),
+    // Per room, whoever sends them: 30 a minute, with 60 in reserve for the
+    // typos of a crowd that arrives at once. A four-digit PIN takes nearly
+    // three hours to guess on average.
+    roomPasswordPerRoom: Object.freeze({ capacity: 60, windowMs: 2 * 60 * 1000 }),
     // YouTube searches no cache could answer, per identity (an account or a
     // guest id, over all its sockets): 3 at once, then one every 4 s. The whole
     // service has a pot of 100 searches a day (youtube-quota.js), which caps

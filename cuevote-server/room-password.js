@@ -4,47 +4,52 @@
 // Room passwords. Checking one costs a bcrypt comparison, and a wrong one is a
 // guess at somebody's party.
 //
-// Each password is first turned into an HMAC of the room, the room's password
-// hash and the bytes bcrypt reads of the password, under a key that exists
-// only in this process's memory. Nothing of it is ever written anywhere.
-// Passwords bcrypt cannot tell apart get one HMAC, and only those, so an answer
-// from memory is always bcrypt's. A new password hash for the room changes
-// every HMAC, so nothing learnt about the old one carries over.
+// Nothing here counts per network or address: hundreds of guests of one venue
+// share both, arrive within minutes, and some of them mistype. What counts are
+// wrong passwords, in two budgets (limits.js):
 //
-// A network is what client-ip.js passwordNetKey makes of the guest's address:
-// the address itself for IPv4, the /48 for IPv6. Its tokens, the wrong
-// passwords and the checks under way it paid for, and its count of waiting
-// checks are all kept under that key.
+// - Per device and room, where a device is the account or guest id its socket
+//   has proven, or else the socket itself. One device cannot use up a room's
+//   budget.
+// - Per room, whoever sends them. This is the limit on guessing: a script can
+//   be as many devices as it likes.
 //
-// - A network without a token for the room (limits.js) gets the same refusal
-//   for every password, before anything about the password is looked up.
-//   Guessing at one room leaves its tokens for other rooms alone.
-// - A wrong password a network has already paid for in a room is answered
-//   from memory at no cost, for ten minutes after its last use: the same typo
-//   again costs nothing. At most MAX_PAID_WRONG such answers are kept,
-//   server-wide; past that the one unused longest goes first, and repeating
-//   it only costs a token again. A password whose check the network has paid for and
-//   that is still under way waits for that check, also at no cost.
-// - Any other password, the right one too, first takes one of the network's
-//   tokens for the room. The right one does not pass for free because a guest
-//   on the same network got in with it before: that would show it to anyone
-//   who shares the network (venue Wi-Fi, carrier NAT) among their guesses, at
-//   no cost.
-// - Then, once a guest got in with the room's right password since the start
-//   or the owner set it, that decides at once: right or wrong, without bcrypt
-//   and whatever the line. Otherwise bcrypt checks it, in line; with the line
-//   full, or with MAX_WAITING_PER_NET checks of this network waiting over all
-//   rooms, the answer is 'busy', the same for every password.
-// - A right password gives its token back at once. A wrong one or a busy
-//   answer keeps it spent, and a wrong one is remembered as paid for.
+// An attempt goes through these steps:
+//
+// 1. Whoever got in with the room's password gets in with it again at once,
+//    whatever the budgets. Phones drop off and come back all evening, and
+//    somebody guessing at the door must not keep them out. It tells them
+//    nothing: they know the password.
+// 2. Every other attempt takes a token of its device and one of the room. With
+//    none left, the answer is the same for every password, the right one too,
+//    before anything about the password is looked up: letting the right one
+//    through would show it among any number of guesses. A device without a
+//    token is 'limited'. A room without one is 'crowded', which lasts about
+//    two seconds unless more wrong passwords keep coming, and the app sends
+//    the join again by itself.
+// 3. A password that was wrong for this room in the last ten minutes is
+//    answered from memory and costs the room nothing: a typo many guests make
+//    counts once.
+// 4. Once the room's right password is known, because a guest got in with it
+//    or the owner set it, it decides at once, right or wrong. Otherwise bcrypt
+//    checks the password, in line. The same password sent while its check is
+//    under way waits for that check and costs the room nothing either. With
+//    the line full the answer is 'busy'.
+// 5. A right password gives both tokens back, so it never counts. A wrong one
+//    keeps them spent.
+//
+// To compare passwords in memory, each one is turned into an HMAC of the room,
+// the room's password hash and the bytes bcrypt reads of the password, under a
+// key that exists only in this process's memory. Nothing of it is ever written
+// anywhere. Passwords bcrypt cannot tell apart get one HMAC, and only those,
+// so an answer from memory is always bcrypt's. A new password hash for the
+// room changes every HMAC, so nothing learnt about the old one carries over.
 //
 // bcryptjs computes on the event loop, about 70 ms per check at cost 10. Run
 // asynchronously it hands the loop back between checks (and between 100 ms
 // slices of a slow one), and a semaphore keeps at most two under way, so other
 // rooms' messages and timers never wait behind more than that. Each socket has
-// one attempt under way at a time, and the same password for the same room,
-// sent while a check of it is under way, waits for that check instead of
-// running bcrypt again.
+// one attempt under way at a time.
 
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
@@ -57,65 +62,25 @@ const MAX_CONCURRENT_BCRYPT = 2;
 // password bcrypt has to check is 'busy'. About 15 checks a second get done,
 // so the last one waits about a minute.
 const MAX_WAITING_CHECKS = 1000;
-// Checks one network may have waiting for their answer, in line or under way,
-// over all rooms; past this many its next password for bcrypt is 'busy' too.
-// A network guessing at many rooms cannot fill the line on its own.
-const MAX_WAITING_PER_NET = 20;
 const BUSY_RETRY_AFTER_S = 5;
-// How long a network's paid-for wrong passwords are answered from memory after
-// their last use, and how many are kept at most (about 280 bytes each, so
-// about 56 MB when full).
-const PAID_FOR_MS = 10 * 60 * 1000;
-const MAX_PAID_WRONG = 200_000;
+// How long a room's wrong passwords are answered from memory after their last
+// use, and how many are kept at most, server-wide (about 150 bytes each). Past
+// that the one unused longest goes first, and repeating it costs a token again.
+const WRONG_FOR_MS = 10 * 60 * 1000;
+const MAX_KNOWN_WRONG = 200_000;
+// How long somebody who got in gets in again whatever the budgets, counted
+// from their last join, and how many such people a room remembers.
+const INSIDE_FOR_MS = 12 * 60 * 60 * 1000;
+const MAX_INSIDE_PER_ROOM = 10_000;
 
 const RIGHT = Object.freeze({ ok: true });
 const WRONG = Object.freeze({ ok: false, reason: 'wrong' });
+// Answered from memory, so the caller need not log it again.
+const WRONG_AGAIN = Object.freeze({ ok: false, reason: 'wrong', again: true });
 const BUSY = Object.freeze({ ok: false, reason: 'busy', retryAfter: BUSY_RETRY_AFTER_S });
-// A network's last token went in the moment between two looks at it.
-const AGAIN_SOON = Object.freeze({ ok: false, reason: 'limited', retryAfter: 1, firstDenial: false });
 // Nobody waits for the answer any more (socket closed, or it asked for
 // another room since): there is nothing to say.
 const DROPPED = Object.freeze({ ok: false, reason: 'dropped' });
-
-function createAttemptBudget({ perNetAndRoom = BUDGETS.roomPasswordPerNetAndRoom, now = Date.now } = {}) {
-    // Each network has a budget of its own for each room.
-    const nets = createTokenBuckets(perNetAndRoom, { now });
-    const netIn = (netKey, roomId) => JSON.stringify([netKey, roomId]);
-
-    return {
-        /**
-         * Null while this network may try a new password in this room;
-         * otherwise why not: { ok: false, reason: 'limited', retryAfter
-         * (whole seconds until it can again), firstDenial }.
-         */
-        denial(netKey, roomId) {
-            const key = netIn(netKey, roomId);
-            const waitMs = nets.waitMs(key);
-            if (waitMs === 0) return null;
-            return {
-                ok: false,
-                reason: 'limited',
-                retryAfter: Math.max(1, Math.ceil(waitMs / 1000)),
-                firstDenial: nets.noteDenied(key) === 1,
-            };
-        },
-
-        /** Takes the network's token for a new password in this room. False if it has none. */
-        reserve(netKey, roomId) {
-            return nets.take(netIn(netKey, roomId));
-        },
-
-        /** Gives the token back: the password was right, or was not checked. */
-        refund(netKey, roomId) {
-            nets.refund(netIn(netKey, roomId));
-        },
-
-        /** Forgets budgets that are full again. */
-        prune() {
-            nets.prune();
-        },
-    };
-}
 
 /**
  * The 72 bytes bcrypt reads of a password, built as bcryptjs builds them: its
@@ -181,30 +146,35 @@ function createSemaphore(limit) {
 }
 
 /**
- * Room password work for the server: the budgets, the wrong passwords each
- * network has paid for, the right passwords seen so far, then bcrypt,
- * asynchronously and at most `concurrency` at a time.
+ * Room password work for the server: the two budgets, the wrong and right
+ * passwords seen so far, then bcrypt, asynchronously and at most `concurrency`
+ * at a time.
  */
 function createRoomPasswordGuard({
-    budget = createAttemptBudget(),
+    perDevice = BUDGETS.roomPasswordPerDevice,
+    perRoom = BUDGETS.roomPasswordPerRoom,
     compare = (password, passwordHash) => bcrypt.compare(password, passwordHash),
     hash = (password) => bcrypt.hash(password, BCRYPT_COST),
     concurrency = MAX_CONCURRENT_BCRYPT,
     maxWaiting = MAX_WAITING_CHECKS,
-    maxWaitingPerNet = MAX_WAITING_PER_NET,
-    maxPaidWrong = MAX_PAID_WRONG,
+    maxKnownWrong = MAX_KNOWN_WRONG,
+    maxInsidePerRoom = MAX_INSIDE_PER_ROOM,
     now = Date.now,
 } = {}) {
+    const devices = createTokenBuckets(perDevice, { now }); // by device and room
+    const rooms = createTokenBuckets(perRoom, { now });
     const gate = createSemaphore(concurrency);
     const macKey = crypto.randomBytes(32); // made at start, never stored
-    const knownRight = new Map(); // room -> { passwordHash, mac } of its right password
-    // `${netKey} ${candidate}` -> until: the wrong passwords each network has
-    // paid for, in the order of their last use, the one unused longest first.
-    const paidWrong = new Map();
-    // candidate -> its check while it waits or runs.
-    const underWay = new Map();
-    const waitingOf = new Map(); // netKey -> its checks waiting for their answer
+    // room -> { passwordHash, mac, inside } of its right password; `inside`
+    // has the people who got in with it: identity -> until.
+    const knownRight = new Map();
+    // candidate -> until: wrong passwords, in the order of their last use, the
+    // one unused longest first. A candidate names its room (macOf).
+    const knownWrong = new Map();
+    const underWay = new Map(); // candidate -> its check while it waits or runs
     const perClient = new WeakMap(); // client -> its attempt under way
+    const clientNumbers = new WeakMap(); // client without an identity -> its number
+    let lastClientNumber = 0;
 
     const macOf = (roomId, passwordHash, password) => crypto
         .createHmac('sha256', macKey)
@@ -212,38 +182,61 @@ function createRoomPasswordGuard({
         .update(bcryptInput(password, passwordHash))
         .digest();
 
-    // Whether a password is right, from the room's right password, once a
-    // guest got in with it or the owner set it, while the room still has the
-    // hash it was checked against. Null when there is none.
-    function knownAnswer(roomId, passwordHash, mac) {
-        const entry = knownRight.get(roomId);
-        if (entry === undefined || entry.passwordHash !== passwordHash) return null;
-        return crypto.timingSafeEqual(entry.mac, mac);
+    // What a device's budget for a room is kept under.
+    function deviceKey(identity, client, roomId) {
+        if (identity) return JSON.stringify([identity, roomId]);
+        if (client && !clientNumbers.has(client)) clientNumbers.set(client, ++lastClientNumber);
+        return JSON.stringify([client ? clientNumbers.get(client) : 0, roomId]);
     }
 
-    // Whether this network paid for this password and was told it is wrong.
-    // A use keeps the answer ten more minutes.
-    function isPaidWrong(netKey, candidate) {
-        const key = `${netKey} ${candidate}`;
-        const until = paidWrong.get(key);
+    // What is known about the room's password, while the room still has the
+    // hash it was checked against.
+    function rightOf(roomId, passwordHash) {
+        const entry = knownRight.get(roomId);
+        return entry !== undefined && entry.passwordHash === passwordHash ? entry : null;
+    }
+
+    function noteRight(roomId, passwordHash, mac) {
+        const entry = rightOf(roomId, passwordHash) || { passwordHash, mac, inside: new Map() };
+        knownRight.set(roomId, entry);
+        return entry;
+    }
+
+    function noteInside(entry, identity) {
+        if (!identity) return;
+        entry.inside.delete(identity);
+        entry.inside.set(identity, now() + INSIDE_FOR_MS);
+        if (entry.inside.size > maxInsidePerRoom) entry.inside.delete(entry.inside.keys().next().value);
+    }
+
+    // Whether this password was wrong lately. A use keeps the answer ten more
+    // minutes.
+    function isKnownWrong(candidate) {
+        const until = knownWrong.get(candidate);
         if (until === undefined) return false;
-        paidWrong.delete(key);
+        knownWrong.delete(candidate);
         if (until <= now()) return false;
-        paidWrong.set(key, now() + PAID_FOR_MS);
+        knownWrong.set(candidate, now() + WRONG_FOR_MS);
         return true;
     }
 
-    function notePaidWrong(netKey, candidate) {
-        const key = `${netKey} ${candidate}`;
-        paidWrong.delete(key);
-        paidWrong.set(key, now() + PAID_FOR_MS);
-        while (paidWrong.size > maxPaidWrong) paidWrong.delete(paidWrong.keys().next().value);
+    function noteWrong(candidate) {
+        knownWrong.delete(candidate);
+        knownWrong.set(candidate, now() + WRONG_FOR_MS);
+        while (knownWrong.size > maxKnownWrong) knownWrong.delete(knownWrong.keys().next().value);
+    }
+
+    // The refusal of a budget without a token: { ok: false, reason, retryAfter
+    // (whole seconds until it has one), firstDenial }.
+    function refusal(buckets, key, reason) {
+        const retryAfter = Math.max(1, Math.ceil(buckets.waitMs(key) / 1000));
+        return { ok: false, reason, retryAfter, firstDenial: buckets.noteDenied(key) === 1 };
     }
 
     // The client's answer from a check; its next attempt waits for it.
-    function waitFor(check, client, wanted) {
+    function waitFor(check, { client, wanted, identity, device }) {
         const answer = new Promise((resolve, reject) => {
-            check.requesters.push({ wanted, resolve, reject });
+            check.requesters.push({ wanted, identity, device, resolve, reject });
         });
         if (client) {
             perClient.set(client, answer);
@@ -255,31 +248,20 @@ function createRoomPasswordGuard({
         return answer;
     }
 
-    // The network paid a token for this check and waits for it until it ends.
-    function addNet(check, netKey) {
-        if (check.nets.has(netKey)) return;
-        check.nets.add(netKey);
-        waitingOf.set(netKey, (waitingOf.get(netKey) || 0) + 1);
-    }
-
     // One check for everybody who sends this password for this room while it
-    // waits or runs. `check.nets` are the networks that paid a token for it.
+    // waits or runs. Its room has paid one token for it, each device its own.
     function start(candidate, { password, passwordHash, roomId, mac }) {
-        const check = { nets: new Set(), requesters: [] };
+        const check = { requesters: [] };
         underWay.set(candidate, check);
-        let ended = false;
-        const settled = () => {
-            if (ended) return;
-            ended = true;
+        const end = () => {
             if (underWay.get(candidate) === check) underWay.delete(candidate);
-            for (const netKey of check.nets) {
-                const left = waitingOf.get(netKey) - 1;
-                if (left > 0) waitingOf.set(netKey, left);
-                else waitingOf.delete(netKey);
-            }
+        };
+        const refundAll = () => {
+            rooms.refund(roomId);
+            for (const requester of check.requesters) devices.refund(requester.device);
         };
         const answerAll = (outcome) => {
-            settled();
+            end();
             for (const requester of check.requesters) {
                 requester.resolve(requester.wanted() ? outcome : DROPPED);
             }
@@ -287,23 +269,23 @@ function createRoomPasswordGuard({
 
         gate.run(async () => {
             // Nobody waits for the answer any more: bcrypt does not run, and
-            // the networks' tokens stay spent.
+            // the tokens stay spent.
             if (!check.requesters.some((requester) => requester.wanted())) return answerAll(DROPPED);
             // Known by now: no bcrypt. A failure of bcrypt itself rejects,
             // and costs nobody anything.
-            const right = knownAnswer(roomId, passwordHash, mac) ?? await compare(password, passwordHash);
-            if (right) {
-                knownRight.set(roomId, { passwordHash, mac });
-                for (const netKey of check.nets) budget.refund(netKey, roomId);
-            } else {
-                // Every network that paid learns the answer, also when its
-                // socket has gone since.
-                for (const netKey of check.nets) notePaidWrong(netKey, candidate);
+            const known = rightOf(roomId, passwordHash);
+            const right = known ? crypto.timingSafeEqual(known.mac, mac) : await compare(password, passwordHash);
+            if (!right) {
+                noteWrong(candidate);
+                return answerAll(WRONG);
             }
-            return answerAll(right ? RIGHT : WRONG);
+            const entry = noteRight(roomId, passwordHash, mac);
+            for (const requester of check.requesters) noteInside(entry, requester.identity);
+            refundAll();
+            return answerAll(RIGHT);
         }).catch((err) => {
-            settled();
-            for (const netKey of check.nets) budget.refund(netKey, roomId);
+            end();
+            refundAll();
             for (const requester of check.requesters) requester.reject(err);
         });
         return check;
@@ -311,65 +293,78 @@ function createRoomPasswordGuard({
 
     return {
         /**
-         * Checks a guest's password for a room. `client` (the socket) has one
+         * Checks a guest's password for a room. `identity` is the account or
+         * guest id the guest has proven, if any. `client` (the socket) has one
          * attempt under way at a time; `wanted()` says whether it still waits
          * for this answer. Resolves with { ok: true }, or { ok: false, reason }
-         * for reason 'wrong', 'dropped' (nobody waits for the answer), 'busy'
-         * (too many checks waiting, server-wide or of this network, with
-         * retryAfter), or 'limited' (a budget's refusal, the same for every
-         * password).
+         * for reason 'wrong' (with `again` when it was known), 'dropped'
+         * (nobody waits for the answer), or, with retryAfter in seconds and
+         * the same for every password, 'limited' (this device), 'crowded'
+         * (this room) or 'busy' (too many checks waiting, server-wide).
          */
-        async verify({ password, passwordHash, netKey, roomId, client = null, wanted = () => true }) {
+        async verify({ password, passwordHash, roomId, identity = null, client = null, wanted = () => true }) {
             for (let previous = client && perClient.get(client); previous; previous = perClient.get(client)) {
                 await previous.catch(() => {});
                 if (!wanted()) return DROPPED;
             }
-            // Without a token for this room, every password gets the same
-            // refusal before anything about it is looked up: neither a
-            // remembered answer nor a check under way may tell right from
-            // wrong then.
-            const refused = budget.denial(netKey, roomId);
-            if (refused) return refused;
-
             const mac = macOf(roomId, passwordHash, password);
-            const candidate = mac.toString('base64');
+            const known = rightOf(roomId, passwordHash);
 
-            // Already paid for by this network: a wrong answer it got, or a
-            // check still under way.
-            if (isPaidWrong(netKey, candidate)) return WRONG;
-            const pending = underWay.get(candidate);
-            if (pending && pending.nets.has(netKey)) return waitFor(pending, client, wanted);
-
-            // Any other password takes a token, the right one too.
-            if (!budget.reserve(netKey, roomId)) return AGAIN_SOON;
-
-            // With the room's right password known, the answer is at hand:
-            // right gives the token back, wrong keeps it and is remembered.
-            const known = knownAnswer(roomId, passwordHash, mac);
-            if (known) {
-                budget.refund(netKey, roomId);
+            // 1. Got in before, and with the right password again.
+            if (known && identity && known.inside.get(identity) > now() && crypto.timingSafeEqual(known.mac, mac)) {
+                noteInside(known, identity);
                 return RIGHT;
             }
-            if (known === false) {
-                notePaidWrong(netKey, candidate);
-                return WRONG;
+
+            // 2. A token of the device and one of the room, or the same
+            // refusal for every password.
+            const device = deviceKey(identity, client, roomId);
+            if (!devices.take(device)) return refusal(devices, device, 'limited');
+            if (!rooms.take(roomId)) {
+                devices.refund(device); // nothing was said about its password
+                return refusal(rooms, roomId, 'crowded');
             }
 
-            // Only a password for bcrypt waits in line. With the line full,
-            // or with this network's share of it taken, every such password
-            // gets the same answer, and the token stays spent: free guesses
-            // would show which password a fellow guest is having checked, the
-            // only one that waits (above) instead of being 'busy'.
-            if (gate.running >= concurrency && gate.waiting >= maxWaiting) return BUSY;
-            if ((waitingOf.get(netKey) || 0) >= maxWaitingPerNet) return BUSY;
-            const check = pending || start(candidate, { password, passwordHash, roomId, mac });
-            addNet(check, netKey);
-            return waitFor(check, client, wanted);
+            // 3. Wrong a moment ago is wrong now.
+            const candidate = mac.toString('base64');
+            if (isKnownWrong(candidate)) {
+                rooms.refund(roomId);
+                return WRONG_AGAIN;
+            }
+
+            // 4. The room's right password decides at once.
+            if (known) {
+                if (!crypto.timingSafeEqual(known.mac, mac)) {
+                    noteWrong(candidate);
+                    return WRONG;
+                }
+                rooms.refund(roomId);
+                devices.refund(device);
+                noteInside(known, identity);
+                return RIGHT;
+            }
+
+            // Or bcrypt does, in line, once for everybody who sends this
+            // password meanwhile.
+            const requester = { client, wanted, identity, device };
+            const pending = underWay.get(candidate);
+            if (pending) {
+                rooms.refund(roomId);
+                return waitFor(pending, requester);
+            }
+            if (gate.running >= concurrency && gate.waiting >= maxWaiting) {
+                // The room's token stays spent. Free guesses would show which
+                // password a guest is having checked: the only one that waits
+                // instead of being 'busy'.
+                devices.refund(device);
+                return BUSY;
+            }
+            return waitFor(start(candidate, { password, passwordHash, roomId, mac }), requester);
         },
 
         /** The owner set this password: it needs no bcrypt for the guests. */
         remember(roomId, passwordHash, password) {
-            knownRight.set(roomId, { passwordHash, mac: macOf(roomId, passwordHash, password) });
+            noteRight(roomId, passwordHash, macOf(roomId, passwordHash, password));
         },
 
         /** A bcrypt hash for a new room password, in line with the checks. */
@@ -378,19 +373,24 @@ function createRoomPasswordGuard({
         },
 
         /**
-         * Forgets budgets that have refilled, wrong answers unused for ten
-         * minutes, and the right password of rooms whose password is no
-         * longer the one it was checked against: `passwordHashOf(roomId)`
-         * gives the room's hash now, or null when it has none or is gone.
+         * Forgets budgets that have refilled, wrong passwords unused for ten
+         * minutes, people who got in more than twelve hours ago, and the right
+         * password of rooms whose password is no longer the one it was checked
+         * against: `passwordHashOf(roomId)` gives the room's hash now, or null
+         * when it has none or is gone.
          */
         prune(passwordHashOf) {
-            budget.prune();
+            devices.prune();
+            rooms.prune();
             const t = now();
-            for (const [key, until] of paidWrong) {
-                if (until <= t) paidWrong.delete(key);
+            for (const [candidate, until] of knownWrong) {
+                if (until <= t) knownWrong.delete(candidate);
             }
-            if (!passwordHashOf) return;
             for (const [roomId, entry] of knownRight) {
+                for (const [identity, until] of entry.inside) {
+                    if (until <= t) entry.inside.delete(identity);
+                }
+                if (!passwordHashOf) continue;
                 let current;
                 try {
                     current = passwordHashOf(roomId);
@@ -403,4 +403,4 @@ function createRoomPasswordGuard({
     };
 }
 
-module.exports = { createAttemptBudget, createSemaphore, createRoomPasswordGuard, MAX_WAITING_CHECKS, MAX_WAITING_PER_NET, MAX_PAID_WRONG };
+module.exports = { createSemaphore, createRoomPasswordGuard, MAX_WAITING_CHECKS, MAX_KNOWN_WRONG, MAX_INSIDE_PER_ROOM };
