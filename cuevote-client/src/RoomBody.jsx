@@ -15,7 +15,7 @@ import { AppleContentNotice } from "./components/AppleContentNotice";
 import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
-import { NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
+import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
@@ -1289,18 +1289,29 @@ function RoomBody() {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
       const state = playerRef.current?.getPlayerState?.();
+      const ended = state === YouTubeState.ENDED;
       // While it loads there is nothing to compare, and a jump would start
       // the loading over.
-      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
+      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED && !ended) return;
       if (Date.now() - progressAtRef.current > 10000) return;
       const roomProgress = roomPositionNow(progressRef, progressAtRef, true);
       const localProgress = playerRef.current?.getCurrentTime?.();
       if (!localProgress) return;
+      if (ended) {
+        // The host went back in a song that has ended here: it starts anew.
+        // Not while the next one loads, which the player still knows nothing of.
+        const track = currentTrackRef.current;
+        if (!track || loadRef.current || localProgress - roomProgress <= AWAY_S) return;
+        if (!wantsPlayRef.current || hasFullscreenOverlay) return;
+        placeInRoomRef.current = sentTo(placeInRoomRef.current, roomProgress, false);
+        loadVideo(track.videoId, roomProgress);
+        return;
+      }
       placeInRoomRef.current = placeInRoom(placeInRoomRef.current, roomProgress, localProgress, state === YouTubeState.PAUSED);
       if (placeInRoomRef.current.jump) playerRef.current?.seekTo?.(roomProgress);
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
+  }, [isPlayerReady, isPlaying, previewTrack, hasFullscreenOverlay, progressRef, progressAtRef, wantsPlayRef, loadVideo]);
 
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
