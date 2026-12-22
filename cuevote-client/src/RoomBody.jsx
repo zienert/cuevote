@@ -77,10 +77,9 @@ const patience = (failed, tries, limit) => {
 // gives up on a song after a few tries. The trouble often lasts only seconds.
 const NEW_PLAYER_AFTER_MS = 20 * 1000;
 
-// Where nothing says that the player failed, it gets this long to be ready. On
-// a very slow line the first load takes longer, so the next two get twice and
-// three times as long.
-const READY_WITHIN_MS = 60 * 1000;
+// Where nothing says that the player failed, it gets this long to be ready: on a
+// very slow line the first load takes more than two minutes.
+const READY_WITHIN_MS = 180 * 1000;
 
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
@@ -1173,6 +1172,14 @@ function RoomBody() {
       // The frame has loaded. If no player answers from it now, it holds the
       // browser's error page.
       playerRef.current.getIframe?.()?.addEventListener('load', failed);
+      // Safari says nothing of a frame that gets no page. So the page asks for
+      // YouTube's small script once more. It is a script because the content
+      // security policy lets the page fetch nothing else from there.
+      const probe = document.createElement('script');
+      probe.src = `https://www.youtube.com/iframe_api?${initId}`;
+      probe.onload = () => probe.remove();
+      probe.onerror = () => { probe.remove(); failed(); };
+      document.head.appendChild(probe);
     }, failed);
   }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomSong, forgetViewerDid, viewerPlays]);
 
@@ -1211,7 +1218,7 @@ function RoomBody() {
       // Half a load of YouTube's script would keep the next one from starting.
       if (!window.YT?.Player) window.YT = undefined;
       setPlayerNumber((number) => number + 1);
-    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS * Math.min(playerNumber, 3));
+    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS);
     return () => clearTimeout(again);
   }, [awaitsPlayer, isPlayerReady, playerFailed, playerNumber]);
 
