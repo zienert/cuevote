@@ -124,6 +124,16 @@ function addChanges(changes, keys) {
     return all;
 }
 
+// The saved lists. An entry of theirs names who suggested it, or is a decision
+// of the owner.
+const SAVED_LISTS = ['queue', 'pendingSuggestions', 'bannedVideos'];
+// Whether an entry of `before` is no longer in `after`.
+function hasLostEntry(before, after) {
+    const idOf = (entry) => entry.id ?? entry.videoId; // a ban has no id of its own
+    const left = new Set(after.map(idOf));
+    return before.some((entry) => !left.has(idOf(entry)));
+}
+
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -339,10 +349,7 @@ class Room {
         this.interval = setInterval(() => this.tick(), 1000);
 
         this.stateSaveCounter = 0;
-        this.stateSaveInterval = setInterval(() => {
-            const { currentTrack, queue, pendingSuggestions } = this.state;
-            if (currentTrack || queue.length > 0 || pendingSuggestions.length > 0) this.saveState();
-        }, 30000);
+        this.stateSaveInterval = setInterval(() => this.saveState(), 30000);
 
         // Periodic cleanup of in-memory caches (every 10 minutes)
         this.cacheCleanupInterval = setInterval(() => {
@@ -843,9 +850,13 @@ class Room {
         if ('currentTrack' in newState && newState.currentTrack?.id !== this.state.currentTrack?.id) {
             this.currentTrackSince = Date.now();
         }
-        this.state = { ...this.state, ...newState };
+        const before = this.state;
+        this.state = { ...before, ...newState };
         if (trackChanged) this.persistLobbyPreview();
         this.broadcastDelta(newState);
+        // What leaves a list leaves the disk at once: after a crash it would be
+        // back, and with it the name of whoever suggested it.
+        if (SAVED_LISTS.some((list) => list in newState && hasLostEntry(before[list], newState[list]))) this.saveState();
     }
 
     broadcastDelta(delta) {
@@ -2734,7 +2745,6 @@ class Room {
             } else {
                 this.updateState({ pendingSuggestions: newPending });
             }
-            this.saveState();
         }
     }
 
@@ -2742,7 +2752,6 @@ class Room {
         const banned = this.state.bannedVideos || [];
         const newBanned = banned.filter(t => t.videoId !== videoId);
         this.updateState({ bannedVideos: newBanned });
-        this.saveState();
     }
 
     handleRemoveFromLibrary({ videoId }) {
@@ -2751,10 +2760,8 @@ class Room {
         // Filter out all instances of this videoId
         const newHistory = this.state.history.filter(t => t.videoId !== videoId);
 
-        // Also remove from knownSongs cache
-        if (this.knownVideos.has(videoId)) {
-            this.knownVideos.delete(videoId);
-        }
+        // It has to be approved again from now on, also after a crash.
+        if (this.knownVideos.delete(videoId)) this.saveState();
 
         if (newHistory.length !== initialCount) {
             logger.info(`[Room ${this.id}] Removed video ${videoId} from history.`);

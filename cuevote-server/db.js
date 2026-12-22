@@ -475,6 +475,7 @@ module.exports = {
   },
 
   // `knownVideos`: the ids of the videos approved in the room, newest last.
+  // Writes only what has changed since the last save, and returns whether it did.
   saveRoomState: (roomId, state, knownVideos = []) => {
     const minimal = {
       queue: state.queue || [],
@@ -488,13 +489,15 @@ module.exports = {
       bannedVideos: (state.bannedVideos || []).map(banToSave),
     };
     const json = JSON.stringify(minimal);
-    db.prepare(`
+    const { changes } = db.prepare(`
       INSERT INTO room_state (room_id, state_json, saved_at)
       VALUES (?, ?, unixepoch())
       ON CONFLICT(room_id) DO UPDATE SET
         state_json = excluded.state_json,
         saved_at = unixepoch()
+      WHERE state_json <> excluded.state_json
     `).run(roomId, json);
+    return changes > 0;
   },
 
   loadRoomState: (roomId) => {
@@ -514,8 +517,9 @@ module.exports = {
   // Atomic room checkpoint: save state + update activity in one transaction
   saveRoomStateAndActivity: (roomId, state, knownVideos) => {
     const transaction = db.transaction(() => {
-      module.exports.saveRoomState(roomId, state, knownVideos);
-      module.exports.updateRoomActivity(roomId);
+      const changed = module.exports.saveRoomState(roomId, state, knownVideos);
+      // Paused with songs in the queue, a room is in use as well.
+      if (changed || state.queue?.length > 0) module.exports.updateRoomActivity(roomId);
     });
     transaction();
   },
