@@ -979,6 +979,8 @@ function RoomBody() {
             if (state === YouTubeState.UNSTARTED) changingVideoRef.current = false;
             if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadingSinceRef.current = null;
             else loadingSinceRef.current ??= Date.now();
+            // What stood still is behind for that, not for a slow jump.
+            if (state === YouTubeState.PAUSED && !changingVideoRef.current) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();

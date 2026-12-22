@@ -19,7 +19,7 @@ export function roomPositionNow(progressRef, progressAtRef, running) {
 // How far from the room a device may play before it jumps there, in seconds.
 const AWAY_S = 3;
 // No jump counts as slower than this: a lost connection is no slow device.
-const SLOWEST_S = 5;
+const SLOWEST_S = 10;
 
 /** A device that has not jumped yet. A jump counts as free until one shows its cost. */
 export const NEW_DEVICE = { cost: 0, from: null, jump: false };
@@ -53,10 +53,9 @@ export function sentTo(device, to, jumped) {
 export function placeInRoom({ cost, from }, room, here, paused) {
 	if (paused) return { cost, from: null, jump: Math.abs(room - here) > AWAY_S };
 	if (from) {
-		// By the clock, since the room may have been moved by hand meanwhile. By
-		// the room as well, since it may have been paused.
-		const passed = Math.min((Date.now() - from.at) / 1000, room - from.to);
-		cost = Math.min(Math.max(passed - (here - from.to), 0), from.jumped ? SLOWEST_S : cost);
+		// By the clock, not by the room: it may have been moved by hand since.
+		const took = (Date.now() - from.at) / 1000 - (here - from.to);
+		cost = Math.min(Math.max(took, 0), from.jumped ? SLOWEST_S : cost);
 	}
 	const jump = room - here > 2 * cost + AWAY_S || here - room > AWAY_S;
 	return jump ? sentTo({ cost }, room, true) : { cost, from: null, jump };
