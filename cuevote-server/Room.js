@@ -7,6 +7,7 @@ const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, AUTO_DJ } = require("./queue-order");
 const { keptSettings } = require("./room-settings");
+const { stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
@@ -356,6 +357,10 @@ class Room {
                     this.knownVideos.delete(iter.next().value);
                 }
             }
+            // End the suggestions nobody decided on in time (review-list.js)
+            if (!this.state.pendingSuggestions.every(stillWaits)) {
+                this.updateState({ pendingSuggestions: this.state.pendingSuggestions.filter(stillWaits) });
+            }
         }, 10 * 60 * 1000);
 
         // Load History from Database (Persistent Library)
@@ -373,7 +378,7 @@ class Room {
             const saved = db.loadRoomState(this.id);
             if (saved) {
                 Object.assign(this.state, keptSettings(saved));
-                if (Array.isArray(saved.pendingSuggestions)) this.state.pendingSuggestions = saved.pendingSuggestions;
+                if (Array.isArray(saved.pendingSuggestions)) this.state.pendingSuggestions = saved.pendingSuggestions.filter(stillWaits);
                 if (Array.isArray(saved.bannedVideos)) this.state.bannedVideos = saved.bannedVideos;
                 if (Array.isArray(saved.knownVideos)) this.knownVideos = new Set(saved.knownVideos);
                 if (saved.queue && saved.queue.length > 0) this.state.queue = saved.queue;
@@ -491,10 +496,10 @@ class Room {
             logger.error(`[Rehydrate] Room ${this.id} failed:`, err));
     }
 
-    // Re-fetch metadata for the currently-playing track and any queued track,
-    // waiting suggestion or banned video whose cached title was nulled by the
-    // 28-day cleanup. Keyed on "title is missing", not age, so it reliably
-    // fills gaps and skips work otherwise.
+    // Re-fetch metadata for the currently-playing track and any queued track or
+    // banned video whose cached title was nulled by the 28-day cleanup. Keyed on
+    // "title is missing", not age, so it reliably fills gaps and skips work
+    // otherwise.
     // Cheap: one batched YouTube call per 50 ids, and only the first viewer
     // after a dormant gap pays for it — once healed, later joins find nothing
     // missing and return immediately.
@@ -511,7 +516,6 @@ class Room {
         };
         collect(this.state.currentTrack);
         for (const track of this.state.queue) collect(track);
-        for (const track of this.state.pendingSuggestions) collect(track);
         for (const ban of this.state.bannedVideos) if (!this.goneBans.has(ban.videoId)) collect(ban);
         if (ids.length === 0) return;
 
@@ -531,10 +535,10 @@ class Room {
                 return meta ? { ...track, ...meta } : track;
             };
 
-            // Drop upcoming-queue tracks and waiting suggestions the API CONFIRMED
-            // are gone — a successful call omits deleted/private/non-embeddable ids
-            // entirely, so an id that's still title-less AND absent from `fresh` is a
-            // dead skeleton that can never fill. We deliberately keep:
+            // Drop upcoming-queue tracks the API CONFIRMED are gone — a successful
+            // call omits deleted/private/non-embeddable ids entirely, so an id that's
+            // still title-less AND absent from `fresh` is a dead skeleton that can
+            // never fill. We deliberately keep:
             //   • present-but-null ids — "couldn't verify" (no key / quota / fetch
             //     error); checkVideoAvailability returns those present, so they stay
             //     as skeletons for a later retry. With no API key EVERY id comes back
@@ -542,34 +546,33 @@ class Room {
             //   • index 0 — it mirrors the now-playing currentTrack, and tick()/skip
             //     logic assumes queue[0] is current; removing it would desync playback.
             //     The playing copy is left in place too (PLAYBACK_ERROR handles that).
-            //   • banned videos — they stay banned, and under the id that was banned:
-            //     Apple may answer with another one.
             const isConfirmedGone = (track) =>
                 !!track && !!track.videoId && !track.title && !fresh.has(track.videoId);
-            const applyToBan = (ban) => {
+
+            const newQueue = this.state.queue
+                .filter((track, i) => i === 0 || !isConfirmedGone(track))
+                .map(apply);
+            const newCurrent = apply(this.state.currentTrack);
+
+            const removed = this.state.queue.length - newQueue.length;
+            const changed = newCurrent !== this.state.currentTrack
+                || removed > 0
+                || newQueue.some((track, i) => track !== this.state.queue[i]);
+            if (changed) {
+                this.updateState({ currentTrack: newCurrent, queue: newQueue });
+            }
+            if (removed > 0) {
+                logger.info(`[Rehydrate] Room ${this.id}: dropped ${removed} confirmed-unavailable track(s) from the queue.`);
+            }
+
+            // A ban stays, also on a video that is gone, and under the id that
+            // was banned: Apple may answer with another one.
+            const newBans = this.state.bannedVideos.map((ban) => {
                 if (isConfirmedGone(ban)) this.goneBans.add(ban.videoId);
                 const meta = fresh.get(ban.videoId);
                 return meta ? { ...ban, title: meta.title, artist: meta.artist, thumbnail: meta.thumbnail } : ban;
-            };
-
-            const healed = {
-                queue: this.state.queue.filter((track, i) => i === 0 || !isConfirmedGone(track)).map(apply),
-                pendingSuggestions: this.state.pendingSuggestions.filter((track) => !isConfirmedGone(track)).map(apply),
-                bannedVideos: this.state.bannedVideos.map(applyToBan),
-            };
-            const newCurrent = apply(this.state.currentTrack);
-
-            const changes = newCurrent !== this.state.currentTrack ? { currentTrack: newCurrent } : {};
-            let removed = 0;
-            for (const [key, list] of Object.entries(healed)) {
-                const old = this.state[key];
-                removed += old.length - list.length;
-                if (list.length !== old.length || list.some((track, i) => track !== old[i])) changes[key] = list;
-            }
-            if (Object.keys(changes).length > 0) this.updateState(changes);
-            if (removed > 0) {
-                logger.info(`[Rehydrate] Room ${this.id}: dropped ${removed} confirmed-unavailable track(s).`);
-            }
+            });
+            if (newBans.some((ban, i) => ban !== this.state.bannedVideos[i])) this.updateState({ bannedVideos: newBans });
 
             if (resolved < ids.length) {
                 logger.warn(`[Rehydrate] Room ${this.id}: filled ${resolved}/${ids.length} — ${ids.length - resolved} unresolved (YOUTUBE_API_KEY missing/quota, or videos unavailable).`);
@@ -2062,7 +2065,7 @@ class Room {
                 logger.info(`[Auto-Approve] Video ${track.title} (${track.videoId}) is known. Bypassing review.`);
                 // Fallthrough to add to queue and send success at the end
             } else {
-                const newPending = [...(this.state.pendingSuggestions || []), track];
+                const newPending = [...(this.state.pendingSuggestions || []), { ...track, suggestedAt: Date.now() }];
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;
@@ -2645,7 +2648,8 @@ class Room {
         const pending = this.state.pendingSuggestions || [];
         const index = pending.findIndex(t => t.id === trackId);
         if (index !== -1) {
-            const track = pending[index];
+            // When it was made counts only while it waits.
+            const { suggestedAt, ...track } = pending[index];
             const newPending = [...pending];
             newPending.splice(index, 1);
 

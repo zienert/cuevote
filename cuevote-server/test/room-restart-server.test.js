@@ -20,6 +20,14 @@ const MEMBER = { id: 'member-sub', email: 'member@example.test', name: 'Room Mem
 const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Member', picture: '', token: 'restart-leaver-session' };
 const [BANNED, APPROVED, WAITING, NEW] = ['bannedVideo', 'approvedVid', 'waitingVide', 'newVideo001'];
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// A suggestion of `by` that waits for approval, as it is saved.
+const waiting = (videoId, by, more = {}) => ({
+  id: `s-${videoId}`, videoId, title: 'Song', artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {},
+  suggestedBy: by.id, suggestedByUsername: by.name, suggestedAt: Date.now(), ...more,
+});
+
 // A party's settings. They leave room for the suggestions below.
 const SETTINGS = {
   suggestionsEnabled: true, musicOnly: true, maxDuration: 300, allowPrelisten: false, ownerBypass: false,
@@ -152,35 +160,33 @@ describe('a room over a restart of the server', () => {
     assert.equal(await suggest(await enter(roomId), NEW), 'Submitted');
   });
 
-  it('gets its titles back on the first join after 28 days, and its bans held all along', TIME_LIMIT, async () => {
-    const roomId = 'dormant-room';
-    createRoom(roomId);
+  it('gets the titles of its bans back on the first join after 28 days; what waited that long has ended', TIME_LIMIT, async () => {
+    const [dormant, busy] = ['dormant-room', 'busy-room'];
+    for (const id of [dormant, busy]) createRoom(id);
     const old = { title: 'Old Title', artist: 'Old Artist', thumbnail: 'https://i.ytimg.com/old.jpg' };
-    db.saveRoomState(roomId, {
-      pendingSuggestions: [{ id: 's-1', videoId: WAITING, ...old, duration: 200, score: 0, voters: {}, suggestedBy: MEMBER.id, suggestedByUsername: MEMBER.name }],
-      bannedVideos: [{ videoId: BANNED, ...old, bannedAt: Date.now() }],
-    });
+    const long = waiting(WAITING, MEMBER, { suggestedAt: Date.now() - 28 * DAY_MS });
+    db.saveRoomState(dormant, { pendingSuggestions: [long], bannedVideos: [{ videoId: BANNED, ...old, bannedAt: Date.now() }] });
+    db.saveRoomState(busy, { pendingSuggestions: [long, waiting(NEW, MEMBER)] });
     const raw = new Database(path.join(dir, 'cuevote.db'));
-    raw.prepare('UPDATE room_state SET saved_at = unixepoch() - ? WHERE room_id = ?').run(29 * 24 * 60 * 60, roomId);
+    raw.prepare('UPDATE room_state SET saved_at = unixepoch() - ? WHERE room_id = ?').run(29 * 24 * 60 * 60, dormant);
     raw.close();
 
-    await start(); // runs the daily clean-up
-    await waitFor(() => !JSON.stringify(db.loadRoomState(roomId)).includes('Old'), { what: 'the clean-up' });
-    const videos = ({ pendingSuggestions, bannedVideos }) => [...pendingSuggestions, ...bannedVideos].map((t) => [t.videoId, t.title]);
-    assert.deepEqual(videos(db.loadRoomState(roomId)), [[WAITING, null], [BANNED, null]]);
+    await start(); // runs the daily clean-up, all of it at once
+    const lists = ({ pendingSuggestions, bannedVideos }) => [pendingSuggestions.map((t) => t.videoId), bannedVideos.map((b) => [b.videoId, b.title])];
+    await waitFor(() => !JSON.stringify(db.loadRoomState(dormant)).includes('Old'), { what: 'the clean-up' });
+    assert.deepEqual(lists(db.loadRoomState(dormant)), [[], [[BANNED, null]]]);
+    assert.deepEqual(lists(db.loadRoomState(busy)), [[NEW], []]);
 
-    const owner = await enter(roomId, OWNER);
-    await waitFor(() => videos(owner.state).every(([, title]) => title), { what: 'the titles' });
-    assert.deepEqual(videos(owner.state), [[WAITING, `Video ${WAITING}`], [BANNED, `Video ${BANNED}`]]);
+    const owner = await enter(dormant, OWNER);
+    await waitFor(() => owner.state.bannedVideos[0].title, { what: 'the title' });
+    assert.deepEqual(lists(owner.state), [[], [[BANNED, `Video ${BANNED}`]]]);
   });
 
   it('has nothing of a member who deleted the account before it, whether awake or asleep', TIME_LIMIT, async () => {
     const [awake, asleep] = ['awake-room', 'asleep-room'];
     for (const id of [awake, asleep]) createRoom(id);
     db.saveRoomState(awake, { suggestionMode: 'manual' });
-    db.saveRoomState(asleep, {
-      pendingSuggestions: [{ id: 's-1', videoId: WAITING, title: 'Song', artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {}, suggestedBy: LEAVER.id, suggestedByUsername: LEAVER.name }],
-    });
+    db.saveRoomState(asleep, { pendingSuggestions: [waiting(WAITING, LEAVER)] });
     const traces = (id) => [LEAVER.id, LEAVER.name].filter((text) => JSON.stringify(db.loadRoomState(id)).includes(text));
 
     await start();

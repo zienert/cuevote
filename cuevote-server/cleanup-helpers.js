@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 // Shared, pure cleanup helpers used by both the main DB module (db.js) and the
 // write-worker (db-worker.js), so the daily-cleanup logic can't diverge.
+const { stillWaits } = require('./review-list');
 
 // YouTube-derived fields subject to the API's metadata retention limit. App data
 // (id, videoId, score, voters, suggestedBy, timestamps, …) is intentionally kept.
@@ -52,6 +53,25 @@ function stripStateMetadata(stateJson) {
 }
 
 /**
+ * Take the suggestions nobody decided on in time out of a persisted room_state
+ * JSON blob. A loaded room does the same with its own list (Room.js).
+ *
+ * @returns {{ json: string, changed: boolean }} like stripStateMetadata.
+ */
+function dropOldSuggestions(stateJson) {
+  let state;
+  try {
+    state = JSON.parse(stateJson);
+  } catch {
+    return { json: stateJson, changed: false };
+  }
+
+  const waiting = state.pendingSuggestions;
+  if (!Array.isArray(waiting) || waiting.every(stillWaits)) return { json: stateJson, changed: false };
+  return { json: JSON.stringify({ ...state, pendingSuggestions: waiting.filter(stillWaits) }), changed: true };
+}
+
+/**
  * A ban as it is saved. It has no end, but the title that came from YouTube
  * with it does: after 28 days only the id and the date are left, and the next
  * join asks for the title again. stripStateMetadata goes by the last save,
@@ -96,4 +116,4 @@ function scrubUserFromState(stateJson, userId) {
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
 
-module.exports = { stripStateMetadata, banToSave, scrubUserFromState };
+module.exports = { stripStateMetadata, dropOldSuggestions, banToSave, scrubUserFromState };

@@ -6,7 +6,7 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata } = require('./cleanup-helpers');
+const { stripStateMetadata, dropOldSuggestions } = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
@@ -76,6 +76,19 @@ const runDailyCleanupTx = db.transaction(() => {
   }
   if (clearedStates > 0) {
     logger.info(`[DB Worker Cleanup] Stripped stale metadata from ${clearedStates} room state(s).`);
+  }
+
+  // End the suggestions nobody decided on in time (db.js cleanupOldSuggestions).
+  let changedStates = 0;
+  for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
+    const { json, changed } = dropOldSuggestions(row.state_json);
+    if (changed) {
+      updateRoomState.run(json, row.room_id);
+      changedStates++;
+    }
+  }
+  if (changedStates > 0) {
+    logger.info(`[DB Worker Cleanup] Ended old suggestions in ${changedStates} room state(s).`);
   }
 
   const s3 = db.prepare('DELETE FROM search_cache WHERE created_at < ?').run(twentyEightDays);

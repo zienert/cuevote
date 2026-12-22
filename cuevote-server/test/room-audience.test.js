@@ -18,10 +18,10 @@ const GUEST = { id: 'guest:0a1b2c3d', name: 'Guest AB12', guestTag: 'AB12', isGu
 
 const videoId = (n) => `vid${String(n).padStart(8, '0')}`;
 
-// A suggestion as Room.handleSuggestSong makes it.
+// A suggestion as it waits for approval.
 const suggestion = (n, by = LEAVER) => ({
   id: `s-${n}`, videoId: videoId(n), title: `Song ${n}`, artist: `Artist ${n}`, thumbnail: '', duration: 200, score: 0,
-  voters: {}, suggestedBy: by.id, suggestedByUsername: by.name, suggestedByIsGuest: false,
+  voters: {}, suggestedBy: by.id, suggestedByUsername: by.name, suggestedByIsGuest: false, suggestedAt: Date.now(),
 });
 
 // Longer than any broadcast waits (LIST_WINDOW_MAX_MS in Room.js).
