@@ -1348,9 +1348,11 @@ function RoomBody() {
     const away = Math.abs(localProgress - wanted);
     if (jumpsRef.current.trackId !== track?.id) jumpsRef.current = { trackId: track?.id, allowed: AWAY_S, at: 0, to: 0 };
     const jumps = jumpsRef.current;
+    const since = (Date.now() - jumps.at) / 1000;
+    // The player still tells its old place: it has yet to answer the jump.
+    if (since < 1) return;
     // The first look after a jump: this far behind they end here. Not if the
     // room itself jumped or stood still since: its owner moved on again.
-    const since = (Date.now() - jumps.at) / 1000;
     if (jumps.at && state === YouTubeState.PLAYING && Math.abs(wanted - jumps.to - since) < 1.5) {
       jumps.allowed = away > AWAY_S ? away + AWAY_S : AWAY_S;
     }
