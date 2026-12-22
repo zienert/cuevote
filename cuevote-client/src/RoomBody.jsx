@@ -1162,6 +1162,7 @@ function RoomBody() {
   useEffect(() => {
     const onVisibility = () => setPageVisible(!document.hidden);
     document.addEventListener('visibilitychange', onVisibility);
+    onVisibility(); // It can have changed since the first look.
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
   useEffect(() => {
