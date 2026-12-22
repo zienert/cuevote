@@ -2036,7 +2036,7 @@ function RoomBody() {
 
       {showPendingPage && previewTrack && (
         <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-8 animate-fadeIn">
-          <div className="w-full max-w-5xl aspect-video bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
+          <div className="w-full max-w-5xl aspect-video min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
             <PlayerErrorBoundary>
               {hasConsent ? (
                 playbackError ? (
