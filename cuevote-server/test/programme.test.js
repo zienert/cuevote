@@ -1870,6 +1870,34 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('does not cancel a block for one empty answer from YouTube', async () => {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    youtube.ddddddddddd = { seconds: 200, title: 'Fourth' };
+    const four = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd'];
+    await save(room, host, plan(four.map(id => item(id)), { startsAt: T0 + 60 * MIN }));
+    assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'ok', 'ok', 'ok']);
+    const videos = youtube;
+    youtube = {};
+    mock.timers.tick(85 * MIN); // 5 minutes before the start: YouTube is asked again
+    room.tick();
+    await settle(); await settle(); await settle();
+    assert.equal(apiCalls.length, 2);
+    assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'ok', 'ok', 'ok'], 'as if it had not answered');
+    youtube = { ...videos, bbbbbbbbbbb: undefined };
+    mock.timers.tick(2 * MIN);
+    room.tick();
+    await settle(); await settle(); await settle();
+    assert.equal(apiCalls.length, 3, 'asked once more');
+    assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'missing', 'ok', 'ok']);
+
+    youtube = {};
+    await save(room, host, plan(['wrong-link1', 'wrong-link2', 'wrong-link3', 'wrong-link4'].map(id => item(id)), { startsAt: T0 + 60 * MIN }));
+    assert.ok(room.state.programme.items.every(i => i.status === 'missing'), 'links that never worked are named as such');
+    room.destroy();
+  });
+
   it('reuses an answer while the host edits, and asks again shortly before the start', async () => {
     const room = makeRoom();
     const later = { startsAt: T0 + 30 * MIN };

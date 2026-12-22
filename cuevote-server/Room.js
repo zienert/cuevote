@@ -2170,6 +2170,13 @@ class Room {
                 const data = await response.json();
                 if (this.destroyed) break;
                 const found = new Map((data.items || []).map(item => [item.id, item]));
+                // Several videos, some of which could play before, and now not
+                // one of them is there: rather a faulty answer. Taken as it
+                // is, it would cancel the block.
+                const couldPlay = (id) => (this.programmeChecks.get(id) || {}).status === programmes.PLAYABLE;
+                if (found.size === 0 && chunk.length > 3 && chunk.some(couldPlay)) {
+                    throw new Error(`none of ${chunk.length} videos in the answer`);
+                }
                 for (const id of chunk) {
                     const item = found.get(id);
                     answers.set(id, item ? programmes.readCheck(item, region) : programmes.missingCheck());
