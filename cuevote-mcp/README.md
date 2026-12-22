@@ -122,8 +122,9 @@ is gated on the YouTube quota review. Users then add
   `unban_user` takes the `P-…` that `list_bans` shows (or a `userId`).
 - A ban outlives the deletion of the banned account as a marker: a keyed hash
   of the sign-in identity, which bans the next account of that identity again
-  and ends after two years. `list_ban_markers` shows them; `lift_ban_marker`
-  (`confirm: true`, audit-logged) ends one at once.
+  and ends after two years. A ban set after the deletion, from a report that
+  is still open, is kept the same way. `list_ban_markers` shows them;
+  `lift_ban_marker` (`confirm: true`, audit-logged) ends one at once.
 - The audit log also records the OAuth lifecycle of the public DJ server:
   `oauth_client_registered`, `oauth_consent_requested`, `oauth_consent_granted`,
   `oauth_consent_failed`, `oauth_token_issued`, `oauth_token_revoked`,

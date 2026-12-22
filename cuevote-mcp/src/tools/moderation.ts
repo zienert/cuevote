@@ -40,7 +40,8 @@ interface Report {
   resolution: string | null;
   created_at: number;
   resolved_at: number | null;
-  // Set once the reported account is deleted: the report goes by then.
+  // Set once the reported account is deleted: the report goes when it is
+  // decided, or by then.
   expires_at: number | null;
 }
 
@@ -96,10 +97,16 @@ function target(r: Report): string {
 
 // The person a report is about: name and pseudonym, never the id.
 function person(r: Report, max = 60): string {
-  if (!r.target_user) return "nobody (Auto-DJ)";
+  if (!r.target_user) return "nobody (the Auto-DJ, or an account deleted before the report)";
   const name = r.target_name ? quoted(r.target_name, max) : r.target_user.startsWith("guest:") ? "a guest" : "no name";
   return `${name} · ${pseudonym(r.target_tag)}`;
 }
+
+// What a ban means when no account has the id: a marker, not a ban on it.
+const keptBan = (until: number | undefined): string =>
+  until
+    ? ` There is no account with this id now: the ban is kept as a marker until ${when(until)} and applies when this person signs in again.`
+    : "";
 
 export function registerModerationTools(server: McpServer): void {
   server.registerTool(
@@ -183,7 +190,7 @@ export function registerModerationTools(server: McpServer): void {
           lines.push(`Decided:     ${when(x.resolved_at)} · ${quoted(x.resolution, 500)}`);
         }
         if (x.expires_at) {
-          lines.push(`Kept until:  ${when(x.expires_at)} (the account was deleted; a ban still counts for the next account of this person)`);
+          lines.push(`Kept until:  ${when(x.expires_at)}, or until you decide it (the account was deleted; a ban still counts for this person's next account)`);
         }
         return ok(lines.join("\n"));
       })(),
@@ -197,7 +204,8 @@ export function registerModerationTools(server: McpServer): void {
         "Close a report as 'resolved' (you acted, e.g. removed the entry, deleted the " +
         "channel or banned the person) or 'dismissed' (nothing wrong). scope 'target' " +
         "(default) closes every open report on the same channel, entry or person; " +
-        "a channel hidden from the lobby comes back once no reports keep it out.",
+        "a channel hidden from the lobby comes back once no reports keep it out. " +
+        "A report about a deleted account is deleted with the decision.",
       inputSchema: {
         reportId: z.number().int().positive(),
         decision: z.enum(["resolved", "dismissed"]),
@@ -226,6 +234,8 @@ export function registerModerationTools(server: McpServer): void {
         "use the AI DJ; their channels leave the lobby. Their upcoming entries and " +
         "pending suggestions are removed at once, which unban_user does not restore. " +
         "With reportId, the open reports on that target are closed as resolved. " +
+        "If the account is already deleted, the ban is kept as a marker " +
+        "(list_ban_markers) and applies to this person's next account. " +
         "Requires confirm:true.",
       inputSchema: {
         userId: z.string().min(1).max(200).optional(),
@@ -245,14 +255,15 @@ export function registerModerationTools(server: McpServer): void {
           audit("ban_user", { userId: r.json.userId, reportId, removedEntries: r.json.removedEntries });
           return ok(
             `✓ Banned the person behind report #${reportId} (${pseudonym(r.json.person)}). ` +
-              `Entries removed: ${r.json.removedEntries}; reports closed: ${r.json.resolved}.`,
+              `Entries removed: ${r.json.removedEntries}; reports closed: ${r.json.resolved}.` +
+              keptBan(r.json.keptUntil),
           );
         }
         const r = await adminClient.banUser(userId as string, { reason });
         const e = mapErr(r);
         if (e) return e;
         audit("ban_user", { userId, removedEntries: r.json.removedEntries });
-        return ok(`✓ Banned ${pseudonym(r.json.person)}. Entries removed: ${r.json.removedEntries}.`);
+        return ok(`✓ Banned ${pseudonym(r.json.person)}. Entries removed: ${r.json.removedEntries}.${keptBan(r.json.keptUntil)}`);
       })(),
   );
 

@@ -160,23 +160,31 @@ function deleteRoom(rooms, roomId) {
 }
 
 // Erases an account (or the traces of a guest id). Null when the database had
-// nothing under that id: no account row and nothing about it.
+// nothing under that id: no account row and nothing about it. Open reports
+// about the person outlast the deletion until they are decided or their date;
+// the answer names them, also when the account itself went earlier.
 function gdprDelete(rooms, userId) {
-    const deleted = db.deleteUser(userId);
-    const found = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
-    if (!found) {
+    const { reportsKept, reportsKeptUntil, ...deleted } = db.deleteUser(userId);
+    const erased = deleted.user || Object.values(deleted).some((n) => typeof n === 'number' && n > 0);
+    if (!erased && !reportsKept) {
         logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
         return null;
     }
     const purge = purgeUserFromMemory(rooms, userId);
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
-    // dbDeleted, destroyedRooms and scrubbedRooms are what the operator tool
-    // prints; `deleted` counts the rows per kind.
-    return { ok: true, dbDeleted: true, deleted, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}. Open reports about them kept: ${reportsKept}.`);
+    // dbDeleted, destroyedRooms, scrubbedRooms and the kept reports are what
+    // the operator tool prints; `deleted` counts the rows per kind.
+    return {
+        ok: true,
+        dbDeleted: erased,
+        deleted,
+        reportsKept,
+        reportsKeptUntil,
+        destroyedRooms: purge.destroyedRooms.length,
+        scrubbedRooms: purge.scrubbedRooms,
+    };
 }
 
-// Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
-// open a WS connection AS that user after it has authenticated them via OAuth.
 // ---- Reports and bans (operator moderation)
 
 const REPORT_LIST_STATUSES = new Set(['open', 'resolved', 'dismissed', 'all']);
@@ -195,7 +203,8 @@ function shortText(value) {
 
 // One report with what the operator needs to decide: how many reports and
 // reporters there are on the same target and their pseudonyms, whether the
-// person is banned, and whether the channel is out of the lobby. A reporter
+// person is banned (or their next account will be), and whether the channel is
+// out of the lobby. A reporter
 // is only ever a pseudonym (R-…, db.listReports): the same person gets the
 // same one on every report, so the operator sees who keeps coming back
 // without learning who it is.
@@ -205,7 +214,7 @@ function reportView(report) {
         report,
         openOnTarget: open,
         openReporters: db.openReporterTags(report.target_key),
-        targetBanned: report.target_user ? moderation.isBanned(report.target_user) : false,
+        targetBanned: report.target_user ? moderation.hasBan(report.target_user) : false,
         hiddenFromLobby: report.room_id ? moderation.isHiddenFromLobby(report.room_id) : false,
     };
 }
@@ -227,7 +236,7 @@ function banFromReport(reportId, body) {
     const report = db.getReport(reportId);
     if (!report) return { status: 404, json: { error: 'report_not_found' } };
     if (!report.target_user) {
-        return { status: 409, json: { error: 'no_person', message: 'Nobody stands behind this report (Auto-DJ).' } };
+        return { status: 409, json: { error: 'no_person', message: 'Nobody stands behind this report: the Auto-DJ, or an account deleted before the report.' } };
     }
     const reason = shortText(body.reason) || `report #${reportId}: ${report.reason}`;
     const result = moderation.banUser(report.target_user, { reason, reportId });
@@ -238,6 +247,8 @@ function banFromReport(reportId, body) {
     return { status: 200, json: { ...result, resolved, userId: report.target_user, person: report.target_tag } };
 }
 
+// Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
+// open a WS connection AS that user after it has authenticated them via OAuth.
 function mintSession(userId) {
     const user = db.getUser(userId);
     if (!user) return { error: 'user_not_found' };

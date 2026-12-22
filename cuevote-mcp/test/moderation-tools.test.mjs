@@ -34,6 +34,11 @@ const REPORT = {
   resolved_at: null,
 };
 
+// About an account that was deleted since: it goes at expires_at at the latest.
+const KEPT_UNTIL = Date.UTC(2027, 0, 19, 12, 30) / 1000;
+const KEPT = { ...REPORT, id: 8, note: null, expires_at: KEPT_UNTIL };
+const NOBODY = { ...REPORT, id: 9, kind: "track", note: null, target_user: null, target_name: null, target_tag: null };
+
 const MARKER = "Zm9vYmFyLWJhbi1tYXJrZXItaGFzaC0wMTIzNDU2Nzg5";
 
 const fake = http.createServer((req, res) => {
@@ -42,7 +47,14 @@ const fake = http.createServer((req, res) => {
   req.on("end", () => {
     calls.push({ method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null });
     const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
-    if (req.url.startsWith("/admin/reports?")) return send(200, { reports: [REPORT] });
+    if (req.url.startsWith("/admin/reports?")) {
+      const offset = Number(new URL(req.url, "http://x").searchParams.get("offset"));
+      return send(200, { reports: offset < 3 ? [REPORT] : [], total: 3, unverified: 2 });
+    }
+    if (req.url === "/admin/reports/dismiss-unverified") return send(200, { ok: true, dismissed: 1990 });
+    const single = { 8: KEPT, 9: NOBODY }[req.url.replace("/admin/reports/", "")];
+    if (single) return send(200, { report: single, openOnTarget: { reports: 1, reporters: 1 }, openReporters: ["R-9f8e7d6c"], targetBanned: single === KEPT, hiddenFromLobby: false });
+    if (req.url === "/admin/reports/8/ban") return send(200, { ok: true, removedEntries: 0, resolved: 1, userId: "owner-sub", person: "P-0a1b2c3d", keptUntil: KEPT_UNTIL });
     if (req.url === "/admin/reports/7") return send(200, { report: REPORT, openOnTarget: { reports: 3, reporters: 3 }, openReporters: ["R-9f8e7d6c", "R-11112222", "R-33334444"], targetBanned: false, hiddenFromLobby: true });
     if (req.url === "/admin/reports/7/resolve") return send(200, { ok: true, changed: 3, scope: "target" });
     if (req.url === "/admin/reports/7/ban") return send(200, { ok: true, removedEntries: 2, resolved: 3, userId: "owner-sub", person: "P-0a1b2c3d" });
@@ -160,6 +172,13 @@ describe("ban tools", () => {
     assert.match(text, /Entries removed: 2; reports closed: 3/);
     assert.match(text, /\(P-0a1b2c3d\)/);
     assertPrivate(text);
+  });
+
+  it("says that a ban on a deleted account waits for the next one", async () => {
+    const { text } = await call("ban_user", { reportId: 8, confirm: true });
+    assert.match(text, /no account with this id now: the ban is kept as a marker until 2027-01-19 12:30 UTC/);
+    assertPrivate(text);
+    assert.ok(!(await call("ban_user", { reportId: 7, confirm: true })).text.includes("marker"));
   });
 
   it("bans and unbans a guest id, encoded in the path", async () => {

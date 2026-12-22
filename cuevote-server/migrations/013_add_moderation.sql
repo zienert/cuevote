@@ -27,12 +27,14 @@ CREATE TABLE reports (
   resolution TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   resolved_at INTEGER,
-  -- Set when the reported account is deleted: the report goes 30 days later,
-  -- decided or not. Until then the operator can still act on it.
+  -- Set on an open report when the reported account is deleted: the report goes
+  -- when the operator decides it, or at this time (at most 30 days later).
   expires_at INTEGER
 );
--- One open report per reporter and target: a repeat counts once.
-CREATE UNIQUE INDEX idx_reports_open_once ON reports(reporter, target_key) WHERE status = 'open';
+-- One open report per reporter and target: a repeat counts once. A report about
+-- a deleted account does not stand in the way of one about its next account.
+CREATE UNIQUE INDEX idx_reports_open_once ON reports(reporter, target_key)
+  WHERE status = 'open' AND expires_at IS NULL;
 CREATE INDEX idx_reports_status_created ON reports(status, created_at);
 CREATE INDEX idx_reports_target_key ON reports(target_key, status);
 CREATE INDEX idx_reports_target_user ON reports(target_user);

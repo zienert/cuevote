@@ -156,15 +156,23 @@ function clearBannedEntries(userId) {
 /**
  * Shuts a person out of taking part, everywhere: no voting, suggesting or
  * creating channels. What they still had coming leaves every channel
- * (clearBannedEntries). Their own channels leave the lobby.
+ * (clearBannedEntries). Their own channels leave the lobby. When the account
+ * is already deleted, only a hash of its sign-in identity is kept, until
+ * `keptUntil` (seconds): it bans the next account of the same person.
  */
 function banUser(userId, { reason = null, reportId = null } = {}) {
     const id = String(userId);
-    db.addBan(id, { reason, reportId });
+    const keptUntil = db.banDeletedAccount(id, reason);
+    if (keptUntil === null) db.addBan(id, { reason, reportId });
     refresh();
     const removedEntries = clearBannedEntries(id);
-    logger.info(`[Moderation] Ban added (id redacted). Entries removed: ${removedEntries}.`);
-    return { ok: true, removedEntries };
+    logger.info(`[Moderation] Ban added (id redacted${keptUntil === null ? '' : ', account already deleted'}). Entries removed: ${removedEntries}.`);
+    return { ok: true, removedEntries, ...(keptUntil !== null && { keptUntil }) };
+}
+
+/** Whether a person is banned, or would be at their next sign-in. */
+function hasBan(userId) {
+    return isBanned(userId) || db.hasBanMarker(userId);
 }
 
 function unbanUser(userId) {
@@ -646,6 +654,7 @@ module.exports = {
     bannedRefusal,
     isHiddenFromLobby,
     banUser,
+    hasBan,
     clearBannedEntries,
     unbanUser,
     personBehind,

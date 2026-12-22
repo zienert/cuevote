@@ -113,7 +113,7 @@ describe('moderation', () => {
     Room = require('../Room');
     moderation = require('../moderation');
     guest = require('../guest');
-    for (const id of ['owner', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace']) {
+    for (const id of ['owner', 'alice', 'bob', 'carol', 'dave', 'erin', 'frank', 'grace', 'rosa', 'yuri', 'zed']) {
       db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
     }
     moderation.init({ rooms, clients });
@@ -373,6 +373,24 @@ describe('moderation', () => {
       assert.deepEqual(moderation.unbanUser('grace'), { ok: true, lifted: true });
       assert.equal(moderation.isHiddenFromLobby('ban-owner-room'), false);
       assert.deepEqual(moderation.unbanUser('grace'), { ok: true, lifted: false });
+    });
+
+    it('keeps a ban on a deleted account as a marker only, and shows it as a ban', () => {
+      const { id } = oldAccount('deserter');
+      openRoom('deserted', 'grace', [track('d0', 'owner'), track('d1', id)]);
+      moderation.fileReport(socket(account('dora'), { roomId: 'deserted' }), { kind: 'person', trackId: 'd1', reason: 'hateful' });
+      db.deleteUser(id);
+      assert.equal(moderation.hasBan(id), false);
+      const banned = moderation.banUser(id, { reason: 'hate' });
+      assert.equal(banned.ok, true);
+      assert.ok(banned.keptUntil > Date.now() / 1000 + 700 * 86400);
+      assert.equal(db.getBan(id), undefined, 'the id is not stored again');
+      assert.equal(moderation.isBanned(id), false, 'no account is banned');
+      assert.equal(moderation.hasBan(id), true, 'the next one will be');
+      assert.deepEqual(moderation.unbanUser(id), { ok: true, lifted: true });
+      assert.equal(moderation.hasBan(id), false);
+      assert.equal(moderation.banUser('bob').keptUntil, undefined, 'an account that exists gets an ordinary ban');
+      moderation.unbanUser('bob');
     });
 
     it('bans a guest id too', () => {
