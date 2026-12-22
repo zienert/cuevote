@@ -167,13 +167,20 @@ function clearBannedEntries(userId) {
  * Shuts a person out of taking part, everywhere: no voting, suggesting or
  * creating channels. What they still had coming leaves every channel
  * (clearBannedEntries). Their own channels leave the lobby. When the account
- * is already deleted, only a hash of its sign-in identity is kept, until
- * `keptUntil` (seconds): it bans the next account of the same person.
+ * is already deleted and an open report about it waits, only a hash of its
+ * sign-in identity is kept, until `keptUntil` (seconds): it bans the next
+ * account of the same person. Any other id of no account is refused: it is
+ * mistyped, or the deletion left nothing to decide.
  */
 function banUser(userId, { reason = null, reportId = null } = {}) {
     const id = String(userId);
-    const keptUntil = db.banDeletedAccount(id, reason);
-    if (keptUntil === null) db.addBan(id, { reason, reportId });
+    let keptUntil = null;
+    if (isGuestId(id) || db.getUser(id)) {
+        db.addBan(id, { reason, reportId });
+    } else {
+        keptUntil = db.banDeletedAccount(id, reason);
+        if (keptUntil === null) return fail('UNKNOWN_PERSON', 'No account has this id, and no open report is about it.');
+    }
     refresh();
     const removedEntries = clearBannedEntries(id);
     logger.info(`[Moderation] Ban added (id redacted${keptUntil === null ? '' : ', account already deleted'}). Entries removed: ${removedEntries}.`);

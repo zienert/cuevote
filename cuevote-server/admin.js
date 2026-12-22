@@ -240,6 +240,7 @@ function banFromReport(reportId, body) {
     }
     const reason = shortText(body.reason) || `report #${reportId}: ${report.reason}`;
     const result = moderation.banUser(report.target_user, { reason, reportId });
+    if (!result.ok) return { status: 404, json: { error: 'unknown_person', message: result.message } };
     let resolved = 0;
     if (body.resolve !== false) {
         resolved = moderation.resolveReport(reportId, { status: 'resolved', resolution: shortText(body.resolution) || 'banned', scope: 'target' });
@@ -402,14 +403,17 @@ async function handle(req, res, rooms, secrets) {
         return sendJson(res, 200, { ok: true, lifted: db.removeBanMarker(hash) > 0 });
     }
 
-    // POST /admin/users/:id/ban {reason?, reportId?} and /unban
+    // POST /admin/users/:id/ban {reason?, reportId?} and /unban. 404 for a ban
+    // on an id that nobody has (moderation.banUser).
     if (parts[1] === 'users' && parts.length === 4 && (parts[3] === 'ban' || parts[3] === 'unban') && M === 'POST') {
         const userId = segment(parts[2]);
         if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
         if (parts[3] === 'unban') return sendJson(res, 200, moderation.unbanUser(userId));
         const body = await readBody(req);
         const reportId = Number.isSafeInteger(body.reportId) && body.reportId > 0 ? body.reportId : null;
-        return sendJson(res, 200, { ...moderation.banUser(userId, { reason: shortText(body.reason), reportId }), person: db.personTag(userId) });
+        const result = moderation.banUser(userId, { reason: shortText(body.reason), reportId });
+        if (!result.ok) return sendJson(res, 404, { error: 'unknown_person', message: result.message });
+        return sendJson(res, 200, { ...result, person: db.personTag(userId) });
     }
 
     // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.

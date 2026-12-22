@@ -451,6 +451,20 @@ describe('moderation', () => {
       assert.equal(moderation.isBanned(id), true);
       moderation.unbanUser(id);
     });
+
+    it('refuses an id of no account that no open report is about', () => {
+      const { id } = oldAccount('vanished');
+      openRoom('vanishing', 'grace', [track('w0', 'owner'), track('w1', id)]);
+      moderation.fileReport(socket(account('dora'), { roomId: 'vanishing' }), { kind: 'person', trackId: 'w1', reason: 'hateful' });
+      db.deleteUser(id);
+      const { id: reportId } = db.listReports({ limit: 200 }).find((r) => r.target_user === id);
+      moderation.resolveReport(reportId, { status: 'resolved' }); // decided, and gone with it
+      for (const nobody of [id, 'mistyped-id']) {
+        assert.equal(moderation.banUser(nobody, { reason: 'late' }).code, 'UNKNOWN_PERSON', nobody);
+        assert.equal(moderation.hasBan(nobody), false);
+        assert.equal(db.getBan(nobody), undefined);
+      }
+    });
   });
 
   describe('blocks', () => {

@@ -934,14 +934,13 @@ module.exports = {
   // Bans a person whose account is gone, from an open report about them: with
   // the marker a ban would have left at the deletion, so that the account id
   // is not stored again. It ends two years after the deletion, whose time the
-  // date of those reports tells. Returns when, or null for an account that
-  // exists and for a guest id, which has no sign-in identity.
+  // date of those reports tells. Returns when, or null when no open report is
+  // about a deleted account with this id.
   banDeletedAccount: (userId, reason = null) => {
     const identities = module.exports.identitiesOf(userId);
-    if (!identities.length || db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId)) return null;
-    const now = Math.floor(Date.now() / 1000);
     const { until } = db.prepare('SELECT MAX(expires_at) AS until FROM reports WHERE target_user = ?').get(userId);
-    const deletedAt = until ? Math.min(now, until - MODERATION_RETENTION_DAYS.deletedTarget * DAY_S) : now;
+    if (!identities.length || !until) return null;
+    const deletedAt = Math.min(Math.floor(Date.now() / 1000), until - MODERATION_RETENTION_DAYS.deletedTarget * DAY_S);
     for (const { provider, subject } of identities) module.exports.addBanMarker(provider, subject, reason, deletedAt);
     return deletedAt + BAN_MARKER_DAYS * DAY_S;
   },
