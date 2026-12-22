@@ -1123,17 +1123,24 @@ function RoomBody() {
     }
   }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay]);
 
+  // Takes the player to where the room is, if it is more than three seconds
+  // away from it. The server tells the position every five seconds, so it is
+  // counted on from there: taken as it was told, it lay up to five seconds
+  // back and pulled the song back with it. After ten seconds without news the
+  // connection is down or this device was asleep: then it stays where it is.
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
       if (playerRef.current?.getPlayerState?.() === YouTubeState.ENDED) return;
+      if (Date.now() - progressAtRef.current > 10000) return;
+      const roomProgress = roomPositionNow(progressRef, progressAtRef, true);
       const localProgress = playerRef.current?.getCurrentTime?.();
-      if (localProgress && Math.abs(localProgress - progressRef.current) > 3) {
-        playerRef.current?.seekTo?.(progressRef.current);
+      if (localProgress && Math.abs(localProgress - roomProgress) > 3) {
+        playerRef.current?.seekTo?.(roomProgress);
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef]);
+  }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
 
   // Infinite Load Guard (Stall Detection)
   const stallRetriesRef = useRef(0); // Track number of stall retries
