@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Julian Zienert
 // Shared cleanup helpers used by both the main DB module (db.js) and the
 // write-worker (db-worker.js), so the daily-cleanup logic can't diverge. All
-// are pure except purgeModerationData, which takes the database handle.
+// are pure except those that take the database handle.
 
+const crypto = require('crypto');
 const { withoutParticipants } = require('./queue-order');
 
 // YouTube-derived fields subject to the API's metadata retention limit. App data
@@ -117,14 +118,67 @@ function purgeParticipantsFromState(stateJson, isGone) {
   return { json: JSON.stringify(state), changed: true, removed: next.removed };
 }
 
+/**
+ * A channel is gone: its id and its name, both text its owner wrote, leave the
+ * reports filed in it, also what those point at, and so do the quiet times
+ * after a dismissal that name it. A report about the channel itself stays as
+ * it is, so that the operator can decide it. Returns how many quiet times went.
+ */
+function forgetRoomInModeration(db, roomId) {
+  db.prepare(`
+    UPDATE reports SET room_id = NULL, room_name = NULL,
+      target_key = CASE kind WHEN 'track'
+        THEN 'track:' || @gone || substr(target_key, length('track:' || @room) + 1)
+        ELSE target_key END
+    WHERE room_id = @room AND kind != 'room'
+  `).run({ room: roomId, gone: `gone-${crypto.randomBytes(8).toString('hex')}` });
+  return db.prepare(`
+    DELETE FROM report_dismissals
+    WHERE target_key = 'room:' || @room OR substr(target_key, 1, length('track:' || @room || ':')) = 'track:' || @room || ':'
+  `).run({ room: roomId }).changes;
+}
+
+/**
+ * Deletes channels, and what moderation holds of them (forgetRoomInModeration).
+ * Every deletion goes through here: by the owner, by the operator, with the
+ * owner's account, and by the cleanup. Call it in a transaction. Returns how
+ * many channels and quiet times went.
+ */
+function deleteRooms(db, roomIds) {
+  const remove = db.prepare('DELETE FROM rooms WHERE id = ?');
+  const gone = { rooms: 0, dismissals: 0 };
+  for (const id of roomIds) {
+    gone.dismissals += forgetRoomInModeration(db, id);
+    gone.rooms += remove.run(id).changes;
+  }
+  return gone;
+}
+
+/**
+ * Deletes empty channels: a week old, and idle for a week. Idle matters,
+ * because history rows only appear when a track finishes or is skipped, so a
+ * channel whose owner prepares a queue without playing it through (or who
+ * cleared the library) has none. Going by the history alone would delete a
+ * channel in use, with its saved state (CASCADE). Call it in a transaction.
+ */
+function deleteEmptyRooms(db, nowSeconds) {
+  const weekAgo = nowSeconds - 7 * 24 * 60 * 60;
+  const empty = db.prepare(`
+    SELECT id FROM rooms
+    WHERE created_at < ?
+      AND COALESCE(last_active_at, 0) < ?
+      AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
+  `).all(weekAgo, weekAgo);
+  return deleteRooms(db, empty.map((room) => room.id)).rooms;
+}
+
 // How long moderation data is kept (migration 013). The privacy policy names
-// these periods; change both together. The cleanup runs once a day, so a row
-// can stay a day longer than its period: where the policy says "at most", the
-// period here is a day shorter.
+// these periods; change both together. Each is a day shorter here, because the
+// cleanup runs once a day and a row can stay that much longer.
 const MODERATION_RETENTION_DAYS = Object.freeze({
   // A report the operator has decided: long enough to see a pattern when the
   // same person or channel is reported again.
-  decidedReport: 30,
+  decidedReport: 29,
   // A report nobody decided. Reports are reviewed within 24 hours, so one this
   // old was missed; it is not kept for ever because of that.
   openReport: 89,
@@ -133,7 +187,10 @@ const MODERATION_RETENTION_DAYS = Object.freeze({
   // it goes as soon as it is decided, and the period above still applies.
   deletedTarget: 29,
   // A guest id is free to replace, so a ban on one is only worth so much.
-  guestBan: 90,
+  guestBan: 89,
+  // How long the reporters of a dismissed report cannot raise the same target
+  // for the same reason again (report_dismissals).
+  dismissal: 29,
 });
 
 /**
@@ -175,6 +232,9 @@ module.exports = {
   stripStateMetadata,
   scrubUserFromState,
   purgeParticipantsFromState,
+  forgetRoomInModeration,
+  deleteRooms,
+  deleteEmptyRooms,
   purgeModerationData,
   MODERATION_RETENTION_DAYS,
 };

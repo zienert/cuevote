@@ -107,14 +107,16 @@ ACTIVE_CHANNEL_DAYS=60
 # text}. At most one message a minute: reports that arrive within that minute
 # are sent together as {event: "reports", count, hiddenFromLobby, text}. When
 # 2000 reports of guests and new accounts are open, the server refuses more of
-# them and sends {event: "reports_full", openUnverified, text}, at most once an
-# hour; within the minute after another message it comes as reportsFull: true
-# in the grouped one. A restart drops what is still waiting. list_reports has
-# every report the server stored; it does not store more than 50 open ones of
-# guests and new accounts about one target for one reason (the log says so).
-# No names, ids, notes or channel names. Works with Slack-style incoming
-# webhooks (they read "text"). http or https only; redirects are refused. The
-# URL itself is a secret: keep it out of logs and the repo.
+# them and says so at most once an hour, unless your decisions cleared half of
+# them since: as {event: "reports_full", openUnverified, text}, or as
+# reportsFull: true in the message about reports that wait too. A restart
+# drops what is still waiting, and a call that fails is logged, not repeated.
+# list_reports has every report the server stored. Once 50 reports about one
+# target for one reason are open, it stores no more of them from guests and new
+# accounts (the log says so). No names, ids, notes or channel names. Works with
+# Slack-style incoming webhooks (they read "text"). http or https only;
+# redirects are refused. The URL itself is a secret: keep it out of logs and
+# the repo.
 # REPORT_WEBHOOK_URL=https://hooks.example.com/your-secret-path
 #
 # Public remote DJ MCP (cuevote-mcp/DESIGN-remote-dj.md). MCP_SESSION_SECRET
@@ -779,17 +781,20 @@ removals, rules acceptance), a rollback to an earlier version leaves:
   a ban under their plain account id, blocks others set on them and their
   removals from other people's channels. The users row, sessions and own
   channels go as before; their own blocks and the removals from their own
-  channels go with them (foreign keys).
+  channels go with them (foreign keys);
+* after a channel deletion under the old code, its id and name in the reports
+  that were filed in it.
 
 The next start of a version with 013 clears those rows before it serves
 anything, as an account deletion does: decided reports about such an account go,
 open ones get their date (they wait for your decision, at most 30 days from that
 start), and, where it finds the account, the reports it filed go; a ban, a block
-or a removal against it stays only as a keyed-hash marker. It logs counts only.
-Reports a deleted person filed that no other row ties to them, and channel
-names in reports from their own channels, wait for the normal retention (30
-days once decided, 90 days open). So keep a rollback past 013 short: until the
-next forward deploy, those rows stay.
+or a removal against it stays only as a keyed-hash marker. Reports filed in a
+channel that is gone lose its id and name; a report about the channel itself
+keeps them. It logs counts only. Reports a deleted person filed that no other
+row ties to them wait for the normal retention (30 days once decided, 90 days
+open). So keep a rollback past 013 short: until the next forward deploy, those
+rows stay.
 
 For migration 014 (sign-in identities, Sign in with Apple), a rollback to an
 earlier version leaves:

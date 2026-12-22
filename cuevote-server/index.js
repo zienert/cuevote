@@ -827,6 +827,7 @@ wss.on("connection", (ws, req) => {
                     ws.send(JSON.stringify({ type: "DELETE_ACCOUNT_SUCCESS" }));
                     ws.user = null;
                     moderation.forgetTerms(ws);
+                    moderation.setSocketBlocks(ws, []);
                     return;
                 }
                 case "STATE_ACK": {

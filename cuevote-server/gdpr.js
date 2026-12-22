@@ -58,10 +58,11 @@ function purgeUserFromMemory(rooms, userId) {
 /**
  * Every open socket of an account is signed out, as after LOGOUT, and its page
  * hears that the session is gone (SESSION_INVALID; a page in a channel goes on
- * as a guest). Otherwise a second tab or device would keep acting as an
- * account that was deleted, or whose sessions Apple's consent-revoked ended,
- * and would write its id into the queues again. `except`: a socket answered
- * on its own (DELETE_ACCOUNT's). Returns how many were signed out.
+ * as a guest). Otherwise a second tab or device, or a connected AI assistant,
+ * would keep acting as an account that was deleted, or whose sessions Apple's
+ * consent-revoked ended: its id would go back into the queues, and a ban on it
+ * would not reach them. `except`: a socket answered on its own
+ * (DELETE_ACCOUNT's). Returns how many were signed out.
  */
 function signOutSockets({ rooms, clients }, userId, except = null) {
     let signedOut = 0;
