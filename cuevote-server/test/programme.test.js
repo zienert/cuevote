@@ -2722,6 +2722,88 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('keeps a real answer about the second part of a video when the question about the first fails after it', async () => {
+    youtube.twoparts002 = { seconds: 300 };
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    const working = globalThis.fetch;
+    try {
+      await save(room, host, plan([
+        item('twoparts002', 0, 5), item('twoparts002', 100, 200), item('bbbbbbbbbbb', 0, 5), item('twoparts002', 200, 300), item('ccccccccccc'),
+      ]));
+      pass(room, 30 * 60 + 1);
+      const held = [];
+      globalThis.fetch = () => new Promise(resolve => held.push(resolve));
+      const first = refuse(room, host);
+      await settle();
+      pass(room, 6);
+      const second = refuse(room, host);
+      await settle();
+      assert.equal(held.length, 2);
+      held[1]({ ok: true, status: 200, json: async () => ({ items: [{ id: 'twoparts002', status: { privacyStatus: 'private' } }] }) });
+      await second;
+      assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the second part gives way');
+      held[0]({ ok: false, status: 503, json: async () => ({ error: { message: 'backend' } }) });
+      await first;
+      pass(room, 6);
+      assert.equal(room.state.currentTrack.start, 200, 'the third part plays');
+      await refuse(room, host);
+      assert.equal(held.length, 2, 'YouTube is not asked again');
+      assert.equal(room.state.currentTrack.videoId, 'ccccccccccc');
+      assert.deepEqual(host._messages.filter(m => m.type === 'VIDEO_STATUS').map(m => m.payload.status), ['private', 'private']);
+      assert.equal(room.failedTrackStreak, 0, 'a video that is gone says nothing about the host');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
+  it('skips entries YouTube later finds blocked where the owner is, or for an age check, at once, and tells guests no country', async () => {
+    const working = globalThis.fetch;
+    const blocked = { regionlate1: { region: { blocked: ['NL'] } }, agelimited1: { age: true }, regionlate2: { region: { allowed: ['DE'] } } };
+    const ids = [...Object.keys(blocked), 'afterwards1'];
+    for (const id of ids) db.upsertVideo({ id, title: 'Cached', artist: 'C', thumbnail: null, duration: 240, category_id: '10', language: null });
+    // The block starts unchecked: YouTube cannot be asked.
+    globalThis.fetch = async (url) => { apiCalls.push(String(url)); return { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) }; };
+    const room = makeRoom();
+    const host = owner();
+    const visitor = guest();
+    room.addClient(host);
+    room.addClient(visitor);
+    try {
+      await save(room, host, plan(ids.map(id => item(id))));
+      mock.timers.tick(30 * MIN + 3 * 1000);
+      room.tick();
+      for (let i = 0; i < 5; i++) await settle();
+      // YouTube answers again when the player refuses the entries.
+      for (const id of ids) youtube[id] = { seconds: 240, ...blocked[id] };
+      globalThis.fetch = working;
+      for (const id of Object.keys(blocked)) {
+        assert.equal(room.state.currentTrack.videoId, id);
+        await refuse(room, host);
+      }
+      assert.equal(room.state.currentTrack.videoId, 'afterwards1', 'each gives way at once');
+      assert.equal(room.state.isPlaying, true);
+      assert.equal(room.failedTrackStreak, 0);
+      for (const ws of [host, visitor]) {
+        assert.deepEqual(ws._messages.filter(m => m.type === 'VIDEO_STATUS').map(m => [m.payload.videoId, m.payload.status]),
+          Object.keys(blocked).map(id => [id, 'unavailable']));
+      }
+      assert.ok(!/region_blocked|ip_blocked/.test(JSON.stringify(visitor._messages)), 'no country for guests');
+
+      // A queue track of the same video goes by the answer as before the
+      // block: only the block knows the owner's country.
+      await room.handleMessage(host, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
+      queueTrack(room, 'queued-region', 'regionlate1');
+      await refuse(room, host);
+      assert.equal(room.failedTrackStreak, 1, 'the queue track counts as a failure of the host');
+    } finally {
+      globalThis.fetch = working;
+      room.destroy();
+    }
+  });
+
   it('starts a block with a clean count of failures', async () => {
     const room = makeRoom();
     const host = owner();

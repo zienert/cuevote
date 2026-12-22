@@ -1687,6 +1687,15 @@ class Room {
         return !!(this.state.currentTrack && this.state.currentTrack.programmeId);
     }
 
+    // Whether YouTube's answer (one videos.list item) says a block entry
+    // cannot play for the owner. It reads the answer as the block's own check
+    // does: with the owner's country and the age limit, which the answer to
+    // a refused track otherwise leaves out.
+    programmeEntryBlocked(item) {
+        if (!item || !this.programme) return false;
+        return programmes.readCheck(item, this.programme.region).status !== programmes.PLAYABLE;
+    }
+
     // The queue in its order. Its head is the playing track and keeps its
     // place. During a block the head keeps it only if the block interrupted
     // it (then it has a start time); a title added during the block is
@@ -3139,11 +3148,14 @@ class Room {
 
         let isGenuinelyUnavailable = true;
         let reason = 'unavailable';
+        // YouTube's item for the video, when it sent one.
+        let answer = null;
 
         // Check per-video cache to avoid burning quota for the same video
         const cached = this.videoStatusCache.get(videoId);
         if (cached && (now - cached.checkedAt) < CACHE_TTL_MS) {
             reason = cached.reason;
+            answer = cached.item || null;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
         } else if (this.apiKey && this.failedTrackStreak >= REQUEUE_FROM_STREAK) {
@@ -3171,7 +3183,8 @@ class Room {
                     isGenuinelyUnavailable = false;
                     reason = 'check_failed';
                 } else if (data.items && data.items.length > 0) {
-                    const status = data.items[0].status;
+                    answer = data.items[0];
+                    const status = answer.status;
                     if (status) {
                         if (status.privacyStatus === 'private') {
                             reason = 'private';
@@ -3196,7 +3209,12 @@ class Room {
             } finally {
                 this.videoStatusChecksInFlight.delete(turn);
             }
-            this.videoStatusCache.set(videoId, { reason, checkedAt: now });
+            // A failure leaves a fresh answer in place that the next track of
+            // the same video got meanwhile.
+            const kept = this.videoStatusCache.get(videoId);
+            if (reason !== 'check_failed' || !kept || kept.reason === 'check_failed' || (Date.now() - kept.checkedAt) >= CACHE_TTL_MS) {
+                this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
+            }
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
@@ -3213,6 +3231,16 @@ class Room {
         // this very device: the error is out of date.
         if (this.playingOn.trackId === track.id && (this.playingOn.reports !== heardBefore
             || (this.playingOn.by.get(ws) || 0) !== ownBefore)) return;
+
+        // A block entry YouTube lets play in general, but not where the owner
+        // is or not without an age check, cannot play for the owner: it is
+        // read as the block's own check reads it, and skipped at once. Clients
+        // learn only that it cannot play, as a region block would tell where
+        // the owner is. Queue tracks keep the reading above.
+        if (track.programmeId && reason === 'ip_blocked' && this.programmeEntryBlocked(answer)) {
+            isGenuinelyUnavailable = true;
+            reason = 'unavailable';
+        }
 
         // The title travels along: by the time clients show the notice, the
         // next track may already be current.
