@@ -13,10 +13,6 @@ const MAX_SAVES = 50;
 // long as the tab: a host who goes to the lobby or to another channel and
 // comes back still names them, and an id names no block in another channel.
 const unseenByRoom = new Map();
-// The newest save of this tab a channel has shown, with the instance of the
-// room that showed it ({ id, instance }), by channel. The tab has at most one
-// save on its way, its newest (WebSocketProvider).
-const shownByRoom = new Map();
 const roomKey = (roomId) => String(roomId ?? '').trim().toLowerCase();
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
@@ -39,30 +35,22 @@ const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID
  * A save that waited for a connection and was replaced before it had one
  * never reached the server: it leaves the list.
  *
- * It also tells whether the instance of the room the tab talks to has shown a
- * save of the tab: an editor opened again does not go on from a save that
- * instance showed and replaced since.
- *
  * @param {(message: object) => void} sendMessage the provider's
  * @param {(type: string) => object|null} unsentRoomChange the provider's
  * @param {string|undefined} roomId the channel the page is in
  * @param {string|null|undefined} programmeId the id of the block the room shows
- * @param {string|null|undefined} instance the room's instance (Room.js): another
- *   one after an unload or a restart of the server
  */
-export function useProgrammeSaves(sendMessage, unsentRoomChange, roomId, programmeId, instance) {
+export function useProgrammeSaves(sendMessage, unsentRoomChange, roomId, programmeId) {
 	const room = roomKey(roomId);
 
-	// The room shows one of them: it and the ones before it are settled. The
-	// newest one the room shows is kept with the instance that shows it.
+	// The room shows one of them: it and the ones before it are settled.
 	useEffect(() => {
 		const unseen = unseenByRoom.get(room) || [];
 		const at = unseen.findIndex(known => known.id === programmeId);
 		if (at >= 0) unseenByRoom.set(room, unseen.slice(at + 1));
-		const last = shownByRoom.get(room);
-		if (at >= 0 || (last && last.id === programmeId)) shownByRoom.set(room, { id: programmeId, instance });
-	}, [room, programmeId, instance]);
+	}, [room, programmeId]);
 
+	// Gives the plan back with the id it went out under.
 	const save = useCallback((plan) => {
 		// A save still waiting for a connection never goes out: this one
 		// replaces it.
@@ -72,7 +60,9 @@ export function useProgrammeSaves(sendMessage, unsentRoomChange, roomId, program
 		// Over the limit, the first one stays: it went out closest to the
 		// last answer, so a connection that died took it in most likely.
 		unseenByRoom.set(room, next.length > MAX_SAVES ? [next[0], ...next.slice(1 - MAX_SAVES)] : next);
-		sendMessage({ type: 'PROGRAMME_SAVE', payload: { ...plan, id } });
+		const sent = { ...plan, id };
+		sendMessage({ type: 'PROGRAMME_SAVE', payload: sent });
+		return sent;
 	}, [room, sendMessage, unsentRoomChange]);
 
 	// For a PROGRAMME_STOP or a PROGRAMME_DELETE (type).
@@ -82,14 +72,5 @@ export function useProgrammeSaves(sendMessage, unsentRoomChange, roomId, program
 		return { id: programmeId || null, saves: named.map(known => known.id) };
 	}, [room, programmeId]);
 
-	// Whether the instance of the room this tab talks to has shown this save
-	// of the tab. One woken after an unload or a restart took none of the
-	// saves the last one did not write: it takes such a save when it comes
-	// again.
-	const shown = useCallback((id) => {
-		const last = shownByRoom.get(room);
-		return !!last && last.id === id && last.instance === instance;
-	}, [room, instance]);
-
-	return { save, target, shown };
+	return { save, target };
 }

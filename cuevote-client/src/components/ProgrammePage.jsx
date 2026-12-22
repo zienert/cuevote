@@ -266,13 +266,11 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, on
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
 	// delete (WebSocketProvider). Also one kept here while the room went on to
-	// another (useProgrammeDraft). Once the block is over, also one still on
-	// its way that the room showed and replaced since: the editor does not go
-	// on from the room's plan then (useProgrammeDraft), and the room never
-	// shows that one again.
+	// another (useProgrammeDraft), and one still without an answer that the
+	// room took and replaced: the room never shows that one again.
 	const waiting = onItsWay ? onItsWay() : null;
 	const lost = !!editor.sentKey && !editor.confirmed && !editor.pending && !!onItsWay && !editor.following
-		&& (!waiting || (ended && !!replaced && replaced(waiting)));
+		&& (!waiting || (!!replaced && replaced(waiting)));
 	// The room shows a change at once and answers it once its database holds
 	// it (Room.js): until then the change is not saved, also when the room
 	// shows it, and is lost with the room if this page goes. The room also
@@ -864,7 +862,7 @@ ProgrammePage.propTypes = {
 	onSave: PropTypes.func.isRequired,
 	// The plan a save from this device still carries to the server, or null.
 	onItsWay: PropTypes.func,
-	// Whether the room showed that save and shows another plan since.
+	// Whether the room took a save of this device and shows another plan since.
 	replaced: PropTypes.func,
 	// Whether a programme change from this device waits for the room's answer.
 	unanswered: PropTypes.func,

@@ -128,8 +128,12 @@ export function WebSocketProvider({ children }) {
   const pendingAcks = useRef(new Map());
   // The ids of this page's saves the room answered as replaced: it took
   // them before and runs a later plan now (Room.js). The newest ones are
-  // enough: the programme editor asks only about the save it opened on.
+  // enough: the programme editor asks only about its last save.
   const replacedSaves = useRef([]);
+  // The ids of the blocks this instance of the room has shown this page, the
+  // newest last. Noted as the news comes, not as it is rendered: of several at
+  // once, as after a phone slept, only the last one is.
+  const shownBlocks = useRef({ instance: null, ids: [] });
   const ackCounter = useRef(0);
   const progressRef = useRef(0);
   // When progressRef last came from the server: it arrives every few seconds,
@@ -257,6 +261,8 @@ export function WebSocketProvider({ children }) {
     const showProgramme = (programme) => {
       const roomId = roomIdRef.current;
       const shown = { roomId, id: programme?.id ?? null, over: !programme || programme.phase === "ended" };
+      const blocks = shownBlocks.current;
+      if (shown.id && !blocks.ids.includes(shown.id)) blocks.ids = [...blocks.ids.slice(-49), shown.id];
       if (programmeOver(shownProgrammeRef.current, shown)) {
         roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
       }
@@ -361,6 +367,9 @@ export function WebSocketProvider({ children }) {
             setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
             inRoomRef.current = true;
+            if (shownBlocks.current.instance !== (message.payload?.instance ?? null)) {
+              shownBlocks.current = { instance: message.payload?.instance ?? null, ids: [] };
+            }
             showProgramme(message.payload?.programme);
             // What waits for this room goes out now, in the order it was made,
             // and so does what went out on an earlier socket without an ACK.
@@ -582,11 +591,14 @@ export function WebSocketProvider({ children }) {
     return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
   }, []);
 
-  // Whether the room answered this save of the page as replaced.
-  const replacedSave = useCallback((id) => !!id && replacedSaves.current.includes(id), []);
+  // Whether the room took this save of the page, as far as the page knows: it
+  // showed it, or answered it as replaced. A room woken after an unload or a
+  // restart of the server is another instance and took none of the saves the
+  // last one did not write: it takes such a save when it comes again.
+  const roomTookSave = useCallback((id) => !!id && (shownBlocks.current.ids.includes(id) || replacedSaves.current.includes(id)), []);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, unsentRoomChange, replacedSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, sendMessage, waitingRoomChange, unsentRoomChange, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );
