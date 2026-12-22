@@ -167,6 +167,10 @@ class Room {
         // current one while it waits its turn (moveOnFromFailedTrack).
         this.failedTrackStreak = 0;
         this.failedTrackMove = null; // { trackId, requeue, notice, onDrop, from, timer }
+        // The songs the Auto-DJ was told to leave alone since music last
+        // played, and whether the run of failures grew long enough to blame
+        // the host (endFailedRun).
+        this.failedRun = { marks: new Set(), long: false };
         // The owner devices the room can hear (not muted) that report the
         // current entry as playing (UPDATE_DURATION), how often the room heard
         // it play, and how often each device reported it playing.
@@ -2194,6 +2198,7 @@ class Room {
         if (pending && pending.trackId === track.id) return;
         if (pending) clearTimeout(pending.timer);
         this.failedTrackStreak += 1;
+        if (this.failedTrackStreak >= REQUEUE_FROM_STREAK) this.failedRun.long = true;
         const move = {
             trackId: track.id,
             // A wish on its first try, from a run long enough to blame the host.
@@ -2266,6 +2271,19 @@ class Room {
             failCount: (this.ipBlockedVideos.get(videoId)?.failCount || 0) + 1,
             lastFailedAt: Date.now(),
         });
+        this.failedRun.marks.add(videoId);
+    }
+
+    // Music plays again. After a long run of failures the host was the cause,
+    // not the songs: the Auto-DJ may pick them again at once, or it would
+    // play the few songs left unmarked over and over for half an hour.
+    endFailedRun() {
+        if (this.failedRun.long) {
+            for (const videoId of this.failedRun.marks) this.ipBlockedVideos.delete(videoId);
+        }
+        if (this.failedRun.long || this.failedRun.marks.size > 0) {
+            this.failedRun = { marks: new Set(), long: false };
+        }
     }
 
     // An owner device plays the current entry. A device the room hears, or
@@ -2291,6 +2309,7 @@ class Room {
             if (!waiting || pending.from !== ws) return;
         }
         this.failedTrackStreak = 0;
+        this.endFailedRun();
         this.clearSecondTries();
         if (waiting) {
             clearTimeout(pending.timer);

@@ -668,6 +668,48 @@ describe('Room', () => {
       }
     });
 
+    it('lets the Auto-DJ pick the songs of a long run of failures again once music plays', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-runend', 'PB Run End', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      room.state.queue.push({ id: 'd', videoId: 'vidD', title: 'D', score: 0, voters: {}, duration: 200, artist: 'D', thumbnail: 'w' },
+        { id: 'e', videoId: 'vidE', title: 'E', score: 0, voters: {}, duration: 200, artist: 'E', thumbnail: 'w' });
+      for (const entry of room.state.queue) entry.suggestedBy = 'System';
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      const run = ['vidA', 'vidB', 'vidC', 'vidD'];
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 });
+          await room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 });
+          t.mock.timers.tick(2000);
+          await room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 });
+          t.mock.timers.tick(4000);
+          await room.handlePlaybackError(owner, { videoId: 'vidD', errorCode: 150 });
+          t.mock.timers.tick(8000);
+        });
+        assert.ok(run.every(v => room.ipBlockedVideos.has(v)));
+        await room.handleMessage(owner, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'e', audible: true } });
+        assert.ok(!run.some(v => room.ipBlockedVideos.has(v)), 'the host was the cause, not the songs');
+      } finally {
+        room.destroy();
+      }
+    });
+
+    it('keeps the mark of a single failure once music plays', async () => {
+      const room = new Room('pberr-single', 'PB Single', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const owner = mockWs({ id: 'owner-1' });
+      room.addClient(owner);
+      try {
+        await withFetch(playableResponse, () => room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 }));
+        await room.handleMessage(owner, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'b', audible: true } });
+        assert.ok(room.ipBlockedVideos.has('vidA'), "a single failure is the song's own");
+      } finally {
+        room.destroy();
+      }
+    });
+
     it('drops a wish that fails on its second try, so nothing loops', async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const room = new Room('pberr-loop', 'PB Loop', 'test-key', { owner_id: 'owner-1' });
