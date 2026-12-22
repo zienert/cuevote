@@ -1229,7 +1229,10 @@ class Room {
                         voters: {},
                         retried: undefined, // a second try does not carry over
                         suggestedBy: AUTO_DJ,
-                        suggestedByUsername: 'Channel Mix'
+                        suggestedByUsername: 'Channel Mix',
+                        // Not the guest who suggested it once.
+                        suggestedByIsGuest: undefined,
+                        suggestedByGuestTag: undefined
                     });
                 } else {
                     invalidVideoIds.add(track.videoId);

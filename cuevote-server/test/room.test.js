@@ -1706,6 +1706,18 @@ describe('Room', () => {
       }
     });
 
+    it('names no guest on a song that the Auto-DJ picks', async () => {
+      const room = new Room('dj-guest', 'DJ', null, { owner_id: 'owner-1' });
+      room.state.history = [{
+        id: 'old', videoId: 'v1', title: 'T1', duration: 200, score: 0, playedAt: 1,
+        suggestedByUsername: 'Guest AB12', suggestedByIsGuest: true, suggestedByGuestTag: 'AB12',
+      }];
+      await room.populateQueueFromHistory();
+      const { suggestedByUsername, suggestedByIsGuest, suggestedByGuestTag } = room.state.queue[0];
+      assert.deepEqual([suggestedByUsername, suggestedByIsGuest, suggestedByGuestTag], ['Channel Mix', undefined, undefined]);
+      room.destroy();
+    });
+
     it('carries a guest\'s vote onto the account when they sign in', () => {
       const room = new Room('merge-room', 'Merge', null, { owner_id: 'owner-1' });
       room.state.queue = [
