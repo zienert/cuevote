@@ -271,6 +271,10 @@ class Room {
         // its programme. They join programmeSaves once it does: a new
         // instance after an unload must take them again.
         this.pendingSaves = new Set();
+        // The host paused the room during a block that left nothing waiting:
+        // the track that comes next, from the Auto-DJ or a guest, waits for
+        // Play as well.
+        this.nextTrackWaits = false;
 
         this.state = {
             roomId: id, // Send ID to client for validation
@@ -790,6 +794,7 @@ class Room {
             this.currentTrackSince = Date.now();
             this.currentTrackTurn += 1;
         }
+        if (newState.isPlaying || newState.currentTrack) this.nextTrackWaits = false;
         this.state = { ...this.state, ...newState };
         if (trackChanged) this.persistLobbyPreview();
         this.broadcastDelta(newState);
@@ -914,7 +919,7 @@ class Room {
         }
     }
 
-    async populateQueueFromHistory({ paused = false } = {}) {
+    async populateQueueFromHistory() {
         if (this.state.isRefilling) {
             logger.info(`[AutoRefill] Already refilling, skip.`);
             return;
@@ -1099,7 +1104,7 @@ class Room {
                     newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
                     newQueue[0] = newState.currentTrack;
                     newState.queue = newQueue;
-                    newState.isPlaying = !paused || this.state.isPlaying;
+                    newState.isPlaying = !this.nextTrackWaits;
                     newState.progress = 0;
                 }
 
@@ -1952,12 +1957,12 @@ class Room {
             });
             return;
         }
-        // A room its host paused stays paused, also when the Auto-DJ has to
-        // fill the queue first.
-        const paused = !this.state.isPlaying;
+        // A room its host paused stays paused, also when it has to wait for
+        // the next track.
+        this.nextTrackWaits = !this.state.isPlaying;
         this.updateState({ currentTrack: null, progress: 0, isPlaying: false, programme: this.projectedProgramme() });
         if (this.state.autoRefill && this.state.history.length > 0 && !this.state.isRefilling) {
-            this.populateQueueFromHistory({ paused });
+            this.populateQueueFromHistory();
         }
     }
 
@@ -2626,7 +2631,7 @@ class Room {
         if (newQueue.length === 1 && !this.isProgrammePlaying()) {
             newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
             newQueue[0] = newState.currentTrack;
-            newState.isPlaying = true;
+            newState.isPlaying = !this.nextTrackWaits;
             newState.progress = 0;
         } else {
             // Re-order: the track just added may be a priority pick.
@@ -3172,7 +3177,7 @@ class Room {
                 newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
                 newQueue[0] = newState.currentTrack;
                 newState.queue = newQueue;
-                newState.isPlaying = true;
+                newState.isPlaying = !this.nextTrackWaits;
                 newState.progress = 0;
             } else {
                 newState.queue = this.sortQueue(newQueue);
