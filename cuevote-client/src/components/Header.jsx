@@ -261,8 +261,10 @@ export function Header({
             <List size={16} /><span>{t('header.playlist')}</span>
           </button>
         )}
-        <button onClick={onShare} className={pillClass(false)}>
-          <QrCode size={16} /><span>{t('header.share')}</span>
+        {/* Next to the words about the lock a narrow window has no room for
+            its own: the icon stands alone there. */}
+        <button onClick={onShare} title={suggestLock ? t('header.share') : undefined} aria-label={t('header.share')} className={pillClass(false)}>
+          <QrCode size={16} /><span className={suggestLock ? "max-lg:hidden" : undefined}>{t('header.share')}</span>
         </button>
         {isOwner && (
           <button data-room-settings onClick={onToggleSettings} className={pillClass(showSettings)}>
