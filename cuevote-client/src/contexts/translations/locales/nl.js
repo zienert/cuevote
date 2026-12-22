@@ -170,6 +170,7 @@ export default {
 		"leaveChannelConfirm": "Weet je zeker dat je terug naar de lobby wilt?",
 		"leave": "Verlaten",
 		"copyUrl": "URL Kopiëren",
+		"shareLink": "Link delen",
 		"close": "Sluiten",
 		"captionsTooltip": "Toon standaard ondertitels voor alle gebruikers wanneer ze de speler laden.",
 		"changeLanguage": "Taal wijzigen",
@@ -404,5 +405,15 @@ export default {
 		"termsTools": "Je kunt op elk moment iets rapporteren en personen blokkeren: open een nummer en kies Rapporteren of Blokkeren.",
 		"termsLink": "Servicevoorwaarden lezen",
 		"termsAgree": "Akkoord en doorgaan"
+	},
+	"auth": {
+		"signIn": "Inloggen",
+		"title": "Inloggen bij CueVote",
+		"why": "Met een account kun je eigen kanalen maken. In de meeste kanalen kun je ook zonder account meedoen.",
+		"apple": "Log in met Apple",
+		"googleNeedsConsent": "Inloggen met Google laadt de inlogdienst van Google en heeft je toestemming voor cookies nodig.",
+		"yourAccount": "Je account",
+		"unavailableInApp": "Inloggen in de app kan nu even niet.",
+		"guestsCanJoin": "Als gast kun je nog steeds meedoen in kanalen en stemmen."
 	}
 };

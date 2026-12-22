@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Gusto mo bang bumalik sa lobby?",
 		"leave": "Umalis",
 		"copyUrl": "Kopyahin ang URL",
+		"shareLink": "Ibahagi ang link",
 		"close": "Isara",
 		"back": "Bumalik",
 		"suggestions": "Mga mungkahi",
@@ -404,5 +405,15 @@ export default {
 		"termsTools": "Puwede kang mag-report ng kahit ano at mag-block ng tao anumang oras: buksan ang isang kanta at piliin ang “I-report” o “I-block”.",
 		"termsLink": "Basahin ang Mga Tuntunin ng Serbisyo",
 		"termsAgree": "Sumang-ayon at magpatuloy"
+	},
+	"auth": {
+		"signIn": "Mag-sign in",
+		"title": "Mag-sign in sa CueVote",
+		"why": "Kapag may account ka, makakagawa ka ng sarili mong mga channel. Makakasali ka sa karamihan ng mga channel kahit walang account.",
+		"apple": "Mag-sign in gamit ang Apple",
+		"googleNeedsConsent": "Kapag nag-sign in ka gamit ang Google, ilo-load ang sign-in ng Google at kakailanganin ang pahintulot mo sa cookies.",
+		"yourAccount": "Ang account mo",
+		"unavailableInApp": "Hindi available ang pag-sign in sa app ngayon.",
+		"guestsCanJoin": "Puwede ka pa ring sumali sa mga channel at bumoto bilang bisita."
 	}
 };

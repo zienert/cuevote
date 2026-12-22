@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Da li ste sigurni da želite da se vratite u lobi?",
 		"leave": "Napusti",
 		"copyUrl": "Kopiraj URL",
+		"shareLink": "Podeli link",
 		"close": "Zatvori",
 		"back": "Nazad",
 		"suggestions": "Predlozi",
@@ -406,5 +407,15 @@ export default {
 		"termsTools": "U svakom trenutku možete da prijavite bilo šta i blokirate korisnike: otvorite pesmu i izaberite „Prijavi“ ili „Blokiraj“.",
 		"termsLink": "Pročitaj uslove korišćenja",
 		"termsAgree": "Prihvati i nastavi"
+	},
+	"auth": {
+		"signIn": "Prijavi se",
+		"title": "Prijavite se na CueVote",
+		"why": "Sa nalogom možete da pravite sopstvene kanale. U većini kanala možete da učestvujete i bez naloga.",
+		"apple": "Prijavi se putem Apple-a",
+		"googleNeedsConsent": "Prijavljivanje putem Google-a učitava Google-ovu uslugu za prijavljivanje i zahteva vašu saglasnost za kolačiće.",
+		"yourAccount": "Vaš nalog",
+		"unavailableInApp": "Prijavljivanje trenutno nije dostupno u aplikaciji.",
+		"guestsCanJoin": "I dalje možete da se pridružite kanalima i glasate kao gost."
 	}
 };

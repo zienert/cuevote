@@ -170,6 +170,7 @@ export default {
 		"leaveChannelConfirm": "Vuoi tornare alla lobby?",
 		"leave": "Lascia",
 		"copyUrl": "Copia URL",
+		"shareLink": "Condividi link",
 		"close": "Chiudi",
 		"captionsTooltip": "Mostra i sottotitoli per impostazione predefinita a tutti gli utenti quando caricano il player.",
 		"changeLanguage": "Cambia lingua",
@@ -406,5 +407,15 @@ export default {
 		"termsTools": "Puoi segnalare qualsiasi cosa e bloccare persone in qualsiasi momento: apri un brano e scegli Segnala o Blocca.",
 		"termsLink": "Leggi i Termini di servizio",
 		"termsAgree": "Accetta e continua"
+	},
+	"auth": {
+		"signIn": "Accedi",
+		"title": "Accedi a CueVote",
+		"why": "Con un account puoi creare canali tuoi. Alla maggior parte dei canali puoi partecipare anche senza account.",
+		"apple": "Accedi con Apple",
+		"googleNeedsConsent": "L'accesso con Google carica il servizio di accesso di Google e richiede il tuo consenso ai cookie.",
+		"yourAccount": "Il tuo account",
+		"unavailableInApp": "Al momento non è possibile accedere dall'app.",
+		"guestsCanJoin": "Puoi comunque unirti ai canali e votare come ospite."
 	}
 };

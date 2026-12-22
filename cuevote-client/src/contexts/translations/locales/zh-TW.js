@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "確定要返回大廳嗎？",
 		"leave": "離開",
 		"copyUrl": "複製連結",
+		"shareLink": "分享連結",
 		"close": "關閉",
 		"back": "返回",
 		"suggestions": "點歌",
@@ -402,5 +403,15 @@ export default {
 		"termsTools": "你隨時可以檢舉任何內容或封鎖使用者：開啟一首歌曲，然後選擇「檢舉」或「封鎖」。",
 		"termsLink": "閱讀服務條款",
 		"termsAgree": "同意並繼續"
+	},
+	"auth": {
+		"signIn": "登入",
+		"title": "登入 CueVote",
+		"why": "有了帳號，你就能建立自己的頻道。大多數頻道不需要帳號也能參與。",
+		"apple": "使用 Apple 登入",
+		"googleNeedsConsent": "透過 Google 登入時會載入 Google 的登入服務，需要你同意使用 Cookie。",
+		"yourAccount": "你的帳號",
+		"unavailableInApp": "目前無法在應用程式中登入。",
+		"guestsCanJoin": "你仍然可以用訪客身分加入頻道並投票。"
 	}
 };

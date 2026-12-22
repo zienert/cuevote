@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Pasti ingin kembali ke lobi?",
 		"leave": "Keluar",
 		"copyUrl": "Salin URL",
+		"shareLink": "Kongsi pautan",
 		"close": "Tutup",
 		"back": "Kembali",
 		"suggestions": "Cadangan",
@@ -402,5 +403,15 @@ export default {
 		"termsTools": "Anda boleh melaporkan apa-apa sahaja dan menyekat orang pada bila-bila masa: buka lagu dan pilih Lapor atau Sekat.",
 		"termsLink": "Baca Terma Perkhidmatan",
 		"termsAgree": "Setuju dan teruskan"
+	},
+	"auth": {
+		"signIn": "Log masuk",
+		"title": "Log masuk ke CueVote",
+		"why": "Dengan akaun, anda boleh mencipta saluran anda sendiri. Anda boleh menyertai kebanyakan saluran tanpa akaun.",
+		"apple": "Daftar masuk dengan Apple",
+		"googleNeedsConsent": "Log masuk dengan Google memuatkan perkhidmatan log masuk Google dan memerlukan persetujuan anda terhadap kuki.",
+		"yourAccount": "Akaun anda",
+		"unavailableInApp": "Log masuk tidak tersedia dalam apl buat masa ini.",
+		"guestsCanJoin": "Anda masih boleh menyertai saluran dan mengundi sebagai tetamu."
 	}
 };

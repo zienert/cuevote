@@ -170,6 +170,7 @@ export default {
 		"leaveChannelConfirm": "¿Seguro que quieres volver al lobby?",
 		"leave": "Salir",
 		"copyUrl": "Copiar URL",
+		"shareLink": "Compartir enlace",
 		"close": "Cerrar",
 		"captionsTooltip": "Mostrar subtítulos por defecto a todos los usuarios cuando carguen el reproductor.",
 		"changeLanguage": "Cambiar idioma",
@@ -406,5 +407,15 @@ export default {
 		"termsTools": "Puedes denunciar cualquier cosa y bloquear a personas en cualquier momento: abre una canción y elige Denunciar o Bloquear.",
 		"termsLink": "Leer los Términos del servicio",
 		"termsAgree": "Aceptar y continuar"
+	},
+	"auth": {
+		"signIn": "Iniciar sesión",
+		"title": "Iniciar sesión en CueVote",
+		"why": "Con una cuenta puedes crear tus propios canales. En la mayoría de los canales puedes participar sin cuenta.",
+		"apple": "Iniciar sesión con Apple",
+		"googleNeedsConsent": "Iniciar sesión con Google carga el servicio de inicio de sesión de Google y requiere tu consentimiento para las cookies.",
+		"yourAccount": "Tu cuenta",
+		"unavailableInApp": "Ahora mismo no se puede iniciar sesión en la app.",
+		"guestsCanJoin": "Aun así, puedes unirte a canales y votar como invitado."
 	}
 };

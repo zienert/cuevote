@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Jste si jisti, že se chcete vrátit do lobby?",
 		"leave": "Opustit",
 		"copyUrl": "Kopírovat URL",
+		"shareLink": "Sdílet odkaz",
 		"close": "Zavřít",
 		"back": "Zpět",
 		"suggestions": "Návrhy",
@@ -408,5 +409,15 @@ export default {
 		"termsTools": "Kdykoli můžete cokoli nahlásit a kohokoli zablokovat: otevřete skladbu a zvolte „Nahlásit“ nebo „Zablokovat“.",
 		"termsLink": "Přečíst podmínky služby",
 		"termsAgree": "Souhlasit a pokračovat"
+	},
+	"auth": {
+		"signIn": "Přihlásit",
+		"title": "Přihlášení do CueVote",
+		"why": "S účtem můžete vytvářet vlastní kanály. Do většiny kanálů se můžete zapojit i bez něj.",
+		"apple": "Přihlásit se přes Apple",
+		"googleNeedsConsent": "Přihlášení přes Google načte přihlašovací službu Google a vyžaduje váš souhlas s cookies.",
+		"yourAccount": "Váš účet",
+		"unavailableInApp": "Přihlášení v aplikaci teď není k dispozici.",
+		"guestsCanJoin": "Jako host se přesto můžete připojovat ke kanálům a hlasovat."
 	}
 };

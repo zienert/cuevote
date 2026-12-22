@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Er du sikker på at du vil gå tilbake til lobbyen?",
 		"leave": "Forlat",
 		"copyUrl": "Kopier URL",
+		"shareLink": "Del lenke",
 		"close": "Lukk",
 		"back": "Tilbake",
 		"suggestions": "Forslag",
@@ -404,5 +405,15 @@ export default {
 		"termsTools": "Du kan når som helst rapportere noe og blokkere personer: Åpne en sang og velg Rapporter eller Blokker.",
 		"termsLink": "Les brukervilkårene",
 		"termsAgree": "Godta og fortsett"
+	},
+	"auth": {
+		"signIn": "Logg inn",
+		"title": "Logg inn på CueVote",
+		"why": "Med en konto kan du opprette dine egne kanaler. I de fleste kanaler kan du også delta uten konto.",
+		"apple": "Logg på med Apple",
+		"googleNeedsConsent": "Når du logger inn med Google, lastes innloggingen til Google inn, og det krever ditt samtykke til informasjonskapsler.",
+		"yourAccount": "Kontoen din",
+		"unavailableInApp": "Du kan ikke logge inn i appen akkurat nå.",
+		"guestsCanJoin": "Du kan fortsatt bli med i kanaler og stemme som gjest."
 	}
 };

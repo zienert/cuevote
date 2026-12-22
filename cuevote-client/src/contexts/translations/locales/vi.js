@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Bạn có chắc muốn về sảnh chờ?",
 		"leave": "Rời đi",
 		"copyUrl": "Sao chép URL",
+		"shareLink": "Chia sẻ link",
 		"close": "Đóng",
 		"back": "Quay lại",
 		"suggestions": "Đề xuất",
@@ -402,5 +403,15 @@ export default {
 		"termsTools": "Bạn có thể báo cáo mọi nội dung và chặn người khác bất cứ lúc nào: hãy mở một bài hát rồi chọn “Báo cáo” hoặc “Chặn”.",
 		"termsLink": "Đọc Điều khoản dịch vụ",
 		"termsAgree": "Đồng ý và tiếp tục"
+	},
+	"auth": {
+		"signIn": "Đăng nhập",
+		"title": "Đăng nhập vào CueVote",
+		"why": "Khi có tài khoản, bạn có thể tạo kênh của riêng mình. Bạn có thể tham gia hầu hết các kênh mà không cần tài khoản.",
+		"apple": "Đăng nhập bằng Apple",
+		"googleNeedsConsent": "Đăng nhập với Google sẽ tải công cụ đăng nhập của Google và cần bạn đồng ý cho dùng cookie.",
+		"yourAccount": "Tài khoản của bạn",
+		"unavailableInApp": "Hiện không thể đăng nhập trong ứng dụng.",
+		"guestsCanJoin": "Bạn vẫn có thể tham gia kênh và bình chọn với tư cách khách."
 	}
 };

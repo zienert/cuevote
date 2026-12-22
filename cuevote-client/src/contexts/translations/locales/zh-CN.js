@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "确定要返回大厅吗？",
 		"leave": "离开",
 		"copyUrl": "复制链接",
+		"shareLink": "分享链接",
 		"close": "关闭",
 		"back": "返回",
 		"suggestions": "点歌",
@@ -402,5 +403,15 @@ export default {
 		"termsTools": "你可以随时举报任何内容或屏蔽用户：打开一首歌曲，然后选择“举报”或“屏蔽”。",
 		"termsLink": "阅读服务条款",
 		"termsAgree": "同意并继续"
+	},
+	"auth": {
+		"signIn": "登录",
+		"title": "登录 CueVote",
+		"why": "有了账号，你就可以创建自己的频道。大多数频道无需账号也能参与。",
+		"apple": "通过 Apple 登录",
+		"googleNeedsConsent": "通过 Google 登录时会加载 Google 的登录服务，需要你同意使用 Cookie。",
+		"yourAccount": "你的账号",
+		"unavailableInApp": "目前无法在应用中登录。",
+		"guestsCanJoin": "你仍然可以用访客身份加入频道并投票。"
 	}
 };

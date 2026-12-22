@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Biztosan vissza akarsz térni a lobbyba?",
 		"leave": "Elhagyás",
 		"copyUrl": "URL Másolása",
+		"shareLink": "Link megosztása",
 		"close": "Bezárás",
 		"back": "Vissza",
 		"suggestions": "Javaslatok",
@@ -404,5 +405,15 @@ export default {
 		"termsTools": "Bármikor bármit jelenthetsz, és bárkit letilthatsz: nyiss meg egy dalt, és válaszd a Jelentés vagy a Letiltás gombot.",
 		"termsLink": "Felhasználási feltételek elolvasása",
 		"termsAgree": "Elfogadás és folytatás"
+	},
+	"auth": {
+		"signIn": "Bejelentkezés",
+		"title": "Bejelentkezés a CueVote-ra",
+		"why": "Fiókkal saját csatornákat hozhatsz létre. A legtöbb csatornán fiók nélkül is részt vehetsz.",
+		"apple": "Bejelentkezés az Apple-lel",
+		"googleNeedsConsent": "A Google-lel való bejelentkezés betölti a Google bejelentkezési szolgáltatását, és ehhez hozzá kell járulnod a sütikhez.",
+		"yourAccount": "A fiókod",
+		"unavailableInApp": "Az alkalmazásban most nem lehet bejelentkezni.",
+		"guestsCanJoin": "Vendégként továbbra is csatlakozhatsz csatornákhoz, és szavazhatsz."
 	}
 };

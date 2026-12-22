@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Ești sigur că vrei să te întorci în lobby?",
 		"leave": "Părăsește",
 		"copyUrl": "Copiază URL",
+		"shareLink": "Partajează linkul",
 		"close": "Închide",
 		"back": "Înapoi",
 		"suggestions": "Sugestii",
@@ -406,5 +407,15 @@ export default {
 		"termsTools": "Poți raporta orice și poți bloca persoane în orice moment: deschide o melodie și alege „Raportează” sau „Blochează”.",
 		"termsLink": "Citește termenii și condițiile",
 		"termsAgree": "Acceptă și continuă"
+	},
+	"auth": {
+		"signIn": "Autentificare",
+		"title": "Autentificare pe CueVote",
+		"why": "Cu un cont îți poți crea propriile canale. În majoritatea canalelor poți participa și fără cont.",
+		"apple": "Autentificare cu Apple",
+		"googleNeedsConsent": "Autentificarea cu Google încarcă serviciul de autentificare Google și are nevoie de acordul tău pentru cookie-uri.",
+		"yourAccount": "Contul tău",
+		"unavailableInApp": "Autentificarea nu este disponibilă acum în aplicație.",
+		"guestsCanJoin": "Poți totuși să intri în canale și să votezi ca invitat."
 	}
 };

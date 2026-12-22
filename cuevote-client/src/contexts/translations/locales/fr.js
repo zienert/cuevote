@@ -170,6 +170,7 @@ export default {
 		"leaveChannelConfirm": "Voulez-vous vraiment retourner au lobby ?",
 		"leave": "Quitter",
 		"copyUrl": "Copier URL",
+		"shareLink": "Partager le lien",
 		"close": "Fermer",
 		"captionsTooltip": "Afficher les sous-titres par défaut pour tous les utilisateurs lorsqu'ils chargent le lecteur.",
 		"changeLanguage": "Changer de langue",
@@ -406,5 +407,15 @@ export default {
 		"termsTools": "Vous pouvez à tout moment faire un signalement ou bloquer une personne : ouvrez un titre et choisissez Signaler ou Bloquer.",
 		"termsLink": "Lire les conditions d'utilisation",
 		"termsAgree": "Accepter et continuer"
+	},
+	"auth": {
+		"signIn": "Se connecter",
+		"title": "Se connecter à CueVote",
+		"why": "Avec un compte, vous pouvez créer vos propres chaînes. Vous pouvez participer à la plupart des chaînes sans compte.",
+		"apple": "Se connecter avec Apple",
+		"googleNeedsConsent": "La connexion avec Google charge le service de connexion de Google et nécessite votre consentement aux cookies.",
+		"yourAccount": "Votre compte",
+		"unavailableInApp": "La connexion à un compte n'est pas disponible dans l'app pour le moment.",
+		"guestsCanJoin": "Vous pouvez quand même rejoindre des chaînes et voter en tant qu'invité."
 	}
 };

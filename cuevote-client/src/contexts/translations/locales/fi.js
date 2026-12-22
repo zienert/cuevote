@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Haluatko varmasti palata aulaan?",
 		"leave": "Poistu",
 		"copyUrl": "Kopioi URL",
+		"shareLink": "Jaa linkki",
 		"close": "Sulje",
 		"back": "Takaisin",
 		"suggestions": "Ehdotukset",
@@ -404,5 +405,15 @@ export default {
 		"termsTools": "Voit milloin tahansa ilmiantaa mitä vain ja estää henkilöitä: avaa kappale ja valitse Ilmianna tai Estä.",
 		"termsLink": "Lue käyttöehdot",
 		"termsAgree": "Hyväksy ja jatka"
+	},
+	"auth": {
+		"signIn": "Kirjaudu sisään",
+		"title": "Kirjaudu CueVoteen",
+		"why": "Tilin avulla voit luoda omia kanavia. Useimmilla kanavilla voit osallistua myös ilman tiliä.",
+		"apple": "Kirjaudu sisään Applella",
+		"googleNeedsConsent": "Kirjautuminen Googlella lataa Googlen kirjautumispalvelun ja vaatii suostumuksesi evästeisiin.",
+		"yourAccount": "Tilisi",
+		"unavailableInApp": "Kirjautuminen ei onnistu sovelluksessa juuri nyt.",
+		"guestsCanJoin": "Voit silti liittyä kanaville ja äänestää vieraana."
 	}
 };

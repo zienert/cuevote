@@ -165,6 +165,7 @@ export default {
 		"leaveChannelConfirm": "Czy na pewno chcesz wrócić do lobby?",
 		"leave": "Opuść",
 		"copyUrl": "Kopiuj URL",
+		"shareLink": "Udostępnij link",
 		"close": "Zamknij",
 		"back": "Wstecz",
 		"suggestions": "Sugestie",
@@ -408,5 +409,15 @@ export default {
 		"termsTools": "W każdej chwili możesz coś zgłosić lub zablokować wybraną osobę: otwórz utwór i wybierz „Zgłoś” lub „Zablokuj”.",
 		"termsLink": "Przeczytaj warunki korzystania",
 		"termsAgree": "Zaakceptuj i kontynuuj"
+	},
+	"auth": {
+		"signIn": "Zaloguj się",
+		"title": "Zaloguj się do CueVote",
+		"why": "Konto pozwala tworzyć własne kanały. W większości kanałów możesz brać udział bez konta.",
+		"apple": "Zaloguj się, używając konta Apple",
+		"googleNeedsConsent": "Logowanie przez Google ładuje usługę logowania Google i wymaga Twojej zgody na pliki cookie.",
+		"yourAccount": "Twoje konto",
+		"unavailableInApp": "Logowanie w aplikacji jest teraz niedostępne.",
+		"guestsCanJoin": "Nadal możesz dołączać do kanałów i głosować jako gość."
 	}
 };
