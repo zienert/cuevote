@@ -15,7 +15,7 @@ import { AppleContentNotice } from "./components/AppleContentNotice";
 import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
-import { NEW_IN_PLAYER, placeInRoom, roomPositionNow } from "./utils/roomPosition";
+import { NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
@@ -849,10 +849,9 @@ function RoomBody() {
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
   // video for seconds, and for good while the page was in the background.
   const changingVideoRef = useRef(false);
-  const placeInRoomRef = useRef(NEW_IN_PLAYER);
+  const placeInRoomRef = useRef(NEW_DEVICE);
   const loadVideo = useCallback((...video) => {
     changingVideoRef.current = true;
-    placeInRoomRef.current = NEW_IN_PLAYER;
     playerRef.current?.loadVideoById?.(...video);
   }, []);
 
@@ -1109,6 +1108,7 @@ function RoomBody() {
       const currentVideoIdInPlayer = playerRef.current.getVideoData?.()?.video_id;
       if (targetTrack.videoId !== currentVideoIdInPlayer) {
         const startTime = previewTrack ? 0 : progressRef.current;
+        placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
         loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
@@ -1166,14 +1166,8 @@ function RoomBody() {
       const roomProgress = roomPositionNow(progressRef, progressAtRef, true);
       const localProgress = playerRef.current?.getCurrentTime?.();
       if (!localProgress) return;
-      const behind = roomProgress - localProgress;
-      if (state === YouTubeState.PLAYING) {
-        placeInRoomRef.current = placeInRoom(placeInRoomRef.current, behind);
-        if (!placeInRoomRef.current.jump) return;
-      } else if (Math.abs(behind) <= 3) {
-        return; // Paused here: it moves along, so Play goes on near the room.
-      }
-      playerRef.current?.seekTo?.(roomProgress);
+      placeInRoomRef.current = placeInRoom(placeInRoomRef.current, roomProgress, localProgress, state === YouTubeState.PAUSED);
+      if (placeInRoomRef.current.jump) playerRef.current?.seekTo?.(roomProgress);
     }, 5000);
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
@@ -1656,6 +1650,7 @@ function RoomBody() {
     const seconds = (percentage / 100) * duration;
     if (isOwner) {
       sendMessage({ type: "SEEK_TO", payload: seconds });
+      placeInRoomRef.current = sentTo(placeInRoomRef.current, seconds, true);
       playerRef.current.seekTo(seconds, true);
     }
   };

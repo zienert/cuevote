@@ -16,33 +16,48 @@ export function roomPositionNow(progressRef, progressAtRef, running) {
 	return told + Math.max(0, (Date.now() - progressAtRef.current) / 1000);
 }
 
-// How much further behind the room than usual, or ahead of it, a device may
-// play before it jumps, in seconds.
-const BEHIND_S = 5;
-const AHEAD_S = 3;
-// A start that took longer is not how this device loads (an advertisement, a
-// lost connection): one jump then shows how it does.
-const SLOW_START_S = 10;
+// How far from the room a device may play before it jumps there, in seconds.
+const AWAY_S = 3;
+// No jump counts as slower than this: a lost connection is no slow device.
+const SLOWEST_S = 5;
 
-/** A video that has just been put into the player: nothing is known of it yet. */
-export const NEW_IN_PLAYER = { usual: 0, known: false, jumped: false, jump: false };
+/** A device that has not jumped yet. A jump counts as free until one shows its cost. */
+export const NEW_DEVICE = { cost: 0, from: null, jump: false };
 
 /**
- * Whether a device that plays should jump to where the room is. Loading takes
- * time, after a jump as much as after a start, so a slow device ends up behind
- * the room each time. Held to the room more closely than that, it would jump
- * on and on instead of playing: the first look at a video that plays tells how
- * far behind this device usually is, and it may stay about there.
+ * The player was told to play from a position. The next look at it tells how
+ * long that took.
  *
- * @param {typeof NEW_IN_PLAYER} place what the last look returned
- * @param {number} behind how far behind the room the device plays, in seconds
- * @returns {typeof NEW_IN_PLAYER} to keep for the next look; jump: do it now
+ * @param {typeof NEW_DEVICE} device what is known of the device
+ * @param {number} to the position, in seconds
+ * @param {boolean} jumped within its video, not into a new one
  */
-export function placeInRoom({ usual, known, jumped }, behind) {
-	if (!known) {
-		usual = jumped ? behind : Math.min(Math.max(behind, 0), SLOW_START_S);
-		known = true;
+export function sentTo(device, to, jumped) {
+	return { cost: device.cost, from: { to, jumped, at: Date.now() }, jump: jumped };
+}
+
+/**
+ * Whether a device should jump to where the room is. A jump has to load, as a
+ * start does: a slow device is silent for seconds and ends as far behind the
+ * room. Held to the room too closely, it would jump on and on instead of
+ * playing. So a jump has to win more than the last one cost. A start counts
+ * only where it was quicker: a slow one may have been an advertisement.
+ *
+ * @param {typeof NEW_DEVICE} device what the last look returned
+ * @param {number} room where the room is, in seconds
+ * @param {number} here where the device is
+ * @param {boolean} paused by its viewer: it moves along with the room, so
+ *   that it goes on near it
+ * @returns {typeof NEW_DEVICE} to keep for the next look; jump: do it now
+ */
+export function placeInRoom({ cost, from }, room, here, paused) {
+	if (paused) return { cost, from: null, jump: Math.abs(room - here) > AWAY_S };
+	if (from) {
+		// By the clock, since the room may have been moved by hand meanwhile. By
+		// the room as well, since it may have been paused.
+		const passed = Math.min((Date.now() - from.at) / 1000, room - from.to);
+		cost = Math.min(Math.max(passed - (here - from.to), 0), from.jumped ? SLOWEST_S : cost);
 	}
-	const jump = behind > Math.max(usual, 0) + BEHIND_S || behind < Math.min(usual, 0) - AHEAD_S;
-	return jump ? { usual, known: false, jumped: true, jump } : { usual, known, jumped, jump };
+	const jump = room - here > 2 * cost + AWAY_S || here - room > AWAY_S;
+	return jump ? sentTo({ cost }, room, true) : { cost, from: null, jump };
 }
