@@ -1215,10 +1215,13 @@ function RoomBody() {
     const targetTrack = previewTrack || currentTrack;
     if (isPlayerReady && playerRef.current && targetTrack) {
       const currentVideoIdInPlayer = playerRef.current.getVideoData?.()?.video_id;
-      if (targetTrack.videoId !== currentVideoIdInPlayer) {
+      // While the player holds a block's entry, with its end point, what comes
+      // after it loads anew, also when it is the same video.
+      if (targetTrack.videoId !== currentVideoIdInPlayer || loadedEntryRef.current) {
         // A block's entries load in the effect below.
         if (!previewTrack && isProgrammeEntry(targetTrack)) return;
         const startTime = previewTrack ? 0 : progressRef.current;
+        loadedEntryRef.current = null;
         loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
