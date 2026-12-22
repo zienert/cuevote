@@ -453,8 +453,8 @@ function RoomBody() {
   // that opens later.
   const handleJoinRefusalRef = useLatestRef((refusal) => {
     const attempt = lastPasswordAttemptRef.current;
-    // Neither 'busy' nor the network's limit judges the password, so the same
-    // one goes again, a few times. After the limit only one that got in
+    // Neither 'busy' nor the device's limit judges the password, so the same
+    // one goes again, for a while. After the limit only one that got in
     // before: for a guest who is guessing, the limit is the answer. A room
     // entered from the lobby is on screen before its own join has an answer;
     // the attempt is settled by then, and its password is the accepted one.
@@ -465,7 +465,10 @@ function RoomBody() {
     if (again && joinRetry.schedule(refusal.retryAfter, () => {
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
-    })) return;
+    })) {
+      setPasswordError("retrying"); // for a prompt that is open
+      return;
+    }
 
     lastPasswordAttemptRef.current = null;
     setShowPasswordModal(true);
@@ -1699,12 +1702,12 @@ function RoomBody() {
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder={t('lobby.passwordInputPlaceholder')}
-              className={`w-full bg-[#050505] border ${passwordError ? 'border-red-500 focus:border-red-500' : 'border-neutral-800 focus:border-orange-500'} rounded-xl px-4 py-3 text-white focus:outline-none transition-colors`}
+              className={`w-full bg-[#050505] border ${passwordError && passwordError !== "retrying" ? 'border-red-500 focus:border-red-500' : 'border-neutral-800 focus:border-orange-500'} rounded-xl px-4 py-3 text-white focus:outline-none transition-colors`}
               autoFocus
             />
             {passwordError && (
-              <div className="text-red-500 text-sm mt-2 font-medium animate-in slide-in-from-top-1">
-                {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError}
+              <div className={`${passwordError === "retrying" ? 'text-neutral-400' : 'text-red-500'} text-sm mt-2 font-medium animate-in slide-in-from-top-1`}>
+                {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError === "retrying" ? t('app.retrying') : passwordError}
               </div>
             )}
           </div>

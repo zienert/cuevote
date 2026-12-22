@@ -608,13 +608,14 @@ export function Lobby() {
     };
 
     // A refused join from the prompt, as in a room (RoomBody.jsx): 'busy' says
-    // nothing about the password, so the same one goes again, a few times. Any
+    // nothing about the password, so the same one goes again, for a while. Any
     // other reason shows in the prompt, which covers the toast. Before this
     // prompt has sent a password, the answer belongs to an earlier one.
     const handleJoinRefusalRef = useLatestRef((refusal) => {
         if (!showPasswordModal || sentPasswordRef.current === undefined) return;
-        if (refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin)) return;
-        setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : refusal.message || "");
+        const again = refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin);
+        if (again) setPasswordError("retrying");
+        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : refusal.message || "");
     });
     useEffect(() => subscribe((message) => {
         if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
@@ -1186,12 +1187,12 @@ export function Lobby() {
                                         value={passwordInput}
                                         onChange={(e) => setPasswordInput(e.target.value)}
                                         placeholder={t('lobby.passwordInputPlaceholder')}
-                                        className={`w-full bg-page border ${passwordError ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-accent'} rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none transition-colors duration-150`}
+                                        className={`w-full bg-page border ${passwordError && passwordError !== "retrying" ? 'border-red-500 focus:border-red-500' : 'border-line focus:border-accent'} rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none transition-colors duration-150`}
                                         autoFocus
                                     />
                                     {passwordError && (
-                                        <div className="text-red-500 text-sm mt-2 font-medium animate-in slide-in-from-top-1">
-                                            {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError}
+                                        <div className={`${passwordError === "retrying" ? 'text-ink-2' : 'text-red-500'} text-sm mt-2 font-medium animate-in slide-in-from-top-1`}>
+                                            {passwordError === "wrong" ? t('lobby.wrongPassword') : passwordError === "retrying" ? t('app.retrying') : passwordError}
                                         </div>
                                     )}
                                 </div>
