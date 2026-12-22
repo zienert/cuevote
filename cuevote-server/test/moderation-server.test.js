@@ -22,7 +22,7 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher', 'outdated', 'leaver'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
@@ -84,6 +84,8 @@ describe('user-content safety over the wire', () => {
       raw.prepare('UPDATE users SET created_at = unixepoch() - 8 * 86400').run();
       // Everyone but the newcomers accepted the current community rules.
       raw.prepare("UPDATE users SET terms_version = 1 WHERE id NOT IN ('newbie', 'legacy')").run();
+      // Accepted once, before the rules changed.
+      raw.prepare("UPDATE users SET terms_version = 0 WHERE id = 'outdated'").run();
       raw.close();
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
@@ -92,7 +94,7 @@ describe('user-content safety over the wire', () => {
     db.createRoom({ id: 'old-name', name: 'Fuck Mondays', description: '', owner_id: 'alice', color: 'x', is_public: 1, password: null });
     db.createRoom({ id: 'old-host', name: 'Old Host', description: 'Hosted by Cunt Face', owner_id: 'alice', color: 'x', is_public: 1, password: null });
     const entry = (id, by) => ({ id, videoId: `vid${id.padStart(8, '0')}`, title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {}, suggestedBy: by, suggestedByUsername: `Person ${by}` });
-    db.saveRoomState(ROOM, { queue: [entry('1', 'owner'), entry('2', 'bob'), entry('3', 'alice')], currentTrack: entry('1', 'owner'), progress: 0, isPlaying: false });
+    db.saveRoomState(ROOM, { queue: [entry('1', 'owner'), entry('2', 'bob'), entry('3', 'alice'), entry('4', 'leaver')], currentTrack: entry('1', 'owner'), progress: 0, isPlaying: false });
     adminPort = await freePort();
     server = await startServer({ cwd: dir, env: { MCP_SESSION_SECRET: MINT_SECRET, ADMIN_TOKEN, ADMIN_PORT: String(adminPort) } });
   });
@@ -149,8 +151,28 @@ describe('user-content safety over the wire', () => {
         (m) => m.type === 'error' || m.type === 'MCP_AUTHORIZE_RESULT',
       );
       assert.equal((await connectAi(await signIn('legacy', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
+      assert.equal((await connectAi(await signIn('outdated', '192.0.2.81', 'rules'))).code, 'TERMS_REQUIRED');
+      // A page from before the rules shows this text and nothing else.
+      const older = await connectAi(await signIn('legacy', '192.0.2.81'));
+      assert.equal(older.code, 'TERMS_REQUIRED');
+      assert.match(older.message, /reload this page and accept the community rules/);
       // Accepted: it goes on to the MCP server, which this test does not run.
       assert.equal((await connectAi(await signIn('alice', '192.0.2.82', 'rules'))).message, 'AI connection is not available.');
+      assert.equal((await connectAi(await signIn('alice', '192.0.2.82'))).message, 'AI connection is not available.');
+    });
+
+    it('stops a connected assistant from suggesting when the rules change, until its account accepts them', async () => {
+      // The assistant signs in as the account and says it knows the rules.
+      const assistant = await signIn('outdated', '192.0.2.83', 'rules');
+      await request(assistant, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      const suggest = () => request(assistant, { type: 'SUGGEST_SONG', payload: { query: 'some song' } }, (m) => m.type === 'error');
+      assert.equal((await suggest()).code, 'TERMS_REQUIRED');
+      const voted = await request(assistant, { type: 'VOTE', payload: { trackId: '3', voteType: 'up' } }, (m) => m.type === 'state_delta' || m.type === 'error');
+      assert.equal(voted.type, 'state_delta', 'looking and voting go on');
+      // The person accepts in the browser; the assistant's socket hears of it.
+      const person = await signIn('outdated', '192.0.2.84', 'rules');
+      await request(person, { type: 'ACCEPT_TERMS', payload: { version: 1 } }, (m) => m.type === 'TERMS_ACCEPTED');
+      assert.notEqual((await suggest()).code, 'TERMS_REQUIRED');
     });
   });
 
@@ -404,6 +426,39 @@ describe('user-content safety over the wire', () => {
       assert.equal(refused.code, 'BANNED');
 
       assert.deepEqual((await admin('POST', '/admin/users/bob/unban')).json, { ok: true, lifted: true });
+    });
+
+    it('bans the person behind a kept report after their account is gone, and stores no id', async () => {
+      const carol = await signIn('carol', '192.0.2.85');
+      await request(carol, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state');
+      await request(carol, { type: 'REPORT', payload: { kind: 'person', trackId: '4', reason: 'hateful' } }, (m) => m.type === 'REPORT_RECEIVED');
+      const { json: list } = await admin('GET', '/admin/reports');
+      assert.equal(list.total, list.reports.length);
+      const report = list.reports.find((r) => r.target_user === 'leaver');
+
+      const gone = await admin('POST', '/admin/users/leaver/gdpr-delete');
+      assert.equal(gone.status, 200);
+      assert.equal(gone.json.dbDeleted, true);
+      assert.equal(gone.json.reportsKept, 1);
+      const again = await admin('POST', '/admin/users/leaver/gdpr-delete');
+      assert.equal(again.status, 200, 'the report still names them');
+      assert.deepEqual([again.json.dbDeleted, again.json.reportsKept], [false, 1]);
+      assert.equal(again.json.reportsKeptUntil, gone.json.reportsKeptUntil);
+
+      const open = await admin('GET', `/admin/reports/${report.id}`);
+      assert.equal(open.json.targetBanned, false);
+      const { status, json } = await admin('POST', `/admin/reports/${report.id}/ban`, { resolve: false });
+      assert.equal(status, 200);
+      assert.ok(json.keptUntil > Date.now() / 1000);
+      assert.equal((await admin('GET', `/admin/reports/${report.id}`)).json.targetBanned, true);
+      assert.ok(!(await admin('GET', '/admin/bans')).json.bans.some((b) => b.user_id === 'leaver'));
+      const { json: markers } = await admin('GET', '/admin/ban-markers');
+      assert.equal(markers.markers.length, 1);
+      assert.ok(!JSON.stringify(markers).includes('leaver'));
+
+      assert.equal((await admin('POST', `/admin/reports/${report.id}/resolve`, { status: 'resolved' })).json.changed, 1);
+      assert.equal((await admin('GET', `/admin/reports/${report.id}`)).status, 404, 'decided, so nothing waits any more');
+      assert.equal((await admin('POST', '/admin/users/leaver/gdpr-delete')).status, 404);
     });
 
     it('bans and unbans a guest id through the path, encoded as the MCP sends it', async () => {

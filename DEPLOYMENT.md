@@ -105,11 +105,16 @@ ACTIVE_CHANNEL_DAYS=60
 # Report notification (off by default). When set, a new report sends one POST
 # with JSON {event: "report", id, kind, reason, openReports, hiddenFromLobby,
 # text}. At most one message a minute: reports that arrive within that minute
-# are sent together as {event: "reports", count, hiddenFromLobby, text}. A
-# restart drops what is still waiting; list_reports has every report. No names,
-# ids, notes or channel names. Works with Slack-style incoming webhooks (they
-# read "text"). http or https only; redirects are refused. The URL itself is a
-# secret: keep it out of logs and the repo.
+# are sent together as {event: "reports", count, hiddenFromLobby, text}. When
+# 2000 reports of guests and new accounts are open, the server refuses more of
+# them and sends {event: "reports_full", openUnverified, text}, at most once an
+# hour; within the minute after another message it comes as reportsFull: true
+# in the grouped one. A restart drops what is still waiting. list_reports has
+# every report the server stored; it does not store more than 50 open ones of
+# guests and new accounts about one target for one reason (the log says so).
+# No names, ids, notes or channel names. Works with Slack-style incoming
+# webhooks (they read "text"). http or https only; redirects are refused. The
+# URL itself is a secret: keep it out of logs and the repo.
 # REPORT_WEBHOOK_URL=https://hooks.example.com/your-secret-path
 #
 # Public remote DJ MCP (cuevote-mcp/DESIGN-remote-dj.md). MCP_SESSION_SECRET
@@ -640,9 +645,10 @@ removals, rules acceptance), a rollback to an earlier version leaves:
   channels go with them (foreign keys).
 
 The next start of a version with 013 clears those rows before it serves
-anything: it deletes reports about such an account and, where it finds the
-account, the reports it filed; a ban, a block or a removal against it stays only
-as a keyed-hash marker, as an account deletion does. It logs counts only.
+anything, as an account deletion does: decided reports about such an account go,
+open ones get their date (they wait for your decision, at most 30 days from that
+start), and, where it finds the account, the reports it filed go; a ban, a block
+or a removal against it stays only as a keyed-hash marker. It logs counts only.
 Reports a deleted person filed that no other row ties to them, and channel
 names in reports from their own channels, wait for the normal retention (30
 days once decided, 90 days open). So keep a rollback past 013 short: until the

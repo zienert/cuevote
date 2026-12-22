@@ -49,7 +49,7 @@ describe('start after a rollback', () => {
       assert.ok(!rows.includes('Deleted Person'));
       const report = raw.prepare('SELECT target_user, expires_at - unixepoch() AS seconds FROM reports').get();
       assert.equal(report.target_user, 'deleted-sub');
-      assert.ok(Math.abs(report.seconds - 30 * 86400) < 60, 'the report about it goes in 30 days');
+      assert.ok(Math.abs(report.seconds - 29 * 86400) < 60, 'the daily cleanup takes the report about it within 30 days');
       assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM ban_markers').get().n, 1);
       assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM block_markers WHERE blocker_id = 'blocker-sub'").get().n, 1);
     } finally {

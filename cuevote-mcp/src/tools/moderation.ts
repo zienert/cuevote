@@ -40,7 +40,8 @@ interface Report {
   resolution: string | null;
   created_at: number;
   resolved_at: number | null;
-  // Set once the reported account is deleted: the report goes by then.
+  // Set once the reported account is deleted: the report goes when it is
+  // decided, or by then.
   expires_at: number | null;
 }
 
@@ -96,10 +97,16 @@ function target(r: Report): string {
 
 // The person a report is about: name and pseudonym, never the id.
 function person(r: Report, max = 60): string {
-  if (!r.target_user) return "nobody (Auto-DJ)";
+  if (!r.target_user) return "nobody (the Auto-DJ, or an account deleted before the report)";
   const name = r.target_name ? quoted(r.target_name, max) : r.target_user.startsWith("guest:") ? "a guest" : "no name";
   return `${name} · ${pseudonym(r.target_tag)}`;
 }
+
+// What a ban means when no account has the id: a marker, not a ban on it.
+const keptBan = (until: number | undefined): string =>
+  until
+    ? ` There is no account with this id now: the ban is kept as a marker until ${when(until)} and applies when this person signs in again.`
+    : "";
 
 export function registerModerationTools(server: McpServer): void {
   server.registerTool(
@@ -108,20 +115,26 @@ export function registerModerationTools(server: McpServer): void {
       title: "List user reports",
       description:
         "Reports people sent from the app about channels, queue entries and people. " +
-        "Open reports come oldest first: the app promises a review within 24 hours. " +
+        "Open reports of accounts at least a week old come first, then those of guests " +
+        "and new accounts, each oldest first: the app promises a review within 24 hours. " +
+        "A page has up to 200; offset gets the next. " +
         "Use get_report for one report's details, resolve_report to decide it.",
       inputSchema: {
         status: z.enum(["open", "resolved", "dismissed", "all"]).default("open"),
         limit: z.number().int().min(1).max(200).default(50),
+        offset: z.number().int().min(0).max(100_000).default(0),
       },
     },
-    ({ status, limit }) =>
+    ({ status, limit, offset }) =>
       guard(async () => {
-        const r = await adminClient.listReports(status, limit);
+        const r = await adminClient.listReports(status, limit, offset);
         const e = mapErr(r);
         if (e) return e;
         const reports = r.json.reports as Report[];
-        if (reports.length === 0) return ok(`No ${status === "all" ? "" : `${status} `}reports.`);
+        const total = r.json.total as number;
+        const none = `No ${status === "all" ? "" : `${status} `}reports.`;
+        if (total === 0) return ok(none);
+        if (reports.length === 0) return ok(`No reports from offset ${offset}: there are ${total}.`);
         const rows = reports.map((x) => [
           x.id,
           age(x.created_at),
@@ -132,8 +145,11 @@ export function registerModerationTools(server: McpServer): void {
           target(x),
           x.target_user ? pseudonym(x.target_tag) : "—",
         ]);
+        const last = offset + reports.length;
         return ok(
-          `${reports.length} report(s), ${status}. ${UNTRUSTED} ` +
+          `Reports ${offset + 1} to ${last} of ${total}, ${status}; ${r.json.unverified} of the ${total} from guests and new accounts.` +
+            (last < total ? ` Next page: offset ${last}.` : "") +
+            ` ${UNTRUSTED} ` +
             "from = who reported (R-…), person = whom it is about (P-…): " +
             "pseudonyms, the same on every report.\n\n" +
             table(["id", "age", "kind", "reason", "status", "from", "about", "person"], rows),
@@ -183,7 +199,7 @@ export function registerModerationTools(server: McpServer): void {
           lines.push(`Decided:     ${when(x.resolved_at)} · ${quoted(x.resolution, 500)}`);
         }
         if (x.expires_at) {
-          lines.push(`Kept until:  ${when(x.expires_at)} (the account was deleted; a ban still counts for the next account of this person)`);
+          lines.push(`Kept until:  ${when(x.expires_at)}, or until you decide it (the account was deleted; a ban still counts for this person's next account)`);
         }
         return ok(lines.join("\n"));
       })(),
@@ -197,7 +213,8 @@ export function registerModerationTools(server: McpServer): void {
         "Close a report as 'resolved' (you acted, e.g. removed the entry, deleted the " +
         "channel or banned the person) or 'dismissed' (nothing wrong). scope 'target' " +
         "(default) closes every open report on the same channel, entry or person; " +
-        "a channel hidden from the lobby comes back once no reports keep it out.",
+        "a channel hidden from the lobby comes back once no reports keep it out. " +
+        "A report about a deleted account is deleted with the decision.",
       inputSchema: {
         reportId: z.number().int().positive(),
         decision: z.enum(["resolved", "dismissed"]),
@@ -216,6 +233,29 @@ export function registerModerationTools(server: McpServer): void {
   );
 
   server.registerTool(
+    "dismiss_unverified_reports",
+    {
+      title: "Close all reports of guests and new accounts",
+      description:
+        "After a flood of junk reports: dismiss every open report that guests and accounts " +
+        "younger than a week sent, all targets at once. The server takes at most 2000 of " +
+        "them and refuses more until some are decided. Reports of older accounts stay open. " +
+        "Honest reports among them are closed too, so look through list_reports first, and " +
+        "use this only when the operator asked for it. Requires confirm:true.",
+      inputSchema: { resolution: z.string().max(500).optional(), confirm: z.boolean() },
+    },
+    ({ resolution, confirm }) =>
+      guard(async () => {
+        if (!confirm) return fail("Refusing to dismiss: pass confirm:true to proceed.");
+        const r = await adminClient.dismissUnverifiedReports({ resolution });
+        const e = mapErr(r);
+        if (e) return e;
+        audit("dismiss_unverified_reports", { dismissed: r.json.dismissed });
+        return ok(`✓ ${r.json.dismissed} open report(s) of guests and new accounts dismissed.`);
+      })(),
+  );
+
+  server.registerTool(
     "ban_user",
     {
       title: "Ban a person from taking part",
@@ -226,6 +266,8 @@ export function registerModerationTools(server: McpServer): void {
         "use the AI DJ; their channels leave the lobby. Their upcoming entries and " +
         "pending suggestions are removed at once, which unban_user does not restore. " +
         "With reportId, the open reports on that target are closed as resolved. " +
+        "If the account is already deleted, the ban is kept as a marker " +
+        "(list_ban_markers) and applies to this person's next account. " +
         "Requires confirm:true.",
       inputSchema: {
         userId: z.string().min(1).max(200).optional(),
@@ -245,14 +287,15 @@ export function registerModerationTools(server: McpServer): void {
           audit("ban_user", { userId: r.json.userId, reportId, removedEntries: r.json.removedEntries });
           return ok(
             `✓ Banned the person behind report #${reportId} (${pseudonym(r.json.person)}). ` +
-              `Entries removed: ${r.json.removedEntries}; reports closed: ${r.json.resolved}.`,
+              `Entries removed: ${r.json.removedEntries}; reports closed: ${r.json.resolved}.` +
+              keptBan(r.json.keptUntil),
           );
         }
         const r = await adminClient.banUser(userId as string, { reason });
         const e = mapErr(r);
         if (e) return e;
         audit("ban_user", { userId, removedEntries: r.json.removedEntries });
-        return ok(`✓ Banned ${pseudonym(r.json.person)}. Entries removed: ${r.json.removedEntries}.`);
+        return ok(`✓ Banned ${pseudonym(r.json.person)}. Entries removed: ${r.json.removedEntries}.${keptBan(r.json.keptUntil)}`);
       })(),
   );
 

@@ -232,7 +232,8 @@ export function registerAdminTools(server: McpServer): void {
       title: "GDPR delete a user (irreversible)",
       description:
         "Erase a user (GDPR Art. 17): DB rows + owned rooms + in-memory scrub. " +
-        "Use find_user first to confirm the id. Requires confirm:true.",
+        "Open reports about them stay until they are decided, at most 30 days; the " +
+        "answer says how many. Use find_user first to confirm the id. Requires confirm:true.",
       inputSchema: { userId: z.string().min(1).max(200), confirm: z.boolean() },
     },
     ({ userId, confirm }) =>
@@ -242,9 +243,17 @@ export function registerAdminTools(server: McpServer): void {
         const e = mapErr(r);
         if (e) return e;
         audit("gdpr_delete_user", { userId, ...r.json });
+        const done = r.json.dbDeleted
+          ? `✓ GDPR-deleted user ${userId}.`
+          : `User ${userId} was deleted before; nothing else was stored.`;
+        const kept = r.json.reportsKept
+          ? ` Open reports about them, or their channels, still stored: ${r.json.reportsKept}, ` +
+            `until ${new Date(r.json.reportsKeptUntil * 1000).toISOString().slice(0, 10)} at the latest. ` +
+            "Decide them (list_reports, resolve_report) and they go at once."
+          : " No reports about them are stored.";
         return ok(
-          `✓ GDPR-deleted user ${userId}. DB deleted: ${r.json.dbDeleted}, ` +
-            `rooms destroyed: ${r.json.destroyedRooms}, rooms scrubbed: ${r.json.scrubbedRooms}.`,
+          `${done} DB deleted: ${r.json.dbDeleted}, ` +
+            `rooms destroyed: ${r.json.destroyedRooms}, rooms scrubbed: ${r.json.scrubbedRooms}.${kept}`,
         );
       })(),
   );

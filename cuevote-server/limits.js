@@ -15,10 +15,12 @@ const BUDGETS = Object.freeze({
 
     // Reports, per reporter (an account or a guest id): someone reporting a few
     // entries of one bad queue in a row. Never per network, because the guests
-    // of a venue share one. What many reporters together can do is bounded for
-    // the whole server instead (moderation.js): only accounts at least a week
-    // old take a channel out of the lobby, everyone else's open reports on one
-    // target are capped, and the operator gets at most one message a minute.
+    // of a venue share one. A guest id costs nothing, so this slows a person,
+    // not a script. What many reporters together can do is bounded elsewhere
+    // (moderation.js): only accounts at least a week old take a channel out of
+    // the lobby, the open reports of everyone else are capped per target and
+    // reason and for the whole server (REPORT_CAPS), and the operator gets at
+    // most one message a minute.
     reportPerReporter: Object.freeze({ capacity: 5, windowMs: 10 * 60 * 1000 }),
 });
 

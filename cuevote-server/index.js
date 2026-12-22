@@ -833,7 +833,7 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     if (moderation.needsTerms(ws)) {
-                        const refusal = moderation.termsRefusal();
+                        const refusal = moderation.termsRefusal(ws);
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }
@@ -1182,11 +1182,12 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     // The assistant suggests songs in the person's name, so the
-                    // person accepts the current rules first. Its own socket
+                    // person accepts the current rules first, also on a page
+                    // loaded before there were any (it reloads). Its own socket
                     // says so too (cuevote-mcp wsClient.ts): without them it
                     // can look and vote, not suggest.
-                    if (moderation.needsTerms(ws)) {
-                        const refusal = moderation.termsRefusal();
+                    if (!moderation.hasAcceptedTerms(ws)) {
+                        const refusal = moderation.termsRefusal(ws);
                         ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
                         return;
                     }
