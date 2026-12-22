@@ -18,6 +18,7 @@ export default {
 		"banned": "You can no longer take part on CueVote. Questions: abuse@cuevote.com",
 		"removedFromRoom": "The host removed you from this channel.",
 		"reportLimit": "You sent many reports in a short time. Please try again later.",
+		"reportsOpen": "Many of your reports are still open. Please wait until we have reviewed them.",
 		"reportsFull": "We cannot take more reports from guests and new accounts right now. Please write to abuse@cuevote.com.",
 		"textNotAllowed": "This name contains a word that is not allowed on CueVote. Please choose another one.",
 		"targetGone": "This is no longer there.",

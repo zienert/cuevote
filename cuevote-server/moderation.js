@@ -48,8 +48,9 @@ const REPORT_CAPS = Object.freeze({
     perTargetAndReason: 50,
     // All open reports of guests and accounts younger than a week together:
     // far above what the parties of a day send. One more is refused, with the
-    // address to write to, and the operator hears that it is full. An older
-    // account is always heard, because it counts toward the lobby.
+    // address to write to, and the operator hears that it is full. This cap
+    // and the one before never stop an older account, because it counts toward
+    // the lobby.
     unverified: 2000,
 });
 
@@ -485,7 +486,8 @@ function fileReport(ws, data) {
         return { ok: true, duplicate: false, reviewed: false };
     }
     if (result.full === 'reporter') {
-        return fail('REPORT_LIMIT', 'You have many open reports. Please wait until we have reviewed them.');
+        reportBudget.refund(reporterId);
+        return fail('REPORTS_OPEN', 'You have many open reports. Please wait until we have reviewed them.');
     }
     if (result.full === 'unverified') {
         reportBudget.refund(reporterId);
@@ -512,12 +514,14 @@ function fileReport(ws, data) {
 function resolveReport(id, { status, resolution = null, scope = 'target' }) {
     const changed = db.resolveReports({ id, status, resolution, scope });
     refresh();
+    noteRoomForReports();
     return changed;
 }
 
 /** Closes every open report of guests and new accounts, for after a flood. */
 function dismissUnverifiedReports({ resolution = null } = {}) {
     const dismissed = db.dismissUnverifiedReports(resolution);
+    noteRoomForReports();
     logger.info(`[Report] Closed ${dismissed} open report(s) of guests and new accounts together.`);
     return dismissed;
 }
@@ -570,8 +574,13 @@ function createNotices({ send, gapMs = NOTICE_GAP_MS }) {
 
 const notices = createNotices({ send: notifyOperator });
 
-// The operator hears that reports are refused at most once an hour.
+// The operator hears that reports are refused at most once an hour, and again
+// at once when it fills up after their decisions cleared at least half.
 let fullSaidAt = -Infinity;
+function noteRoomForReports() {
+    if (db.countReports('open').unverified <= REPORT_CAPS.unverified / 2) fullSaidAt = -Infinity;
+}
+
 function tellReportsFull() {
     if (Date.now() - fullSaidAt < FULL_NOTICE_GAP_MS) return;
     fullSaidAt = Date.now();
@@ -585,7 +594,7 @@ function noticeText(event) {
         return `CueVote: ${event.openUnverified} reports from guests and new accounts are open. ${full}`;
     }
     if (event.event === 'reports') {
-        return `CueVote: ${event.count} more reports within a minute.${event.hiddenFromLobby ? ' At least one channel is out of the lobby until you decide.' : ''}${event.reportsFull ? ` ${full}` : ''}`;
+        return `CueVote: ${event.count} more ${event.count === 1 ? 'report' : 'reports'} within a minute.${event.hiddenFromLobby ? ' At least one channel is out of the lobby until you decide.' : ''}${event.reportsFull ? ` ${full}` : ''}`;
     }
     return `CueVote: new report #${event.id} (${event.kind}, ${event.reason}). Open reports on this target: ${event.openReports}.${event.hiddenFromLobby ? ' The channel is out of the lobby until you decide.' : ''}`;
 }

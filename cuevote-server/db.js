@@ -716,9 +716,9 @@ module.exports = {
   // The caps (moderation.js REPORT_CAPS) bound what stays open; `full` names
   // the one that kept the report out: 'reporter' (this person's open reports),
   // and for guests and new accounts 'target' (enough of them name this target
-  // for this reason) or 'unverified' (all their open reports together).
-  // Reports about a deleted account (expires_at) never count against one about
-  // its next account.
+  // for this reason, whoever sent them) or 'unverified' (all their open
+  // reports together). The cap per target leaves out reports about a deleted
+  // account (expires_at): they do not count against its next account.
   insertReport: (report, { perReporter = Infinity, perTargetAndReason = Infinity, unverified = Infinity } = {}) => {
     const count = (where, ...args) => db.prepare(`SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND ${where}`).get(...args).n;
     const refused = (full) => ({ id: null, duplicate: false, quiet: false, full });
