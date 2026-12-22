@@ -411,7 +411,9 @@ export function WebSocketProvider({ children }) {
             if (shownBlocks.current.instance !== (message.payload?.instance ?? null)) {
               shownBlocks.current = { instance: message.payload?.instance ?? null, ids: [] };
             }
-            showProgramme(message.payload?.programme);
+            // A room that could not read its programme yet says nothing of it:
+            // that is no word of a delete.
+            if (message.payload && "programme" in message.payload) showProgramme(message.payload.programme);
             // What waits for this room goes out now, in the order it was made,
             // and so does what went out on an earlier socket without an ACK.
             // What went out on this socket is on its way: a full state comes

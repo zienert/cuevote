@@ -1863,12 +1863,18 @@ class Room {
             row = db.getRoomProgramme(this.id);
         } catch (err) {
             this.programmeUnread = true;
+            // Left out of the state (not null): to the owner's tabs "none" is
+            // a delete, which makes their waiting changes void.
+            this.state.programme = undefined;
             logger.error({ err }, `[Room ${this.id}] Loading the programme failed`);
             return;
         }
         this.programmeUnread = false;
         const programme = programmes.programmeFromRow(row);
-        if (!programme) return;
+        if (!programme) {
+            this.publishProgramme();
+            return;
+        }
         this.programme = programme;
         // Past the 28 days the block is long over, and its lengths and the
         // host's country are cleared: nothing to ask YouTube about.

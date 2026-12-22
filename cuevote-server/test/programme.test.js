@@ -1688,7 +1688,7 @@ describe('Room with a programme', () => {
     let woken;
     try {
       woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
-      assert.equal(woken.state.programme, null);
+      assert.equal(woken.state.programme, undefined);
       mock.timers.tick(20 * 1000);
       await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
       assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [], 'no answer while the room cannot read its programme');
@@ -1749,6 +1749,33 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('says nothing of its programme until it has read it, and "none" only then', async () => {
+    // To the owner's tabs "none" is a delete: a change that waits there for
+    // the sign-in would be void.
+    const room = makeRoom();
+    room.destroy();
+    const read = db.getRoomProgramme;
+    db.getRoomProgramme = () => { throw new Error('SQLITE_BUSY: database is locked'); };
+    const phone = owner();
+    const states = () => phone._messages.filter(m => m.type === 'state' || m.type === 'state_delta').map(m => m.payload);
+    const told = () => states().filter(p => 'programme' in p).map(p => p.programme);
+    let woken;
+    try {
+      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      woken.addClient(phone);
+      woken.sendStateTo(phone);
+      assert.ok(states().length > 0, 'the phone has the room');
+      assert.deepEqual(told(), []);
+      db.getRoomProgramme = read;
+      mock.timers.tick(30 * 1000);
+      woken.tick();
+      assert.deepEqual(told(), [null]);
+    } finally {
+      db.getRoomProgramme = read;
+      if (woken) woken.destroy();
+    }
+  });
+
   it('plays a block it could not read when it woke', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));
@@ -1762,7 +1789,7 @@ describe('Room with a programme', () => {
       db.getRoomProgramme = read;
     }
     try {
-      assert.equal(woken.state.programme, null);
+      assert.equal(woken.state.programme, undefined);
       mock.timers.tick(30 * 1000);
       woken.tick();
       for (let i = 0; i < 5; i++) await settle();
