@@ -4,6 +4,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
+const { HOLD_BACK_BYTES, CUT_OFF_BYTES, readsNothing } = require('../unread');
 
 let Room;
 let db;
@@ -1310,7 +1311,7 @@ describe('Room', () => {
     });
 
     describe('to a socket on a slow line', () => {
-      const FULL = 64 * 1024 + 1;
+      const FULL = HOLD_BACK_BYTES + 1;
       const slowVenue = (id) => {
         const { room, sockets } = venue(id, 3);
         const [slow, voter, other] = sockets;
@@ -1429,6 +1430,22 @@ describe('Room', () => {
         voter.bufferedAmount = 0;
         room.tick();
         assert.equal(voter._messages.length, 0);
+        room.destroy();
+      });
+
+      it('may leave the state of a very large room unread, and no more than others on top', () => {
+        const { room, other } = slowVenue('slow-large');
+        const title = '日本の歌'.repeat(20);
+        room.state.history = Array.from({ length: 4000 }, (_, i) => ({ id: `h${i}`, videoId: `h${i}`, title }));
+        room.sendStateTo(other);
+        const bytes = Buffer.byteLength(JSON.stringify(other._messages[0]));
+        room.updateState({ votesEnabled: false });
+        assert.ok(bytes > 2 * CUT_OFF_BYTES, 'the state alone is over the limit');
+        assert.equal(readsNothing({ ...other, bufferedAmount: bytes + CUT_OFF_BYTES }), false);
+        assert.equal(readsNothing({ ...other, bufferedAmount: bytes + CUT_OFF_BYTES + 1 }), true);
+        assert.equal(readsNothing(mockWs()), false, 'a socket without a room');
+        assert.equal(readsNothing({ bufferedAmount: CUT_OFF_BYTES + 1 }), true);
+        assert.ok(CUT_OFF_BYTES > 4 * HOLD_BACK_BYTES, 'its room holds back long before');
         room.destroy();
       });
     });
