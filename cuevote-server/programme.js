@@ -172,6 +172,7 @@ function entryTrack(programme, entry, check) {
         title: (check && check.title) || null,
         artist: (check && check.artist) || null,
         thumbnail: (check && check.thumbnail) || null,
+        fetched_at: check && check.fetched_at,
         start: item.start,
         end,
         duration: end,

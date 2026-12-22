@@ -2070,7 +2070,9 @@ class Room {
         const check = current && current.programmeId ? this.programmeChecks.get(current.videoId) : null;
         if (check && check.title && !current.title) {
             this.updateState({
-                currentTrack: { ...current, title: check.title, artist: check.artist, thumbnail: check.thumbnail },
+                currentTrack: {
+                    ...current, title: check.title, artist: check.artist, thumbnail: check.thumbnail, fetched_at: check.fetched_at,
+                },
             });
         }
         this.publishProgramme();
@@ -2103,10 +2105,12 @@ class Room {
         if (!programme || programme.region !== region) return;
         const wanted = new Set(programme.items.map(item => item.videoId));
         const checkedAt = Date.now();
+        const fetched_at = unixNow();
         for (const [id, check] of answers) {
             if (!wanted.has(id)) continue;
             if (unanswered(check) && !unanswered(this.programmeChecks.get(id))) continue;
-            this.programmeChecks.set(id, { ...check, checkedAt });
+            // A title from the videos cache is older than this answer.
+            this.programmeChecks.set(id, { fetched_at, ...check, checkedAt });
         }
     }
 
@@ -2184,7 +2188,7 @@ class Room {
         try {
             video = db.getVideo(id);
         } catch (e) { /* no cache */ }
-        const fresh = video && Math.floor(Date.now() / 1000) - video.fetched_at <= 28 * 24 * 60 * 60;
+        const fresh = video && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S;
         if (!fresh || !(video.duration > 0)) {
             return { status: 'unknown', duration: 0, title: null, artist: null, thumbnail: null };
         }
@@ -2195,6 +2199,7 @@ class Room {
             title: video.title || null,
             artist: video.artist || null,
             thumbnail: video.thumbnail || null,
+            fetched_at: video.fetched_at,
         };
     }
 

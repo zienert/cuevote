@@ -3490,6 +3490,27 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('knows how old the title of an entry is', async () => {
+    const asked = makeRoom();
+    const host = owner();
+    asked.addClient(host);
+    await save(asked, host, plan([item('aaaaaaaaaaa')], { startsAt: Date.now() }));
+    asked.tick();
+    assert.equal(asked.state.currentTrack.title, '...Baby One More Time');
+    assert.equal(asked.savedState().currentTrack.fetched_at, Math.floor(Date.now() / 1000), 'YouTube has just given it');
+    assert.ok(!JSON.stringify(host._messages).includes('fetched_at'), 'only the clean-up needs it');
+    asked.destroy();
+
+    const tenDaysAgo = Math.floor(Date.now() / 1000) - 10 * 24 * 60 * 60;
+    const cached = makeRoom({ apiKey: null });
+    db.addToRoomHistory(cached.id, { videoId: 'tendaysold1', title: 'Cached', artist: 'C', duration: 240, fetched_at: tenDaysAgo });
+    await save(cached, owner(), plan([item('tendaysold1')], { startsAt: Date.now() }));
+    cached.tick();
+    assert.equal(cached.state.currentTrack.title, 'Cached');
+    assert.equal(cached.savedState().currentTrack.fetched_at, tenDaysAgo, 'playing it from the cache makes it no younger');
+    cached.destroy();
+  });
+
   it('keeps the end of an entry when the refill finds the same video in the queue', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa', 10, 60)], { startsAt: Date.now() }));
