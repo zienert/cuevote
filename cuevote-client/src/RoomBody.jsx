@@ -1433,6 +1433,20 @@ function RoomBody() {
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, followRoom]);
 
+  // YouTube's player stops at an entry's end by itself, until a jump: that
+  // drops the end point. The room's next entry loads at that moment, but a
+  // device without a connection played on into what the host cut away.
+  useEffect(() => {
+    if (!isPlayerReady || !programmeEntry || previewTrack) return;
+    const interval = setInterval(() => {
+      const entry = currentTrackRef.current;
+      if (changingVideoRef.current || !entryLoaded(entry)) return;
+      const player = playerRef.current;
+      if (player.getPlayerState?.() === YouTubeState.PLAYING && player.getCurrentTime?.() >= entry.end) pausePlayer();
+    }, 250);
+    return () => clearInterval(interval);
+  }, [isPlayerReady, programmeEntry, previewTrack, entryLoaded, pausePlayer]);
+
   // A block's entry paused on this device alone: back to where the block is.
   const resumeLive = useCallback(() => {
     setIsLocallyPaused(false);
