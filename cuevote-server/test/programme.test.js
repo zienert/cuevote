@@ -3354,12 +3354,15 @@ describe('Room with a programme', () => {
       room.flushBroadcast();
       assert.equal(room.missed.has(phone), true, 'too much unread for the change');
       const before = phone._messages.length;
+      phone.largestNews = 0;
       await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'slow-1', payload: plan([item('bbbbbbbbbbb')], { id: 'slow-save-00002' }) });
       const got = phone._messages.slice(before);
       const told = Object.assign({}, ...got.slice(0, got.findIndex(m => m.type === 'ACK')).map(m => m.payload));
       assert.equal(told.programme.id, 'slow-save-00002');
       assert.equal(told.captionsEnabled, true, 'what it missed comes along');
       assert.equal(room.missed.has(phone), false);
+      const sizes = got.filter(m => m.type.startsWith('state')).map(m => Buffer.byteLength(JSON.stringify(m)));
+      assert.ok(phone.largestNews >= Math.max(...sizes), 'its length does not count as unread');
     } finally {
       keepWindow = false;
       room.destroy();
