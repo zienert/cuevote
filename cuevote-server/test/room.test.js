@@ -710,6 +710,27 @@ describe('Room', () => {
       }
     });
 
+    it('lets a device the room hears take over a waiting move that a muted phone started', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-takeover', 'PB Takeover', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const speaker = mockWs({ id: 'owner-1' });
+      const phone = mockWs({ id: 'owner-1' });
+      room.addClient(speaker);
+      room.addClient(phone);
+      try {
+        await withFetch(playableResponse, async () => {
+          await room.handlePlaybackError(phone, { videoId: 'vidA', trackId: 'a', errorCode: 150, audible: false });
+          await room.handlePlaybackError(speaker, { videoId: 'vidA', trackId: 'a', errorCode: 150, audible: true });
+        });
+        await room.handleMessage(phone, { type: 'UPDATE_DURATION', payload: { duration: 200, trackId: 'a', audible: false } });
+        t.mock.timers.tick(15000);
+        assert.equal(room.state.currentTrack.videoId, 'vidB', 'the muted phone cannot hold the room on it');
+      } finally {
+        room.destroy();
+      }
+    });
+
     it('drops a wish that fails on its second try, so nothing loops', async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const room = new Room('pberr-loop', 'PB Loop', 'test-key', { owner_id: 'owner-1' });

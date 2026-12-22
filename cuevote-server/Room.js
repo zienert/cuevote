@@ -2076,8 +2076,14 @@ class Room {
         if (!this.state.isPlaying) return;
         // This device does not play the entry, whatever comes next.
         if (this.playingOn.trackId === track.id) this.playingOn.sockets.delete(ws);
-        // The move on from this track is already waiting its turn.
-        if (this.failedTrackMove && this.failedTrackMove.trackId === track.id) return;
+        // The move on from this track is already waiting its turn. A device
+        // the room hears that fails too becomes the one whose playing report
+        // calls the move off (notePlaying); a muted phone no longer can.
+        const waiting = this.failedTrackMove;
+        if (waiting && waiting.trackId === track.id) {
+            if (audible !== false) waiting.from = ws;
+            return;
+        }
         // Another owner device plays this entry right now: the error is this
         // device's own (a phone on a network that blocks the video).
         if (this.playsElsewhere(ws, track)) {
