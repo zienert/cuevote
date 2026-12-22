@@ -2108,8 +2108,9 @@ function RoomBody() {
       )}
 
       {/* The room is there, the connection is not: one line under the header.
-          Without a header (cinema mode) it lies over the top edge. */}
-      {connectionBar && isCinemaMode && (
+          Without a header (cinema mode) it lies over the top edge. The
+          programme page says so itself. */}
+      {connectionBar && isCinemaMode && !programmeOpen && (
         <div className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
       )}
       {!isCinemaMode && (
@@ -2373,7 +2374,7 @@ function RoomBody() {
               suggestions={manualSuggestions}
               isFetchingSuggestions={isFetchingSuggestions}
               queueVideoIds={queueVideoIds}
-              disableFloatingUI={!!previewTrack}
+              disableFloatingUI={!!previewTrack || programmeOpen}
               onLibraryDelete={isOwner ? handleRemoveFromLibrary : undefined}
               activeTab={playlistActiveTab}
               appFooterPresent={showAppFooter}
@@ -2483,7 +2484,9 @@ function RoomBody() {
         previewTrack ? (
           // The bar of a preview: a quiet surface, the word "Preview" in
           // orange before the title, and the way back as the one orange button.
-          <div className="fixed bottom-0 left-0 z-[80] flex w-full select-none items-center justify-between gap-3 border-t border-line bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2 sm:px-6 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pt-3">
+          // The programme page covers the player and stops the preview: the bar
+          // comes back with it.
+          !programmeOpen && <div className="fixed bottom-0 left-0 z-[80] flex w-full select-none items-center justify-between gap-3 border-t border-line bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2 sm:px-6 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pt-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <button
                 onClick={handleStopPreview}
