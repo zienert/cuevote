@@ -1404,14 +1404,15 @@ function RoomBody() {
         console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
       }
 
-      if (stallRetriesRef.current > stallLimit && !isOwner) {
+      if (stallRetriesRef.current > stallLimit && !isOwner && !document.hidden) {
         // Guests just surface a local indicator; the overlay is driven by
         // the stuck-deadline detector below, which already escalates a
-        // guest-side total stuck condition.
+        // guest-side total stuck condition. In a hidden tab the tries go on:
+        // nobody sees the notice, and Chrome lets no new player start there.
         setPlaybackError(5);
         return;
       }
-      if (stallRetriesRef.current === stallLimit + 1) {
+      if (stallRetriesRef.current === stallLimit + 1 && isOwner) {
         // The room gives the song a while after this, so the tries go on.
         sendMessage({
           type: "PLAYBACK_ERROR",
