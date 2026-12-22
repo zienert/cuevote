@@ -900,6 +900,24 @@ class Room {
                 }
             }
 
+            // Last resort: every song left failed here within the last half
+            // hour. The room keeps trying rather than fall silent, the song
+            // that failed longest ago first; the wait between failures
+            // (moveOnFromFailedTrack) keeps the tries slow.
+            if (candidates.length === 0) {
+                const failedAt = (track) => this.ipBlockedVideos.get(track.videoId)?.lastFailedAt ?? 0;
+                const again = uniqueHistory
+                    .filter(track => track.videoId && !isBanned(track.videoId)
+                        && !(maxDuration > 0 && track.duration && track.duration > maxDuration))
+                    .sort((a, b) => failedAt(a) - failedAt(b))
+                    .slice(0, needed);
+                for (const track of again) {
+                    candidates.push(track);
+                    videoIdsToCheck.push(track.videoId);
+                }
+                if (again.length > 0) logger.info(`[AutoRefill] Every song failed here lately. Trying ${again.length} again.`);
+            }
+
             if (candidates.length === 0) {
                 logger.info("[AutoRefill] No valid candidates found after filtering.");
                 this.updateState({ isRefilling: false });
@@ -1948,15 +1966,16 @@ class Room {
             // the Auto-DJ queues it straight back (13.11.2026). Only a failure
             // after a track that played is surely this item's own; in a run of
             // failures the cause may be the host (a browser without video
-            // support, a VPN), and the library must not lose its songs to that.
-            const forget = this.failedTrackStreak === 0 ? () => {
+            // support, a VPN), and the library must not lose its songs to that:
+            // the Auto-DJ only leaves such an item alone for a while.
+            const drop = this.failedTrackStreak === 0 ? () => {
                 const history = this.state.history.filter(t => t.videoId !== videoId);
                 if (history.length !== this.state.history.length) this.updateState({ history });
                 this.forgetInHistoryDb([videoId]);
-            } : null;
+            } : () => this.markFailedHere(videoId);
             this.moveOnFromFailedTrack(current, {
                 notice: { videoId, status: 'unavailable', title: current.title || null },
-                onDrop: forget,
+                onDrop: drop,
             });
             return;
         }
@@ -2143,17 +2162,11 @@ class Room {
         // device) may say nothing about what the room hears: both get time
         // before the room moves on.
         const slow = SLOW_TRACK_CODES.has(errorCode) || audible === false;
-        // Only a failure after a track that played is surely this video's
-        // own: then the Auto-DJ leaves it alone for a while once dropped.
-        const firstInRow = this.failedTrackStreak === 0;
         logger.info(`[PlaybackError] Video ${videoId} cannot play here (${reason}, ${errorCode}). Moving on.`);
         this.moveOnFromFailedTrack(current, {
             minWaitMs: slow ? SLOW_TRACK_GRACE_MS : 0,
             notice,
-            onDrop: firstInRow ? () => this.ipBlockedVideos.set(videoId, {
-                failCount: (this.ipBlockedVideos.get(videoId)?.failCount || 0) + 1,
-                lastFailedAt: Date.now(),
-            }) : null,
+            onDrop: () => this.markFailedHere(videoId),
         });
     }
 
@@ -2213,6 +2226,15 @@ class Room {
         const entry = { ...track, id: crypto.randomUUID(), retried: true };
         delete entry.startedAt;
         return entry;
+    }
+
+    // The Auto-DJ leaves a song that could not play here alone for half an
+    // hour, unless nothing else is left (populateQueueFromHistory).
+    markFailedHere(videoId) {
+        this.ipBlockedVideos.set(videoId, {
+            failCount: (this.ipBlockedVideos.get(videoId)?.failCount || 0) + 1,
+            lastFailedAt: Date.now(),
+        });
     }
 
     // An owner device plays the current entry: the tracks that failed before

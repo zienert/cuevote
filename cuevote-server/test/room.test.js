@@ -413,9 +413,9 @@ describe('Room', () => {
           assert.equal(back.score, 2, 'with its votes');
           assert.deepEqual(back.voters, { u1: 'up', u2: 'up' });
           assert.ok(!room.state.history.some(e => ['vidA', 'vidB', 'vidC'].includes(e.videoId)), 'none of them played');
-          // Only the first failure in a row is surely the video's own.
-          assert.ok(room.ipBlockedVideos.has('vidA'));
-          assert.ok(!room.ipBlockedVideos.has('vidB'));
+          // The Auto-DJ leaves the dropped ones alone for a while.
+          assert.ok(room.ipBlockedVideos.has('vidA') && room.ipBlockedVideos.has('vidB'));
+          assert.ok(!room.ipBlockedVideos.has('vidC'), 'the wish waiting for its second try is not dropped');
         });
       } finally {
         room.destroy();
@@ -697,6 +697,43 @@ describe('Room', () => {
       } finally {
         room.destroy();
       }
+    });
+
+    describe('Auto-DJ and songs that failed here', () => {
+      const song = (n) => ({ id: `h${n}`, videoId: `vid${n}`, title: `Song ${n}`, artist: 'X', duration: 200, thumbnail: 't' });
+      const idleRoom = (name) => {
+        const room = new Room(name, name, 'test-key', { owner_id: 'owner-1' });
+        Object.assign(room.state, { queue: [], currentTrack: null, isPlaying: false, autoRefill: true });
+        return room;
+      };
+
+      it('picks songs that played, even lately, before songs that failed here', async () => {
+        const room = idleRoom('refill-failed');
+        room.state.history = [song(1), song(2), song(3)];
+        room.state.duplicateCooldown = 10;
+        room.markFailedHere('vid1');
+        room.markFailedHere('vid2');
+        try {
+          await room.populateQueueFromHistory();
+          assert.deepEqual(room.state.queue.map(t => t.videoId), ['vid3']);
+        } finally {
+          room.destroy();
+        }
+      });
+
+      it('tries songs that failed here again when nothing else is left, the oldest failure first', async () => {
+        const room = idleRoom('refill-again');
+        room.state.history = [song(1), song(2)];
+        room.ipBlockedVideos.set('vid1', { failCount: 1, lastFailedAt: Date.now() - 1000 });
+        room.ipBlockedVideos.set('vid2', { failCount: 1, lastFailedAt: Date.now() - 60000 });
+        try {
+          await room.populateQueueFromHistory();
+          assert.deepEqual(room.state.queue.map(t => t.videoId), ['vid2', 'vid1']);
+          assert.equal(room.state.isPlaying, true, 'the room keeps trying');
+        } finally {
+          room.destroy();
+        }
+      });
     });
 
     it('drops an error when the track starts playing during the check', async () => {
@@ -2061,6 +2098,8 @@ describe('Room', () => {
       assert.equal(room.state.currentTrack.videoId, 'am:video:4', 'the third after 4 s');
       assert.equal(room.state.isPlaying, true, 'never paused');
       assert.deepEqual(room.state.queue.map(e => e.videoId), ['am:video:4', 'am:video:3'], 'the third goes back to the end');
+      assert.ok(!room.ipBlockedVideos.has('am:video:1'), 'the first in the run is forgotten');
+      assert.ok(room.ipBlockedVideos.has('am:video:2'), 'a later one only waits a while for the Auto-DJ');
       assert.equal(lastOf(owner, 'APPLE_PLAYBACK_PROBLEM'), undefined);
       room.destroy();
     });
