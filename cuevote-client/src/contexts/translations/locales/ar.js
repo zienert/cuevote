@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "مشكلة في الاتصال",
 		"takingTooLong": "يستغرق وقتاً أطول من المعتاد...",
 		"checkConnection": "يرجى التحقق من اتصالك بالإنترنت.",
-		"networkThrottle": "حجب YouTube عنوان IP لهذه الشبكة. تم إيقاف التشغيل مؤقتاً. حاول التبديل إلى نقطة اتصال للهاتف المحمول.",
 		"retryPlayback": "إعادة المحاولة",
 		"tapToUnmute": "اضغط لتشغيل الصوت"
 	},
