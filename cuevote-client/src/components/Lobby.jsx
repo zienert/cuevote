@@ -166,7 +166,7 @@ export function Lobby() {
     const [passwordRoomId, setPasswordRoomId] = useState(null);
     const [passwordInput, setPasswordInput] = useState("");
     const [passwordError, setPasswordError] = useState("");
-    const sentPasswordRef = useRef(""); // The password of the prompt's latest join
+    const sentPasswordRef = useRef(undefined); // The password of this prompt's latest join, undefined before its first
     const joinRetry = useJoinRetry();
 
     // Profile Modal State (GDPR)
@@ -341,6 +341,7 @@ export function Lobby() {
 
     const handleRoomClick = (room) => {
         if (room.is_protected) {
+            sentPasswordRef.current = undefined; // the last prompt's was for another room, or refused
             setPasswordRoomId(room.id);
             setShowPasswordModal(true);
             setPasswordInput("");
@@ -608,9 +609,10 @@ export function Lobby() {
 
     // A refused join from the prompt, as in a room (RoomBody.jsx): 'busy' says
     // nothing about the password, so the same one goes again, a few times. Any
-    // other reason shows in the prompt, which covers the toast.
+    // other reason shows in the prompt, which covers the toast. Before this
+    // prompt has sent a password, the answer belongs to an earlier one.
     const handleJoinRefusalRef = useLatestRef((refusal) => {
-        if (!showPasswordModal) return;
+        if (!showPasswordModal || sentPasswordRef.current === undefined) return;
         if (refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin)) return;
         setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : refusal.message || "");
     });
