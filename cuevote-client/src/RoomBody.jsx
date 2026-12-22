@@ -57,10 +57,13 @@ const YouTubeState = {
 // triggers — it only fires when the player genuinely never reaches PLAYING.
 const STUCK_DEADLINE_MS = 15 * 1000;
 
-// A player that loads for this long is started again, and once more each time
-// it passes. A shorter load is left alone: on a slow network it takes seconds,
-// and begun again each time, it would never end.
-const STALLED_AFTER_MS = 8 * 1000;
+// A player that loads for this long is started again, and each further try
+// gets as much time again on top: on a slow network a load takes seconds, and
+// begun again each time, it would never end.
+const STALLED_AFTER_MS = 10 * 1000;
+// A player that fails again waits this long for its next try.
+const FAILED_AGAIN_AFTER_MS = 3 * 1000;
+const newLoad = (tries) => ({ until: Date.now() + STALLED_AFTER_MS * (1 + tries), failed: false });
 
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
@@ -857,7 +860,10 @@ function RoomBody() {
   // after. That pause is nobody's. Taken for the viewer's own, it held the new
   // video for seconds, and for good while the page was in the background.
   const changingVideoRef = useRef(false);
-  const loadingSinceRef = useRef(null); // null while it is not loading
+  // The load that is going on: when the stall check starts it over, and
+  // whether the player failed at it. Null while nothing loads.
+  const loadRef = useRef(null);
+  const stallRetriesRef = useRef(0); // Tries since the song last played for a few seconds
   // Every pause this page makes itself goes into the player here. YouTube
   // answers up to 60 ms later (one that loads: seconds), and what comes first
   // can be old news: a start from before the pause, or the pause itself while
@@ -874,7 +880,7 @@ function RoomBody() {
   const loadVideo = useCallback((...video) => {
     // One that has not started says so only once, and has nothing to pause.
     changingVideoRef.current = playerRef.current?.getPlayerState?.() !== YouTubeState.UNSTARTED;
-    loadingSinceRef.current = Date.now();
+    loadRef.current = newLoad(stallRetriesRef.current);
     playerRef.current?.loadVideoById?.(...video);
   }, []);
 
@@ -996,8 +1002,8 @@ function RoomBody() {
               changingVideoRef.current = false;
               pausingRef.current = false;
             }
-            if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadingSinceRef.current = null;
-            else loadingSinceRef.current ??= Date.now();
+            if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
+            else loadRef.current ??= newLoad(stallRetriesRef.current);
             // What stood still is behind for that, not for a slow jump.
             if (state === YouTubeState.PAUSED && !changingVideoRef.current) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
             if (state === YouTubeState.PLAYING || state === YouTubeState.PAUSED) {
@@ -1008,7 +1014,6 @@ function RoomBody() {
             if (state === YouTubeState.PLAYING) {
               setIsLocallyPaused(false);
               lastSuccessfulPlayRef.current = Date.now();
-              stallRetriesRef.current = 0;
               stuckReportedRef.current = false;
               hasEverPlayedRef.current = true;
               // A confirmed PLAYING means playback is healthy right now. Auto-
@@ -1100,8 +1105,8 @@ function RoomBody() {
               }
             } else {
               // The player failed, not the video: the stall check loads it
-              // again at its next look.
-              loadingSinceRef.current = 0;
+              // again, the first time at its next look.
+              loadRef.current = { until: Date.now() + (stallRetriesRef.current ? FAILED_AGAIN_AFTER_MS : 0), failed: true };
             }
           },
         },
@@ -1145,6 +1150,7 @@ function RoomBody() {
       if (targetTrack.videoId !== currentVideoIdInPlayer) {
         const startTime = previewTrack ? 0 : progressRef.current;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
+        stallRetriesRef.current = 0; // A new song starts with all its tries.
         loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
@@ -1205,9 +1211,6 @@ function RoomBody() {
     return () => clearInterval(interval);
   }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
 
-  // Infinite Load Guard (Stall Detection)
-  const stallRetriesRef = useRef(0); // Track number of stall retries
-
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
   // Browsers throttle backgrounded iframes — Chrome can pause a track that
@@ -1253,77 +1256,64 @@ function RoomBody() {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack]);
 
-  useEffect(() => {
-    // Reset retries when track changes
-    stallRetriesRef.current = 0;
-  }, [currentTrack]);
-
+  // Infinite Load Guard (Stall Detection)
   useEffect(() => {
     if (!isPlaying || !isPlayerReady || !playerRef.current) return;
 
     const checkInterval = setInterval(() => {
-      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
-      // would falsely flag an IP block. Same for the slow first-load before any track has played.
-      if (document.hidden) {
-        loadingSinceRef.current = null; // Seen again, it gets the full time.
-        return;
-      }
-      if (!hasEverPlayedRef.current) return;
       // A buffering preview is not a stalled room track — don't force-load
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
-      const state = playerRef.current.getPlayerState?.();
-      if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
-        loadingSinceRef.current ??= Date.now();
-        if (Date.now() - loadingSinceRef.current < STALLED_AFTER_MS) return;
-        loadingSinceRef.current = Date.now();
-        stallRetriesRef.current += 1;
-        if (import.meta.env.DEV) {
-          console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}).`);
-        }
-
-        const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
-        if (stallRetriesRef.current > stallLimit) {
-          if (isOwner) {
-            if (import.meta.env.DEV) {
-              console.warn("[Player] Stall limit exceeded for owner. Reporting as playback error.");
-            }
-            sendMessage({
-              type: "PLAYBACK_ERROR",
-              payload: {
-                videoId: currentTrackRef.current?.videoId,
-                trackId: currentTrackRef.current?.id,
-                audible: !isMutedRef.current && volumeRef.current > 0,
-                errorCode: 'stall'
-              }
-            });
-          } else {
-            // Guests just surface a local indicator; the overlay is driven by
-            // the stuck-deadline detector below, which already escalates a
-            // guest-side total stuck condition.
-            if (import.meta.env.DEV) {
-              console.warn("[Player] Stall limit exceeded for guest. Surfacing local indicator.");
-            }
-            setPlaybackError(100);
-          }
-          clearInterval(checkInterval);
-          return;
-        }
-
-        if (import.meta.env.DEV) {
-          console.warn("[Player] Force-reloading video...");
-        }
-        const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
-        loadVideo(currentTrackRef.current?.videoId, currentTime);
-      } else {
-        if (state === YouTubeState.PLAYING) {
-          stallRetriesRef.current = 0;
-        }
+      const state = playerRef.current?.getPlayerState?.();
+      if (state !== YouTubeState.BUFFERING && state !== YouTubeState.UNSTARTED) {
+        // Each look that finds the song playing takes one try back.
+        if (state === YouTubeState.PLAYING) stallRetriesRef.current = Math.max(0, stallRetriesRef.current - 1);
+        return;
       }
+      const failed = !!loadRef.current?.failed;
+      // Silent on purpose: paused here, or under a page that stops the player.
+      const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current;
+      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
+      // would falsely flag an IP block. Same for the slow first-load before any track has played.
+      // A player that failed is not slow, and starts again only here.
+      const excused = !failed && (document.hidden || !hasEverPlayedRef.current);
+      if (silenced || excused) {
+        if (!failed) loadRef.current = null; // It gets the full time afterwards.
+        return;
+      }
+      loadRef.current ??= newLoad(stallRetriesRef.current);
+      if (Date.now() < loadRef.current.until) return;
+      stallRetriesRef.current += 1;
+      if (import.meta.env.DEV) {
+        console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
+      }
+
+      const stallLimit = deviceDetection.isTV() ? 6 : (isOwner ? 4 : 2);
+      if (stallRetriesRef.current > stallLimit && !isOwner) {
+        // Guests just surface a local indicator; the overlay is driven by
+        // the stuck-deadline detector below, which already escalates a
+        // guest-side total stuck condition.
+        setPlaybackError(5);
+        return;
+      }
+      if (stallRetriesRef.current === stallLimit + 1) {
+        // The room gives the song a while after this, so the tries go on.
+        sendMessage({
+          type: "PLAYBACK_ERROR",
+          payload: {
+            videoId: currentTrackRef.current?.videoId,
+            trackId: currentTrackRef.current?.id,
+            audible: !isMutedRef.current && volumeRef.current > 0,
+            errorCode: 'stall'
+          }
+        });
+      }
+      const currentTime = playerRef.current.getCurrentTime?.() || progressRef.current;
+      loadVideo(currentTrackRef.current?.videoId, currentTime);
     }, 2000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, isMutedRef, volumeRef, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
