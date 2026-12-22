@@ -267,6 +267,13 @@ function RoomBody() {
     : !!ownerId && user.id === ownerId);
   // Whether the programme page covers the room, the player included.
   const programmeOpen = showProgrammePage && isOwner && programmeAvailable;
+  // The page also closes when the owner's session runs out, and is there again
+  // after the sign-in. What it could not save waits here. Closed by the owner,
+  // it leaves nothing.
+  const unsavedProgramme = useRef(null);
+  useEffect(() => {
+    if (!showProgrammePage) unsavedProgramme.current = null;
+  }, [showProgrammePage]);
   // The owner of an Apple Music channel asked for Apple Music by creating it:
   // MusicKit and Apple's cover art need no further consent on their side.
   // Guests load nothing from Apple until they turn it on (AppleContentNotice).
@@ -2401,6 +2408,7 @@ function RoomBody() {
           // connection must not hit a block planned meanwhile.
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target("PROGRAMME_STOP") })}
           onDelete={() => sendMessage({ type: "PROGRAMME_DELETE", payload: programmeSaves.target("PROGRAMME_DELETE") })}
+          kept={unsavedProgramme}
           onClose={() => setShowProgrammePage(false)}
           openedFrom={programmeOpener}
           errorCode={typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_') ? lastErrorCode : null}
