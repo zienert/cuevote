@@ -102,9 +102,7 @@ function roomAction(room, action, body, _rooms, _roomId) {
             return { ok: true, action, nowPlaying: nowPlaying(room) };
         case 'pause': {
             const playing = !!body.playing;
-            // Starting again: tracks that failed before count no more.
-            if (playing) room.failedTrackStreak = 0;
-            room.updateState({ isPlaying: playing });
+            room.setPlayingByHand(playing);
             return { ok: true, action, isPlaying: playing };
         }
         case 'ban':
