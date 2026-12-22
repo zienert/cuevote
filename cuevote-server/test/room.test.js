@@ -1205,6 +1205,23 @@ describe('Room', () => {
         assert.equal(other.length, 4);
         t.mock.timers.tick(5000);
         assert.equal(other.length, 4, 'and nothing goes out twice');
+
+        // Nor does the next song, though it comes with new lists.
+        room.handleVote(sockets[12], vote().payload);
+        t.mock.timers.tick(150);
+        room.handleNextTrack({ auto: false });
+        assert.equal(other.length, 6);
+        assert.equal(other[5].payload.currentTrack.id, 'next');
+        assert.deepEqual(other[5].payload.queue.map((track) => track.id), ['next']);
+        room.destroy();
+      });
+
+      it('waits one window at most when the clock has been set back', (t) => {
+        const { room, sockets } = full(t, 'full-clock');
+        room.lastBroadcastAt = Date.now() + 60 * 60 * 1000;
+        room.updateState({ isPlaying: false });
+        t.mock.timers.tick(100);
+        assert.equal(sockets[0]._messages.length, 1);
         room.destroy();
       });
 
@@ -1295,16 +1312,42 @@ describe('Room', () => {
         room.destroy();
       });
 
-      it('is not told a newer change before what it missed', async () => {
+      it('is told what it missed with the next change', async () => {
         const { room, slow } = slowVenue('slow-order');
-        room.updateState({ maxQueueSize: 10 });
+        room.updateState({ maxQueueSize: 10, musicOnly: true });
         await windowEnds();
         slow.bufferedAmount = 0;
-        // Read by now, but not told yet: a newer change must not overtake.
         room.updateState({ maxQueueSize: 20 });
-        assert.equal(slow._messages.length, 0);
+        assert.deepEqual(slow._messages.map((m) => m.payload), [{ maxQueueSize: 20, musicOnly: true }]);
         room.tick();
-        assert.deepEqual(slow._messages.map((m) => m.payload), [{ maxQueueSize: 20 }]);
+        assert.equal(slow._messages.length, 1);
+        room.destroy();
+      });
+
+      it('is told with it what still waits for the others', () => {
+        const { room, slow, voter, other } = slowVenue('slow-waiting');
+        room.handleVote(voter, { trackId: 'next', voteType: 'up' });
+        room.handleNextTrack({ auto: false });
+        assert.equal(other._messages.length, 1, 'the next song waits for the window');
+        slow.bufferedAmount = 0;
+        room.tick();
+        assert.equal(slow._messages.length, 1);
+        assert.equal(slow._messages[0].payload.queue[0].id, 'next');
+        assert.equal(slow._messages[0].payload.currentTrack.id, 'next', 'not a new list with the old song');
+        room.destroy();
+      });
+
+      it('is told no position in a song it has not heard of', () => {
+        const { room, slow, other } = slowVenue('slow-position');
+        room.handleNextTrack({ auto: false });
+        slow.bufferedAmount = 1;
+        room.broadcastProgress(1);
+        assert.deepEqual(other._messages.map((m) => m.type), ['state_delta', 'progress']);
+        assert.equal(slow._messages.length, 0);
+        slow.bufferedAmount = 0;
+        room.catchUp();
+        room.broadcastProgress(6);
+        assert.deepEqual(slow._messages.map((m) => m.type), ['state_delta', 'progress']);
         room.destroy();
       });
 
@@ -1320,15 +1363,32 @@ describe('Room', () => {
         room.destroy();
       });
 
-      it('is owed nothing after it left, or after it got the whole state', () => {
+      it('gets the state it asks for once, however often it asks', () => {
+        const { room, slow } = slowVenue('slow-asks');
+        for (let i = 0; i < 5; i++) {
+          room.removeClient(slow);
+          room.addClient(slow);
+        }
+        room.sendStateTo(slow);
+        assert.equal(slow._messages.length, 0);
+        slow.bufferedAmount = 0;
+        room.tick();
+        room.tick();
+        assert.deepEqual(slow._messages.map((m) => m.type), ['state']);
+        room.destroy();
+      });
+
+      it('is owed nothing after it left, nor in a deleted room', () => {
         const { room, slow, voter } = slowVenue('slow-left');
         voter.bufferedAmount = FULL;
         room.updateState({ votesEnabled: false });
         assert.equal(room.missed.size, 2);
         room.removeClient(slow);
-        room.sendStateTo(voter);
-        assert.equal(room.missed.size, 0);
-        assert.deepEqual(voter._messages.map((m) => m.type), ['state']);
+        assert.equal(room.missed.size, 1);
+        room.deleted = true;
+        voter.bufferedAmount = 0;
+        room.tick();
+        assert.equal(voter._messages.length, 0);
         room.destroy();
       });
     });

@@ -467,14 +467,7 @@ class Room {
             this.setAppleStorefront(ws.country, { guessed: true });
         }
 
-        try {
-            const payload = JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) });
-            if (ws.readyState === 1) {
-                ws.send(payload);
-            }
-        } catch (e) {
-            logger.error(`ERROR sending state to client ${ws.id}:`, e);
-        }
+        this.sendStateTo(ws);
 
         // TV station: refill queue with API-validated content when a viewer joins an idle station
         if (this.state.autoRefill && !this.state.isRefilling
@@ -693,21 +686,16 @@ class Room {
         this.broadcastProgress(Math.round(at * 10) / 10);
     }
 
-    // Send one socket the state as that viewer may see it. Used when ws.user
-    // changes mid-session (login / resume) — the copy the client already holds
-    // was projected for whoever it was at the time.
+    // Send one socket the state as that viewer may see it. Used when it joins,
+    // and when ws.user changes mid-session (login / resume) — the copy the
+    // client already holds was projected for whoever it was at the time.
     sendStateTo(ws) {
-        if (!ws || ws.readyState !== 1) return;
-        this.missed.delete(ws);
-        try {
-            ws.send(JSON.stringify({ type: "state", payload: projectState(this.state, viewerIdOf(ws)) }));
-        } catch (e) {
-            logger.error(`ERROR sending state to client ${ws.id}:`, e);
-        }
+        this.sendChanges([ws], { whole: true });
     }
 
     // Sends sockets what changed, with the values the state holds now. Those
-    // with too much unread are told later (catchUp).
+    // with too much unread are told later: with the next change after they
+    // have read everything, or on the next tick (catchUp).
     //
     // Serialize once per distinct viewer identity, not once per socket: every
     // guest shares one projection, and so do a user's several tabs.
@@ -717,8 +705,14 @@ class Room {
         const byViewer = new Map();
         for (const client of clients) {
             if (client.readyState !== 1) continue;
-            if (this.missed.has(client) || client.bufferedAmount > MAX_UNREAD_BYTES) {
-                this.missed.set(client, addChanges(this.missed.get(client), whole ? null : keys));
+            const owed = this.missed.get(client);
+            if (client.bufferedAmount > (owed ? 0 : MAX_UNREAD_BYTES)) {
+                this.missed.set(client, addChanges(owed, whole ? null : keys));
+                continue;
+            }
+            if (owed) {
+                this.missed.delete(client);
+                this.sendChanges([client], addChanges(owed, whole ? null : keys));
                 continue;
             }
             const viewerId = viewerIdOf(client);
@@ -734,22 +728,21 @@ class Room {
     }
 
     // Tells the sockets that have read everything by now what they missed, in
-    // one message.
+    // one message. What still waits for the others goes with it: a new list
+    // without the track that plays would not fit together.
     catchUp() {
-        if (this.deleted) return;
-        for (const [client, changes] of this.missed) {
-            if (client.bufferedAmount > 0) continue;
-            this.missed.delete(client);
-            this.sendChanges([client], changes);
-        }
+        if (this.deleted || this.missed.size === 0) return;
+        this.sendChanges([...this.missed.keys()], this.pendingBroadcast || { whole: false, keys: [] });
     }
 
     // Where the track is now. A socket with much unread would read it late and
-    // take it for now, so it waits for the next one.
+    // take it for now, and one that has not heard of the track yet would take
+    // it for the one before. Both wait for the next one.
     broadcastProgress(seconds) {
         const message = JSON.stringify({ type: "progress", payload: seconds });
         for (const client of this.clients) {
-            if (client.readyState === 1 && !(client.bufferedAmount > MAX_UNREAD_BYTES)) client.send(message);
+            if (client.readyState !== 1 || this.missed.has(client) || client.bufferedAmount > MAX_UNREAD_BYTES) continue;
+            client.send(message);
         }
     }
 
