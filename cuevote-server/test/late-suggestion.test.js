@@ -453,4 +453,26 @@ describe('a suggestion answered after its socket stopped speaking for the member
       assert.equal(await done, null);
     });
   }
+
+  // Only a refusal lifts the five seconds between two suggestions.
+  for (const [provider, query, kind, answer] of [
+    ['youtube', 'https://youtu.be/latevideo07', 'fetch', reply({ items: [ytVideo('latevideo07')] })],
+    ['apple', appleLink(112), 'lookup', new Map([[appleKey(112), appleVideo(112, 'Twelve')]])],
+  ]) {
+    it(`control: ${provider}, a second suggestion within five seconds of one that was queued: turned away`, TIME_LIMIT, async () => {
+      const s = scene(provider);
+      const { done, pending } = await suggest(s.room, s.phone, query, kind);
+      const did = await answerAndWatch(s.room, [s.phone, s.listener], pending, answer);
+      assert.equal(did.stateChanged, true, 'the first is queued');
+      assert.equal(await done, null);
+
+      const asked = questions.length;
+      const before = s.phone._messages.length;
+      s.room.handleMessage(s.phone, { type: 'SUGGEST_SONG', payload: { query }, msgId: 'suggestion-2' });
+      await settle();
+      const heard = s.phone._messages.slice(before);
+      assert.deepEqual(heard.map((m) => m.message || m.type), ['Please wait before suggesting another video.', 'ACK']);
+      assert.equal(questions.length, asked, 'nobody is asked');
+    });
+  }
 });
