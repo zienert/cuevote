@@ -894,6 +894,25 @@ describe('Room', () => {
         }
       });
 
+      it('does not ask YouTube while a run of failures points to the host', async () => {
+        const originalFetch = global.fetch;
+        let checks = 0;
+        global.fetch = async () => { checks += 1; return { ok: true, json: async () => ({ items: [] }) }; };
+        const room = idleRoom('refill-quota');
+        // A guest joining an idle room with history starts a refill at once.
+        room.addClient(mockWs({ id: 'guest-1' }));
+        room.state.history = [song(1)];
+        room.failedTrackStreak = 3;
+        try {
+          await room.populateQueueFromHistory();
+          assert.equal(checks, 0);
+          assert.deepEqual(room.state.queue.map(t => t.videoId), ['vid1'], 'the Auto-DJ still tries');
+        } finally {
+          global.fetch = originalFetch;
+          room.destroy();
+        }
+      });
+
       it('tries songs that failed here again when nothing else is left, the oldest failure first', async () => {
         const room = idleRoom('refill-again');
         room.state.history = [song(1), song(2)];

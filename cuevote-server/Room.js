@@ -938,7 +938,11 @@ class Room {
             // the gaps on join. Full API validation also runs here when viewers are present.
             // Apple's catalog has no daily quota, and an Apple pick that the
             // host's country does not offer would fail on the host: always check.
-            const validVideos = (this.hasViewers() || this.metadata.provider === 'apple')
+            // While a run of failures points to the host, YouTube is not asked
+            // either: the Auto-DJ would ask about the same few songs all day
+            // (see handlePlaybackError).
+            const hostFailing = this.failedTrackStreak >= REQUEUE_FROM_STREAK;
+            const validVideos = ((this.hasViewers() && !hostFailing) || this.metadata.provider === 'apple')
                 ? await this.checkVideoAvailability(videoIdsToCheck)
                 : new Map(videoIdsToCheck.map(id => [id, null]));
 
