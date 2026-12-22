@@ -1455,6 +1455,116 @@ describe('Room with a programme', () => {
     });
   }
 
+  it('asks for all videos without an answer together when the host adds them one by one to a block that starts now', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const ids = ['oneByOne001', 'oneByOne002', 'oneByOne003'];
+    ids.forEach((id, i) => { youtube[id] = { seconds: [200, 180, 300][i], title: `Nummer ${i + 1}` }; });
+    const list = ids.map(id => item(id));
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(30 * MIN);
+      // Only the check of the first video gets no answer.
+      await save(room, phone, plan(list.slice(0, 1)));
+      outage.back();
+      pass(room, 3);
+      await save(room, phone, plan(list.slice(0, 2)));
+      pass(room, 3);
+      await save(room, phone, plan(list));
+      pass(room, 4);
+      await outage.timeOut();
+      pass(room, 1);
+      assert.equal(apiCalls.length, 2, 'one more request for all three');
+      assert.deepEqual(room.programme.lengths, [200, 180, 300], 'the first video plays too');
+      assert.equal(room.state.currentTrack.videoId, 'oneByOne001');
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('asks again for a video without an answer when the start of a waiting block moves ahead and back to now', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    youtube.aheadBack01 = { seconds: 300, title: 'Vor und zurück' };
+    youtube.aheadBack02 = { seconds: 100, title: 'Dazu' };
+    const list = [item('aaaaaaaaaaa'), item('aheadBack01'), item('aheadBack02')];
+    await save(room, phone, plan(list.slice(0, 1), { startsAt: T0 + 60 * MIN }));
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(30 * MIN);
+      await save(room, phone, plan(list.slice(0, 2)));
+      pass(room, 5);
+      await save(room, phone, plan(list));
+      pass(room, 5);
+      // The first of the two videos got no answer, a check is on its way.
+      await outage.timeOut();
+      pass(room, 2);
+      await save(room, phone, plan(list, { startsAt: T0 + 10 * MIN }));
+      pass(room, 3);
+      await save(room, phone, plan(list, { startsAt: Date.now() }));
+      outage.back();
+      const asked = apiCalls.length;
+      await outage.timeOut();
+      pass(room, 1);
+      const since = apiCalls.slice(asked - 1).join(' ');
+      assert.ok(since.includes('aheadBack01') && since.includes('aheadBack02'), 'both are in the last check');
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('asks again at once before the start when the host saved while YouTube did not answer', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    youtube.savedDuring = { seconds: 300, title: 'Doch noch' };
+    const list = [item('aaaaaaaaaaa'), item('savedDuring')];
+    const outage = hangYouTube();
+    try {
+      await save(room, phone, plan(list));
+      pass(room, 3);
+      await save(room, phone, plan(list, { title: 'Neu' }));
+      outage.back();
+      pass(room, 7);
+      await outage.timeOut();
+      assert.equal(apiCalls.length, 2);
+      assert.deepEqual(room.state.programme.items.map(i => i.status), ['ok', 'ok']);
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
+  it('holds a block at its start for the check of a video the host adds, and no longer for a rename during it', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const list = [item('aaaaaaaaaaa'), item('addedLate01'), item('addedLate02')];
+    await save(room, phone, plan(list.slice(0, 1), { startsAt: T0 + 60 * MIN }));
+    const outage = hangYouTube();
+    try {
+      mock.timers.tick(30 * MIN);
+      await save(room, phone, plan(list.slice(0, 2)));
+      pass(room, 5);
+      await save(room, phone, plan(list));
+      pass(room, 5);
+      await outage.timeOut();
+      pass(room, 5);
+      assert.equal(room.isProgrammePlaying(), false, 'waits for the check of the video that was added');
+      await save(room, phone, plan(list, { title: 'Neu' }));
+      const asked = apiCalls.length;
+      pass(room, 5);
+      await outage.timeOut();
+      pass(room, 1);
+      assert.equal(apiCalls.length, asked, 'nothing is asked once more');
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal(room.state.programme.title, 'Neu');
+    } finally {
+      await outage.timeOut();
+      room.destroy();
+    }
+  });
+
   // The start field counts in minutes: "now" can lie before the failed check.
   for (const [label, back, video] of [['now', 0, 'startNow001'], ['the current minute, before that check', 40 * 1000, 'startNow002']]) {
     it(`asks YouTube again for a video without an answer when a save sets the start to ${label}`, async () => {

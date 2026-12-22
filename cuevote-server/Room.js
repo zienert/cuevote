@@ -101,6 +101,12 @@ const APPLE_POSITION_SLACK_S = 0.75;
 // skip, twice in a row, used to skip the next track as well (14.11.2026).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// Whether YouTube itself has not said yet what a video of the programme is: no
+// check at all, or one from the videos cache (cachedProgrammeCheck).
+function unanswered(check) {
+    return !check || check.status === 'unknown' || !!check.unverified;
+}
+
 // Helper to check ownership
 function isOwner(room, ws) {
     if (!ws.user) return false;
@@ -1604,29 +1610,24 @@ class Room {
     // Asks YouTube about the programme's videos: one videos.list call per 50,
     // one quota unit each. Only videos without a recent answer, or all of them
     // shortly before the start (`fresh`). Titles also go to the videos cache,
-    // which the 28-day cleanup covers.
-    async refreshProgrammeChecks({ fresh = false } = {}) {
+    // which the 28-day cleanup covers. `follows`: a check for an earlier state
+    // of the list has just ended (below).
+    async refreshProgrammeChecks({ fresh = false, follows = false } = {}) {
         const programme = this.programme;
         if (!programme || this.programmeChecking) return;
         const now = Date.now();
         const maxAge = fresh ? PROGRAMME_PRECHECK_FRESH_MS : PROGRAMME_CHECK_REUSE_MS;
-        const ids = [...new Set(programme.items.map(item => item.videoId))].filter(id => {
+        const videos = [...new Set(programme.items.map(item => item.videoId))];
+        // That check asked for every video without an answer. From the start on
+        // the same is not asked again at once: a save while the block waits
+        // there must not hold it for one more check.
+        const settled = follows && now >= programme.startsAt;
+        // A video the save added holds the block anyway: the others without
+        // an answer go along.
+        const asking = !settled || videos.some(id => !this.programmeChecks.has(id));
+        const ids = videos.filter(id => {
             const known = this.programmeChecks.get(id);
-            if (!known) return true;
-            // An answer that did not come from YouTube is asked for again;
-            // from the start on at most once a minute, so that a save while
-            // the block waits for YouTube does not hold it for one more check.
-            // One that came while the block was still ahead is asked for
-            // again at once: a save may have set the start to now, also to a
-            // moment before that answer (the start field counts in minutes).
-            if (known.status === 'unknown' || known.unverified) {
-                return now < programme.startsAt || !known.due
-                    || now - known.checkedAt > PROGRAMME_RETRY_MS;
-            }
-            // An old answer from YouTube is renewed; from the start on only
-            // when the room has not asked for a minute, for the same reason.
-            return now - known.checkedAt > maxAge
-                && (now < programme.startsAt || now - this.programmeAskedAt > PROGRAMME_RETRY_MS);
+            return unanswered(known) ? asking : !settled && now - known.checkedAt > maxAge;
         });
         if (ids.length > 0) {
             this.programmeChecking = true;
@@ -1642,7 +1643,7 @@ class Room {
         }
         // Saved again meanwhile: that save asks for its own videos.
         if (this.programme !== programme) {
-            this.refreshProgrammeChecks().catch(err =>
+            this.refreshProgrammeChecks({ follows: true }).catch(err =>
                 logger.error({ err }, `[Room ${this.id}] Programme check failed`));
             return;
         }
@@ -1673,10 +1674,7 @@ class Room {
     // at all, or only one from the videos cache (refreshProgrammeChecks asks
     // for these again).
     programmeUnanswered() {
-        return this.programme.items.some(item => {
-            const known = this.programmeChecks.get(item.videoId);
-            return !known || known.status === 'unknown' || !!known.unverified;
-        });
+        return this.programme.items.some(item => unanswered(this.programmeChecks.get(item.videoId)));
     }
 
     // Keeps the answers that still fit the programme: only for videos in its
@@ -1686,17 +1684,12 @@ class Room {
     keepProgrammeChecks(answers, region) {
         const programme = this.programme;
         if (!programme || programme.region !== region) return;
-        const fromYouTube = check => !check.unverified && check.status !== 'unknown';
         const wanted = new Set(programme.items.map(item => item.videoId));
         const checkedAt = Date.now();
-        // Whether the block had reached its start when the answer came
-        // (refreshProgrammeChecks).
-        const due = checkedAt >= programme.startsAt;
         for (const [id, check] of answers) {
             if (!wanted.has(id)) continue;
-            const known = this.programmeChecks.get(id);
-            if (!fromYouTube(check) && known && fromYouTube(known)) continue;
-            this.programmeChecks.set(id, { ...check, checkedAt, due });
+            if (unanswered(check) && !unanswered(this.programmeChecks.get(id))) continue;
+            this.programmeChecks.set(id, { ...check, checkedAt });
         }
     }
 
@@ -1967,9 +1960,6 @@ class Room {
         // The check asks for the host's country: a video may be blocked there.
         const region = ws.country || (this.programme && this.programme.region) || null;
         if (this.programme && this.programme.region !== region) this.programmeChecks.clear();
-        // A block that started, ended or was stopped: its answers did not
-        // come while this one waited at its start (`due`).
-        const earlier = !!this.programme && (!!this.programme.lengths || this.programme.endedAt != null);
         this.programme = {
             // The id the save carries: a stop or a delete can name it.
             id: id || crypto.randomUUID(),
@@ -1986,7 +1976,6 @@ class Room {
         const wanted = new Set(this.programme.items.map(item => item.videoId));
         for (const id of [...this.programmeChecks.keys()]) {
             if (!wanted.has(id)) this.programmeChecks.delete(id);
-            else if (earlier) this.programmeChecks.set(id, { ...this.programmeChecks.get(id), due: false });
         }
         this.persistProgramme();
         this.programmeChecked = this.programme.items.every(item => this.programmeChecks.has(item.videoId));
