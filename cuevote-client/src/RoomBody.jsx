@@ -1386,9 +1386,10 @@ function RoomBody() {
   useEffect(() => {
     if (isPlayerReady && playerRef.current) {
       // A block's entry on a device nobody switched on stays still, and one
-      // that has not loaded yet (out of view) is left to the effect above:
-      // playing the ended entry would start it again from the top.
-      const entryWaits = programmeEntry && (!switchedOn || !entryLoaded(currentTrack));
+      // nobody asked for yet (out of view) is left to the effect above:
+      // playing the ended entry would start it again from the top. One on its
+      // way into the player counts: a page that opens now stops it.
+      const entryWaits = programmeEntry && (!switchedOn || loadedEntryRef.current !== currentTrack?.id);
       if (entryWaits && !previewTrack) return;
       if (hasFullscreenOverlay) {
         pausePlayer();
@@ -1400,7 +1401,7 @@ function RoomBody() {
         pausePlayer();
       }
     }
-  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay, programmeEntry, switchedOn, entryLoaded, pausePlayer]);
+  }, [isPlayerReady, isPlaying, currentTrack, isLocallyPaused, isLocallyPlaying, previewTrack, hasFullscreenOverlay, programmeEntry, switchedOn, pausePlayer]);
 
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
