@@ -1432,6 +1432,32 @@ describe('Room', () => {
     });
   });
 
+  describe('A suggestion for a full queue', () => {
+    const suggest = (id, suggestionMode) => {
+      const room = new Room(id, 'Full', null, { owner_id: 'owner-1' });
+      const entry = (n, score) => ({ id: n, videoId: `v-${n}`, title: n, score, voters: {} });
+      room.state.queue = [entry('now', 0), entry('liked', 2), entry('disliked', -2)];
+      room.state.currentTrack = room.state.queue[0];
+      Object.assign(room.state, { suggestionMode, maxQueueSize: 3 });
+      const ws = mockWs({ id: 'guest-1', name: 'Guest' });
+      room.addClient(ws);
+      room.queueSuggestion(ws, entry('new', 0), { canBypass: false, isUserOwner: false, trackToReplaceId: 'disliked' });
+      const told = ws._messages.filter((m) => m.type.startsWith('state')).reduce((state, m) => ({ ...state, ...m.payload }), {});
+      const ids = (list) => list.map((track) => track.id);
+      assert.deepEqual(ids(told.queue), ids(room.state.queue), 'the guests see the queue as it is');
+      room.destroy();
+      return { queue: ids(room.state.queue), pending: ids(room.state.pendingSuggestions) };
+    };
+
+    it('takes the place of the title people like least', () => {
+      assert.deepEqual(suggest('full-auto', 'auto'), { queue: ['now', 'liked', 'new'], pending: [] });
+    });
+
+    it('takes no place while it waits for the review', () => {
+      assert.deepEqual(suggest('full-manual', 'manual'), { queue: ['now', 'liked', 'disliked'], pending: ['new'] });
+    });
+  });
+
   describe('Approving a suggestion', () => {
     const pendingRoom = (id) => {
       const room = new Room(id, 'Approval', null, { owner_id: 'owner-1' });

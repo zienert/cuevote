@@ -2026,14 +2026,6 @@ class Room {
             }
         }
 
-        // Apply Smart Replacement if needed. Never index 0, the track playing now.
-        if (trackToReplaceId) {
-            const replaceIndex = this.state.queue.findIndex((t, i) => i > 0 && t.id === trackToReplaceId);
-            if (replaceIndex > 0) {
-                this.state.queue.splice(replaceIndex, 1);
-            }
-        }
-
         // Manual Review Check
         if (this.state.suggestionMode === 'manual' && !canBypass) {
             // Check if video is known and auto-approve is enabled
@@ -2055,7 +2047,10 @@ class Room {
             track.isOwnerPriority = true;
         }
 
-        const newQueue = [...this.state.queue, track];
+        // Apply Smart Replacement if needed. Never index 0, the track playing
+        // now, and never for a suggestion that still waits for its review.
+        const kept = this.state.queue.filter((t, i) => i === 0 || t.id !== trackToReplaceId);
+        const newQueue = [...kept, track];
         const newState = { queue: newQueue };
         if (newQueue.length === 1) {
             newState.currentTrack = { ...newQueue[0], startedAt: Date.now() };
