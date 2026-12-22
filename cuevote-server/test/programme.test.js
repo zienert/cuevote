@@ -253,6 +253,28 @@ describe('Room with a programme', () => {
     for (let i = 0; i < 5; i++) await settle();
   }
 
+  // YouTube stops answering: each check from now on runs into its time limit,
+  // which timeOut() lets happen. With back() it answers new checks again.
+  function hangYouTube() {
+    const answer = globalThis.fetch;
+    const timeouts = [];
+    globalThis.fetch = (url) => { apiCalls.push(String(url)); return new Promise((resolve, reject) => timeouts.push(reject)); };
+    return {
+      async timeOut() {
+        while (timeouts.length) timeouts.shift()(new Error('The operation was aborted due to timeout'));
+        for (let i = 0; i < 10; i++) await settle();
+      },
+      back() { globalThis.fetch = answer; },
+    };
+  }
+
+  function pass(room, seconds) {
+    for (let i = 0; i < seconds; i++) {
+      mock.timers.tick(1000);
+      room.tick();
+    }
+  }
+
   // The phases of the block a client was shown, each change once.
   const shownPhases = (ws) => ws._messages
     .filter(m => (m.type === 'state' || m.type === 'state_delta') && m.payload.programme)
@@ -1396,6 +1418,42 @@ describe('Room with a programme', () => {
       room.destroy();
     }
   });
+
+  for (const [label, known, before] of [['over', [], 'ended'], ['running', [['aaaaaaaaaaa', 240]], 'running']]) {
+    it(`shows a block planned again to start now as coming, not ${label}, while YouTube is asked again`, async () => {
+      const room = makeRoom();
+      const phone = owner();
+      const tablet = owner();
+      room.addClient(tablet);
+      const list = [...known.map(([id]) => item(id)), item('againNow001')];
+      if (known.length) await save(room, phone, plan(list.slice(0, -1), { startsAt: T0 + 60 * MIN }));
+      const outage = hangYouTube();
+      try {
+        // The block starts without the video YouTube did not answer for.
+        mock.timers.tick(30 * MIN);
+        await save(room, phone, plan(list));
+        pass(room, 10);
+        await outage.timeOut();
+        pass(room, 1);
+        assert.equal(room.state.programme.phase, before);
+        if (before === 'running') await room.handleMessage(phone, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
+        pass(room, 10);
+        // The host plans it again to start now: it waits for YouTube.
+        tablet._messages.length = 0;
+        const asked = apiCalls.length;
+        await save(room, phone, plan(list, { startsAt: Date.now() }));
+        assert.equal(apiCalls.length, asked + 1);
+        assert.equal(room.state.programme.checking, true);
+        assert.equal(room.queueClosedUntil(), null, 'nothing of the block plays: guests may add titles');
+        pass(room, 5);
+        assert.equal(room.isProgrammePlaying(), false);
+        assert.deepEqual(shownPhases(tablet), ['upcoming']);
+      } finally {
+        await outage.timeOut();
+        room.destroy();
+      }
+    });
+  }
 
   // The start field counts in minutes: "now" can lie before the failed check.
   for (const [label, back, video] of [['now', 0, 'startNow001'], ['the current minute, before that check', 40 * 1000, 'startNow002']]) {

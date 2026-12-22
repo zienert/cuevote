@@ -1990,9 +1990,11 @@ class Room {
         }
         this.persistProgramme();
         this.programmeChecked = this.programme.items.every(item => this.programmeChecks.has(item.videoId));
-        this.publishProgramme();
         this.refreshProgrammeChecks().catch(err =>
             logger.error({ err }, `[Room ${this.id}] Programme check failed`));
+        // After the check began: a block that waits for it at its start shows
+        // as coming, not as over or running (programmeShownAt).
+        this.publishProgramme();
         return !this.programmeUnsaved;
     }
 
