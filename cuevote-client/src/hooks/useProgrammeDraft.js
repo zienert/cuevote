@@ -193,10 +193,21 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		timerRef.current = setTimeout(send, wait);
 	}, [delay, edit, editable, send]);
 
-	// Closing the editor sends what is still waiting.
+	// Closing the editor sends what is still waiting. So does leaving the
+	// page: a closed tab or a locked phone may not come back to send it, and a
+	// start close by has passed when it does.
 	const flush = useCallback(() => {
 		if (timerRef.current) send();
 	}, [send]);
+	useEffect(() => {
+		const onHide = () => { if (document.hidden) flush(); };
+		document.addEventListener('visibilitychange', onHide);
+		window.addEventListener('pagehide', flush);
+		return () => {
+			document.removeEventListener('visibilitychange', onHide);
+			window.removeEventListener('pagehide', flush);
+		};
+	}, [flush]);
 
 	// Sends the plan as it stands, changed or not: a block that is over,
 	// planned again with its start still ahead. The same plan still on its
