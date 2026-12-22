@@ -52,12 +52,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * When something ends or opens, for a line read at `now`: its time of day,
- * with the date from about a day ahead on, "Dec 24, 9:18 PM". The time alone
- * would name the next one that comes.
+ * with the date behind it from about a day ahead on, "9:18 PM (Dec 24)". The
+ * time alone would name the next one that comes. In brackets the date fits
+ * the words each language has for a time ("until", "at"); Hungarian hangs its
+ * endings on the time, so there the date comes first.
  */
 export function programmeMoment(ms, language, now = Date.now()) {
-	if (ms - now < DAY_MS - 60 * 1000) return programmeClock(ms, language);
-	return formatter(language, 'moment', locale => ({ day: 'numeric', month: 'short', ...clockOptions(locale) })).format(ms);
+	const clock = programmeClock(ms, language);
+	if (ms - now < DAY_MS - 60 * 1000) return clock;
+	const date = formatter(language, 'date', () => ({ day: 'numeric', month: 'short' })).format(ms);
+	return language === 'hu' ? `${date} ${clock}` : `${clock} (${date})`;
 }
 
 /** The day of `ms`, short, for a line that also names a time: "Fri, Dec 4". */
