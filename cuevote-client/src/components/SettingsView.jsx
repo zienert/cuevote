@@ -155,6 +155,7 @@ export function SettingsView({
 
 	useEffect(() => {
 		onFullscreenOverlay?.(showDeleteChannelConfirm);
+		return () => onFullscreenOverlay?.(false);
 	}, [showDeleteChannelConfirm, onFullscreenOverlay]);
 
 	const set = (key) => (value) => onUpdateSettings({ [key]: value });

@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Problemă de conexiune",
 		"takingTooLong": "Durează mai mult decât de obicei...",
 		"checkConnection": "Te rugăm să verifici conexiunea la internet.",
-		"networkThrottle": "YouTube a blocat IP-ul acestei rețele. Redarea este în pauză. Încearcă să comuți la un hotspot mobil.",
 		"retryPlayback": "Reîncearcă",
 		"tapToUnmute": "Atinge pentru a activa sunetul"
 	},

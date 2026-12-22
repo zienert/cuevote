@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Masalah koneksi",
 		"takingTooLong": "Memakan waktu lebih lama dari biasanya...",
 		"checkConnection": "Silakan periksa koneksi internet Anda.",
-		"networkThrottle": "YouTube telah memblokir IP jaringan ini. Pemutaran dijeda. Coba beralih ke hotspot seluler.",
 		"retryPlayback": "Coba lagi",
 		"tapToUnmute": "Ketuk untuk membunyikan"
 	},

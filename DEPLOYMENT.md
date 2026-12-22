@@ -69,23 +69,13 @@ ACTIVE_CHANNEL_DAYS=60
 # accepted, after it they are refused. Unset: refused from now on.
 # GOOGLE_WEB_NONCE_REQUIRED_FROM=2027-02-01
 #
-# Which peers may speak for a client. The per-IP socket cap identifies clients
-# by X-Real-IP / X-Forwarded-For, but only when the connection arrives from one
-# of these addresses — otherwise by the socket address. The default covers the
-# usual "nginx on the same host" layout; set this only if nginx (or another
-# reverse proxy) runs elsewhere. Never list an address you do not control: a
-# peer on this list can name itself anything and the cap stops counting.
-# TRUSTED_PROXY_IPS=127.0.0.1,::1,::ffff:127.0.0.1
-# MAX_SOCKETS_PER_IP=20
-#
-# How many NEW guest identities one address may obtain per 10 minutes. A guest
-# identity is what stops one person voting a track up repeatedly, so minting
-# them has to cost something; a socket gets exactly one, and this bounds how
-# many can be had by opening more connections. A device mints once and then
-# re-presents its stored token, so the budget is spent by NEW devices — the
-# default comfortably covers a large party behind a single NAT. Raise it for a
-# venue with heavy turnover; lower it if you see vote manipulation.
-# MAX_GUEST_MINTS_PER_IP=60
+# The YouTube Data API quota per day; YouTube resets it at midnight Pacific
+# Time. Searches have a pot of their own (default 100 calls a day); every other
+# call shares the daily units (default 10000, a metadata lookup costs 1).
+# Searches stop when their pot is spent; links and playback checks keep
+# working. Set these only if Google granted the project more.
+# YOUTUBE_SEARCH_DAILY_CALLS=100
+# YOUTUBE_DAILY_UNITS=10000
 #
 # Signing secret for guest identities (people who vote without an account).
 # Optional: when unset the server generates one on first start and keeps it in
@@ -340,6 +330,16 @@ sudo nginx -t
 sudo systemctl restart nginx
 ```
 
+### Connections for large events
+
+Debian's `/etc/nginx/nginx.conf` allows 768 connections per worker process (`worker_connections` in `events {}`), and `worker_processes auto` starts one worker per CPU core. Every guest in a room holds two connections: the guest to nginx, and nginx to the server. The default therefore ends at about 380 guests per core at most, for all rooms together, and a venue with 500 guests in one Wi-Fi needs more. Raise the limit once:
+
+```bash
+sudo bash /var/www/cuevote/scripts/nginx-connections.sh
+```
+
+The script shows the current values and the number of CPU cores, keeps a copy of `nginx.conf`, and raises `worker_connections` to 8192 and `worker_rlimit_nofile` to 16384 or to twice the connections, whichever is more. A value that is higher already stays. It checks the result with `nginx -t` and reloads nginx; when the check fails, or the run stops before the check passed, it puts the copy back. Every run checks and reloads, so running it again after a failed reload is safe; a second run changes no file. `bash scripts/test-nginx-connections.sh` tests it on a copy, without root. The server process needs one open file per guest as well; the systemd unit that `pm2 startup` writes sets `LimitNOFILE=infinity`, and the script prints the limit it finds.
+
 ### Apple Music (optional)
 
 Apple Music channels are a separate, free channel type: the host picks "Apple
@@ -423,10 +423,8 @@ sudo ufw status
 ```
 
 > **Do not open 8080 (or 8081/8082).** The backend binds `0.0.0.0`, so the only
-> thing keeping it behind nginx is the firewall. Reached directly, a client is
-> no longer a trusted proxy's forwarded request, and — by design — is then
-> identified by its socket address rather than by any header it sends. Keeping
-> the port closed is what makes `X-Real-IP` meaningful in the first place.
+> thing keeping it behind nginx is the firewall. Reached directly, a client
+> skips TLS, nginx's access log and everything Cloudflare filters.
 
 ## 8. Security Hardening (Recommended)
 

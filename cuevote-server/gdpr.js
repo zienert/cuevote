@@ -56,27 +56,41 @@ function purgeUserFromMemory(rooms, userId) {
 }
 
 /**
- * Every open socket of a deleted account is signed out, as after LOGOUT, and
- * its page hears that the session is gone (SESSION_INVALID; a page in a
- * channel goes on as a guest). Otherwise a second tab or device, or a
- * connected AI assistant, would keep acting as the account: its id would go
- * back into the queues, and a ban on it would not reach them. `except`: a
- * socket answered on its own (DELETE_ACCOUNT's). Returns how many were signed
- * out. Shared like purgeUserFromMemory.
+ * GDPR Art. 17 — sign a deleted account out of every socket that still
+ * carries it: the person's other tabs and devices, and the remote DJ.
+ * Otherwise they go on voting and suggesting under the deleted account, its id
+ * and name go back into the rooms and their saved state, and a ban on it does
+ * not reach them.
+ *
+ * Each of them is signed out as after LOGOUT: the rules it accepted and the
+ * people it blocks were the account's. It is told SESSION_INVALID, as it would
+ * be on its next reconnect; the web client then goes on as a guest. A socket
+ * in one of `rooms` gets its state again, which was made for the account.
+ * `except` is the socket that asked for the deletion: index.js answers it with
+ * DELETE_ACCOUNT_SUCCESS.
+ * Shared by the WebSocket DELETE_ACCOUNT handler and the admin GDPR endpoint.
+ * Both call it after purgeUserFromMemory, so that no state sent here still
+ * names the account. A guest id has no session to end: its device comes back
+ * with it.
+ *
+ * @returns {number} how many sockets were signed out
  */
-function signOutSockets({ rooms, clients }, userId, except = null) {
+function signOutSockets(clients, userId, { except = null, rooms = null } = {}) {
+    const targetId = String(userId).trim();
     let signedOut = 0;
-    for (const ws of clients || []) {
-        if (ws === except || !ws.user || ws.user.isGuest || ws.user.id !== userId) continue;
+    for (const ws of clients) {
+        if (!ws.user || ws.user.isGuest || ws.user.id !== targetId) continue;
         ws.user = null;
         moderation.forgetTerms(ws);
         moderation.setSocketBlocks(ws, []);
         signedOut++;
+        if (ws === except || ws.readyState !== 1) continue; // 1: OPEN
         try {
-            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'SESSION_INVALID' }));
-            if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
+            ws.send(JSON.stringify({ type: "SESSION_INVALID" }));
+            const room = rooms && ws.roomId ? rooms.get(ws.roomId) : null;
+            if (room) room.sendStateTo(ws);
         } catch (err) {
-            logger.warn(`[GDPR] Could not tell a signed-out socket: ${err.message}`);
+            logger.error('[GDPR] Failed to tell a socket that its session has ended:', err);
         }
     }
     return signedOut;

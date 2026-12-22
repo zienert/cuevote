@@ -9,7 +9,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const { makeWorkDir, startServer, connect, request, waitFor } = require('./helpers/server');
+const bcrypt = require('bcryptjs');
+const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -27,6 +28,8 @@ const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
 const ROOM = 'e2e-room';
+const LOCKED = 'e2e-locked';
+const PASSWORD = 'party-4711';
 
 describe('user-content safety over the wire', () => {
   let dir;
@@ -89,6 +92,9 @@ describe('user-content safety over the wire', () => {
       raw.close();
     }
     db.createRoom({ id: ROOM, name: 'Late Night', description: 'Hosted by Person owner', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+    // Above full cost: bcryptjs lets other messages in at least once per check.
+    db.createRoom({ id: LOCKED, name: 'Locked', description: '', owner_id: 'owner', color: 'x', is_public: 0, password: bcrypt.hashSync(PASSWORD, 13) });
+    db.addRoomRemoval(LOCKED, 'bob', 'Person bob');
     db.createRoom({ id: 'mallory-room', name: 'Mallory Mix', description: '', owner_id: 'mallory', color: 'x', is_public: 1, password: null });
     db.addBan('mallory', { reason: 'test' });
     db.createRoom({ id: 'old-name', name: 'Fuck Mondays', description: '', owner_id: 'alice', color: 'x', is_public: 1, password: null });
@@ -254,6 +260,25 @@ describe('user-content safety over the wire', () => {
       const again = await request(late, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state' || m.type === 'error');
       assert.equal(again.code, 'REMOVED_FROM_ROOM');
     });
+
+    it('keeps out a removed account that signs in while its password is checked', async () => {
+      // As a page that has just connected can send it: both in one write, so
+      // the check is still running when the server learns who asks.
+      const joinThenSignIn = async (id) => {
+        const ws = await open();
+        const heard = [];
+        ws.on('message', (data) => heard.push(JSON.parse(data)));
+        ws._socket.cork();
+        const joined = joinRoom(ws, LOCKED, PASSWORD);
+        ws.send(JSON.stringify({ type: 'RESUME_SESSION', payload: { token: token(id) } }));
+        ws._socket.uncork();
+        const reply = await joined;
+        assert.equal(heard[0].type, 'LOGIN_SUCCESS', 'it signed in before the check ended');
+        return reply;
+      };
+      assert.equal((await joinThenSignIn('bob')).code, 'REMOVED_FROM_ROOM');
+      assert.equal((await joinThenSignIn('alice')).type, 'state', 'anybody else gets in');
+    });
   });
 
   describe('terms', () => {
@@ -277,7 +302,6 @@ describe('user-content safety over the wire', () => {
     });
 
     it('writes the host line from the account\'s name, never from the client', async () => {
-      // Sockets from addresses of their own: each address may hold 20.
       const reply = await create(await signIn('alice', '192.0.2.81'), { name: 'Sunday Brunch', description: 'Hosted by Cunt Face' });
       assert.equal(reply.type, 'ROOM_CREATED');
       assert.equal(reply.payload.description, 'Hosted by Person alice');

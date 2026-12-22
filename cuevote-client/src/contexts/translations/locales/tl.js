@@ -195,7 +195,6 @@ export default {
 		"connectionIssue": "Problema sa koneksyon",
 		"takingTooLong": "Mas matagal kaysa karaniwan...",
 		"checkConnection": "Mangyaring suriin ang iyong koneksyon sa internet.",
-		"networkThrottle": "Hinarang ng YouTube ang IP ng network na ito. Naka-pause ang pagpapatugtog. Subukang lumipat sa mobile hotspot.",
 		"retryPlayback": "Subukang muli",
 		"tapToUnmute": "I-tap upang i-unmute"
 	},
