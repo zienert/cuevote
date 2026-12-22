@@ -1203,6 +1203,7 @@ function RoomBody() {
   // bar does that, and this overlay would lie over the player.
   const tvUnmuteVisible = deviceDetection.isTV() && isMuted && isPlayerReady && !isAnyPlaylistView && !needsSwitchOn;
   const hasFullscreenOverlay = showQRModal || headerOverlay || settingsOverlay || showSettings || programmeOpen || tvUnmuteVisible;
+  const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
 
   const entryLoaded = useCallback((track) => !!track
     && loadedEntryRef.current === track.id
@@ -1348,9 +1349,11 @@ function RoomBody() {
       // the room track over it or report a false stall to the server.
       if (previewTrackRef.current) return;
       // A block's entry reloads only on a device switched on, with the player
-      // in view: a reload is a start by script.
+      // in view and no page over it: a reload is a start by script. One that
+      // waits for that has not loaded yet, and is not stalled.
       const entry = currentTrackRef.current;
-      if (isProgrammeEntry(entry) && (!switchedOnRef.current || !playerVisibleRef.current)) return;
+      if (isProgrammeEntry(entry) && (!switchedOnRef.current || !playerVisibleRef.current
+        || hasFullscreenOverlayRef.current || loadedEntryRef.current !== entry.id)) return;
       const state = playerRef.current.getPlayerState?.();
       if (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED) {
         stallRetriesRef.current += 1;
@@ -1402,7 +1405,7 @@ function RoomBody() {
     }, 8000);
 
     return () => clearInterval(checkInterval);
-  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, playerVisibleRef]);
+  }, [isPlaying, isPlayerReady, isOwner, progressRef, sendMessage, switchedOnRef, playerVisibleRef, hasFullscreenOverlayRef]);
 
   // The single, authoritative client-side detector: "the server says we're
   // supposed to be playing, but our local player hasn't fired a PLAYING
