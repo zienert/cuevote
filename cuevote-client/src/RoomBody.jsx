@@ -586,7 +586,7 @@ function RoomBody() {
     // fire for both true IP blocks and per-video embed restrictions, indistinguishable
     // client-side. Remove server-confirmed unavailable entries so two unrelated
     // unembeddable videos in a session can't combine to falsely trigger the overlay.
-    // ip_blocked/check_failed/no_api_key mean the server moves on to the next
+    // ip_blocked/check_failed/check_skipped/no_api_key mean the server moves on to the next
     // track as well, so no client-side counter is needed.
     // Refresh the playback timer on a server-confirmed unavailable skip so the
     // "stuck while supposed to be playing" detector doesn't mistake a series of

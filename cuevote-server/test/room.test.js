@@ -727,6 +727,32 @@ describe('Room', () => {
       }
     });
 
+    it('stops asking YouTube once a run points to the host, and waits half a minute at most', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-quota', 'PB Quota', 'test-key', { owner_id: 'owner-1' });
+      room.state.queue = Array.from({ length: 9 }, (_, i) => ({
+        id: `t${i}`, videoId: `vid${i}`, title: `T${i}`, score: 0, voters: {}, duration: 200, artist: 'X', thumbnail: 'w', suggestedBy: 'System',
+      }));
+      room.state.currentTrack = room.state.queue[0];
+      room.state.isPlaying = true;
+      const owner = mockWs({ id: 'owner-1' });
+      let checks = 0;
+      const originalFetch = global.fetch;
+      global.fetch = async () => { checks += 1; return playableResponse; };
+      try {
+        for (let i = 0; i < 8; i++) {
+          assert.equal(room.state.currentTrack.videoId, `vid${i}`);
+          await room.handlePlaybackError(owner, { videoId: `vid${i}`, errorCode: 150 });
+          t.mock.timers.tick(30000);
+        }
+        assert.equal(room.state.currentTrack.videoId, 'vid8', 'every next try within half a minute');
+        assert.equal(checks, 3, 'YouTube is asked about the first three only');
+      } finally {
+        global.fetch = originalFetch;
+        room.destroy();
+      }
+    });
+
     describe('Auto-DJ and songs that failed here', () => {
       const song = (n) => ({ id: `h${n}`, videoId: `vid${n}`, title: `Song ${n}`, artist: 'X', duration: 200, thumbnail: 't' });
       const idleRoom = (name) => {

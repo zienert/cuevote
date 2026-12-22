@@ -31,7 +31,7 @@ const APPLE_ITEM_ERRORS = new Set([
 // so a host who can play nothing goes through the queue step by step
 // instead of racing through it.
 const FAILED_TRACK_FIRST_WAIT_MS = 2 * 1000;
-const FAILED_TRACK_MAX_WAIT_MS = 60 * 1000;
+const FAILED_TRACK_MAX_WAIT_MS = 30 * 1000;
 // A slow start or a stall is no proof that a track cannot play: the host's
 // player keeps trying. The room gives it this long after the report, and
 // stays with the track if it starts meanwhile.
@@ -40,11 +40,12 @@ const SLOW_TRACK_CODES = new Set(['stuck_on_load', 'stall']);
 // From this many failures in a row on, the cause is most likely the host's
 // player and not the songs. A wish people asked for then gets one more try,
 // last in the queue, instead of getting lost; the Auto-DJ's picks get none.
+// And the room stops asking YouTube about each song (handlePlaybackError).
 const REQUEUE_FROM_STREAK = 3;
 
 // How long the room waits before it moves on from the `streak`-th track in a
 // row that could not play: not at all for the first, then 2 s, 4 s, 8 s and
-// so on, never more than a minute.
+// so on, never more than half a minute.
 function failedTrackWaitMs(streak) {
     if (streak <= 1) return 0;
     return Math.min(FAILED_TRACK_MAX_WAIT_MS, FAILED_TRACK_FIRST_WAIT_MS * 2 ** (streak - 2));
@@ -2088,6 +2089,12 @@ class Room {
             reason = cached.reason;
             isGenuinelyUnavailable = (reason !== 'ip_blocked' && reason !== 'check_failed' && reason !== 'no_api_key');
             logger.info(`[PlaybackError] Using cached status for ${videoId}: ${reason}`);
+        } else if (this.apiKey && this.failedTrackStreak >= REQUEUE_FROM_STREAK) {
+            // A long run of failures points to the host, and each check costs
+            // YouTube quota that search needs too: a host who can play nothing
+            // would ask about every song, all day long.
+            isGenuinelyUnavailable = false;
+            reason = 'check_skipped';
         } else if (this.apiKey) {
             // The cache above is only written after the fetch resolves, so a
             // second PLAYBACK_ERROR for the same video arriving mid-check
