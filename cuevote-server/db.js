@@ -12,7 +12,9 @@ const db = new Database('cuevote.db'); // Creates the file if missing
 // Enable WAL mode for better concurrency
 db.pragma('journal_mode = WAL');
 
-// Wait up to 5s for write locks instead of failing immediately with SQLITE_BUSY
+// Wait up to 5s for write locks instead of failing immediately with SQLITE_BUSY.
+// A transaction that reads before it writes needs .immediate() for that: after
+// its first read SQLite no longer waits for db-worker.js, but fails at once.
 db.pragma('busy_timeout = 5000');
 
 // Enforce Foreign Key constraints for cascading deletions
@@ -696,7 +698,7 @@ module.exports = {
     });
 
     try {
-      transaction();
+      transaction.immediate();
       // FORCE synchronous write to disk and clear WAL
       db.pragma('wal_checkpoint(TRUNCATE)');
       return deleted;
@@ -921,7 +923,7 @@ module.exports = {
   },
 
   cleanupEmptyRooms: () => {
-    const deleted = db.transaction(() => deleteEmptyRooms(db, Math.floor(Date.now() / 1000)))();
+    const deleted = db.transaction(() => deleteEmptyRooms(db, Math.floor(Date.now() / 1000))).immediate();
     if (deleted > 0) {
       logger.info(`[DB Cleanup] Deleted ${deleted} empty channels older than 7 days.`);
     }
@@ -978,7 +980,7 @@ module.exports = {
       });
       return { id: Number(info.lastInsertRowid), duplicate: false, quiet: false, full: null };
     });
-    return tx();
+    return tx.immediate();
   },
 
   // Open reports about one target, and how many different people filed them.
@@ -1253,7 +1255,7 @@ module.exports = {
       for (const id of rooms) counts.dismissals += forgetRoomInModeration(db, id);
       return counts;
     });
-    const counts = tx();
+    const counts = tx.immediate();
     if (counts.accounts || counts.rooms) {
       logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind, and the names of ${counts.rooms} deleted channel(s) - reports by them: ${counts.reports}, decided reports about them: ${counts.reportsDecided}, open reports kept until decided: ${counts.reportsKept}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
     }
@@ -1309,7 +1311,7 @@ module.exports = {
       db.prepare('DELETE FROM removal_markers WHERE identity_hash = ?').run(hash);
       return { blockers, rooms };
     });
-    return tx();
+    return tx.immediate();
   },
   // Channels whose owner is banned: they leave the lobby with their owner.
   roomsOfBannedOwners: () => db.prepare(
