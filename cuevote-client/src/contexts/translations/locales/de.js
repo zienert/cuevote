@@ -24,7 +24,7 @@ export default {
 		"targetGone": "Das ist nicht mehr da.",
 		"cannotTargetSelf": "Du kannst dich nicht selbst melden oder blockieren.",
 		"blockLimit": "Deine Liste blockierter Personen ist voll.",
-		"termsOutdated": "Die Nutzungsbedingungen haben sich geändert. Bitte lade die Seite neu.",
+		"termsOutdated": "Die Regeln haben sich geändert. Bitte lade die Seite neu.",
 		"termsRequired": "Bitte stimme den Regeln zu und versuche es dann noch einmal."
 	},
 	"connectAi": {
@@ -384,7 +384,7 @@ export default {
 		"blockedPeople": "Blockierte Personen",
 		"blockedEmpty": "Du hast niemanden blockiert. Um jemanden zu blockieren, öffne einen Song dieser Person und tippe auf Blockieren.",
 		"blockedDeviceNote": "Du bist nicht angemeldet. Deshalb bleibt diese Liste nur auf diesem Gerät.",
-		"unblock": "Freigeben",
+		"unblock": "Blockierung aufheben",
 		"rulesContact": "Regeln und Kontakt",
 		"contactLine": "Probleme mit einem Kanal oder einer Person? Schreib an",
 		"removedPeople": "Entfernte Personen",

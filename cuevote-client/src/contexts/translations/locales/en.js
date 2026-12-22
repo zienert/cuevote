@@ -24,7 +24,7 @@ export default {
 		"targetGone": "This is no longer there.",
 		"cannotTargetSelf": "You cannot report or block yourself.",
 		"blockLimit": "Your list of blocked people is full.",
-		"termsOutdated": "The terms have changed. Please reload the page.",
+		"termsOutdated": "The rules have changed. Please reload the page.",
 		"termsRequired": "Please agree to the rules, then try again."
 	},
 	"connectAi": {
@@ -395,10 +395,10 @@ export default {
 		"removedTitle": "You cannot join this channel",
 		"removedBody": "The host removed you from this channel.",
 		"termsTitle": "Before you join in",
-		"termsZeroTolerance": "CueVote has zero tolerance for objectionable content and abusive behaviour.",
+		"termsZeroTolerance": "CueVote has zero tolerance for objectionable content and abusive behavior.",
 		"termsConsequences": "We remove songs, channel names and names that break the rules. People who break them can lose access to CueVote.",
 		"termsTools": "You can report anything and block people at any time: open a song and choose Report or Block.",
-		"termsLink": "Read the Terms of Use",
+		"termsLink": "Read the Terms of Service",
 		"termsAgree": "Agree and continue"
 	}
 };
