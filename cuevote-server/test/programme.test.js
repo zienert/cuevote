@@ -3489,4 +3489,17 @@ describe('Room with a programme', () => {
     assert.equal(planned.items[planned.current].videoId, 'bbbbbbbbbbb');
     room.destroy();
   });
+
+  it('keeps the end of an entry when the refill finds the same video in the queue', async () => {
+    const room = makeRoom();
+    await save(room, owner(), plan([item('aaaaaaaaaaa', 10, 60)], { startsAt: Date.now() }));
+    room.tick();
+    // As in a room that loads during the block: no titles yet.
+    room.state.currentTrack = { ...room.state.currentTrack, title: null };
+    room.state.queue = [{ id: 'q-1', videoId: 'aaaaaaaaaaa', title: null, duration: null, score: 0, voters: {} }];
+    await room.rehydrateVisibleMetadata();
+    assert.equal(room.state.queue[0].duration, 240);
+    assert.equal(room.state.currentTrack.duration, 60);
+    room.destroy();
+  });
 });

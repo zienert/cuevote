@@ -712,7 +712,7 @@ class Room {
             const resolved = ids.filter(id => fresh.get(id)).length;
 
             const apply = (track) => {
-                if (!track || !track.videoId || track.title) return track;
+                if (!track || !track.videoId || track.title || track.programmeId) return track;
                 const meta = fresh.get(track.videoId);
                 return meta ? { ...track, ...meta } : track;
             };
