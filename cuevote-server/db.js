@@ -15,6 +15,11 @@ db.pragma('busy_timeout = 5000');
 // Enforce Foreign Key constraints for cascading deletions
 db.pragma('foreign_keys = ON');
 
+// Overwrite what is deleted. Otherwise a deleted name stays readable in unused
+// parts of the file, and in every backup made from it, until they are used
+// again. It goes by connection: each one that writes has to ask for it.
+db.pragma('secure_delete = ON');
+
 // Initialize Schema
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (

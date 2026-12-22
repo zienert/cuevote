@@ -12,6 +12,7 @@ const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
 db.pragma('foreign_keys = ON');
+db.pragma('secure_delete = ON'); // see db.js
 
 // Pre-compiled prepared statements for hot-path operations
 const insertHistoryStmt = db.prepare(`
