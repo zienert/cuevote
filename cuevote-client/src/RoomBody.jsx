@@ -1010,9 +1010,11 @@ function RoomBody() {
       const script = document.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.onload = () => {
-        window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+        // An older request may have been answered first.
+        if (window.YT?.Player) resolve(window.YT);
+        else window.onYouTubeIframeAPIReady = () => resolve(window.YT);
       };
-      script.onerror = reject;
+      script.onerror = (error) => { script.remove(); reject(error); };
       document.head.appendChild(script);
     });
   }, [hasConsent]);
