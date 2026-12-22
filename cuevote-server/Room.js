@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 const crypto = require("crypto");
+const { isDeepStrictEqual } = require("util");
 const db = require("./db");
 const dbAsync = require("./db-async");
 const logger = require("./logger");
@@ -333,6 +334,7 @@ class Room {
         // State changes not yet broadcast (BROADCAST_WINDOW_MS): the keys that
         // changed, or the whole state. The timer sends them at the window's end.
         this.pendingBroadcast = null;
+        this.pendingTold = new Set(); // The sockets that were told all of it ahead (sendPendingTo)
         this.broadcastTimer = null;
         this.broadcastWaitsForLists = false; // The timer runs for the longer window of the lists
         this.lastBroadcastAt = 0;
@@ -1026,6 +1028,7 @@ class Room {
             return;
         }
         this.pendingBroadcast = addChanges(this.pendingBroadcast, keys);
+        this.pendingTold.clear();
         const listsOnly = keys === null || keys.every((key) => LISTS.has(key));
         if (this.broadcastTimer && (listsOnly || !this.broadcastWaitsForLists)) return;
         const window = listsOnly ? this.listWindowMs() : BROADCAST_WINDOW_MS;
@@ -1046,10 +1049,12 @@ class Room {
         if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
         this.broadcastTimer = null;
         const pending = this.pendingBroadcast;
+        const told = this.pendingTold;
         this.pendingBroadcast = null;
+        this.pendingTold = new Set();
         if (!pending || this.destroyed || this.deleted) return;
         this.lastBroadcastAt = Date.now();
-        this.sendChanges(this.clients, pending);
+        this.sendChanges(told.size === 0 ? this.clients : [...this.clients].filter((client) => !told.has(client)), pending);
     }
 
     // The lists wait, but whoever changed one sees it at once: a vote that
@@ -1062,15 +1067,17 @@ class Room {
     // to a change it made to the programme: its editor compares the room's
     // programme with its own as soon as the answer comes (useProgrammeDraft).
     // So it goes out with much unread too, and takes along what the device
-    // missed. The broadcast at the window's end brings what is pending once
-    // more. It does not go out early for this: every answer would then cost a
-    // send to each socket of the room.
+    // missed. The broadcast at the window's end leaves the device out if
+    // nothing more changed by then: a long plan sent twice for every change
+    // piles up on a slow line. It does not go out early for this: every
+    // answer would then cost a send to each socket of the room.
     sendPendingTo(ws) {
         const missed = this.missed.get(ws);
         const pending = this.pendingBroadcast;
         if ((!missed && !pending) || this.destroyed || this.deleted || ws.readyState !== 1) return;
         const changes = pending ? addChanges(missed, pending.whole ? null : pending.keys) : missed;
         this.missed.delete(ws);
+        if (pending) this.pendingTold.add(ws);
         const message = this.changesMessage(changes, viewerIdOf(ws));
         if (!message) return;
         ws.largestNews = Math.max(ws.largestNews || 0, Buffer.byteLength(message)); // unread.js
@@ -1081,6 +1088,7 @@ class Room {
         if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
         this.broadcastTimer = null;
         this.pendingBroadcast = null;
+        this.pendingTold.clear();
     }
 
     persistLobbyPreview() {
@@ -1951,8 +1959,12 @@ class Room {
         });
     }
 
+    // Shows the programme as it stands. Once: a save whose videos YouTube has
+    // answered for comes here twice, from its check and from itself.
     publishProgramme() {
-        this.updateState({ programme: this.projectedProgramme() });
+        const programme = this.projectedProgramme();
+        if (isDeepStrictEqual(programme, this.state.programme)) return;
+        this.updateState({ programme });
     }
 
     // Asks YouTube about the programme's videos: one videos.list call per 50,

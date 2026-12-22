@@ -3369,6 +3369,50 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('sends a saved plan once to every device, also to the one that saved it', async () => {
+    const room = makeRoom();
+    const phone = owner();
+    const tablet = owner();
+    room.addClient(phone);
+    room.addClient(tablet);
+    const changes = (ws) => ws._messages.splice(0).filter(m => m.type === 'state' || m.type === 'state_delta').map(m => m.payload);
+    const titles = (payloads) => payloads.filter(p => 'programme' in p).map(p => p.programme.title);
+    const saveTitle = (title) => room.handleMessage(phone, {
+      type: 'PROGRAMME_SAVE', msgId: `once-${title}`, payload: plan([item('aaaaaaaaaaa')], { id: `once-save-${title}`, title }),
+    });
+    try {
+      // From here on YouTube has answered for the video.
+      await save(room, phone, plan([item('aaaaaaaaaaa')], { id: 'once-save-0000' }));
+      keepWindow = true;
+      room.flushBroadcast();
+      mock.timers.tick(5000);
+      changes(phone);
+      changes(tablet);
+      // After a quiet window the plan goes out to all at once.
+      await saveTitle('First');
+      room.flushBroadcast();
+      assert.deepEqual(titles(changes(phone)), ['First']);
+      assert.deepEqual(titles(changes(tablet)), ['First']);
+      // Within a window the device that saved it gets it first, the others at
+      // the window's end.
+      await saveTitle('Second');
+      assert.deepEqual(titles(changes(phone)), ['Second']);
+      room.flushBroadcast();
+      assert.deepEqual(titles(changes(phone)), [], 'it has it already');
+      assert.deepEqual(titles(changes(tablet)), ['Second']);
+      // What changes after that reaches it with the others.
+      await saveTitle('Third');
+      room.updateState({ captionsEnabled: true });
+      assert.deepEqual(titles(changes(phone)), ['Third']);
+      room.flushBroadcast();
+      assert.equal(changes(phone)[0].captionsEnabled, true);
+      assert.deepEqual(titles(changes(tablet)), ['Third']);
+    } finally {
+      keepWindow = false;
+      room.destroy();
+    }
+  });
+
   it('tells a device with much unread no position in an entry it has not heard of', async () => {
     const room = makeRoom();
     const host = owner();
