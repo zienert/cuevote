@@ -10,16 +10,14 @@
 //
 // A nonce carries its own proof: random bytes, the time it expires, and an
 // HMAC over both with a key that exists only in this process. Issuing one
-// stores nothing, so asking for many fills nothing that others need. The
+// stores nothing and costs one hash, so everybody who asks gets one: the
+// guests of a party share an address, and nothing here counts who asks. The
+// limit on messages per socket (index.js) is enough against a script. The
 // server remembers a nonce only after a sign-in with a valid Google token has
 // used it, and only until it expires: that list grows with real sign-ins
 // alone. A restart makes a new key, so every nonce from before it is void.
-//
-// The budget per network (limits.js loginNoncePerNet) only keeps a script from
-// asking without end. It is wide enough for a party behind one address.
 
 const crypto = require('node:crypto');
-const { BUDGETS, createTokenBuckets } = require('./limits');
 
 const NONCE_TTL_MS = 10 * 60 * 1000;
 // Used nonces, each kept until it expires. Every one stands for a sign-in with
@@ -38,13 +36,11 @@ const PRUNE_MS = 60 * 1000;
 function createNonceStore({
   ttlMs = NONCE_TTL_MS,
   maxUsed = MAX_USED,
-  perNet = BUDGETS.loginNoncePerNet,
   now = Date.now,
   key = crypto.randomBytes(32),
 } = {}) {
   // nonce -> expiry, for the nonces a sign-in has used.
   const used = new Map();
-  const budgets = createTokenBuckets(perNet, { now });
   let prunedAt = now();
 
   const mac = (body) => crypto.createHmac('sha256', key).update(body).digest().subarray(0, MAC_BYTES);
@@ -56,20 +52,11 @@ function createNonceStore({
     for (const [nonce, expiresAt] of used) {
       if (expiresAt <= t) used.delete(nonce);
     }
-    budgets.prune();
   }
 
   return {
-    /**
-     * A new nonce for a sign-in from network `netKey`: { nonce }. When this
-     * network has asked for many: { nonce: null, reason: 'limited', inARow },
-     * where inARow counts the refusals in a row, 1 for the first.
-     */
-    issue(netKey = 'unknown') {
-      prune();
-      if (!budgets.take(netKey)) {
-        return { nonce: null, reason: 'limited', inARow: budgets.noteDenied(netKey) };
-      }
+    /** A new nonce for a sign-in: { nonce }. */
+    issue() {
       const body = Buffer.alloc(BODY_BYTES);
       crypto.randomFillSync(body, 0, RANDOM_BYTES);
       body.writeUIntBE(Math.ceil(now() + ttlMs), RANDOM_BYTES, EXPIRY_BYTES);

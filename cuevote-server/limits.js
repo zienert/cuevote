@@ -12,11 +12,6 @@ const BUDGETS = Object.freeze({
     // loop (~70 ms) and is a guess at somebody's party.
     roomPasswordPerNet: Object.freeze({ capacity: 5, windowMs: 60 * 1000 }),
     roomPasswordPerRoom: Object.freeze({ capacity: 30, windowMs: 60 * 1000 }),
-    // Nonces for the apps' Google sign-in (login-nonce.js). A nonce stores
-    // nothing until a sign-in uses it, so this only keeps a script from asking
-    // without end. The guests of a party share one address: 200 at once, then
-    // one every 3 seconds.
-    loginNoncePerNet: Object.freeze({ capacity: 200, windowMs: 10 * 60 * 1000 }),
 });
 
 /**

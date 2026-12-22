@@ -11,9 +11,8 @@ const fs = require('node:fs');
 const http = require('node:http');
 const { createIdTokenVerifier } = require('../google-id-token');
 const { createNonceStore } = require('../login-nonce');
-const { BUDGETS } = require('../limits');
 const schemas = require('../schemas');
-const { makeWorkDir, startServer, connect, waitFor } = require('./helpers/server');
+const { makeWorkDir, startServer, connect } = require('./helpers/server');
 
 const AUDIENCE = '123-web.apps.googleusercontent.com';
 const ANDROID_CLIENT = '123-android.apps.googleusercontent.com';
@@ -235,32 +234,14 @@ describe('Login nonce store', () => {
     assert.match(a, NONCE);
   });
 
-  it('stores nothing for an issued nonce, so many networks cannot shut out another', () => {
+  it('gives everybody who asks one and stores nothing for it', () => {
     const nonces = createNonceStore();
-    // More than the old shared store held (10,000), from 1,000 networks.
-    for (let net = 0; net < 1000; net++) {
-      for (let i = 0; i < 12; i++) assert.ok(nonces.issue(`2001:db8:0:${net.toString(16)}::/64`).nonce);
-    }
+    const all = new Set();
+    // Far more than a party of 500 asks for.
+    for (let i = 0; i < 12_000; i++) all.add(nonces.issue().nonce);
+    assert.equal(all.size, 12_000);
+    assert.ok([...all].every((nonce) => NONCE.test(nonce)));
     assert.equal(nonces.size, 0);
-    assert.match(nonces.issue('198.51.100.7').nonce, NONCE);
-  });
-
-  it('gives one network many nonces, then a few at a time', () => {
-    let clock = 0;
-    const nonces = createNonceStore({ perNet: { capacity: 2, windowMs: 60_000 }, now: () => clock });
-    assert.ok(nonces.issue('net-a').nonce);
-    assert.ok(nonces.issue('net-a').nonce);
-    assert.deepEqual(nonces.issue('net-a'), { nonce: null, reason: 'limited', inARow: 1 });
-    assert.equal(nonces.issue('net-a').inARow, 2);
-    assert.ok(nonces.issue('net-b').nonce);
-    clock += 30_000;
-    assert.ok(nonces.issue('net-a').nonce, 'the budget refills');
-  });
-
-  it('leaves room for a party behind one address', () => {
-    const nonces = createNonceStore();
-    for (let i = 0; i < BUDGETS.loginNoncePerNet.capacity; i++) assert.ok(nonces.issue('203.0.113.9').nonce);
-    assert.ok(BUDGETS.loginNoncePerNet.capacity >= 100);
   });
 
   it('takes a nonce once, and remembers it only until it expires', () => {
@@ -357,7 +338,6 @@ describe('GET_LOGIN_NONCE on the server', () => {
     ws.on('message', onMessage);
     for (let i = 0; i < count; i++) ws.send(JSON.stringify({ type: 'GET_LOGIN_NONCE' }));
   });
-  const ask = async (ws) => (await askMany(ws, 1))[0];
   const open = async (ip) => {
     const ws = await connect(server.port, { ip });
     sockets.push(ws);
@@ -375,34 +355,12 @@ describe('GET_LOGIN_NONCE on the server', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('answers nonces to a party behind one address, and refuses a network that asked too often', async () => {
-    const { capacity } = BUDGETS.loginNoncePerNet;
-    // Several guests behind one address; each socket stays under the
-    // server's message rate (60 in 10 seconds).
-    const perGuest = 40;
-    let issued = 0;
-    for (let left = capacity; left > 0; left -= perGuest) {
-      const guest = await open('198.51.100.7');
-      for (const reply of await askMany(guest, Math.min(perGuest, left))) {
-        assert.match(reply.nonce, /^[A-Za-z0-9_-]{56}$/);
-        issued++;
-      }
-    }
-    assert.equal(issued, capacity);
-    assert.deepEqual(await ask(await open('198.51.100.7')), { nonce: null, reason: 'limited' });
-
-    assert.match((await ask(await open('198.51.100.8'))).nonce, /^[A-Za-z0-9_-]{56}$/);
-    // The refusal reaches the log through the server's output, which can arrive after the replies.
-    await waitFor(() => server.logLines().some((line) => line.event === 'login_nonce_refused'), { what: 'the refusal in the log' });
-    assert.equal(server.logLines().filter((line) => line.event === 'login_nonce_refused').length, 1);
-  });
-
-  it('keeps answering other networks while many networks ask at once', async () => {
-    // The attack of the third review: many /64s of one /55 asking at once.
-    const askers = await Promise.all(Array.from({ length: 32 }, (_, i) => open(`2001:db8:0:${(0x1000 + i).toString(16)}::7`)));
-    const replies = (await Promise.all(askers.map((ws) => askMany(ws, 21)))).flat();
-    assert.equal(replies.filter((reply) => reply.nonce).length, 32 * 21);
-    assert.match((await ask(await open('192.0.2.44'))).nonce, /^[A-Za-z0-9_-]{56}$/);
+  it('answers everybody at a party behind one address', async () => {
+    // Each socket stays under the server's message rate (60 in 10 seconds).
+    const guests = await Promise.all(Array.from({ length: 15 }, () => open('198.51.100.7')));
+    const replies = (await Promise.all(guests.map((ws) => askMany(ws, 40)))).flat();
+    assert.equal(new Set(replies.map((reply) => reply.nonce)).size, 15 * 40);
+    for (const reply of replies) assert.match(reply.nonce, /^[A-Za-z0-9_-]{56}$/);
   });
 });
 
