@@ -227,7 +227,9 @@ describe('a suggestion answered after its socket stopped speaking for the member
   let originalFetch;
 
   before(() => {
-    process.env.NODE_ENV = 'test';
+    // Otherwise logger.js writes through a thread, which now and then keeps
+    // this file from ending.
+    process.env.NODE_ENV = 'production';
     originalCwd = process.cwd();
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-late-'));
     // db.js opens ./cuevote.db as it loads.

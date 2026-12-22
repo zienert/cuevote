@@ -116,6 +116,9 @@ describe('an account deleted while the person is connected elsewhere', () => {
   let count = 0;
 
   before(() => {
+    // Otherwise logger.js writes through a thread, which now and then keeps
+    // this file from ending.
+    process.env.NODE_ENV = 'production';
     dir = makeWorkDir();
     const cwd = process.cwd();
     process.chdir(dir); // db.js opens ./cuevote.db
