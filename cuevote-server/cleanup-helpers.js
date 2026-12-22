@@ -132,4 +132,4 @@ function scrubUserFromState(stateJson, userId) {
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
 
-module.exports = { tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState };
+module.exports = { MAX_METADATA_AGE_S, tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState };

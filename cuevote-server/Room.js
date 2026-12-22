@@ -6,6 +6,7 @@ const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, AUTO_DJ } = require("./queue-order");
+const { MAX_METADATA_AGE_S } = require("./cleanup-helpers");
 const { keptSettings } = require("./room-settings");
 const { MAX_WAITING, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
@@ -141,6 +142,13 @@ function hasLostEntry(before, after) {
 // when YouTube or Apple gave its title. The clean-up counts from then
 // (cleanup-helpers.js), wherever the track has gone since.
 const unixNow = () => Math.floor(Date.now() / 1000);
+
+// A video as the videos table has it, or null when its title is not there or
+// too old to be used: then YouTube has to be asked.
+function videoWithTitle(videoId) {
+    const video = db.getVideo(videoId);
+    return video && video.title && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S ? video : null;
+}
 
 // Helper to check ownership
 function isOwner(room, ws) {
@@ -516,9 +524,9 @@ class Room {
     // the queue, the review list, the library or among the bans and had its
     // cached title nulled by the 28-day cleanup. Keyed on "title is missing",
     // not age, so it reliably fills gaps and skips work otherwise.
-    // Cheap: one batched YouTube call per 50 ids, and only the first viewer
-    // after a dormant gap pays for it — once healed, later joins find nothing
-    // missing and return immediately.
+    // Cheap: one batched YouTube call per 50 ids the videos table cannot tell,
+    // and only the first viewer after a dormant gap pays for it — once healed,
+    // later joins find nothing missing and return immediately.
     async rehydrateVisibleMetadata() {
         if (this.isRehydrating) return;
 
@@ -539,12 +547,21 @@ class Room {
 
         this.isRehydrating = true;
         try {
+            // A title that the videos table has needs no question to YouTube.
+            const fresh = new Map();
+            for (const id of ids) {
+                const video = videoWithTitle(id);
+                if (!video) continue;
+                const { title, artist, thumbnail, duration, fetched_at } = video;
+                fresh.set(id, { title, artist, thumbnail, duration, fetched_at });
+            }
+            const unknown = ids.filter((id) => !fresh.has(id));
             // checkVideoAvailability returns Map<id, {title,artist,thumbnail,duration,fetched_at}|null>
             // and re-caches each hit via db.upsertVideo (refreshing fetched_at), so the
             // DB heals too. A null value means "couldn't verify" (no API key / quota /
             // error) — leave the track as a skeleton rather than guess.
-            logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching from YouTube.`);
-            const fresh = await this.checkVideoAvailability(ids);
+            logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching ${unknown.length} from YouTube.`);
+            for (const [id, meta] of await this.checkVideoAvailability(unknown)) fresh.set(id, meta);
             const resolved = ids.filter(id => fresh.get(id)).length;
 
             const apply = (track) => {
@@ -1857,16 +1874,7 @@ class Room {
         if (this.hasEnoughWaiting(ws, videoId)) return;
 
         // Check Video DB Cache
-        let cachedVideo = db.getVideo(videoId);
-        if (cachedVideo) {
-            const nowSeconds = Math.floor(Date.now() / 1000);
-            // 28 Days = 2419200 seconds
-            if (nowSeconds - cachedVideo.fetched_at > 2419200) {
-                logger.info(`[Video Cache] Stale for ${videoId}. Refetching.`);
-                cachedVideo = null;
-            }
-        }
-
+        const cachedVideo = videoWithTitle(videoId);
         if (cachedVideo) {
             logger.info(`[Video Cache] Hit for ${videoId} (Fresh)`);
 

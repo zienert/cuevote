@@ -538,6 +538,24 @@ describe('what a room keeps', () => {
       assert.deepEqual(asked, [[videoId(3)]], 'asked once');
     });
 
+    it('YouTube is not asked for a title that the videos table has and that is no older', async () => {
+      const store = raw.prepare('INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      const daysAgo = (days) => Math.floor(NOW / 1000 - days * 24 * 60 * 60);
+      const [known, old, nothing] = [21, 22, 23].map(videoId);
+      store.run(known, 'Known', 'Artist', 'https://i.ytimg.com/known.jpg', 180, '10', daysAgo(27.9));
+      store.run(old, 'Old', 'Artist', '', 180, '10', daysAgo(28.1));
+      store.run(nothing, null, null, null, null, null, daysAgo(1));
+
+      const { room, asked } = wake({ bannedVideos: [21, 22, 23, 24].map((n) => nameless(ban(n, 1234))) }, {
+        [old]: fresh(22), [nothing]: fresh(23), [videoId(24)]: fresh(24),
+      });
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(asked, [[old, nothing, videoId(24)]]);
+      const inTable = { title: 'Known', artist: 'Artist', thumbnail: 'https://i.ytimg.com/known.jpg', duration: 180, fetched_at: daysAgo(27.9) };
+      const metadata = [inTable, fresh(22), fresh(23), fresh(24)];
+      assert.deepEqual(room.state.bannedVideos, metadata.map((data, i) => ({ ...ban(21 + i, 1234), ...data })));
+    });
+
     it('so it does for a suggestion that waits; one of a video that is gone ends', async () => {
       const pendingSuggestions = [1, 2, 3].map((n) => nameless(waiting(n)));
       const { room } = wake({ pendingSuggestions }, { [videoId(1)]: fresh(1), [videoId(3)]: null });

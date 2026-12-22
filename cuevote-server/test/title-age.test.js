@@ -139,9 +139,15 @@ describe('a title', () => {
         }));
         return { ok: true, status: 200, json: async () => ({ items }) };
       });
-      const suggested = load(newRoomId(), { apiKey: 'test-key' });
-      await suggested.handleSuggestSong(socket(GUEST), byLink(3));
-      assert.ok(isNow(suggested.state.currentTrack.fetched_at), 'a suggestion');
+      const suggested = load(newRoomId(), { apiKey: 'test-key', duplicateCooldown: 0 });
+      putVideo(5, 28.1);
+      putVideo(6, 1, NOTHING);
+      for (const n of [3, 5, 6]) await suggested.handleSuggestSong(socket(GUEST), byLink(n));
+      assert.deepEqual(
+        suggested.state.queue.map((track) => [track.title, isNow(track.fetched_at)]),
+        [3, 5, 6].map((n) => [`Video ${videoId(n)}`, true]),
+        'suggestions of a video the table does not know, or no longer',
+      );
 
       const nameless = [{ ...song(4, 40), ...NOTHING }];
       const refilled = load(newRoomId(), { apiKey: 'test-key', ...everywhere(nameless) });
