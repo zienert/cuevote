@@ -409,16 +409,15 @@ describe('what a room keeps', () => {
       room.clients.add(viewer);
       await room.rehydrateVisibleMetadata();
 
-      const { duration, ...filled } = fresh(3);
+      const { title, artist, thumbnail } = fresh(3);
       assert.deepEqual(room.state.pendingSuggestions, [{ ...suggestion(1), ...fresh(1) }, suggestion(2)]);
-      assert.deepEqual(room.state.bannedVideos, [{ videoId: videoId(3), ...filled, bannedAt: 1234 }, ban(4, 5678)]);
+      assert.deepEqual(room.state.bannedVideos, [{ videoId: videoId(3), title, artist, thumbnail, bannedAt: 1234 }, ban(4, 5678)]);
       const told = Object.assign({}, ...viewer.sent.map((m) => m.payload));
       assert.deepEqual(Object.keys(told).sort(), ['bannedVideos', 'pendingSuggestions'], 'nothing that stayed as it was');
       assert.deepEqual([told.pendingSuggestions[0].title, told.bannedVideos[0].title], ['Song 1, now', 'Song 3, now']);
 
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(asked, [[videoId(1), videoId(3)]], 'asked once');
-      assert.equal(duration, 201);
     });
 
     it('a video that is gone leaves the waiting suggestions, but a ban on it stays and is asked about once', async () => {
