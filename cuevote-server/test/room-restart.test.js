@@ -89,6 +89,33 @@ describe('what a room keeps', () => {
 
   const savedJson = (id) => raw.prepare('SELECT state_json FROM room_state WHERE room_id = ?').get(id)?.state_json;
 
+  it('is in the table as soon as the room saves it, every 30 s', (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const room = load();
+    room.state.queue = [suggestion(1)];
+    t.mock.timers.tick(30_000);
+    assert.deepEqual(JSON.parse(savedJson(room.id)).queue, [suggestion(1)]);
+  });
+
+  it('is saved no more once the room was unloaded or deleted', (t) => {
+    const save = t.mock.method(db, 'saveRoomStateAndActivity');
+    const unloaded = load();
+    unloaded.destroy();
+    unloaded.saveState();
+    const deleted = load();
+    deleted.handleDeleteRoom({ send() {} });
+    deleted.saveState();
+    assert.equal(save.mock.callCount(), 0);
+  });
+
+  it('does not stop the server when the database refuses it', (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const room = load();
+    room.state.queue = [suggestion(1)];
+    t.mock.method(db, 'saveRoomStateAndActivity', () => { throw new Error('database is locked'); });
+    t.mock.timers.tick(30_000); // throws what the save throws
+  });
+
   describe('after an account is deleted', () => {
     // The member in every place of a state. Banned videos name nobody today;
     // an entry that does must not keep them either.
@@ -125,6 +152,22 @@ describe('what a room keeps', () => {
       Object.assign(room.state, stateWith(member));
       room.scrubDeletedUser(member.id);
       assertNothingOf(member, room.state);
+    });
+
+    it('a save from just before does not bring it back', (t) => {
+      t.mock.timers.enable({ apis: ['setInterval'] });
+      const member = newMember();
+      const room = load();
+      Object.assign(room.state, stateWith(member));
+      const savedWith = (text) => savedJson(room.id).includes(text);
+
+      t.mock.timers.tick(30_000);
+      assert.equal(savedWith(member.id), true, 'saved while the account was there');
+      db.deleteUser(member.id);
+      assert.equal(savedWith(member.id) || savedWith(member.name), false, 'after the deletion');
+      room.scrubDeletedUser(member.id);
+      t.mock.timers.tick(30_000);
+      assert.equal(savedWith(member.id) || savedWith(member.name), false, 'after the next save');
     });
   });
 

@@ -327,9 +327,7 @@ class Room {
 
         this.stateSaveCounter = 0;
         this.stateSaveInterval = setInterval(() => {
-            if (this.state.currentTrack || this.state.queue.length > 0) {
-                dbAsync.saveRoomStateAndActivity(this.id, this.state);
-            }
+            if (this.state.currentTrack || this.state.queue.length > 0) this.saveState();
         }, 30000);
 
         // Periodic cleanup of in-memory caches (every 10 minutes)
@@ -2912,6 +2910,20 @@ class Room {
         for (const key of TRACK_COLLECTIONS) scrubbed[key] = (this.state[key] || []).map(scrubTrack);
         this.state = { ...this.state, ...scrubbed };
         this.broadcastState();
+    }
+
+    // Writes the room's state to room_state. Here, not in the worker
+    // (db-async.js): a save waiting there could land after a newer one, or
+    // after an account was deleted, and bring back what is gone.
+    saveState() {
+        // A deleted room has no row any more, and an unloaded one may have
+        // been loaded again: the row is the new room's.
+        if (this.deleted || this.destroyed) return;
+        try {
+            db.saveRoomStateAndActivity(this.id, this.state);
+        } catch (error) {
+            logger.error(`[Room ${this.id}] Failed to save the state:`, error);
+        }
     }
 
     destroy() {

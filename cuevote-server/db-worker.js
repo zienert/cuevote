@@ -30,18 +30,6 @@ const insertHistoryStmt = db.prepare(`
     played_at = excluded.played_at
 `);
 
-const saveRoomStateStmt = db.prepare(`
-  INSERT INTO room_state (room_id, state_json, saved_at)
-  VALUES (?, ?, unixepoch())
-  ON CONFLICT(room_id) DO UPDATE SET
-    state_json = excluded.state_json,
-    saved_at = unixepoch()
-`);
-
-const updateRoomActivityStmt = db.prepare(
-  'UPDATE rooms SET last_active_at = unixepoch() WHERE id = ?'
-);
-
 // Transactions
 const addToRoomHistoryTx = db.transaction((roomId, track) => {
   upsertVideoStmt.run({
@@ -57,11 +45,6 @@ const addToRoomHistoryTx = db.transaction((roomId, track) => {
     ? Math.floor(track.playedAt / 1000)
     : Math.floor(Date.now() / 1000);
   insertHistoryStmt.run(roomId, track.videoId, playedAt);
-});
-
-const saveRoomStateAndActivityTx = db.transaction((roomId, stateJson) => {
-  saveRoomStateStmt.run(roomId, stateJson);
-  updateRoomActivityStmt.run(roomId);
 });
 
 const runDailyCleanupTx = db.transaction(() => {
@@ -133,26 +116,6 @@ parentPort.on('message', (msg) => {
           addToRoomHistoryTx(msg.roomId, msg.track);
         }
         break;
-      case 'saveRoomStateAndActivity': {
-        const minimal = {
-          queue: msg.state.queue || [],
-          currentTrack: msg.state.currentTrack || null,
-          progress: msg.state.progress || 0,
-          isPlaying: msg.state.isPlaying || false,
-        };
-        saveRoomStateAndActivityTx(msg.roomId, JSON.stringify(minimal));
-        break;
-      }
-      case 'saveRoomState': {
-        const minimal = {
-          queue: msg.state.queue || [],
-          currentTrack: msg.state.currentTrack || null,
-          progress: msg.state.progress || 0,
-          isPlaying: msg.state.isPlaying || false,
-        };
-        saveRoomStateStmt.run(msg.roomId, JSON.stringify(minimal));
-        break;
-      }
       case 'runDailyCleanup':
         runDailyCleanupTx();
         break;
