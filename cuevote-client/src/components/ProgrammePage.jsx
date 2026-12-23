@@ -223,7 +223,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	const { draft } = editor;
 	// The same width at which the room turns into its phone layout.
 	const compact = useMediaQuery('(max-width: 767px)');
-	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest' | 'full'
+	const [linkNote, setLinkNote] = useState(null); // 'notALink' | 'rest'
 	const [confirm, setConfirm] = useState(null); // 'stop' | 'delete'
 	const [helpOpen, setHelpOpen] = useState(false);
 	const [openedAt] = useState(() => Date.now());
@@ -411,8 +411,10 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 		// What was no link, or did not fit into the block, stays in the field,
 		// line by line as it was pasted: nothing the host pasted is lost.
 		setLinks(rest.join('\n'));
-		setLinkNote(over > 0 ? 'full' : left === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
+		setLinkNote(over > 0 || left === 0 ? null : ids.length === 0 ? 'notALink' : 'rest');
 	};
+	// Links wait in the field, and the block has no room for them.
+	const note = found > 0 && room === 0 ? 'full' : linkNote;
 
 	const move = (key, delta, button) => {
 		const hadFocus = document.activeElement === button;
@@ -645,12 +647,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 									{Math.min(found, room) > 1 ? t('programme.addCount', { count: Math.min(found, room) }) : t('programme.add')}
 								</button>
 							</div>
-							{linkNote && (
+							{note && (
 								<p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 									<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
-									<span dir={textDirection(language)}>{linkNote === 'full'
+									<span dir={textDirection(language)}>{note === 'full'
 										? t('programme.full', { count: PROGRAMME_LIMITS.items })
-										: t(linkNote === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
+										: t(note === 'rest' ? 'programme.restNotLinks' : 'programme.notALink')}</span>
 								</p>
 							)}
 						</section>
