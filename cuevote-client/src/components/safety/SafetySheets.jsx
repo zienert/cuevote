@@ -23,6 +23,16 @@ const listButton = "cv-btn cv-btn-quiet h-auto min-h-9 flex-none px-3 py-1.5";
 // wrap instead of being cut off.
 const footerButton = "cv-btn h-auto min-h-11 min-w-0 flex-auto py-2 text-center leading-snug [overflow-wrap:anywhere]";
 
+// A request did not reach the server. At the bottom edge, where it is seen even
+// when the sheet has scrolled.
+function NotSent({ text }) {
+	return <p role="alert" dir="auto" className="cv-bidi text-sm text-red-400">{text}</p>;
+}
+
+NotSent.propTypes = {
+	text: PropTypes.string.isRequired,
+};
+
 // ---- Report
 
 export function ReportSheet({ open, target, busy, failed, onSend, onClose, onReopen }) {
@@ -61,9 +71,7 @@ export function ReportSheet({ open, target, busy, failed, onSend, onClose, onReo
 			title={isEntry ? t("safety.reportTitle") : t("safety.reportChannel")}
 			footer={
 				<div className="flex min-w-0 flex-1 flex-col gap-3">
-					{/* Next to the button it is about, where it is seen even when
-					    the form above has scrolled. */}
-					{failed && <p role="alert" className="text-sm text-red-400">{t("safety.reportFailed")}</p>}
+					{failed && <NotSent text={t("safety.reportFailed")} />}
 					<div className="flex flex-wrap-reverse gap-3">
 						<button type="button" onClick={onClose} className={`${footerButton} cv-btn-quiet`}>{t("lobby.cancel")}</button>
 						<button type="button" onClick={send} disabled={!reason || busy} className={`${footerButton} cv-btn-accent font-semibold`}>
@@ -150,10 +158,10 @@ ReportSheet.propTypes = {
 
 // ---- Blocked people
 
-export function BlockedSheet({ open, items, local, onUnblock, onClose, onReopen }) {
+export function BlockedSheet({ open, items, local, failed, onUnblock, onClose, onReopen }) {
 	const { t } = Language.useLanguage();
 	return (
-		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.blockedPeople")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.blockedPeople")} footer={failed && <NotSent text={t("errors.notSent")} />}>
 			{items === null ? (
 				<div className="space-y-2" aria-busy="true">
 					<div className="skeleton h-12 rounded-xl bg-raised" />
@@ -182,6 +190,7 @@ BlockedSheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	items: PropTypes.array,
 	local: PropTypes.bool,
+	failed: PropTypes.bool,
 	onUnblock: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
 	onReopen: PropTypes.func,
@@ -189,7 +198,7 @@ BlockedSheet.propTypes = {
 
 // ---- Terms
 
-export function TermsSheet({ open, onAccept, onClose, fallbackFocus }) {
+export function TermsSheet({ open, failed, onAccept, onClose, fallbackFocus }) {
 	const { t } = Language.useLanguage();
 	return (
 		<Sheet
@@ -198,10 +207,13 @@ export function TermsSheet({ open, onAccept, onClose, fallbackFocus }) {
 			fallbackFocus={fallbackFocus}
 			title={t("safety.termsTitle")}
 			footer={
-				<>
-					<button type="button" onClick={onClose} className={`${footerButton} cv-btn-quiet`}>{t("lobby.cancel")}</button>
-					<button type="button" onClick={onAccept} className={`${footerButton} cv-btn-accent font-semibold`}>{t("safety.termsAgree")}</button>
-				</>
+				<div className="flex min-w-0 flex-1 flex-col gap-3">
+					{failed && <NotSent text={t("errors.notSent")} />}
+					<div className="flex flex-wrap-reverse gap-3">
+						<button type="button" onClick={onClose} className={`${footerButton} cv-btn-quiet`}>{t("lobby.cancel")}</button>
+						<button type="button" onClick={onAccept} className={`${footerButton} cv-btn-accent font-semibold`}>{t("safety.termsAgree")}</button>
+					</div>
+				</div>
 			}
 		>
 			<div className="space-y-3 text-sm leading-relaxed text-ink-2">
@@ -223,6 +235,7 @@ export function TermsSheet({ open, onAccept, onClose, fallbackFocus }) {
 
 TermsSheet.propTypes = {
 	open: PropTypes.bool.isRequired,
+	failed: PropTypes.bool,
 	onAccept: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
 	fallbackFocus: PropTypes.func,
@@ -285,7 +298,7 @@ RoomMenuSheet.propTypes = {
 
 // ---- Removed people (the owner's list)
 
-export function RemovedSheet({ open, items, onLetBackIn, onClose, onReopen }) {
+export function RemovedSheet({ open, items, failed, onLetBackIn, onClose, onReopen }) {
 	const { t, language } = Language.useLanguage();
 	const date = (seconds) => {
 		try {
@@ -295,7 +308,7 @@ export function RemovedSheet({ open, items, onLetBackIn, onClose, onReopen }) {
 		}
 	};
 	return (
-		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.removedPeople")}>
+		<Sheet open={open} onClose={onClose} onReopen={onReopen} title={t("safety.removedPeople")} footer={failed && <NotSent text={t("errors.notSent")} />}>
 			{items === null ? (
 				<div className="space-y-2" aria-busy="true">
 					<div className="skeleton h-12 rounded-xl bg-raised" />
@@ -324,6 +337,7 @@ export function RemovedSheet({ open, items, onLetBackIn, onClose, onReopen }) {
 RemovedSheet.propTypes = {
 	open: PropTypes.bool.isRequired,
 	items: PropTypes.array,
+	failed: PropTypes.bool,
 	onLetBackIn: PropTypes.func.isRequired,
 	onClose: PropTypes.func.isRequired,
 	onReopen: PropTypes.func,

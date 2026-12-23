@@ -37,6 +37,12 @@ function writeLocal(key, value) {
 // it was not sent. The answer normally comes within a second.
 const REPORT_TIMEOUT_MS = 15000;
 
+// Errors that answer nothing this sends: a join the server is too busy for goes
+// again by itself and shows no error (useJoinRetry), the host removes this
+// person meanwhile, or the server is going to restart. The answer still comes,
+// or the connection ends.
+const NO_ANSWER = ["SERVER_BUSY", "REMOVED_FROM_ROOM", "SERVER_RESTARTING"];
+
 const storedBlocks = () => {
 	const list = readLocal(BLOCKS_KEY, []);
 	return Array.isArray(list) ? list.filter((item) => item && typeof item.token === "string") : [];
@@ -61,15 +67,17 @@ function useLastValue(value) {
 
 export function SafetyProvider({ children }) {
 	const { t } = Language.useLanguage();
-	const { sendMessage, subscribe, user } = useWebSocketContext();
+	const { sendMessage, subscribe, isConnected, user } = useWebSocketContext();
 	const userRef = useLatestRef(user);
 
 	// One sheet at a time: { type: 'report' | 'blocked' | 'terms' | 'room' | 'removed', ... }.
 	const [sheet, setSheet] = useState(null);
 	const sheetRef = useLatestRef(sheet);
 	const [busy, setBusy] = useState(false);
-	// The last report did not reach the server: no connection, or no answer.
-	const [reportFailed, setReportFailed] = useState(false);
+	// The sheet whose last request did not reach the server: no connection, or
+	// no answer. The next sheet starts without that.
+	const [notSentFrom, setNotSentFrom] = useState(null);
+	const notSentIn = (type) => sheet?.type === type && notSentFrom === sheet;
 	const reportTimerRef = useRef(null);
 	const [toast, setToast] = useState(null);
 	const [localBlocks, setLocalBlocks] = useState(storedBlocks);
@@ -101,14 +109,18 @@ export function SafetyProvider({ children }) {
 	}, []);
 	useEffect(() => stopReportTimer, [stopReportTimer]);
 
+	// Nothing waits for a report any more: its form closes, or opens anew.
+	const dropReport = useCallback(() => {
+		stopReportTimer();
+		if (pendingRef.current === "report") pendingRef.current = null;
+		setBusy(false);
+	}, [stopReportTimer]);
+
 	const closeSheet = useCallback(() => {
 		setSheet(null);
-		setBusy(false);
-		setReportFailed(false);
-		stopReportTimer();
-		pendingRef.current = null;
+		dropReport();
 		termsNextRef.current = null;
-	}, [stopReportTimer]);
+	}, [dropReport]);
 
 	useEffect(() => subscribe((message) => {
 		const payload = message.payload || {};
@@ -143,7 +155,6 @@ export function SafetyProvider({ children }) {
 			}
 			case "REPORT_RECEIVED":
 				stopReportTimer();
-				setReportFailed(false);
 				// Sent: Forward does not bring the form back to send it twice.
 				delete lastSheetRef.current.report;
 				if (pendingRef.current === "report") {
@@ -169,6 +180,7 @@ export function SafetyProvider({ children }) {
 				break;
 			}
 			case "UNBLOCKED": {
+				if (pendingRef.current === "unblock") pendingRef.current = null;
 				const token = payload.token;
 				const list = storedBlocks();
 				if (list.some((item) => item.token === token)) saveLocalBlocks(list.filter((item) => item.token !== token));
@@ -185,13 +197,16 @@ export function SafetyProvider({ children }) {
 				setToast({ type: "success", message: t("safety.removedToast") });
 				break;
 			case "REMOVED_LIST":
+				if (pendingRef.current === "letBackIn") pendingRef.current = null;
 				setRemoved(Array.isArray(payload.items) ? payload.items : []);
 				break;
+			case "state":
+				// In the channel, also again after the connection was gone: only
+				// then does the server tell the owner whom they removed.
+				if (sheetRef.current?.type === "removed") sendMessage({ type: "LIST_REMOVED" });
+				break;
 			case "error":
-				// A join the server is too busy for goes again by itself and
-				// shows no error (useJoinRetry): no answer to a report. Nor is
-				// the host removing this person meanwhile: the answer follows.
-				if (message.code === "SERVER_BUSY" || message.code === "REMOVED_FROM_ROOM") break;
+				if (NO_ANSWER.includes(message.code)) break;
 				// The server wants the current rules accepted before a
 				// suggestion or a new channel. Ask; the person tries again.
 				if (message.code === "TERMS_REQUIRED") {
@@ -251,6 +266,14 @@ export function SafetyProvider({ children }) {
 
 	const acceptTerms = useCallback(() => {
 		const current = userRef.current;
+		// Somebody without an identity yet has nothing to send: the device keeps
+		// the answer for the one it gets.
+		const sent = current ? sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } }) : isConnected;
+		if (!sent) {
+			// Nothing is agreed, and what waits for it goes on waiting.
+			setNotSentFrom(sheetRef.current);
+			return;
+		}
 		// An account keeps its answer on the server only. A guest's stays on
 		// this device too, and goes to the server with every new guest identity.
 		if (current && !current.isGuest) {
@@ -259,33 +282,27 @@ export function SafetyProvider({ children }) {
 			writeLocal(TERMS_KEY, TERMS_VERSION);
 			setLocalTerms(TERMS_VERSION);
 		}
-		if (current) sendMessage({ type: "ACCEPT_TERMS", payload: { version: TERMS_VERSION } });
 		const next = termsNextRef.current;
 		termsNextRef.current = null;
 		setSheet(null);
 		if (next) next();
-	}, [sendMessage, userRef]);
+	}, [sendMessage, isConnected, userRef, sheetRef]);
 
 	const openReport = useCallback((target) => {
-		setBusy(false);
-		setReportFailed(false);
-		stopReportTimer();
-		pendingRef.current = null;
+		dropReport();
 		setSheet({ type: "report", target });
-	}, [stopReportTimer]);
+	}, [dropReport]);
 
 	// A report is not queued for the next connection: the sheet stays open
 	// with what the person chose and says it was not sent, so they can retry.
 	const failReport = useCallback(() => {
-		stopReportTimer();
-		if (pendingRef.current === "report") pendingRef.current = null;
-		setBusy(false);
-		setReportFailed(true);
-	}, [stopReportTimer]);
+		dropReport();
+		setNotSentFrom(sheetRef.current);
+	}, [dropReport, sheetRef]);
 
 	const sendReport = useCallback((payload) => {
 		stopReportTimer();
-		setReportFailed(false);
+		setNotSentFrom(null);
 		pendingRef.current = "report";
 		setBusy(true);
 		if (!sendMessage({ type: "REPORT", payload })) {
@@ -298,21 +315,40 @@ export function SafetyProvider({ children }) {
 		}, REPORT_TIMEOUT_MS);
 	}, [sendMessage, stopReportTimer, failReport]);
 
-	const block = useCallback((track) => {
-		if (!track?.id) return;
-		pendingRef.current = "block";
-		sendMessage({ type: "BLOCK_USER", payload: { trackId: track.id } });
-	}, [sendMessage]);
+	// Nor is any of these queued: a block that comes a minute later would
+	// surprise. Said in the list the person has open, which covers the page,
+	// or else over the page.
+	const sayNotSent = useCallback(() => {
+		pendingRef.current = null;
+		const open = sheetRef.current;
+		if (open?.type === "blocked" || open?.type === "removed") setNotSentFrom(open);
+		else setToast({ type: "error", message: t("errors.notSent") });
+	}, [sheetRef, t]);
 
-	const unblock = useCallback((token) => {
-		sendMessage({ type: "UNBLOCK_USER", payload: { token } });
-	}, [sendMessage]);
+	const request = useCallback((kind, type, payload) => {
+		pendingRef.current = kind;
+		setNotSentFrom(null);
+		if (!sendMessage({ type, payload })) sayNotSent();
+	}, [sendMessage, sayNotSent]);
+
+	// The connection ended before the answer: none will come any more.
+	useEffect(() => {
+		if (isConnected || !pendingRef.current) return;
+		if (pendingRef.current === "report") failReport();
+		else sayNotSent();
+	}, [isConnected, failReport, sayNotSent]);
+
+	const block = useCallback((track) => {
+		if (track?.id) request("block", "BLOCK_USER", { trackId: track.id });
+	}, [request]);
+
+	const unblock = useCallback((token) => request("unblock", "UNBLOCK_USER", { token }), [request]);
 
 	const removeParticipant = useCallback((track) => {
-		if (!track?.id) return;
-		pendingRef.current = "remove";
-		sendMessage({ type: "REMOVE_PARTICIPANT", payload: { trackId: track.id } });
-	}, [sendMessage]);
+		if (track?.id) request("remove", "REMOVE_PARTICIPANT", { trackId: track.id });
+	}, [request]);
+
+	const letBackIn = useCallback((removalId) => request("letBackIn", "UNREMOVE_PARTICIPANT", { removalId }), [request]);
 
 	const openBlocked = useCallback(() => {
 		// An account's list is on the server; a guest's is right here.
@@ -383,7 +419,7 @@ export function SafetyProvider({ children }) {
 				open={sheet?.type === "report"}
 				target={reportTarget}
 				busy={busy}
-				failed={reportFailed}
+				failed={notSentIn("report")}
 				onSend={sendReport}
 				onClose={closeSheet}
 				onReopen={reopenReport}
@@ -392,11 +428,18 @@ export function SafetyProvider({ children }) {
 				open={sheet?.type === "blocked"}
 				items={isAccount ? accountBlocks : localBlocks}
 				local={!isAccount}
+				failed={notSentIn("blocked")}
 				onUnblock={unblock}
 				onClose={closeSheet}
 				onReopen={reopenBlocked}
 			/>
-			<TermsSheet open={sheet?.type === "terms"} onAccept={acceptTerms} onClose={closeSheet} fallbackFocus={suggestField} />
+			<TermsSheet
+				open={sheet?.type === "terms"}
+				failed={notSentIn("terms")}
+				onAccept={acceptTerms}
+				onClose={closeSheet}
+				fallbackFocus={suggestField}
+			/>
 			<RoomMenuSheet
 				open={sheet?.type === "room"}
 				isOwner={!!room?.isOwner}
@@ -408,7 +451,8 @@ export function SafetyProvider({ children }) {
 			<RemovedSheet
 				open={sheet?.type === "removed"}
 				items={removed}
-				onLetBackIn={(removalId) => sendMessage({ type: "UNREMOVE_PARTICIPANT", payload: { removalId } })}
+				failed={notSentIn("removed")}
+				onLetBackIn={letBackIn}
 				onClose={closeSheet}
 				onReopen={reopenRemoved}
 			/>
