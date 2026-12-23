@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Çok fazla yanlış şifre girildi. Lütfen bir dakika sonra tekrar deneyin.",
 		"passwordBusy": "Şu anda çok sayıda kişi şifre giriyor. Lütfen birazdan tekrar deneyin.",
 		"notSent": "Gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin.",
-		"failed": "Bir şeyler ters gitti. Lütfen tekrar deneyin."
+		"failed": "Bir şeyler ters gitti. Lütfen tekrar deneyin.",
+		"tooFast": "Çok hızlı oldu. Lütfen biraz bekleyin.",
+		"queueFull": "Kuyruk dolu.",
+		"suggestionsWaiting": "Diğer önerileriniz hâlâ bekliyor. Lütfen ev sahibinin bunları incelemesini bekleyin.",
+		"recentlyPlayed": "Bu parça kısa süre önce çaldı veya zaten kuyrukta.",
+		"videoBanned": "Bu video bu kanalda yasaklı.",
+		"videoTooLong": "Bu video çok uzun. En fazla: {minutes} dakika",
+		"musicOnly": "Bu kanalda yalnızca müzik videolarına izin veriliyor.",
+		"notEmbeddable": "Bu video yalnızca YouTube'da izlenebilir.",
+		"ageRestricted": "Yaş sınırı olan videolara izin verilmiyor.",
+		"noLivestreams": "Canlı yayınlara izin verilmiyor.",
+		"votingOff": "Bu kanalda oylama kapalı."
 	},
 	"connectAi": {
 		"willSendTo": "Onay şu adrese gönderilecek",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Gönder",
 		"adding": "Ekleniyor...",
 		"added": "Eklendi",
+		"submitted": "Gönderildi",
 		"error": "Lütfen bir YouTube bağlantısı veya başlık girin.",
 		"loginRequired": "Video önermek için lütfen giriş yapın.",
 		"loadSimilar": "Benzer videoları yükle",

@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Masyadong maraming maling password. Pakisubukang muli pagkalipas ng isang minuto.",
 		"passwordBusy": "Maraming tao ang naglalagay ng password ngayon. Pakisubukang muli maya-maya.",
 		"notSent": "Hindi naipadala. Suriin ang koneksyon mo at subukang muli.",
-		"failed": "May nangyaring mali. Pakisubukang muli."
+		"failed": "May nangyaring mali. Pakisubukang muli.",
+		"tooFast": "Masyadong mabilis. Maghintay muna sandali.",
+		"queueFull": "Puno na ang pila.",
+		"suggestionsWaiting": "Naghihintay pa ang iba mong mungkahi. Pakihintay hanggang masuri ng host ang mga ito.",
+		"recentlyPlayed": "Kamakailan lang pinatugtog ang kantang ito o nasa pila na ito.",
+		"videoBanned": "Ipinagbabawal ang video na ito sa channel na ito.",
+		"videoTooLong": "Masyadong mahaba ang video na ito. Hanggang {minutes} minuto lang.",
+		"musicOnly": "Mga music video lang ang pinapayagan sa channel na ito.",
+		"notEmbeddable": "Sa YouTube lang mapapanood ang video na ito.",
+		"ageRestricted": "Hindi pinapayagan ang mga video na may limitasyon sa edad.",
+		"noLivestreams": "Hindi pinapayagan ang mga livestream.",
+		"votingOff": "Naka-disable ang pagboto sa channel na ito."
 	},
 	"connectAi": {
 		"willSendTo": "Ipapadala ang pag-apruba sa",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Ipadala",
 		"adding": "Nagdadagdag...",
 		"added": "Naidagdag",
+		"submitted": "Naipadala",
 		"error": "Mangyaring maglagay ng link sa YouTube o pamagat.",
 		"loginRequired": "Mangyaring mag-log in upang magmungkahi ng mga video.",
 		"loadSimilar": "I-load ang mga katulad na video",

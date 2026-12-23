@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "틀린 비밀번호를 너무 많이 입력했습니다. 1분 후 다시 시도하세요.",
 		"passwordBusy": "지금 많은 사람이 비밀번호를 입력하고 있습니다. 잠시 후 다시 시도하세요.",
 		"notSent": "보내지 못했습니다. 연결을 확인하고 다시 시도하세요.",
-		"failed": "문제가 발생했습니다. 다시 시도하세요."
+		"failed": "문제가 발생했습니다. 다시 시도하세요.",
+		"tooFast": "너무 빠릅니다. 잠시 기다려 주세요.",
+		"queueFull": "대기열이 가득 찼습니다.",
+		"suggestionsWaiting": "다른 신청이 아직 대기 중입니다. 주최자가 확인할 때까지 기다려 주세요.",
+		"recentlyPlayed": "이 곡은 최근에 재생되었거나 이미 대기열에 있습니다.",
+		"videoBanned": "이 동영상은 이 채널에서 차단되었습니다.",
+		"videoTooLong": "이 동영상은 너무 깁니다. 최대 {minutes}분까지 가능합니다.",
+		"musicOnly": "이 채널에서는 음악 동영상만 허용됩니다.",
+		"notEmbeddable": "이 동영상은 YouTube에서만 볼 수 있습니다.",
+		"ageRestricted": "연령 제한 동영상은 허용되지 않습니다.",
+		"noLivestreams": "실시간 스트림은 허용되지 않습니다.",
+		"votingOff": "이 채널에서는 투표가 비활성화되어 있습니다."
 	},
 	"connectAi": {
 		"willSendTo": "승인이 전송될 주소",
@@ -184,6 +195,7 @@ export default {
 		"submit": "제출",
 		"adding": "추가 중...",
 		"added": "추가됨",
+		"submitted": "제출됨",
 		"error": "YouTube 링크나 제목을 입력하세요.",
 		"loginRequired": "동영상을 신청하려면 로그인하세요.",
 		"loadSimilar": "유사 동영상 불러오기",

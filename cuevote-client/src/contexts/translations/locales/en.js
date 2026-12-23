@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Too many wrong passwords. Please try again in a minute.",
 		"passwordBusy": "Many people are entering passwords right now. Please try again in a moment.",
 		"notSent": "Not sent. Check your connection and try again.",
-		"failed": "Something went wrong. Please try again."
+		"failed": "Something went wrong. Please try again.",
+		"tooFast": "That was too fast. Please wait a moment.",
+		"queueFull": "The queue is full.",
+		"suggestionsWaiting": "Your other suggestions are still waiting. Please wait until the host has looked at them.",
+		"recentlyPlayed": "This title was played recently or is already in the queue.",
+		"videoBanned": "This video is banned from this channel.",
+		"videoTooLong": "This video is too long. Maximum: {minutes} min",
+		"musicOnly": "Only music videos are allowed in this channel.",
+		"notEmbeddable": "This video can only be watched on YouTube.",
+		"ageRestricted": "Videos with an age restriction are not allowed.",
+		"noLivestreams": "Livestreams are not allowed.",
+		"votingOff": "Voting is switched off in this channel."
 	},
 	"connectAi": {
 		"willSendTo": "Approval will be sent to",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Submit",
 		"adding": "Adding...",
 		"added": "Added",
+		"submitted": "Submitted",
 		"error": "Please enter a YouTube link or video name.",
 		"loginRequired": "Please log in to suggest videos.",
 		"loadSimilar": "Load Similar Videos",

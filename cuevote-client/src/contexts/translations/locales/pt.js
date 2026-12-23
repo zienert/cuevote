@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Muitas senhas incorretas. Tente novamente em um minuto.",
 		"passwordBusy": "Muitas pessoas estão digitando senhas agora. Tente novamente em instantes.",
 		"notSent": "Não enviado. Verifique sua conexão e tente novamente.",
-		"failed": "Algo deu errado. Tente novamente."
+		"failed": "Algo deu errado. Tente novamente.",
+		"tooFast": "Rápido demais. Aguarde um momento.",
+		"queueFull": "A fila está cheia.",
+		"suggestionsWaiting": "Suas outras sugestões ainda estão pendentes. Aguarde até que o anfitrião as analise.",
+		"recentlyPlayed": "Este título tocou há pouco ou já está na fila.",
+		"videoBanned": "Este vídeo está banido deste canal.",
+		"videoTooLong": "Este vídeo é longo demais. Máximo: {minutes} min",
+		"musicOnly": "Neste canal, só são permitidos vídeos de música.",
+		"notEmbeddable": "Este vídeo só pode ser assistido no YouTube.",
+		"ageRestricted": "Vídeos com restrição de idade não são permitidos.",
+		"noLivestreams": "Transmissões ao vivo não são permitidas.",
+		"votingOff": "A votação está desativada neste canal."
 	},
 	"connectAi": {
 		"willSendTo": "A autorização será enviada para",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Enviar",
 		"adding": "Adicionando...",
 		"added": "Adicionado",
+		"submitted": "Enviado",
 		"error": "Insira um link do YouTube ou um título.",
 		"loginRequired": "Faça login para sugerir vídeos.",
 		"loadSimilar": "Carregar vídeos similares",

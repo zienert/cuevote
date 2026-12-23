@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Previše pogrešnih lozinki. Pokušajte ponovno za minutu.",
 		"passwordBusy": "Mnogo ljudi upravo upisuje lozinke. Pokušajte ponovno za koji trenutak.",
 		"notSent": "Nije poslano. Provjerite vezu i pokušajte ponovno.",
-		"failed": "Nešto je pošlo po zlu. Pokušajte ponovno."
+		"failed": "Nešto je pošlo po zlu. Pokušajte ponovno.",
+		"tooFast": "Prebrzo. Pričekajte trenutak.",
+		"queueFull": "Red je pun.",
+		"suggestionsWaiting": "Vaši drugi prijedlozi još čekaju. Pričekajte dok ih domaćin ne pregleda.",
+		"recentlyPlayed": "Ova je pjesma nedavno puštena ili je već u redu.",
+		"videoBanned": "Ovaj je video zabranjen na ovom kanalu.",
+		"videoTooLong": "Ovaj je video predug. Maksimum: {minutes} min",
+		"musicOnly": "Na ovom su kanalu dopušteni samo glazbeni videi.",
+		"notEmbeddable": "Ovaj se video može gledati samo na YouTubeu.",
+		"ageRestricted": "Videi s dobnim ograničenjem nisu dopušteni.",
+		"noLivestreams": "Prijenosi uživo nisu dopušteni.",
+		"votingOff": "Glasanje je isključeno na ovom kanalu."
 	},
 	"connectAi": {
 		"willSendTo": "Odobrenje će biti poslano na",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Pošalji",
 		"adding": "Dodavanje...",
 		"added": "Dodano",
+		"submitted": "Poslano",
 		"error": "Molimo unesite YouTube poveznicu ili naslov.",
 		"loginRequired": "Molimo prijavite se za predlaganje videa.",
 		"loadSimilar": "Učitaj slične videe",

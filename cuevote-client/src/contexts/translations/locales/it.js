@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Troppe password errate. Riprova tra un minuto.",
 		"passwordBusy": "Molte persone stanno inserendo password in questo momento. Riprova tra poco.",
 		"notSent": "Non inviato. Controlla la connessione e riprova.",
-		"failed": "Qualcosa è andato storto. Riprova."
+		"failed": "Qualcosa è andato storto. Riprova.",
+		"tooFast": "Troppo in fretta. Aspetta un momento.",
+		"queueFull": "La coda è piena.",
+		"suggestionsWaiting": "Gli altri tuoi suggerimenti sono ancora in attesa. Aspetta che l'host li esamini.",
+		"recentlyPlayed": "Questo brano è stato riprodotto di recente o è già in coda.",
+		"videoBanned": "Questo video è bloccato in questo canale.",
+		"videoTooLong": "Questo video è troppo lungo. Massimo: {minutes} min",
+		"musicOnly": "In questo canale sono ammessi solo video musicali.",
+		"notEmbeddable": "Questo video si può guardare solo su YouTube.",
+		"ageRestricted": "I video con limiti di età non sono ammessi.",
+		"noLivestreams": "Le dirette non sono ammesse.",
+		"votingOff": "Il voto è disattivato in questo canale."
 	},
 	"connectAi": {
 		"willSendTo": "L'autorizzazione verrà inviata a",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Invia",
 		"adding": "Aggiunta...",
 		"added": "Aggiunto",
+		"submitted": "Inviato",
 		"error": "Inserisci un link YouTube o un titolo.",
 		"loginRequired": "Accedi per suggerire video.",
 		"loadSimilar": "Carica video simili",

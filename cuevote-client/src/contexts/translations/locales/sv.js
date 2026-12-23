@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "För många felaktiga lösenord. Försök igen om en minut.",
 		"passwordBusy": "Många anger lösenord just nu. Försök igen om en liten stund.",
 		"notSent": "Inte skickat. Kontrollera din anslutning och försök igen.",
-		"failed": "Något gick fel. Försök igen."
+		"failed": "Något gick fel. Försök igen.",
+		"tooFast": "Det gick för snabbt. Vänta en liten stund.",
+		"queueFull": "Kön är full.",
+		"suggestionsWaiting": "Dina andra förslag väntar fortfarande. Vänta tills värden har granskat dem.",
+		"recentlyPlayed": "Den här låten har spelats nyligen eller finns redan i kön.",
+		"videoBanned": "Den här videon är bannad i den här kanalen.",
+		"videoTooLong": "Den här videon är för lång. Max: {minutes} min",
+		"musicOnly": "Endast musikvideor är tillåtna i den här kanalen.",
+		"notEmbeddable": "Den här videon går bara att se på YouTube.",
+		"ageRestricted": "Videor med åldersgräns är inte tillåtna.",
+		"noLivestreams": "Livesändningar är inte tillåtna.",
+		"votingOff": "Röstning är avstängd i den här kanalen."
 	},
 	"connectAi": {
 		"willSendTo": "Godkännandet skickas till",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Skicka",
 		"adding": "Lägger till...",
 		"added": "Tillagd",
+		"submitted": "Skickat",
 		"error": "Ange en YouTube-länk eller titel.",
 		"loginRequired": "Logga in för att föreslå videor.",
 		"loadSimilar": "Ladda liknande videor",

@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Túl sok hibás jelszó. Próbáld újra egy perc múlva.",
 		"passwordBusy": "Most sokan írnak be jelszót. Próbáld újra egy pillanat múlva.",
 		"notSent": "Nem sikerült elküldeni. Ellenőrizd a kapcsolatot, és próbáld újra.",
-		"failed": "Valami hiba történt. Próbáld újra."
+		"failed": "Valami hiba történt. Próbáld újra.",
+		"tooFast": "Ez túl gyors volt. Várj egy kicsit.",
+		"queueFull": "A sor megtelt.",
+		"suggestionsWaiting": "A többi javaslatod még várakozik. Várd meg, amíg a házigazda megnézi őket.",
+		"recentlyPlayed": "Ez a szám nemrég szólt, vagy már a sorban van.",
+		"videoBanned": "Ez a videó le van tiltva ezen a csatornán.",
+		"videoTooLong": "Ez a videó túl hosszú. Legfeljebb: {minutes} perc",
+		"musicOnly": "Ezen a csatornán csak zenei videók engedélyezettek.",
+		"notEmbeddable": "Ez a videó csak a YouTube-on nézhető meg.",
+		"ageRestricted": "Korhatáros videók nem engedélyezettek.",
+		"noLivestreams": "Élő közvetítések nem engedélyezettek.",
+		"votingOff": "A szavazás ki van kapcsolva ezen a csatornán."
 	},
 	"connectAi": {
 		"willSendTo": "A jóváhagyás ide megy",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Küldés",
 		"adding": "Hozzáadás...",
 		"added": "Hozzáadva",
+		"submitted": "Elküldve",
 		"error": "Kérlek adj meg egy YouTube linket vagy címet.",
 		"loginRequired": "Videók javasolásához kérjük, jelentkezz be.",
 		"loadSimilar": "Hasonló videók betöltése",

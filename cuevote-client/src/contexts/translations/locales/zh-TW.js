@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "密碼錯誤次數過多，請在一分鐘後再試。",
 		"passwordBusy": "目前輸入密碼的人數過多，請稍後再試。",
 		"notSent": "未能送出。請檢查網路連線，然後再試一次。",
-		"failed": "發生錯誤，請重試。"
+		"failed": "發生錯誤，請重試。",
+		"tooFast": "操作過快，請稍候片刻。",
+		"queueFull": "佇列已滿。",
+		"suggestionsWaiting": "你的其他點歌仍待審核，請等主持人處理完。",
+		"recentlyPlayed": "此曲目最近播放過，或已在佇列中。",
+		"videoBanned": "此影片在此頻道已被封鎖。",
+		"videoTooLong": "此影片過長，最長為 {minutes} 分鐘。",
+		"musicOnly": "此頻道僅允許音樂影片。",
+		"notEmbeddable": "此影片只能在 YouTube 上觀看。",
+		"ageRestricted": "不允許有年齡限制的影片。",
+		"noLivestreams": "不允許直播。",
+		"votingOff": "此頻道已關閉投票。"
 	},
 	"connectAi": {
 		"willSendTo": "授權將傳送至",
@@ -184,6 +195,7 @@ export default {
 		"submit": "送出",
 		"adding": "新增中...",
 		"added": "已新增",
+		"submitted": "已送出",
 		"error": "請輸入 YouTube 連結或標題。",
 		"loginRequired": "請登入後點歌。",
 		"loadSimilar": "載入相似影片",

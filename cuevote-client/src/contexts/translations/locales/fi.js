@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Liian monta väärää salasanaa. Yritä uudelleen minuutin päästä.",
 		"passwordBusy": "Moni syöttää salasanaa juuri nyt. Yritä hetken päästä uudelleen.",
 		"notSent": "Ei lähetetty. Tarkista yhteytesi ja yritä uudelleen.",
-		"failed": "Jokin meni pieleen. Yritä uudelleen."
+		"failed": "Jokin meni pieleen. Yritä uudelleen.",
+		"tooFast": "Liian nopeasti. Odota hetki.",
+		"queueFull": "Jono on täynnä.",
+		"suggestionsWaiting": "Muut ehdotuksesi odottavat vielä. Odota, kunnes isäntä on tarkistanut ne.",
+		"recentlyPlayed": "Tämä kappale on soitettu äskettäin tai on jo jonossa.",
+		"videoBanned": "Tämä video on estetty tällä kanavalla.",
+		"videoTooLong": "Tämä video on liian pitkä. Enintään: {minutes} min",
+		"musicOnly": "Tällä kanavalla sallitaan vain musiikkivideot.",
+		"notEmbeddable": "Tämän videon voi katsoa vain YouTubessa.",
+		"ageRestricted": "Ikärajallisia videoita ei sallita.",
+		"noLivestreams": "Suoria lähetyksiä ei sallita.",
+		"votingOff": "Äänestys on poissa käytöstä tällä kanavalla."
 	},
 	"connectAi": {
 		"willSendTo": "Hyväksyntä lähetetään osoitteeseen",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Lähetä",
 		"adding": "Lisätään...",
 		"added": "Lisätty",
+		"submitted": "Lähetetty",
 		"error": "Syötä YouTube-linkki tai otsikko.",
 		"loginRequired": "Kirjaudu sisään ehdottaaksesi videoita.",
 		"loadSimilar": "Lataa samankaltaisia videoita",

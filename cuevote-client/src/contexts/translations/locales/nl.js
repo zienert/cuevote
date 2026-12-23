@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Te veel onjuiste wachtwoorden. Probeer het over een minuut opnieuw.",
 		"passwordBusy": "Er voeren nu veel mensen een wachtwoord in. Probeer het zo meteen opnieuw.",
 		"notSent": "Niet verstuurd. Controleer je verbinding en probeer het opnieuw.",
-		"failed": "Er ging iets mis. Probeer het opnieuw."
+		"failed": "Er ging iets mis. Probeer het opnieuw.",
+		"tooFast": "Dat ging te snel. Wacht even.",
+		"queueFull": "De wachtrij is vol.",
+		"suggestionsWaiting": "Je andere suggesties wachten nog. Wacht tot de host ze heeft bekeken.",
+		"recentlyPlayed": "Dit nummer is onlangs gespeeld of staat al in de wachtrij.",
+		"videoBanned": "Deze video is geblokkeerd in dit kanaal.",
+		"videoTooLong": "Deze video is te lang. Maximum: {minutes} min",
+		"musicOnly": "In dit kanaal zijn alleen muziekvideo's toegestaan.",
+		"notEmbeddable": "Deze video is alleen op YouTube te bekijken.",
+		"ageRestricted": "Video's met een leeftijdsbeperking zijn niet toegestaan.",
+		"noLivestreams": "Livestreams zijn niet toegestaan.",
+		"votingOff": "Stemmen staat uit in dit kanaal."
 	},
 	"connectAi": {
 		"willSendTo": "Goedkeuring wordt gestuurd naar",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Dien in",
 		"adding": "Toevoegen...",
 		"added": "Toegevoegd",
+		"submitted": "Ingediend",
 		"error": "Voer een YouTube-link of titel in.",
 		"loginRequired": "Log in om video's voor te stellen.",
 		"loadSimilar": "Vergelijkbare video's laden",

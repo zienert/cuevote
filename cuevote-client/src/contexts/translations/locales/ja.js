@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "間違ったパスワードの入力が多すぎます。1分後にもう一度お試しください。",
 		"passwordBusy": "現在、多くの人がパスワードを入力しています。少し待ってからもう一度お試しください。",
 		"notSent": "送信できませんでした。接続を確認して、もう一度お試しください。",
-		"failed": "問題が発生しました。もう一度お試しください。"
+		"failed": "問題が発生しました。もう一度お試しください。",
+		"tooFast": "操作が速すぎます。少しお待ちください。",
+		"queueFull": "キューがいっぱいです。",
+		"suggestionsWaiting": "ほかのリクエストがまだ確認待ちです。主催者が確認するまでお待ちください。",
+		"recentlyPlayed": "この曲は最近再生されたか、すでにキューに入っています。",
+		"videoBanned": "この動画はこのチャンネルで禁止されています。",
+		"videoTooLong": "この動画は長すぎます。上限は{minutes}分です。",
+		"musicOnly": "このチャンネルでは音楽動画のみ許可されています。",
+		"notEmbeddable": "この動画はYouTubeでのみ視聴できます。",
+		"ageRestricted": "年齢制限のある動画は許可されていません。",
+		"noLivestreams": "ライブ配信は許可されていません。",
+		"votingOff": "このチャンネルでは投票が無効になっています。"
 	},
 	"connectAi": {
 		"willSendTo": "承認の送信先",
@@ -184,6 +195,7 @@ export default {
 		"submit": "送信",
 		"adding": "追加中...",
 		"added": "追加完了",
+		"submitted": "送信完了",
 		"error": "YouTubeリンクかタイトルを入力してください。",
 		"loginRequired": "動画をリクエストするにはログインしてください。",
 		"loadSimilar": "類似動画を読み込む",

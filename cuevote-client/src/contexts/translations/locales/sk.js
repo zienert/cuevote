@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Príliš veľa nesprávnych hesiel. Skúste to znova o minútu.",
 		"passwordBusy": "Práve teraz zadáva heslo veľa ľudí. Skúste to o chvíľu znova.",
 		"notSent": "Neodoslané. Skontrolujte pripojenie a skúste to znova.",
-		"failed": "Niečo sa pokazilo. Skúste to znova."
+		"failed": "Niečo sa pokazilo. Skúste to znova.",
+		"tooFast": "To bolo príliš rýchle. Počkajte prosím chvíľu.",
+		"queueFull": "Fronta je plná.",
+		"suggestionsWaiting": "Vaše ďalšie návrhy ešte čakajú. Počkajte prosím, kým ich hostiteľ preverí.",
+		"recentlyPlayed": "Táto skladba sa nedávno hrala alebo už je vo fronte.",
+		"videoBanned": "Toto video je v tomto kanáli zakázané.",
+		"videoTooLong": "Toto video je príliš dlhé. Maximum: {minutes} min",
+		"musicOnly": "V tomto kanáli sú povolené iba hudobné videá.",
+		"notEmbeddable": "Toto video sa dá prehrať iba na YouTube.",
+		"ageRestricted": "Videá s vekovým obmedzením nie sú povolené.",
+		"noLivestreams": "Živé vysielania nie sú povolené.",
+		"votingOff": "Hlasovanie je v tomto kanáli vypnuté."
 	},
 	"connectAi": {
 		"willSendTo": "Súhlas sa odošle na",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Odoslať",
 		"adding": "Pridávanie...",
 		"added": "Pridané",
+		"submitted": "Odoslané",
 		"error": "Zadajte odkaz na YouTube alebo názov.",
 		"loginRequired": "Pre navrhovanie videí sa prosím prihláste.",
 		"loadSimilar": "Načítať podobné videá",

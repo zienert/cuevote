@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "For mange feil passord. Prøv igjen om et minutt.",
 		"passwordBusy": "Mange skriver inn passord akkurat nå. Prøv igjen om litt.",
 		"notSent": "Ikke sendt. Sjekk tilkoblingen og prøv igjen.",
-		"failed": "Noe gikk galt. Prøv igjen."
+		"failed": "Noe gikk galt. Prøv igjen.",
+		"tooFast": "Det gikk for fort. Vent litt.",
+		"queueFull": "Køen er full.",
+		"suggestionsWaiting": "De andre forslagene dine venter fortsatt. Vent til verten har sett på dem.",
+		"recentlyPlayed": "Denne sangen ble spilt nylig eller er allerede i køen.",
+		"videoBanned": "Denne videoen er bannlyst i denne kanalen.",
+		"videoTooLong": "Denne videoen er for lang. Maks: {minutes} min",
+		"musicOnly": "Bare musikkvideoer er tillatt i denne kanalen.",
+		"notEmbeddable": "Denne videoen kan bare ses på YouTube.",
+		"ageRestricted": "Videoer med aldersgrense er ikke tillatt.",
+		"noLivestreams": "Direktesendinger er ikke tillatt.",
+		"votingOff": "Avstemning er slått av i denne kanalen."
 	},
 	"connectAi": {
 		"willSendTo": "Godkjenningen sendes til",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Send inn",
 		"adding": "Legger til...",
 		"added": "Lagt til",
+		"submitted": "Sendt inn",
 		"error": "Vennligst skriv inn en YouTube-lenke eller tittel.",
 		"loginRequired": "Logg inn for å foreslå videoer.",
 		"loadSimilar": "Last lignende videoer",

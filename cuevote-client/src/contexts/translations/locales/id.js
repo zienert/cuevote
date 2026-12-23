@@ -30,7 +30,18 @@ export default {
 		"passwordLimit": "Terlalu banyak password yang salah. Silakan coba lagi setelah satu menit.",
 		"passwordBusy": "Banyak orang sedang memasukkan password. Silakan coba beberapa saat lagi.",
 		"notSent": "Tidak terkirim. Periksa koneksi Anda dan coba lagi.",
-		"failed": "Terjadi kesalahan. Silakan coba lagi."
+		"failed": "Terjadi kesalahan. Silakan coba lagi.",
+		"tooFast": "Terlalu cepat. Harap tunggu sebentar.",
+		"queueFull": "Antrean sudah penuh.",
+		"suggestionsWaiting": "Saran Anda yang lain masih menunggu. Harap tunggu sampai tuan rumah meninjaunya.",
+		"recentlyPlayed": "Lagu ini baru saja diputar atau sudah ada di antrean.",
+		"videoBanned": "Video ini diblokir di kanal ini.",
+		"videoTooLong": "Video ini terlalu panjang. Maksimum: {minutes} menit",
+		"musicOnly": "Hanya video musik yang diizinkan di kanal ini.",
+		"notEmbeddable": "Video ini hanya bisa ditonton di YouTube.",
+		"ageRestricted": "Video dengan batasan usia tidak diizinkan.",
+		"noLivestreams": "Siaran langsung tidak diizinkan.",
+		"votingOff": "Voting dinonaktifkan di kanal ini."
 	},
 	"connectAi": {
 		"willSendTo": "Persetujuan akan dikirim ke",
@@ -184,6 +195,7 @@ export default {
 		"submit": "Kirim",
 		"adding": "Menambahkan...",
 		"added": "Ditambahkan",
+		"submitted": "Terkirim",
 		"error": "Masukkan link YouTube atau judul.",
 		"loginRequired": "Silakan login untuk menyarankan video.",
 		"loadSimilar": "Muat video serupa",
