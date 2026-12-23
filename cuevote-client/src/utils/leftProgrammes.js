@@ -26,6 +26,8 @@ export const isUnfinished = (draft) => !!draft && (!!draft.stuck || draft.draft.
 export const leftProgramme = (roomId) => left.get(roomKey(roomId))?.draft ?? null;
 
 export function keepProgramme(roomId, draft) {
+	// The editor closes a moment after its host has signed out by hand.
+	if (draft && !owner) return;
 	if (draft) left.set(roomKey(roomId), { account: owner, draft });
 	else left.delete(roomKey(roomId));
 	tell();

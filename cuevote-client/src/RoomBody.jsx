@@ -2652,11 +2652,7 @@ function RoomBody() {
             onShowSuggest={setShowSuggest}
             user={user}
             onLoginSuccess={handleLoginSuccess}
-            onLogout={() => {
-              // By hand: no session ran out under the programme page.
-              setShowProgrammePage(false);
-              handleLogout();
-            }}
+            onLogout={handleLogout}
             onDeleteAccount={handleDeleteAccount}
             isOwner={isOwner}
             showQRCode={showQRModal}
