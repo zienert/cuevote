@@ -152,6 +152,7 @@ export default function LobbyPreview() {
 		user: signedOut ? null : HOST,
 		handleLoginSuccess: () => {},
 		handleLogout: () => {},
+		forgetJoin: () => {},
 		clearMessage: () => setLastMessage(null),
 		reconnectAttempt: connected ? 0 : (connection === 'problem' ? 5 : 0),
 		forceReconnect: () => { setTimeout(() => setConnected(true), 1200); },

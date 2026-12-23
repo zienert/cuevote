@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, Link } from "react-router-dom";
 import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
@@ -49,7 +49,7 @@ function useLocalizedCountries(uiLanguage) {
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect, roomChangeWaits } = useWebSocketContext();
+    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect, roomChangeWaits, forgetJoin } = useWebSocketContext();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language);
@@ -601,12 +601,19 @@ export function Lobby() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusedIndex]);
 
+    // Closed by hand, the prompt lets nobody in any more: an answer still on
+    // its way would open the channel for whoever taps it next.
+    const closePasswordPrompt = useCallback(() => {
+        setShowPasswordModal(false);
+        if (sentPasswordRef.current !== undefined) forgetJoin();
+    }, [forgetJoin]);
+
     // Handle Escape Key to Close Modals
     useEffect(() => {
         const handleEscape = (e) => {
             if (e.key === 'Escape') {
                 if (isCreatingRoom) setIsCreatingRoom(false);
-                if (showPasswordModal) setShowPasswordModal(false);
+                if (showPasswordModal) closePasswordPrompt();
                 if (showProfileModal) setShowProfileModal(false);
                 if (showDeleteConfirm) setShowDeleteConfirm(false);
             }
@@ -614,7 +621,7 @@ export function Lobby() {
 
         window.addEventListener('keydown', handleEscape);
         return () => window.removeEventListener('keydown', handleEscape);
-    }, [isCreatingRoom, showPasswordModal, showProfileModal, showDeleteConfirm]);
+    }, [isCreatingRoom, showPasswordModal, closePasswordPrompt, showProfileModal, showDeleteConfirm]);
 
     // The password prompt was closed: nothing goes out for it any more.
     useEffect(() => {
@@ -1215,7 +1222,7 @@ export function Lobby() {
                                 <h3 className="text-xl font-semibold text-ink flex items-center gap-2">
                                     <Lock size={18} className="text-ink-2" /> Private Channel
                                 </h3>
-                                <button onClick={() => setShowPasswordModal(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                                <button onClick={closePasswordPrompt} className="text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
