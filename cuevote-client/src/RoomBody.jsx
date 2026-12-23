@@ -947,7 +947,7 @@ function RoomBody() {
   const lastSuccessfulPlayRef = useRef(Date.now());
   const stuckReportedRef = useRef(false);
   const handledVideoStatusRef = useRef(null);
-  const [ipBlockDetected, setIpBlockDetected] = useState(false);
+  const [ipBlockDetected, setIpBlockDetected] = useState(null); // What could not play: a 'song' or an 'entry'.
   const [roomNotFound, setRoomNotFound] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true); // Track footer visibility
   const [isWindowTooSmall, setIsWindowTooSmall] = useState(false);
@@ -1502,7 +1502,7 @@ function RoomBody() {
               // "playback restricted" screen while the video is playing. Real
               // blocks re-fire from the stuck-deadline detector below the
               // moment playback breaks again.
-              setIpBlockDetected(false);
+              setIpBlockDetected(null);
               setPlaybackError(null);
 
               // Never report a preview's duration: the server writes the
@@ -2068,7 +2068,7 @@ function RoomBody() {
           },
         });
       } else if (!isThrottleDismissActive()) {
-        setIpBlockDetected(true);
+        setIpBlockDetected(isProgrammeEntry(entry) ? 'entry' : 'song');
       }
     }, 2000);
     return () => clearInterval(interval);
@@ -2584,6 +2584,17 @@ function RoomBody() {
     </StatusBar>
   ) : null;
 
+  // YouTube plays nothing on this network. In a block that is a line as well:
+  // its next entry starts by script, so no page may lie over the player then.
+  const networkBar = ipBlockDetected && programmeEntry && !throttleDismissed && !connectionBar ? (
+    <StatusBar
+      icon={WifiOff}
+      action={<StatusBarButton onClick={() => window.location.reload()}>{t('player.ipBlockRetry', 'Reload')}</StatusBarButton>}
+    >
+      {t('player.ipBlockTitle', 'Unable to play on this network')}
+    </StatusBar>
+  ) : null;
+
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
     <SuggestSongForm
@@ -2617,7 +2628,7 @@ function RoomBody() {
         ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }
         : ((isQueueMinimized || isBeside) && !isCinemaMode && !isAnyPlaylistView ? { paddingBottom: `${controlsHeight}px` } : undefined)}
     >
-      {ipBlockDetected && !throttleDismissed && (
+      {ipBlockDetected === 'song' && !programmeEntry && !throttleDismissed && (
         <div className="fixed inset-0 z-[100] bg-[#050505] text-white flex items-center justify-center p-6 overflow-hidden">
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-red-900/20 via-[#050505] to-[#050505] pointer-events-none" />
           <div className="relative z-10 w-full flex flex-col items-center justify-center text-center max-w-md animate-in fade-in zoom-in-95 duration-200">
@@ -2644,7 +2655,7 @@ function RoomBody() {
                 {t('player.ipBlockRetry', 'Reload')}
               </button>
               <button
-                onClick={() => { dismissThrottle(); setIpBlockDetected(false); }}
+                onClick={() => { dismissThrottle(); setIpBlockDetected(null); }}
                 className="flex-1 flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-medium active:scale-[0.97] transition-[background-color,transform] duration-150 ease-cv focus:outline-none focus:ring-2 focus:ring-orange-400 focus:ring-offset-2 focus:ring-offset-[#050505]"
               >
                 {t('player.ipBlockDismiss', 'Dismiss')}
@@ -2721,6 +2732,7 @@ function RoomBody() {
             hasPlayerView={!isVenueMode}
           />
           {connectionBar}
+          {networkBar}
           {signInBar}
           {showSuggest && !isPhoneLayout && !queueLock && (
             <div className="px-4 pb-3">
