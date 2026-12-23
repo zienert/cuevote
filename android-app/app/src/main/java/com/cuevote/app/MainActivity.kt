@@ -312,6 +312,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 super.onPageStarted(view, url, favicon)
                 // A new document: the screen may sleep again until it asks.
                 keepScreenOn(false)
+                // The page before this one cannot take its QR button back any
+                // more, and in a channel it would cover the page's own Send
+                // button. The lobby asks for it again when it opens.
+                if (::fab.isInitialized) fab.hide()
                 if (isCueVoteUrl(url)) return
                 webView.stopLoading()
                 this@MainActivity.openExternally(
