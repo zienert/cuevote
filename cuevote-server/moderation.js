@@ -201,7 +201,10 @@ function unbanUser(userId) {
 
 // ---- Who is behind an entry
 
-/** The person who suggested a track, or null for the Auto-DJ or a deleted account. */
+/**
+ * The person who suggested a track, or null: the Auto-DJ, a deleted account,
+ * or a guest whose track has played (forLibrary in Room.js).
+ */
 function personBehind(track) {
     if (!track || typeof track !== 'object') return null;
     const id = track.suggestedBy;
@@ -213,10 +216,14 @@ function isGuestId(id) {
     return typeof id === 'string' && id.startsWith('guest:');
 }
 
+function guestTag(id) {
+    return guest.userFromId(id.slice('guest:'.length)).guestTag;
+}
+
 // How a list (blocked people, removed people) names someone: a guest by the
 // tag the client puts after its own word for "guest", an account by name.
 function nameFields(id, name) {
-    if (isGuestId(id)) return { name: null, guestTag: guest.userFromId(id.slice('guest:'.length)).guestTag };
+    if (isGuestId(id)) return { name: null, guestTag: guestTag(id) };
     return { name: name || null };
 }
 
@@ -267,9 +274,11 @@ function viewerId(ws) {
 
 // A socket's block set, and a short signature of it: Room caches one copy of
 // the state per viewer, and two sockets of one viewer only share it when they
-// hide the same people.
+// hide the same people. The tags hide guests on what has played, where their
+// ids are gone (forLibrary in Room.js).
 function setSocketBlocks(ws, ids) {
     ws.blocks = new Set(ids);
+    ws.blockedTags = new Set([...ws.blocks].filter(isGuestId).map(guestTag));
     ws.blockSig = ws.blocks.size
         ? crypto.createHash('sha256').update([...ws.blocks].sort().join('\n')).digest('base64url').slice(0, 16)
         : '';

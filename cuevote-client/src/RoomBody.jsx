@@ -741,6 +741,10 @@ function RoomBody() {
     setIsFetchingSuggestions(false);
   }, [lastMessage, activeSuggestionId]);
   const [showPendingPage, setShowPendingPage] = useState(false);
+  // The requests that waited when the owner closed the popup with them. It
+  // stays closed on this device until another one comes in.
+  const [closedRequests, setClosedRequests] = useState(null);
+  if (closedRequests && pendingSuggestions.some((track) => !closedRequests.has(track.id))) setClosedRequests(null);
   const [showBannedPage, setShowBannedPage] = useState(false); // Added this
   // Back closes the share dialog, the settings and the owner's lists before
   // it leaves the channel, as it does a sheet: the Android app answers its
@@ -2135,7 +2139,7 @@ function RoomBody() {
         </div>
       )}
 
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && (() => {
+      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests
@@ -2144,7 +2148,7 @@ function RoomBody() {
             onReject={handleRejectSuggestion}
             onBan={handleBanSuggestion}
             onPreview={isAppleRoom ? undefined : handlePreviewTrack}
-            onClose={() => handleUpdateSettings({ ownerPopups: false })}
+            onClose={() => setClosedRequests(new Set(pendingSuggestions.map((track) => track.id)))}
           />
         ) : null;
       })()}

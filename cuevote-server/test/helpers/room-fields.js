@@ -35,9 +35,10 @@ const EVERY_TRACK = [
   'id', 'videoId', 'title', 'artist', 'thumbnail', 'duration', 'language', 'score', 'startedAt', 'playedAt', 'isOwnerPriority', 'retried',
   // Who suggested it: the name, and that it was a person, whom one can report,
   // block or remove. `suggestedBy` and `voters` hold ids: nobody gets those.
+  // Nor when the title was fetched (`fetched_at`), which is for the clean-up.
   'suggestedByUsername', 'suggestedByIsGuest', 'suggestedByGuestTag', 'byPerson',
   // From the library, as the database has it
-  'category_id', 'fetched_at', 'played_at',
+  'category_id', 'played_at',
 ];
 // About the viewer: how they voted, that it is their own suggestion, and that
 // they block whoever made it.
