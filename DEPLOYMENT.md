@@ -86,6 +86,23 @@ ACTIVE_CHANNEL_DAYS=60
 # ADMIN_PORT=8081
 # ADMIN_HOST=127.0.0.1
 #
+# Report notification (off by default). When set, a new report sends one POST
+# with JSON {event: "report", id, kind, reason, openReports, hiddenFromLobby,
+# text}. At most one message a minute: reports that arrive within that minute
+# are sent together as {event: "reports", count, hiddenFromLobby, text}. When
+# 2000 reports of guests and new accounts are open, the server refuses more of
+# them and says so at most once an hour, unless your decisions cleared half of
+# them since: as {event: "reports_full", openUnverified, text}, or as
+# reportsFull: true in the message about reports that wait too. A restart
+# drops what is still waiting, and a call that fails is logged, not repeated.
+# list_reports has every report the server stored. Once 50 reports about one
+# target for one reason are open, it stores no more of them from guests and new
+# accounts (the log says so). No names, ids, notes or channel names. Works with
+# Slack-style incoming webhooks (they read "text"). http or https only;
+# redirects are refused. The URL itself is a secret: keep it out of logs and
+# the repo.
+# REPORT_WEBHOOK_URL=https://hooks.example.com/your-secret-path
+#
 # Public remote DJ MCP (cuevote-mcp/DESIGN-remote-dj.md). MCP_SESSION_SECRET
 # enables the localhost internal "mint a WS session for a user" route used by
 # the OAuth-authenticated DJ service. Leave unset until you deploy that service.
@@ -171,10 +188,15 @@ From the next rotation onwards, log files are bounded automatically.
 
 > **The MCP audit log is separate.** `cuevote-mcp` writes `mcp-audit.log`
 > directly rather than through PM2, so `pm2-logrotate` does not touch it. It
-> rotates itself (`CUEVOTE_AUDIT_MAX_BYTES`, default 10 MB × `CUEVOTE_AUDIT_KEEP`,
-> default 5). Raise the retention if you want a longer window on OAuth client
-> registrations — that log is the only record of which DJ clients were ever
-> registered, since the registry itself is in-memory and empty after a restart.
+> rotates itself each month and at `CUEVOTE_AUDIT_MAX_BYTES` (default 10 MB),
+> keeps at most `CUEVOTE_AUDIT_KEEP` old files (default 13), and deletes an old
+> file once its first entry is a year old: no entry is kept longer than a year,
+> as the privacy policy says. That year is also the longest record of which DJ
+> clients were ever registered, since the registry itself is in-memory and
+> empty after a restart. Accounts appear in it only as a keyed reference; the
+> key is `CUEVOTE_AUDIT_KEY` or `mcp-audit.log.key` next to the log (mode 0600,
+> made on first use). Keep that file where the log is; never copy it into the
+> repo or a ticket. See `cuevote-mcp/README.md` (Security notes).
 
 Nginx access logs are rotated automatically by the Debian default `logrotate` config (`/etc/logrotate.d/nginx`, daily, 14 days kept) — no extra setup needed.
 
@@ -599,6 +621,38 @@ from a dead server:
 A rollback restores the server, not the branch: `origin/main` still points at the
 bad commit, and the next run of this script will deploy it again. Revert or fix
 main before re-running.
+
+**Migrations do not roll back.** The new server applies its migrations when it
+starts (step 5), and a rollback runs the previous code on the database as the
+new version left it. Migrations only add tables and columns, so the previous
+code keeps working on it. For migration 013 (reports, bans, blocks, channel
+removals, rules acceptance), a rollback to an earlier version leaves:
+
+* its tables and rows in place: the old code neither shows nor applies them,
+  so reports wait, bans and blocks have no effect, and nobody is asked to
+  accept the rules until the next forward deploy;
+* after an account deletion under the old code, the moderation rows about that
+  person: reports about them (with their shown name and the reporter's note),
+  a ban under their plain account id, blocks others set on them and their
+  removals from other people's channels. The users row, sessions and own
+  channels go as before; their own blocks and the removals from their own
+  channels go with them (foreign keys);
+* after a channel deletion under the old code, its id and name in the reports
+  that were filed in it.
+
+The next start of a version with 013 clears those rows before it serves
+anything, as an account deletion does: decided reports about such an account go,
+open ones get their date (they wait for your decision, at most 30 days from that
+start), and, where it finds the account, the reports it filed go; a ban, a block
+or a removal against it stays only as a keyed-hash marker. Reports filed in a
+channel that is gone lose its id and name; a report about the channel itself
+keeps them. It logs counts only. Reports a deleted person filed that no other
+row ties to them wait for the normal retention (30 days once decided, 90 days
+open). So keep a rollback past 013 short: until the next forward deploy, those
+rows stay.
+
+Once 013 has run on the server, never edit it again: a change goes into a new
+migration.
 
 Consequences worth knowing:
 

@@ -139,7 +139,9 @@ export function registerReadonlyTools(server: McpServer): void {
           [
             `User:            ${u.name ?? "—"}`,
             `ID:              ${u.id}`,
-            `Email:           ${u.email}`,
+            // An account without a confirmed address holds a placeholder
+            // (placeholderEmail in the server's db.js).
+            `Email:           ${u.email.endsWith("@no-email.cuevote.invalid") ? "none" : u.email}`,
             `Role:            ${u.role ?? "user"}`,
             `Created:         ${tsAgo(u.created_at)}`,
             `Owned rooms:     ${d.ownedRooms}`,

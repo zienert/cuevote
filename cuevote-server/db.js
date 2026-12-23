@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
+const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState } = require('./cleanup-helpers');
+const {
+  tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState, purgeParticipantsFromState,
+  forgetRoomInModeration, deleteRooms, deleteEmptyRooms, purgeModerationData, MODERATION_RETENTION_DAYS,
+} = require('./cleanup-helpers');
 const { keptSettings } = require('./room-settings');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
 db.pragma('journal_mode = WAL');
 
-// Wait up to 5s for write locks instead of failing immediately with SQLITE_BUSY
+// Wait up to 5s for write locks instead of failing immediately with SQLITE_BUSY.
+// A transaction that reads before it writes needs .immediate() for that: after
+// its first read SQLite no longer waits for db-worker.js, but fails at once.
 db.pragma('busy_timeout = 5000');
 
 // Enforce Foreign Key constraints for cascading deletions
@@ -146,20 +152,72 @@ db.exec(`
 const { runMigrations } = require('./migrator');
 runMigrations(db);
 
+// How long a ban, a block or a channel removal outlives the deleted account at
+// most, as a marker. The policy says two years; the cleanup runs once a day.
+const BAN_MARKER_DAYS = 729;
+
+const DAY_S = 24 * 60 * 60;
+
+// The key that turns a reporter's id into the hash a report keeps (see
+// reporterKey). Stored, not configured: it has to outlive a restart, or a
+// person could report the same thing again after every deploy, and it is
+// never needed anywhere else.
+let reportKeySecret = null;
+function getReportKeySecret() {
+  if (reportKeySecret) return reportKeySecret;
+  const generated = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT OR IGNORE INTO server_config (key, value) VALUES (?, ?)').run('report_key_secret', generated);
+  reportKeySecret = db.prepare('SELECT value FROM server_config WHERE key = ?').get('report_key_secret').value;
+  return reportKeySecret;
+}
+
+// An account without a confirmed email address (see upsertUser) gets one
+// under a reserved name that no mail can reach (RFC 2606).
+const PLACEHOLDER_EMAIL_DOMAIN = '@no-email.cuevote.invalid';
+function placeholderEmail(provider, subject) {
+  return `${provider}-${crypto.createHash('sha256').update(String(subject)).digest('hex').slice(0, 32)}${PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
+const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
+  target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at, expires_at`;
+
+// A short stable label from a keyed hash: 8 hex characters after a prefix.
+function tag(prefix, label, value) {
+  return `${prefix}-${crypto.createHmac('sha256', getReportKeySecret()).update(`${label}:${value}`).digest('hex').slice(0, 8)}`;
+}
+
+// A report as the operator sees it: the reporter as a pseudonym (R-…) that
+// stays the same across reports, never their hash; the person it is about
+// also as a pseudonym (P-…), for tools that do not show ids.
+function reportView(row) {
+  if (!row) return row;
+  const { reporter, ...rest } = row;
+  return {
+    ...rest,
+    reporter_tag: tag('R', 'reporter-tag', reporter),
+    target_tag: row.target_user ? tag('P', 'person-tag', row.target_user) : null,
+  };
+}
+
 module.exports = {
   getUser: (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id),
   getUserByEmail: (email) => db.prepare('SELECT * FROM users WHERE email = ?').get(email),
-  upsertUser: (user) => {
+  // Without an `email` the account gets a placeholder: the column is required.
+  // An `unconfirmed` address is one Google does not vouch for. It is not
+  // stored, and an account that still holds it from before loses it.
+  upsertUser: ({ email, unconfirmed = null, ...user }) => {
     const stmt = db.prepare(`
       INSERT INTO users (id, email, name, picture)
       VALUES (@id, @email, @name, @picture)
       ON CONFLICT(id) DO UPDATE SET
         name = @name,
-        picture = @picture
+        picture = @picture,
+        email = CASE WHEN email = @unconfirmed THEN @email ELSE email END
     `);
-    stmt.run(user);
+    stmt.run({ ...user, email: email || placeholderEmail('google', user.id), unconfirmed });
     return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   },
+  isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
   createSession: (token, userId, expiresAt) => {
     db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').run(token, userId, expiresAt);
   },
@@ -198,7 +256,7 @@ module.exports = {
     stmt.run(room);
     return db.prepare('SELECT * FROM rooms WHERE id = ?').get(room.id);
   },
-  deleteRoom: (id) => db.prepare('DELETE FROM rooms WHERE id = ?').run(id),
+  deleteRoom: (id) => ({ changes: db.transaction(() => deleteRooms(db, [id]).rooms)() }),
   getRoom: (id) => db.prepare('SELECT * FROM rooms WHERE id = ?').get(id),
   // 'youtube' | 'apple', or null for no such room. Same id spellings as JOIN_ROOM.
   getRoomProvider: (id) => {
@@ -355,6 +413,9 @@ module.exports = {
       return null;
     }
   },
+  // Erases an account and what is about it or written by it. Returns what went,
+  // per kind, and whether the account's row existed (`user`), so a caller can
+  // tell an id that was never there from a deletion (admin.js answers 404).
   deleteUser: (userId) => {
     // 1. Get User Email for double-tap deletion (prevents email unique constraint zombies)
     const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
@@ -363,12 +424,46 @@ module.exports = {
     // Do not log email or stable user identifiers (PII); GDPR-compliant logging
     logger.info('[DB DELETE] Starting cleanup for user (ID redacted).');
 
+    let deleted = null;
     const transaction = db.transaction(() => {
+      // The person's own channels, with their saved state and the removals
+      // from them (CASCADE). Reports filed there stay with the operator, but
+      // no longer name the channel (deleteRooms).
+      const own = deleteRooms(db, db.prepare('SELECT id FROM rooms WHERE owner_id = ?').all(userId).map(r => r.id));
+
+      // Moderation data about the person, or written by them (migration 013):
+      // the reports they filed, their blocks both ways, a ban, removals from
+      // other people's channels. Open reports about them stay until they are
+      // decided, at most 30 days (keepOpenReportsAbout).
+      const ban = module.exports.getBan(userId);
+      // Blocks and removals others set against the person stay as keyed
+      // hashes of each sign-in identity (keepMarkersOf), before the rows go.
+      const kept = module.exports.keepMarkersOf(userId);
+      const filed = db.prepare('DELETE FROM reports WHERE reporter = ?').run(module.exports.reporterKey(userId)).changes;
+      const about = module.exports.keepOpenReportsAbout(userId);
+      const mod = {
+        ...kept,
+        reports: filed,
+        reportsDecided: about.decided,
+        reportsKept: about.kept,
+        reportsKeptUntil: about.until,
+        dismissals: own.dismissals + db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(module.exports.reporterKey(userId), `person:${userId}`).changes,
+        blocks: db.prepare('DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId).changes,
+        // Markers the person's own blocks left on others who deleted earlier.
+        ownBlockMarkers: db.prepare('DELETE FROM block_markers WHERE blocker_id = ?').run(userId).changes,
+        // A ban leaves only a keyed hash of each sign-in identity behind, so
+        // the next account of that identity is banned again (ban_markers).
+        // A guest id has no sign-in identity and leaves none.
+        banMarkers: ban
+          ? module.exports.identitiesOf(userId)
+            .reduce((n, { provider, subject }) => n + module.exports.addBanMarker(provider, subject, ban.reason), 0)
+          : 0,
+        bans: db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes,
+        removals: db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(userId).changes,
+      };
+
       // Sessions
       const s1 = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
-
-      // Rooms
-      const r1 = db.prepare('DELETE FROM rooms WHERE owner_id = ?').run(userId);
 
       // Users (Primary ID)
       const u1 = db.prepare('DELETE FROM users WHERE id = ?').run(userId);
@@ -385,14 +480,22 @@ module.exports = {
       // user's id and display name resurface when such a room is reloaded.
       const st = module.exports.scrubUserFromRoomStates(userId);
 
-      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${r1.changes}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}`);
+      logger.info(`[DB DELETE] Result - Sessions: ${s1.changes}, Rooms: ${own.rooms}, Users(ID): ${u1.changes}, Users(Email cleanup): ${u2.changes}, Room states scrubbed: ${st}, Reports: ${mod.reports}, Decided reports about them: ${mod.reportsDecided}, Open reports kept until decided: ${mod.reportsKept}, Blocks: ${mod.blocks}, Bans: ${mod.bans}, Ban markers: ${mod.banMarkers}, Removals: ${mod.removals}, Dismissal quiet times: ${mod.dismissals}, Block markers kept: ${mod.blockMarkers}, Removal markers kept: ${mod.removalMarkers}, Own block markers: ${mod.ownBlockMarkers}`);
+      deleted = {
+        user: u1.changes > 0,
+        users: u1.changes + u2.changes,
+        sessions: s1.changes,
+        rooms: own.rooms,
+        roomStates: st,
+        ...mod,
+      };
     });
 
     try {
-      transaction();
+      transaction.immediate();
       // FORCE synchronous write to disk and clear WAL
       db.pragma('wal_checkpoint(TRUNCATE)');
-      return true;
+      return deleted;
     } catch (err) {
       logger.error("[DB] deleteUser Transaction Failed:", err);
       throw err;
@@ -404,17 +507,39 @@ module.exports = {
   // memory; this covers the unloaded ones. Called inside deleteUser's
   // transaction so erasure is atomic.
   scrubUserFromRoomStates: (userId) => {
+    // Here and not at the top: guest.js itself loads this module.
+    const guestTag = require('./guest').tagOf(userId);
     const rows = db.prepare('SELECT room_id, state_json FROM room_state').all();
     const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
     let scrubbed = 0;
     for (const row of rows) {
-      const { json, changed } = scrubUserFromState(row.state_json, userId);
+      const { json, changed } = scrubUserFromState(row.state_json, userId, guestTag);
       if (changed) {
         update.run(json, row.room_id);
         scrubbed++;
       }
     }
     return scrubbed;
+  },
+
+  // A ban reaches the rooms that sleep: the banned people leave what is still
+  // to come in every stored room state, except those of `skipRoomIds` (loaded
+  // rooms, whose state in memory is the one that counts). Returns how many
+  // entries left.
+  purgeParticipantsFromRoomStates: (isGone, skipRoomIds = new Set()) => {
+    const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
+    let removed = 0;
+    const tx = db.transaction(() => {
+      for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
+        if (skipRoomIds.has(row.room_id)) continue;
+        const result = purgeParticipantsFromState(row.state_json, isGone);
+        if (!result.changed) continue;
+        update.run(result.json, row.room_id);
+        removed += result.removed;
+      }
+    });
+    tx.immediate();
+    return removed;
   },
 
   backup: (destination) => {
@@ -587,22 +712,446 @@ module.exports = {
   },
 
   cleanupEmptyRooms: () => {
-    const sevenDaysAgo = Math.floor(Date.now() / 1000) - (7 * 24 * 60 * 60);
-    // "Empty" requires dormancy, not just an empty room_history: history rows
-    // only appear when a track finishes or is skipped, so a room whose owner
-    // prepares a queue without playing it through (or who cleared the library
-    // via removeFromRoomHistory) has none — deleting on history alone would
-    // destroy an in-use room and its room_state snapshot via CASCADE.
-    const result = db.prepare(`
-      DELETE FROM rooms
-      WHERE created_at < ?
-        AND COALESCE(last_active_at, 0) < ?
-        AND id NOT IN (SELECT DISTINCT room_id FROM room_history)
-    `).run(sevenDaysAgo, sevenDaysAgo);
-    if (result.changes > 0) {
-      logger.info(`[DB Cleanup] Deleted ${result.changes} empty channels older than 7 days.`);
+    const deleted = db.transaction(() => deleteEmptyRooms(db, Math.floor(Date.now() / 1000))).immediate();
+    if (deleted > 0) {
+      logger.info(`[DB Cleanup] Deleted ${deleted} empty channels older than 7 days.`);
     }
-    return result.changes;
+    return deleted;
+  },
+
+  // ---- Moderation (migration 013, rules in moderation.js) ----
+
+  // A report keeps the reporter only as this hash: the same person gives the
+  // same value, so a repeat counts once and distinct reporters can be counted,
+  // and account deletion can find their reports. It does not say who it is.
+  reporterKey: (id) => crypto.createHmac('sha256', getReportKeySecret()).update(String(id)).digest('base64url'),
+
+  // The pseudonym of a person (P-…) in what the operator sees, the same in
+  // reports and bans; not the id, and not linkable to a reporter's R-….
+  personTag: (userId) => tag('P', 'person-tag', userId),
+
+  // Files a report, or finds the open one this reporter already filed about
+  // the same target. Within 30 days after the operator dismissed this
+  // reporter's report about the same target, a new one for the same reason is
+  // taken like a repeat and not stored (quiet); another reason goes through.
+  // Returns { id, duplicate, quiet, full }.
+  // The caps (moderation.js REPORT_CAPS) bound what stays open; `full` names
+  // the one that kept the report out: 'reporter' (this person's open reports),
+  // and for guests and new accounts 'target' (enough of them name this target
+  // for this reason, whoever sent them) or 'unverified' (all their open
+  // reports together). The cap per target leaves out reports about a deleted
+  // account (expires_at): they do not count against its next account.
+  insertReport: (report, { perReporter = Infinity, perTargetAndReason = Infinity, unverified = Infinity } = {}) => {
+    const count = (where, ...args) => db.prepare(`SELECT COUNT(*) AS n FROM reports WHERE status = 'open' AND ${where}`).get(...args).n;
+    const refused = (full) => ({ id: null, duplicate: false, quiet: false, full });
+    const tx = db.transaction(() => {
+      const existing = db.prepare(
+        "SELECT id FROM reports WHERE reporter = ? AND target_key = ? AND status = 'open' AND expires_at IS NULL",
+      ).get(report.reporter, report.target_key);
+      if (existing) return { id: existing.id, duplicate: true, quiet: false, full: null };
+      const quiet = db.prepare(
+        'SELECT 1 FROM report_dismissals WHERE reporter = ? AND target_key = ? AND reason = ? AND until > unixepoch()',
+      ).get(report.reporter, report.target_key, report.reason);
+      if (quiet) return { id: null, duplicate: true, quiet: true, full: null };
+      if (count('reporter = ?', report.reporter) >= perReporter) return refused('reporter');
+      if (!report.reporter_established) {
+        if (count('target_key = ? AND reason = ? AND expires_at IS NULL', report.target_key, report.reason) >= perTargetAndReason) return refused('target');
+        if (count('reporter_established = 0') >= unverified) return refused('unverified');
+      }
+      const info = db.prepare(`
+        INSERT INTO reports (kind, reason, note, target_key, room_id, room_name, video_id, video_title,
+          target_user, target_name, reporter, reporter_is_guest, reporter_established)
+        VALUES (@kind, @reason, @note, @target_key, @room_id, @room_name, @video_id, @video_title,
+          @target_user, @target_name, @reporter, @reporter_is_guest, @reporter_established)
+      `).run({
+        note: null, room_id: null, room_name: null, video_id: null, video_title: null,
+        target_user: null, target_name: null, reporter_is_guest: 0, reporter_established: 0, ...report,
+      });
+      return { id: Number(info.lastInsertRowid), duplicate: false, quiet: false, full: null };
+    });
+    return tx.immediate();
+  },
+
+  // Open reports about one target, and how many different people filed them.
+  openReportCount: (targetKey) => db.prepare(`
+    SELECT COUNT(*) AS reports, COUNT(DISTINCT reporter) AS reporters
+    FROM reports WHERE target_key = ? AND status = 'open'
+  `).get(targetKey),
+
+  // Open channel reports that can take a channel out of the lobby: those of
+  // accounts that were at least 7 days old when they reported, and of whose
+  // reports in the last 30 days none about the same channel was dismissed,
+  // whatever the reason, and fewer than `maxDismissed` about any channel.
+  // Oldest first.
+  openLobbyReports: (maxDismissed = Infinity) => db.prepare(`
+    SELECT r.room_id, r.reporter, r.created_at FROM reports r
+    WHERE r.status = 'open' AND r.kind = 'room' AND r.room_id IS NOT NULL AND r.reporter_established = 1
+      AND NOT EXISTS (
+        SELECT 1 FROM report_dismissals d
+        WHERE d.reporter = r.reporter AND d.target_key = r.target_key AND d.until > unixepoch()
+      )
+      AND (
+        SELECT COUNT(*) FROM report_dismissals d
+        WHERE d.reporter = r.reporter AND substr(d.target_key, 1, 5) = 'room:' AND d.until > unixepoch()
+      ) < ?
+    ORDER BY r.created_at ASC, r.id ASC
+  `).all(maxDismissed),
+
+  // A page of reports. Open ones: first those of accounts at least a week old,
+  // which a flood of guests cannot push out of sight, then the others, each
+  // oldest first.
+  listReports: ({ status = 'open', limit = 50, offset = 0 } = {}) => {
+    const cap = Math.max(1, Math.min(200, limit | 0 || 50));
+    const skip = Math.max(0, offset | 0);
+    if (status === 'all') {
+      return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(cap, skip).map(reportView);
+    }
+    const order = status === 'open' ? 'reporter_established DESC, created_at ASC, id ASC' : 'created_at ASC, id ASC';
+    return db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE status = ? ORDER BY ${order} LIMIT ? OFFSET ?`).all(status, cap, skip).map(reportView);
+  },
+
+  // How many reports there are in a status (or 'all'), and how many of those
+  // came from guests and accounts younger than a week.
+  countReports: (status = 'open') => db.prepare(`
+    SELECT COUNT(*) AS total, COALESCE(SUM(reporter_established = 0), 0) AS unverified
+    FROM reports WHERE @status = 'all' OR status = @status
+  `).get({ status }),
+
+  getReport: (id) => reportView(db.prepare(`SELECT ${REPORT_COLUMNS} FROM reports WHERE id = ?`).get(id)),
+
+  // The reported account is deleted. Decided reports about it go at once. The
+  // open ones wait for the operator, who can still ban the identity behind the
+  // account, and go when they are decided (resolveReports) or at their date.
+  // Returns { decided, kept, until }: how many went, how many are still there
+  // (also from an earlier deletion), and when the last of them goes.
+  keepOpenReportsAbout: (userId) => {
+    const decided = db.prepare("DELETE FROM reports WHERE target_user = ? AND status != 'open'").run(userId).changes;
+    db.prepare('UPDATE reports SET expires_at = unixepoch() + ? WHERE target_user = ? AND expires_at IS NULL')
+      .run(MODERATION_RETENTION_DAYS.deletedTarget * DAY_S, userId);
+    const { kept, until } = db.prepare('SELECT COUNT(*) AS kept, MAX(expires_at) AS until FROM reports WHERE target_user = ?').get(userId);
+    return { decided, kept, until };
+  },
+
+  // The pseudonyms of the people with an open report on a target.
+  openReporterTags: (targetKey) => db.prepare(
+    "SELECT DISTINCT reporter FROM reports WHERE target_key = ? AND status = 'open' ORDER BY reporter",
+  ).all(targetKey).map((r) => tag('R', 'reporter-tag', r.reporter)),
+
+  // Decides one report, or with scope 'target' every open report about the
+  // same target at once. Returns how many reports it closed. A report about a
+  // deleted account goes with its decision: the review it waited for is over,
+  // and nothing about the account stays.
+  resolveReports: ({ id, status, resolution = null, scope = 'target' }) => {
+    const report = db.prepare(`
+      SELECT target_key, kind != 'person' AND NOT EXISTS (SELECT 1 FROM rooms WHERE rooms.id = room_id) AS channel_gone
+      FROM reports WHERE id = ?
+    `).get(id);
+    if (!report) return 0;
+    const now = Math.floor(Date.now() / 1000);
+    const tx = db.transaction(() => {
+      const gone = scope === 'target'
+        ? db.prepare("DELETE FROM reports WHERE expires_at IS NOT NULL AND target_key = ? AND (status = 'open' OR id = ?)").run(report.target_key, id).changes
+        : db.prepare('DELETE FROM reports WHERE expires_at IS NOT NULL AND id = ?').run(id).changes;
+      // A dismissal keeps its reporters from raising the same target for the
+      // same reason again for a while (insertReport). In a channel that is
+      // gone nobody can, and its id, which has its name in it, stays out.
+      if (status === 'dismissed' && !report.channel_gone) {
+        const dismissed = scope === 'target'
+          ? db.prepare("SELECT DISTINCT reporter, reason FROM reports WHERE target_key = ? AND (status = 'open' OR id = ?)").all(report.target_key, id)
+          : db.prepare('SELECT reporter, reason FROM reports WHERE id = ?').all(id);
+        const quiet = db.prepare(`
+          INSERT INTO report_dismissals (reporter, target_key, reason, until) VALUES (?, ?, ?, ?)
+          ON CONFLICT(reporter, target_key, reason) DO UPDATE SET until = MAX(until, excluded.until)
+        `);
+        for (const { reporter, reason } of dismissed) quiet.run(reporter, report.target_key, reason, now + MODERATION_RETENTION_DAYS.dismissal * DAY_S);
+      }
+      let changes = gone;
+      if (scope === 'target') {
+        changes += db.prepare(`
+          UPDATE reports SET status = ?, resolution = ?, resolved_at = ?
+          WHERE target_key = ? AND status = 'open' AND id != ?
+        `).run(status, resolution, now, report.target_key, id).changes;
+      }
+      changes += db.prepare('UPDATE reports SET status = ?, resolution = ?, resolved_at = ? WHERE id = ?')
+        .run(status, resolution, now, id).changes;
+      return changes;
+    });
+    return tx();
+  },
+
+  // Closes every open report of guests and accounts younger than a week at
+  // once, for after a flood. No quiet times: they would keep honest reporters
+  // among them from raising the same thing again. Returns how many it closed.
+  dismissUnverifiedReports: (resolution = null) => {
+    const tx = db.transaction(() => {
+      const gone = db.prepare("DELETE FROM reports WHERE status = 'open' AND reporter_established = 0 AND expires_at IS NOT NULL").run().changes;
+      return gone + db.prepare(`
+        UPDATE reports SET status = 'dismissed', resolution = ?, resolved_at = unixepoch()
+        WHERE status = 'open' AND reporter_established = 0
+      `).run(resolution).changes;
+    });
+    return tx();
+  },
+
+  listBans: () => db.prepare('SELECT user_id, reason, report_id, created_at FROM user_bans ORDER BY created_at DESC').all(),
+  getBan: (userId) => db.prepare('SELECT user_id, reason, report_id, created_at FROM user_bans WHERE user_id = ?').get(userId),
+  addBan: (userId, { reason = null, reportId = null } = {}) => db.prepare(`
+    INSERT INTO user_bans (user_id, reason, report_id) VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET reason = excluded.reason, report_id = excluded.report_id
+  `).run(userId, reason, reportId).changes,
+  // Lifting a ban also lifts the marker a deleted account of the same
+  // identity left behind; otherwise the next sign-in would ban again.
+  removeBan: (userId) => {
+    const tx = db.transaction(() => {
+      const lifted = db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(userId).changes;
+      const dropMarker = db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?');
+      const markers = module.exports.identitiesOf(userId)
+        .reduce((n, { provider, subject }) => n + dropMarker.run(module.exports.banMarkerKey(provider, subject)).changes, 0);
+      return lifted + markers;
+    });
+    return tx();
+  },
+
+  // The sign-in identities of an account, as { provider, subject }. Every
+  // lookup of who an account is at sign-in goes through here (ban markers,
+  // and the block and removal markers). On this branch an account's id is its
+  // Google subject; a guest ('guest:…') and the system user have none.
+  identitiesOf: (userId) => {
+    const id = String(userId || '');
+    if (!id || id.startsWith('guest:') || id === 'system') return [];
+    return [{ provider: 'google', subject: id }];
+  },
+
+  // Ban markers (migration 013): a ban that outlives account deletion, kept as
+  // a keyed hash of provider and account subject. Kept until the operator
+  // lifts it, at most BAN_MARKER_DAYS after the deletion (deletedAt, seconds).
+  banMarkerKey: (provider, subject) => module.exports.reporterKey(`ban:${provider}:${subject}`),
+  addBanMarker: (provider, subject, reason = null, deletedAt = Math.floor(Date.now() / 1000)) => db.prepare(`
+    INSERT INTO ban_markers (identity_hash, reason, expires_at) VALUES (?, ?, ?)
+    ON CONFLICT(identity_hash) DO UPDATE SET
+      reason = COALESCE(excluded.reason, reason), expires_at = MAX(expires_at, excluded.expires_at)
+  `).run(module.exports.banMarkerKey(provider, subject), reason, deletedAt + BAN_MARKER_DAYS * DAY_S).changes,
+  // Whether a ban waits for the next account of this one's sign-in identity.
+  hasBanMarker: (userId) => {
+    const live = db.prepare('SELECT 1 FROM ban_markers WHERE identity_hash = ? AND expires_at > unixepoch()');
+    return module.exports.identitiesOf(userId)
+      .some(({ provider, subject }) => !!live.get(module.exports.banMarkerKey(provider, subject)));
+  },
+  // Bans a person whose account is gone, from an open report about them: with
+  // the marker a ban would have left at the deletion, so that the account id
+  // is not stored again. It ends two years after the deletion, whose time the
+  // date of those reports tells. Returns when, or null when no open report is
+  // about a deleted account with this id.
+  banDeletedAccount: (userId, reason = null) => {
+    const identities = module.exports.identitiesOf(userId);
+    const { until } = db.prepare('SELECT MAX(expires_at) AS until FROM reports WHERE target_user = ?').get(userId);
+    if (!identities.length || !until) return null;
+    const deletedAt = Math.min(Math.floor(Date.now() / 1000), until - MODERATION_RETENTION_DAYS.deletedTarget * DAY_S);
+    for (const { provider, subject } of identities) module.exports.addBanMarker(provider, subject, reason, deletedAt);
+    return deletedAt + BAN_MARKER_DAYS * DAY_S;
+  },
+  // Bans the account again when its sign-in identity left a live marker.
+  // Returns true when it did.
+  applyBanMarker: (provider, subject, userId) => {
+    const marker = db.prepare('SELECT reason FROM ban_markers WHERE identity_hash = ? AND expires_at > unixepoch()')
+      .get(module.exports.banMarkerKey(provider, subject));
+    if (!marker) return false;
+    db.prepare(`
+      INSERT INTO user_bans (user_id, reason, report_id) VALUES (?, ?, NULL)
+      ON CONFLICT(user_id) DO NOTHING
+    `).run(userId, marker.reason);
+    return true;
+  },
+  listBanMarkers: () => db.prepare('SELECT identity_hash, reason, created_at, expires_at FROM ban_markers ORDER BY created_at DESC').all(),
+  removeBanMarker: (identityHash) => db.prepare('DELETE FROM ban_markers WHERE identity_hash = ?').run(identityHash).changes,
+
+  // Blocks and removals others set against a person whose account goes, kept
+  // as a keyed hash of each of its sign-in identities and no name, for at most
+  // BAN_MARKER_DAYS. A guest id has no sign-in identity and leaves none.
+  // Returns { blockMarkers, removalMarkers }.
+  keepMarkersOf: (userId) => {
+    const kept = { blockMarkers: 0, removalMarkers: 0 };
+    const identities = module.exports.identitiesOf(userId);
+    if (!identities.length) return kept;
+    // Only blockers and channels that still exist: a marker goes with them. It
+    // takes over the time of the block or removal, which is what they see in
+    // their list if the person comes back, not the time of the deletion.
+    const blockers = db.prepare(
+      'SELECT b.blocker_id, b.created_at FROM user_blocks b JOIN users u ON u.id = b.blocker_id WHERE b.blocked_id = ?',
+    ).all(userId);
+    const rooms = db.prepare(
+      'SELECT m.room_id, m.created_at FROM room_removals m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = ?',
+    ).all(userId);
+    const ttl = BAN_MARKER_DAYS * DAY_S;
+    const addBlock = db.prepare(`
+      INSERT INTO block_markers (identity_hash, blocker_id, created_at, expires_at) VALUES (?, ?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, blocker_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    const addRemoval = db.prepare(`
+      INSERT INTO removal_markers (identity_hash, room_id, created_at, expires_at) VALUES (?, ?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, room_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    for (const { provider, subject } of identities) {
+      const hash = module.exports.banMarkerKey(provider, subject);
+      for (const b of blockers) kept.blockMarkers += addBlock.run(hash, b.blocker_id, b.created_at, ttl).changes;
+      for (const r of rooms) kept.removalMarkers += addRemoval.run(hash, r.room_id, r.created_at, ttl).changes;
+    }
+    return kept;
+  },
+
+  // Moderation rows about accounts and channels that no longer exist: what
+  // their deletion by a version without this code left behind (a rollback past
+  // migration 013, see DEPLOYMENT.md). Run at start and daily. Guest ids and
+  // the Auto-DJ never have a users row and are left alone. As at deletion, a
+  // ban, and blocks and removals against the account, stay as markers first;
+  // reports filed by it, decided ones about it, its blocks both ways, its
+  // removals and quiet times go, and open reports about it wait until they are
+  // decided, at most 30 days. Reports filed in a channel that is gone no
+  // longer name it. Returns counts; logs counts only.
+  purgeOrphanedModeration: () => {
+    const tx = db.transaction(() => {
+      const ids = db.prepare(`
+        SELECT id FROM (
+          SELECT target_user AS id FROM reports WHERE target_user IS NOT NULL AND expires_at IS NULL
+          UNION SELECT user_id FROM user_bans
+          UNION SELECT blocked_id FROM user_blocks
+          UNION SELECT blocker_id FROM user_blocks
+          UNION SELECT user_id FROM room_removals
+          UNION SELECT substr(target_key, 8) FROM report_dismissals WHERE substr(target_key, 1, 7) = 'person:'
+        )
+        WHERE substr(id, 1, 6) != 'guest:' AND id != 'system' AND id NOT IN (SELECT id FROM users)
+      `).all().map((r) => r.id);
+      const rooms = db.prepare(`
+        SELECT DISTINCT room_id AS id FROM reports
+        WHERE room_id IS NOT NULL AND kind != 'room' AND room_id NOT IN (SELECT id FROM rooms)
+      `).all().map((r) => r.id);
+      const counts = {
+        accounts: ids.length, rooms: rooms.length, reports: 0, reportsDecided: 0, reportsKept: 0, dismissals: 0, bans: 0, banMarkers: 0,
+        blocks: 0, blockMarkers: 0, removals: 0, removalMarkers: 0,
+      };
+      for (const id of ids) {
+        const ban = module.exports.getBan(id);
+        if (ban) {
+          for (const { provider, subject } of module.exports.identitiesOf(id)) {
+            counts.banMarkers += module.exports.addBanMarker(provider, subject, ban.reason);
+          }
+        }
+        const kept = module.exports.keepMarkersOf(id);
+        counts.blockMarkers += kept.blockMarkers;
+        counts.removalMarkers += kept.removalMarkers;
+        const key = module.exports.reporterKey(id);
+        counts.reports += db.prepare('DELETE FROM reports WHERE reporter = ?').run(key).changes;
+        const about = module.exports.keepOpenReportsAbout(id);
+        counts.reportsDecided += about.decided;
+        counts.reportsKept += about.kept;
+        counts.dismissals += db.prepare('DELETE FROM report_dismissals WHERE reporter = ? OR target_key = ?').run(key, `person:${id}`).changes;
+        counts.bans += db.prepare('DELETE FROM user_bans WHERE user_id = ?').run(id).changes;
+        counts.blocks += db.prepare('DELETE FROM user_blocks WHERE blocked_id = ? OR blocker_id = ?').run(id, id).changes;
+        counts.removals += db.prepare('DELETE FROM room_removals WHERE user_id = ?').run(id).changes;
+      }
+      for (const id of rooms) counts.dismissals += forgetRoomInModeration(db, id);
+      return counts;
+    });
+    const counts = tx.immediate();
+    if (counts.accounts || counts.rooms) {
+      logger.info(`[Moderation] Cleared what ${counts.accounts} deleted account(s) left behind, and the names of ${counts.rooms} deleted channel(s) - reports by them: ${counts.reports}, decided reports about them: ${counts.reportsDecided}, open reports kept until decided: ${counts.reportsKept}, bans: ${counts.bans} (markers: ${counts.banMarkers}), blocks: ${counts.blocks} (markers: ${counts.blockMarkers}), removals: ${counts.removals} (markers: ${counts.removalMarkers}), quiet times: ${counts.dismissals}.`);
+    }
+    return counts;
+  },
+
+  // At sign-in: the blocks and removals the identity's earlier account was
+  // under apply to this account too. The markers turn back into rows and go.
+  // A row keeps the time of its marker and has '' for the name (null is an
+  // account that shows none): the blocker and the owner hear neither the
+  // person's new name nor when they came back. Returns { blockers, rooms }
+  // (ids).
+  applyIdentityMarkers: (provider, subject, userId) => {
+    const hash = module.exports.banMarkerKey(provider, subject);
+    const tx = db.transaction(() => {
+      const blocks = db.prepare(
+        'SELECT blocker_id, created_at FROM block_markers WHERE identity_hash = ? AND expires_at > unixepoch() AND blocker_id != ?',
+      ).all(hash, userId);
+      const removals = db.prepare(`
+        SELECT m.room_id, m.created_at FROM removal_markers m JOIN rooms r ON r.id = m.room_id
+        WHERE m.identity_hash = ? AND m.expires_at > unixepoch() AND r.owner_id IS NOT ?
+      `).all(hash, userId);
+      const block = db.prepare(`
+        INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name, created_at) VALUES (?, ?, '', ?)
+        ON CONFLICT(blocker_id, blocked_id) DO NOTHING
+      `);
+      for (const b of blocks) block.run(b.blocker_id, userId, b.created_at);
+      const remove = db.prepare(`
+        INSERT INTO room_removals (room_id, user_id, label, created_at) VALUES (?, ?, '', ?)
+        ON CONFLICT(room_id, user_id) DO NOTHING
+      `);
+      for (const r of removals) remove.run(r.room_id, userId, r.created_at);
+      db.prepare('DELETE FROM block_markers WHERE identity_hash = ?').run(hash);
+      db.prepare('DELETE FROM removal_markers WHERE identity_hash = ?').run(hash);
+      return { blockers: blocks.map((b) => b.blocker_id), rooms: removals.map((r) => r.room_id) };
+    });
+    return tx.immediate();
+  },
+  // Channels whose owner is banned: they leave the lobby with their owner.
+  roomsOfBannedOwners: () => db.prepare(
+    'SELECT id FROM rooms WHERE owner_id IN (SELECT user_id FROM user_bans)',
+  ).all().map(r => r.id),
+
+  listBlocks: (blockerId) => db.prepare(
+    'SELECT blocked_id, blocked_name, created_at FROM user_blocks WHERE blocker_id = ? ORDER BY created_at DESC',
+  ).all(blockerId),
+  addBlock: (blockerId, blockedId, name = null) => db.prepare(`
+    INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name) VALUES (?, ?, ?)
+    ON CONFLICT(blocker_id, blocked_id) DO UPDATE SET blocked_name = excluded.blocked_name
+  `).run(blockerId, blockedId, name).changes,
+  // A block a device brings along at sign-in (moderation.syncBlocks). An
+  // account that is gone leaves neither its id nor a name here: the block
+  // becomes a marker of its sign-in identities at once, as the deletion made
+  // of the blocks stored then (keepMarkersOf). Returns { blocks, markers }.
+  importBlock: (blockerId, blockedId, name = null) => {
+    const id = String(blockedId || '');
+    if (!id) return { blocks: 0, markers: 0 };
+    if (id.startsWith('guest:') || db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) {
+      return { blocks: module.exports.addBlock(blockerId, id, name), markers: 0 };
+    }
+    const addMarker = db.prepare(`
+      INSERT INTO block_markers (identity_hash, blocker_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      ON CONFLICT(identity_hash, blocker_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
+    `);
+    let markers = 0;
+    for (const { provider, subject } of module.exports.identitiesOf(id)) {
+      markers += addMarker.run(module.exports.banMarkerKey(provider, subject), blockerId, BAN_MARKER_DAYS * DAY_S).changes;
+    }
+    return { blocks: 0, markers };
+  },
+  removeBlock: (blockerId, blockedId) => db.prepare(
+    'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
+  ).run(blockerId, blockedId).changes,
+
+  addRoomRemoval: (roomId, userId, label = null) => db.prepare(`
+    INSERT INTO room_removals (room_id, user_id, label) VALUES (?, ?, ?)
+    ON CONFLICT(room_id, user_id) DO UPDATE SET label = excluded.label
+  `).run(roomId, userId, label).changes,
+  isRemovedFromRoom: (roomId, userId) => !!db.prepare(
+    'SELECT 1 FROM room_removals WHERE room_id = ? AND user_id = ?',
+  ).get(roomId, userId),
+  // user_id is for the server, to tell a guest from an account; the owner's
+  // list shows names only.
+  listRoomRemovals: (roomId) => db.prepare(
+    'SELECT id, user_id, label, created_at FROM room_removals WHERE room_id = ? ORDER BY created_at DESC, id DESC',
+  ).all(roomId),
+  deleteRoomRemoval: (roomId, removalId) => db.prepare(
+    'DELETE FROM room_removals WHERE room_id = ? AND id = ?',
+  ).run(roomId, removalId).changes,
+
+  acceptTerms: (userId, version) => {
+    db.prepare('UPDATE users SET terms_version = ?, terms_accepted_at = unixepoch() WHERE id = ?').run(version, userId);
+    return module.exports.getUser(userId);
+  },
+
+  cleanupModerationData: () => {
+    const removed = purgeModerationData(db);
+    logger.info(`[DB Cleanup] Moderation retention - decided reports: ${removed.decided}, stale open reports: ${removed.open}, reports about deleted accounts: ${removed.deletedTargets}, guest bans: ${removed.guestBans}, expired ban markers: ${removed.banMarkers}, expired block markers: ${removed.blockMarkers}, expired removal markers: ${removed.removalMarkers}, ended dismissal quiet times: ${removed.dismissals}.`);
+    return removed;
   },
 
   // Atomic daily cleanup: batch the cleanup operations in one transaction. Not
@@ -615,6 +1164,7 @@ module.exports = {
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
       module.exports.cleanupEmptyRooms();
+      module.exports.cleanupModerationData();
     });
     transaction();
     module.exports.cleanupRoomStates();

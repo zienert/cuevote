@@ -145,4 +145,15 @@ describe('a venue: many guests behind one address in one room', () => {
     const suggested = guests[0].view.state.queue.filter((t) => t.suggestedByIsGuest);
     assert.equal(new Set(suggested.map((t) => t.videoId)).size, GUESTS);
   });
+
+  it('hears the reports of all guests at once', async () => {
+    const replies = await Promise.all(guests.map(({ ws }, i) => request(
+      ws,
+      { type: 'REPORT', payload: { kind: 'track', trackId: i % 2 ? 't-1' : 't-2', reason: 'spam' } },
+      (m) => m.type === 'REPORT_RECEIVED' || m.type === 'error',
+    )));
+    replies.forEach((reply, i) => {
+      assert.deepEqual(reply, { type: 'REPORT_RECEIVED', payload: { reviewed: false } }, `guest ${i}`);
+    });
+  });
 });

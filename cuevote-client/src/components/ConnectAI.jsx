@@ -10,6 +10,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { useWebSocketContext } from '../hooks/useWebSocketContext';
+import { useSafety } from '../hooks/useSafety';
 import { Language } from '../contexts/LanguageContext';
 import { GoogleAuthButton } from './GoogleAuthButton';
 import { GoogleGIcon } from './GoogleGIcon';
@@ -33,6 +34,7 @@ export function ConnectAI() {
   const redirectHost = params.get('redirect');
   const { t } = Language.useLanguage();
   const { user, isConnected, sendMessage, lastMessage, handleLoginSuccess, clearMessage } = useWebSocketContext();
+  const safety = useSafety();
   const [phase, setPhase] = useState('idle'); // idle | submitting | success | denied | error | handoff
   const [handoffHost, setHandoffHost] = useState('');
 
@@ -69,13 +71,17 @@ export function ConnectAI() {
     }
   }, [lastMessage, phase, inNativeWrapper, redirectHost]);
 
-  const approve = () => {
+  const sendApproval = () => {
     if (!handle || !user) return;
     clearMessage(); // drop any stale error so the effect only reacts to THIS request's reply
     setPhase('submitting');
     // Echo what this page displayed: the MCP issues a code only if it matches.
     sendMessage({ type: 'MCP_AUTHORIZE', payload: { handle, shownClient: clientName || '', shownHost: redirectHost || '' } });
   };
+
+  // The assistant suggests songs in this person's name, so they agree to the
+  // community rules first, like before a suggestion of their own.
+  const approve = () => safety.requireTerms(sendApproval);
 
   // If neither result nor error comes back, don't leave the button stuck.
   useEffect(() => {

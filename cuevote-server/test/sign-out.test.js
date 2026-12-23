@@ -3,9 +3,10 @@
 //
 // An account deletion signs the account out of every socket that carries it
 // (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT) or by
-// the admin (admin.js). account-deletion.test.js covers both on the real
-// server; this covers what it cannot reach there: which sockets are told and
-// which are not, one that cannot be told, and an admin API started without the
+// the admin (admin.js), both through gdpr.eraseAccount.
+// account-deletion.test.js covers both on the real server; this covers what it
+// cannot reach there: which sockets are told and which are not, one that cannot
+// be told, an account that went earlier, and an admin API started without the
 // list of sockets.
 
 const { describe, it, before, after } = require('node:test');
@@ -19,9 +20,30 @@ const path = require('node:path');
 // Otherwise logger.js writes through a thread, which now and then keeps this
 // file from ending.
 process.env.NODE_ENV = 'production';
-const { signOutSockets } = require('../gdpr');
 
 const MEMBER = { id: 'member-sub', name: 'Deleted Member' };
+
+let workDir;
+let originalCwd;
+let db;
+let moderation;
+let signOutSockets;
+let eraseAccount;
+
+before(() => {
+  originalCwd = process.cwd();
+  workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-sign-out-'));
+  // db.js opens ./cuevote.db as it loads, and gdpr.js loads it (moderation.js).
+  process.chdir(workDir);
+  db = require('../db');
+  moderation = require('../moderation');
+  ({ signOutSockets, eraseAccount } = require('../gdpr'));
+});
+
+after(() => {
+  process.chdir(originalCwd);
+  fs.rmSync(workDir, { recursive: true, force: true });
+});
 
 function socket(user, readyState = 1) {
   const heard = [];
@@ -61,21 +83,67 @@ describe('signing a deleted account out of its sockets', () => {
     assert.deepEqual([broken.user, open.user], [null, null]);
     assert.deepEqual(open.heard, ['SESSION_INVALID']);
   });
+
+  it('takes the rules the account accepted and the people it blocked off the sockets, as LOGOUT does', () => {
+    const open = socket(MEMBER);
+    const asking = socket(MEMBER);
+    const other = socket({ id: 'other-sub', name: 'Someone Else' });
+    for (const ws of [open, asking, other]) {
+      ws.termsVersion = moderation.TERMS_VERSION;
+      ws.termsFor = ws.user.id;
+      moderation.setSocketBlocks(ws, ['blocked-sub']);
+    }
+
+    signOutSockets(new Set([open, asking, other]), MEMBER.id, { except: asking });
+    for (const ws of [open, asking]) {
+      assert.deepEqual([ws.termsVersion, ws.termsFor, ws.blocks.size, ws.blockSig], [undefined, undefined, 0, '']);
+    }
+    assert.deepEqual([other.termsFor, other.blocks.has('blocked-sub')], ['other-sub', true]);
+  });
+
+  it('sends a signed-out socket in a room its state again, but not the asking one', () => {
+    const inRoom = socket(MEMBER);
+    const asking = socket(MEMBER);
+    const inLobby = socket(MEMBER);
+    const elsewhere = socket(MEMBER);
+    inRoom.roomId = 'party';
+    asking.roomId = 'party';
+    elsewhere.roomId = 'unloaded';
+    const sentTo = [];
+    const rooms = new Map([['party', { sendStateTo: (ws) => sentTo.push({ ws, user: ws.user, heard: [...ws.heard] }) }]]);
+
+    assert.equal(signOutSockets(new Set([inRoom, asking, inLobby, elsewhere]), MEMBER.id, { except: asking, rooms }), 4);
+    assert.equal(sentTo.length, 1);
+    assert.equal(sentTo[0].ws, inRoom);
+    assert.equal(sentTo[0].user, null, 'made for nobody, not for the account');
+    assert.deepEqual(sentTo[0].heard, ['SESSION_INVALID']);
+  });
+
+  it('leaves a guest signed in: its device would come back with the same id', () => {
+    const visitor = socket({ id: 'guest:abc', name: 'Guest', isGuest: true });
+    assert.equal(signOutSockets(new Set([visitor]), 'guest:abc'), 0);
+    assert.equal(visitor.user.id, 'guest:abc');
+    assert.deepEqual(visitor.heard, []);
+  });
+});
+
+describe('erasing an account', () => {
+  it('takes an account that went earlier off its open sockets and out of the rooms all the same', () => {
+    const open = socket({ id: 'gone-sub', name: 'Went Earlier' });
+    const scrubbed = [];
+    const rooms = new Map([['party', { metadata: { owner_id: 'other-sub' }, scrubDeletedUser: (id) => scrubbed.push(id) }]]);
+
+    const erased = eraseAccount({ rooms, clients: new Set([open]) }, 'gone-sub');
+    assert.deepEqual([erased.found, erased.signedOut], [false, 1]);
+    assert.deepEqual([scrubbed, open.user, open.heard], [['gone-sub'], null, ['SESSION_INVALID']]);
+  });
 });
 
 describe('the admin GDPR deletion, started without the open sockets', () => {
   const ADMIN_TOKEN = 'admin-token-for-the-sign-out-tests';
-  let workDir;
-  let originalCwd;
-  let db;
   let admin;
 
   before(() => {
-    originalCwd = process.cwd();
-    workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuevote-sign-out-'));
-    // db.js opens ./cuevote.db as it loads.
-    process.chdir(workDir);
-    db = require('../db');
     // db-async.js writes through a worker thread that opens ./cuevote.db in
     // the folder it starts in: here its writes go nowhere.
     const dbAsync = require('../db-async');
@@ -83,11 +151,6 @@ describe('the admin GDPR deletion, started without the open sockets', () => {
       if (name !== 'shutdown') dbAsync[name] = () => {};
     }
     admin = require('../admin');
-  });
-
-  after(() => {
-    process.chdir(originalCwd);
-    fs.rmSync(workDir, { recursive: true, force: true });
   });
 
   it('deletes the account and answers that it signed out none, not that none was open', { timeout: 10_000 }, async () => {

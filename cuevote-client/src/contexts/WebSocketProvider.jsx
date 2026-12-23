@@ -55,6 +55,9 @@ export function WebSocketProvider({ children }) {
   const joinedRoomRef = useRef(false);
   // Mirrors `user` for code that runs outside React's render (sendMessage).
   const userRef = useRef(null);
+  // The sessions signed out here that the server may not know of yet, each with
+  // the time its LOGOUT went out. In memory only.
+  const signOutsRef = useRef(new Map());
   const [clientId] = useState(() => {
     let id = localStorage.getItem("cuevote_client_id");
     if (!id) {
@@ -81,8 +84,8 @@ export function WebSocketProvider({ children }) {
   const [applePlayerLease, setApplePlayerLease] = useState(null);
   const leaseRoomRef = useRef(null);
 
-  // Components that must not miss a message, such as a refused join, listen
-  // here; the function returned unsubscribes.
+  // Components that must not miss a message, such as a refused join or the
+  // answer to a report, listen here; the function returned unsubscribes.
   const listenersRef = useRef(new Set());
   const subscribe = useCallback((listener) => {
     listenersRef.current.add(listener);
@@ -90,6 +93,11 @@ export function WebSocketProvider({ children }) {
   }, []);
 
   const sendMessage = useCallback((message) => {
+    // A report needs someone who sent it, also from the lobby, where a
+    // visitor has no identity yet: claim the guest one first, on this socket.
+    if (message.type === "REPORT" && !sessionTokenRef.current && !userRef.current && ws.current && ws.current.readyState === WebSocket.OPEN) {
+      ws.current.send(guestSessionMessage(guestTokenRef.current));
+    }
     if (message.type === "JOIN_ROOM") {
       joinedRoomRef.current = true;
       // Entering a room without an account: claim the guest identity first, on
@@ -108,12 +116,23 @@ export function WebSocketProvider({ children }) {
       setTimeout(() => { pendingAcks.current.delete(msgId); }, 10000);
     }
 
+    // Whether the message went out or waits for the next connection; false
+    // when it was dropped, so the caller can say so instead of waiting.
     if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
-    } else if (QUEUEABLE_TYPES.includes(message.type)) {
-      if (messageQueue.current.length < 50) {
-        messageQueue.current.push(message);
-      }
+      return true;
+    }
+    if (QUEUEABLE_TYPES.includes(message.type) && messageQueue.current.length < 50) {
+      messageQueue.current.push(message);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const sendSignOuts = useCallback((socket) => {
+    for (const token of signOutsRef.current.keys()) {
+      signOutsRef.current.set(token, Date.now());
+      socket.send(JSON.stringify({ type: "LOGOUT", payload: { token } }));
     }
   }, []);
 
@@ -124,12 +143,14 @@ export function WebSocketProvider({ children }) {
     sendMessage({ type: "LOGIN", payload: { token: tokenResponse.access_token } });
   }, [sendMessage]);
 
-  const handleLogout = useCallback(() => {
+  // Signs this page out. What the browser has stored is not touched: by the
+  // time another tab's sign-out arrives here, a new sign-in can stand there.
+  const leaveAccount = useCallback(() => {
     const token = sessionTokenRef.current;
     if (token) {
-      sendMessage({ type: "LOGOUT", payload: { token } });
+      signOutsRef.current.set(token, Infinity);
+      if (ws.current && ws.current.readyState === WebSocket.OPEN) sendSignOuts(ws.current);
       sessionTokenRef.current = null;
-      localStorage.removeItem(SESSION_KEY);
     }
     setUser(null);
     userRef.current = null;
@@ -141,7 +162,22 @@ export function WebSocketProvider({ children }) {
         payload: guestTokenRef.current ? { token: guestTokenRef.current } : {},
       });
     }
-  }, [sendMessage]);
+  }, [sendMessage, sendSignOuts]);
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem(SESSION_KEY);
+    leaveAccount();
+  }, [leaveAccount]);
+
+  // Signing out in one tab signs the others out, too: their connections stay
+  // open, and the server asks for the session only when one begins.
+  useEffect(() => {
+    const handleStorage = ({ key, newValue }) => {
+      if (key === SESSION_KEY && newValue === null && sessionTokenRef.current) leaveAccount();
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [leaveAccount]);
 
   useEffect(() => {
     let reconnectTimeout = null;
@@ -175,6 +211,10 @@ export function WebSocketProvider({ children }) {
 
       const wsUrl = new URL(WEBSOCKET_URL);
       wsUrl.searchParams.append("clientId", clientId);
+      // This client can show the rules sheet, so the server may ask it to
+      // accept the rules before a suggestion or a new channel. Clients from
+      // before the sheet do not send it and are not asked until they reload.
+      wsUrl.searchParams.append("caps", "rules");
 
       const socket = new WebSocket(wsUrl.toString());
       ws.current = socket;
@@ -182,6 +222,8 @@ export function WebSocketProvider({ children }) {
       const handleOpen = () => {
         console.log("WebSocket connected");
         setIsConnected(true);
+        // First: signing out takes this socket's identity away.
+        sendSignOuts(socket);
         const token = sessionTokenRef.current;
         if (token) {
           socket.send(JSON.stringify({ type: "RESUME_SESSION", payload: { token } }));
@@ -236,6 +278,12 @@ export function WebSocketProvider({ children }) {
           if (message.type === "PONG") {
             const latency = Date.now() - (socket.lastPingSent || Date.now());
             socket.lastPong = Date.now();
+            // A connection can be dead for seconds before anyone notices. The
+            // server has a LOGOUT once it answers a ping sent after it; until
+            // then the next connection sends it again.
+            for (const [token, sentAt] of signOutsRef.current) {
+              if (socket.lastPingSent > sentAt) signOutsRef.current.delete(token);
+            }
             if (latency < 300) setConnectionQuality('good');
             else if (latency < 1000) setConnectionQuality('fair');
             else setConnectionQuality('poor');
@@ -245,6 +293,21 @@ export function WebSocketProvider({ children }) {
           if (message.type === "ACK") {
             pendingAcks.current.delete(message.msgId);
             return;
+          }
+
+          // Whoever signed out while the answer to their resumed session was
+          // on its way stays signed out.
+          if (message.type === "LOGIN_SUCCESS" && signOutsRef.current.has(message.payload.sessionToken)) return;
+
+          // Listeners hear every message as it arrives: none is lost when
+          // React batches two into one render, and none is replayed to a
+          // component that subscribes later (see `lastMessage`).
+          for (const listener of listenersRef.current) {
+            try {
+              listener(message);
+            } catch (err) {
+              console.error("[WebSocket] A message listener failed:", err);
+            }
           }
 
           if (message.type === "state") {
@@ -295,8 +358,10 @@ export function WebSocketProvider({ children }) {
             userRef.current = message.payload.user;
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
+            // Another tab can have signed in since; its session stays. Emptied,
+            // not removed: other tabs take a removal for a sign-out.
+            if (localStorage.getItem(SESSION_KEY) === sessionTokenRef.current) localStorage.setItem(SESSION_KEY, "");
             sessionTokenRef.current = null;
-            localStorage.removeItem(SESSION_KEY);
             setUser(null);
             userRef.current = null;
             // An expired session must not drop someone in a room back to having
@@ -304,17 +369,10 @@ export function WebSocketProvider({ children }) {
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
               socket.send(guestSessionMessage(guestTokenRef.current));
             }
+          } else if (message.type === "DELETE_ACCOUNT_SUCCESS") {
+            // The account is gone, and with it what this device has of it.
+            handleLogout();
           } else {
-            // Listeners hear every message as it arrives: none is lost when
-            // React batches two into one render, and none is replayed to a
-            // component that subscribes later (see `lastMessage`).
-            for (const listener of listenersRef.current) {
-              try {
-                listener(message);
-              } catch (err) {
-                console.error("[WebSocket] A message listener failed:", err);
-              }
-            }
             setLastMessage(message);
             // A join the server is too busy for goes again by itself, and the
             // password prompt says so (useJoinRetry): nothing went wrong yet.
@@ -335,6 +393,7 @@ export function WebSocketProvider({ children }) {
           console.error("Failed to parse WebSocket message:", error);
           if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
           setLastError("JSON PARSE ERROR: " + error.message);
+          setLastErrorCode("UNREADABLE");
           setLastErrorTimestamp(Date.now());
           errorClearTimer.current = setTimeout(() => {
             setLastError(null);
@@ -429,7 +488,7 @@ export function WebSocketProvider({ children }) {
         try { ws.current.close(); } catch { /* already closed */ }
       }
     };
-  }, [clientId]);
+  }, [clientId, handleLogout, sendSignOuts]);
 
   return (
     <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>

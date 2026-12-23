@@ -45,6 +45,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RoomBody from '../RoomBody';
 import { WebSocketContext } from '../contexts/WebSocketContext';
+import { SafetyProvider } from '../contexts/SafetyProvider';
 import { ConsentContext } from '../contexts/ConsentContextValue';
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
@@ -426,7 +427,8 @@ export default function RoomPreview() {
 				// UPDATE_DURATION, APPLE_PLAYER_STATUS, APPLE_STOREFRONT, ...
 				break;
 		}
-	}, [provider, isOwner]);
+		return connected;
+	}, [provider, isOwner, connected]);
 
 	const socket = useMemo(() => ({
 		state: locked || (!connected && CONNECTION.startsWith('opening')) ? null : room,
@@ -522,7 +524,9 @@ export default function RoomPreview() {
 	return (
 		<ConsentContext.Provider value={consent}>
 			<WebSocketContext.Provider value={socket}>
-				<RoomBody />
+				<SafetyProvider>
+					<RoomBody />
+				</SafetyProvider>
 				<DataToggle many="300 rows" />
 			</WebSocketContext.Provider>
 		</ConsentContext.Provider>

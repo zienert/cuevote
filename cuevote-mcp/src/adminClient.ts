@@ -49,4 +49,18 @@ export const adminClient = {
   gdprDelete: (userId: string) => req("POST", `/admin/users/${id(userId)}/gdpr-delete`),
   maintenance: (task: string, body?: unknown) =>
     req("POST", `/admin/maintenance/${task}`, body),
+  listReports: (status: string, limit: number, offset: number) =>
+    req("GET", `/admin/reports?status=${id(status)}&limit=${limit}&offset=${offset}`),
+  getReport: (reportId: number) => req("GET", `/admin/reports/${reportId}`),
+  resolveReport: (reportId: number, body: unknown) =>
+    req("POST", `/admin/reports/${reportId}/resolve`, body),
+  dismissUnverifiedReports: (body: unknown) =>
+    req("POST", "/admin/reports/dismiss-unverified", body),
+  banFromReport: (reportId: number, body: unknown) =>
+    req("POST", `/admin/reports/${reportId}/ban`, body),
+  banUser: (userId: string, body: unknown) => req("POST", `/admin/users/${id(userId)}/ban`, body),
+  unbanUser: (userId: string) => req("POST", `/admin/users/${id(userId)}/unban`),
+  listBans: () => req("GET", "/admin/bans"),
+  listBanMarkers: () => req("GET", "/admin/ban-markers"),
+  liftBanMarker: (hash: string) => req("DELETE", `/admin/ban-markers/${id(hash)}`),
 };

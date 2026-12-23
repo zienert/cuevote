@@ -5,14 +5,16 @@ const db = require("./db");
 const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
-const { sortUpcoming, AUTO_DJ } = require("./queue-order");
-const { MAX_METADATA_AGE_S } = require("./cleanup-helpers");
+const { sortUpcoming, withoutParticipants, AUTO_DJ } = require("./queue-order");
+const { MAX_METADATA_AGE_S, scrubPersonFromTrack } = require("./cleanup-helpers");
 const { keptSettings } = require("./room-settings");
-const { withOneMore, MAX_PER_PERSON, stillWaits } = require("./review-list");
+const { MAX_WAITING, withOneMore, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
 const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
+const moderation = require("./moderation");
+const { publicName } = require("./content-filter");
 const { createYouTubeQuota, isQuotaExceeded } = require("./youtube-quota");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
@@ -119,7 +121,7 @@ const LIST_WINDOW_MAX_MS = 2000;
 const LISTS = new Set(['queue', 'history', 'pendingSuggestions', 'bannedVideos']);
 // Whoever sends one of these changes a list and sees the change at once.
 const LIST_MESSAGES = new Set(['VOTE', 'SUGGEST_SONG', 'APPROVE_SUGGESTION', 'REJECT_SUGGESTION',
-    'BAN_SUGGESTION', 'UNBAN_SONG', 'DELETE_SONG', 'REMOVE_FROM_LIBRARY']);
+    'BAN_SUGGESTION', 'UNBAN_SONG', 'DELETE_SONG', 'REMOVE_FROM_LIBRARY', 'REMOVE_PARTICIPANT']);
 // Adds changes to those still to be told: the keys, or null for the whole state.
 function addChanges(changes, keys) {
     const all = changes || { whole: false, keys: new Set() };
@@ -185,20 +187,57 @@ function parseISO8601Duration(duration) {
 // as well: only the clean-up needs it.
 const TRACK_COLLECTIONS = ['queue', 'history', 'pendingSuggestions', 'bannedVideos'];
 
-function projectTrack(track, viewerId) {
+// Someone the viewer blocked: their upcoming entries and pending suggestions
+// are left out of what the viewer gets (queue[0] plays for everyone and
+// stays), and the entries that stay carry no name. Nobody else is affected,
+// and the blocked person cannot tell.
+//
+// In place of the id, a viewer learns what it may do with an entry: `mine`
+// (it suggested it), `byPerson` (somebody else did, not the Auto-DJ, so the
+// person can be reported, blocked or removed: only by the id, which goes from
+// a guest's track after it has played), or `hiddenSuggester` (it blocked
+// whoever did).
+const LEFT_OUT = Symbol('left out');
+
+function projectTrack(track, viewer, canLeaveOut = false) {
     if (!track || typeof track !== 'object') return track;
-    const { voters, suggestedBy, fetched_at, ...rest } = track;
-    const myVote = viewerId && voters ? voters[viewerId] : undefined;
-    return myVote ? { ...rest, myVote } : rest;
+    const { voters, suggestedBy, fetched_at, ...out } = track;
+    const myVote = viewer.id && voters ? voters[viewer.id] : undefined;
+    if (myVote) out.myVote = myVote;
+    if (suggestedBy === AUTO_DJ) return out;
+    // After it has played, a guest's track has no id any more (withoutGuest):
+    // the tag that everybody is shown stands for it.
+    const [who, self, blocked] = suggestedBy
+        ? [suggestedBy, viewer.id, viewer.blocks]
+        : [track.suggestedByGuestTag, viewer.tag, viewer.blockedTags];
+    if (!who) return out;
+    if (who === self) {
+        out.mine = true;
+    } else if (blocked && blocked.has(who)) {
+        if (canLeaveOut) return LEFT_OUT;
+        delete out.suggestedByUsername;
+        delete out.suggestedByIsGuest;
+        delete out.suggestedByGuestTag;
+        out.hiddenSuggester = true;
+    } else if (suggestedBy) {
+        out.byPerson = true;
+    }
+    return out;
 }
 
-// A track as the library keeps it once it has played: without the votes, and
-// without the id of a guest. The privacy notice says that both go then. The id
-// of an account stays, because deleting the account finds its name by it
-// (scrubDeletedUser).
+// A track as the library keeps it once it has played: without the votes. The
+// id of an account stays, because deleting the account finds its name by it
+// (scrubDeletedUser). The id of a guest goes one song later (libraryAfter).
+// The privacy notice says all three.
 function forLibrary(track) {
-    const { voters, suggestedBy, ...rest } = track;
-    return { ...rest, ...(rest.suggestedByIsGuest ? {} : { suggestedBy }), playedAt: Date.now() };
+    const { voters, ...rest } = track;
+    return { ...rest, playedAt: Date.now() };
+}
+
+function withoutGuest(track) {
+    if (!track || !track.suggestedByIsGuest) return track;
+    const { suggestedBy, ...rest } = track;
+    return rest;
 }
 
 // A copy of a state — or of a delta — with those fields removed and the viewer's
@@ -209,29 +248,41 @@ function forLibrary(track) {
 // whether it is the owner, which travels as `isOwner`; the id itself goes to
 // the owner alone, so that clients from before `isOwner` keep working for them.
 //
-// `roomOwnerId` is the room's owner (metadata.owner_id): a delta carries no
-// `ownerId`. What waits for approval and what is banned goes to the owner
-// alone, who decides on it.
-function projectState(state, viewerId, roomOwnerId) {
+// `viewer` is who looks (viewerOf), `roomOwnerId` the room's owner
+// (metadata.owner_id): a delta carries no `ownerId`. What waits for approval
+// and what is banned goes to the owner alone, who decides on it.
+function projectState(state, viewer, roomOwnerId) {
     if (!state || typeof state !== 'object') return state;
     const out = { ...state };
-    if (!viewerId || viewerId !== roomOwnerId) {
+    if (!viewer.id || viewer.id !== roomOwnerId) {
         delete out.pendingSuggestions;
         delete out.bannedVideos;
     }
-    if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewerId);
+    if ('currentTrack' in out) out.currentTrack = projectTrack(out.currentTrack, viewer);
     for (const key of TRACK_COLLECTIONS) {
-        if (Array.isArray(out[key])) out[key] = out[key].map(t => projectTrack(t, viewerId));
+        if (!Array.isArray(out[key])) continue;
+        const canLeaveOut = key === 'queue' || key === 'pendingSuggestions';
+        out[key] = out[key]
+            .map((t, i) => projectTrack(t, viewer, canLeaveOut && !(key === 'queue' && i === 0)))
+            .filter((t) => t !== LEFT_OUT);
     }
     if ('ownerId' in out) {
-        out.isOwner = !!viewerId && viewerId === out.ownerId;
+        out.isOwner = !!viewer.id && viewer.id === out.ownerId;
         if (!out.isOwner) delete out.ownerId;
     }
     return out;
 }
 
-function viewerIdOf(ws) {
-    return (ws && ws.user && ws.user.id) || '';
+// Who is looking, as far as projection cares: their id, a guest's tag, and whom
+// they block (by id, and guests by their tag as well: moderation.setSocketBlocks).
+function viewerOf(ws) {
+    return {
+        id: (ws && ws.user && ws.user.id) || '',
+        tag: (ws && ws.user && ws.user.guestTag) || '',
+        blocks: ws && ws.blocks && ws.blocks.size ? ws.blocks : null,
+        blockedTags: ws && ws.blockedTags && ws.blockedTags.size ? ws.blockedTags : null,
+        key: `${(ws && ws.user && ws.user.id) || ''}|${(ws && ws.blockSig) || ''}`,
+    };
 }
 
 // Who makes a suggestion: the socket's user and, for an account, when the
@@ -418,6 +469,17 @@ class Room {
                 if (saved.currentTrack) this.state.currentTrack = saved.currentTrack;
                 if (saved.progress) this.state.progress = saved.progress;
                 if (saved.isPlaying) this.state.isPlaying = saved.isPlaying;
+                // Whoever was banned, or taken out of this channel by its
+                // owner, leaves what is still to come, also when the state was
+                // saved before that and the server stopped without another
+                // save. (A ban cleans the states of sleeping rooms as well.)
+                const takenOut = new Set(db.listRoomRemovals(this.id).map((r) => r.user_id));
+                const cleaned = withoutParticipants(this.state.queue, this.state.pendingSuggestions, (id) => takenOut.has(id) || moderation.isBanned(id));
+                if (cleaned) {
+                    this.state.queue = cleaned.queue;
+                    this.state.pendingSuggestions = cleaned.pendingSuggestions;
+                    logger.info(`[Room ${this.id}] Left out ${cleaned.removed} saved entr${cleaned.removed === 1 ? 'y' : 'ies'} of banned or removed people.`);
+                }
                 // Recalculate startedAt from saved progress so tick() doesn't
                 // see a stale timestamp and immediately advance past the track,
                 // also at progress 0.
@@ -467,6 +529,7 @@ class Room {
         if (this.state.requireLogin && ws.user.isGuest) {
             return { ok: false, code: "LOGIN_REQUIRED", message: "This channel requires a signed-in account." };
         }
+        if (moderation.isBanned(ws.user.id)) return moderation.bannedRefusal();
         return { ok: true };
     }
 
@@ -637,8 +700,12 @@ class Room {
         }
     }
 
+    // A socket leaves this channel, whatever comes next: a join that fails, a
+    // new connection of the same page. Its messages no longer reach the room,
+    // which could not take it out any more if its owner removes the person.
     removeClient(ws) {
         this.clients.delete(ws);
+        if (ws.roomId === this.id) ws.roomId = null;
         this.missed.delete(ws);
         this.playingOn.sockets.delete(ws);
         this.playingOn.by.delete(ws);
@@ -776,10 +843,11 @@ class Room {
     // with too much unread are told later: with the next change after they
     // have read everything, or on the next tick (catchUp).
     //
-    // Serialize once per distinct viewer identity, not once per socket: every
-    // guest shares one projection, and so do a user's several tabs. A viewer
-    // who may see nothing of the change gets no message: an empty one would
-    // tell that something waits for approval.
+    // Serialize once per distinct viewer, not once per socket: sockets without
+    // an identity share one projection, and so do a user's several tabs, as
+    // long as they block the same people. A viewer who may see nothing of the
+    // change gets no message: an empty one would tell that something waits for
+    // approval.
     sendChanges(clients, { whole, keys }) {
         const payload = {};
         if (!whole) for (const key of keys) payload[key] = this.state[key];
@@ -797,13 +865,13 @@ class Room {
                 this.sendChanges([client], addChanges(owed, whole ? null : keys));
                 continue;
             }
-            const viewerId = viewerIdOf(client);
-            let news = byViewer.get(viewerId);
+            const viewer = viewerOf(client);
+            let news = byViewer.get(viewer.key);
             if (news === undefined) {
-                const seen = projectState(whole ? this.state : payload, viewerId, this.metadata.owner_id);
+                const seen = projectState(whole ? this.state : payload, viewer, this.metadata.owner_id);
                 const message = JSON.stringify({ type: whole ? "state" : "state_delta", payload: seen });
                 news = Object.keys(seen).length > 0 ? { message, bytes: Buffer.byteLength(message) } : null;
-                byViewer.set(viewerId, news);
+                byViewer.set(viewer.key, news);
             }
             if (!news) continue;
             client.largestNews = Math.max(client.largestNews || 0, news.bytes); // unread.js
@@ -1003,20 +1071,7 @@ class Room {
                 // Auto-Advance
                 const newQueue = [...this.state.queue];
 
-                // Move current track to history if it exists
-                let newHistory = [...this.state.history];
-                if (this.state.currentTrack) {
-                    const trackToSave = forLibrary(this.state.currentTrack);
-                    newHistory.push(trackToSave);
-
-                    // Persist history addition to Database (non-blocking worker thread)
-                    dbAsync.addToRoomHistory(this.id, trackToSave);
-                }
-
-                // Cap memory history
-                if (newHistory.length > 200) {
-                    newHistory = newHistory.slice(-200);
-                }
+                const newHistory = this.libraryAfter(this.state.currentTrack);
 
                 newQueue.shift();
                 const newCurrentTrack = newQueue[0] || null;
@@ -1590,6 +1645,24 @@ class Room {
                 if (isOwner(this, ws)) this.handleRemoveFromLibrary(r.data);
                 break;
             }
+            case "REMOVE_PARTICIPANT": {
+                const r = schemas.TrackIdPayload.safeParse(message.payload);
+                if (!r.success) break;
+                if (isOwner(this, ws)) this.handleRemoveParticipant(ws, r.data);
+                break;
+            }
+            case "UNREMOVE_PARTICIPANT": {
+                const r = schemas.RemovalIdPayload.safeParse(message.payload);
+                if (!r.success) break;
+                if (isOwner(this, ws)) {
+                    db.deleteRoomRemoval(this.id, r.data.removalId);
+                    this.sendRemovedList(ws);
+                }
+                break;
+            }
+            case "LIST_REMOVED":
+                if (isOwner(this, ws)) this.sendRemovedList(ws);
+                break;
             case "DELETE_ROOM":
                 if (isOwner(this, ws)) {
                     this.handleDeleteRoom(ws);
@@ -1610,6 +1683,22 @@ class Room {
             }
         }
         if (LIST_MESSAGES.has(message.type) && this.state !== before) this.showOwnChange(ws);
+    }
+
+    // A queue entry by its id, wherever `ws` is shown it: playing, queued,
+    // played or, to the owner alone (projectState), waiting for approval.
+    // Reports, blocks and removals name a person through an entry they
+    // suggested, never by their id.
+    findTrack(trackId, ws) {
+        if (!trackId) return null;
+        const current = this.state.currentTrack;
+        if (current && current.id === trackId) return current;
+        for (const key of ['queue', 'pendingSuggestions', 'history']) {
+            if (key === 'pendingSuggestions' && !isOwner(this, ws)) continue;
+            const found = (this.state[key] || []).find((t) => t && t.id === trackId);
+            if (found) return found;
+        }
+        return null;
     }
 
     // Look a video up among the tracks this room actually holds. Used to keep
@@ -1732,6 +1821,12 @@ class Room {
         const access = this.canParticipate(ws);
         if (!access.ok) {
             ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
+            return;
+        }
+        // The rules come first: the page shows them on TERMS_REQUIRED.
+        if (moderation.needsTerms(ws)) {
+            const refusal = moderation.termsRefusal(ws);
+            ws.send(JSON.stringify({ type: "error", code: refusal.code, message: refusal.message }));
             return;
         }
         // Who suggests, and for an account since when it exists. Once YouTube
@@ -1919,7 +2014,7 @@ class Room {
                 score: 0,
                 voters: {},
                 suggestedBy: userId,
-                suggestedByUsername: ws.user.name,
+                suggestedByUsername: publicName(ws.user),
                 suggestedByIsGuest: !!ws.user.isGuest,
                 suggestedByGuestTag: ws.user.guestTag,
                 language: cachedVideo.language, // Restore language from cache
@@ -1991,7 +2086,7 @@ class Room {
                         score: 0,
                         voters: {},
                         suggestedBy: userId,
-                        suggestedByUsername: ws.user.name,
+                        suggestedByUsername: publicName(ws.user),
                         suggestedByIsGuest: !!ws.user.isGuest,
                         suggestedByGuestTag: ws.user.guestTag,
                         language: videoData.snippet.defaultAudioLanguage || videoData.snippet.defaultLanguage,
@@ -2085,11 +2180,18 @@ class Room {
             score: 0,
             voters: {},
             suggestedBy: ws.user.id,
-            suggestedByUsername: ws.user.name,
+            suggestedByUsername: publicName(ws.user),
             suggestedByIsGuest: !!ws.user.isGuest,
             suggestedByGuestTag: ws.user.guestTag,
             fetched_at: unixNow(),
         };
+    }
+
+    // Whoever the owner blocks. The owner is not shown what they suggest
+    // (projectState), so nobody decides on it: it must neither fill the list
+    // of what waits, nor keep somebody else's suggestion of the same video out.
+    blockedByOwner() {
+        return new Set(db.listBlocks(this.metadata.owner_id).map((b) => b.blocked_id));
     }
 
     // Whether whoever suggests has as many waiting as one person may, and tells
@@ -2107,6 +2209,16 @@ class Room {
     // What every suggestion goes through once it is resolved, whatever the
     // provider: the duplicate check, smart replacement, manual review, the queue.
     queueSuggestion(ws, track, { canBypass, isUserOwner, trackToReplaceId }) {
+        // The lookup before this waited for YouTube or Apple. Meanwhile the
+        // person may have been banned or taken out of this channel, after
+        // their entries were cleared. Then nothing joins the queue. Whoever
+        // only left, or closed the page, still gets their song.
+        const access = this.canParticipate(ws);
+        if (!access.ok) {
+            ws.send(JSON.stringify({ type: "error", code: access.code, message: access.message }));
+            return;
+        }
+        if (this.isShutOut(track.suggestedBy)) return; // ejectUser told them
         // Duplicate Title Check (After we have track details)
         if (track.title && this.state.duplicateCooldown > 0 && !canBypass) {
             const cooldown = this.state.duplicateCooldown;
@@ -2146,10 +2258,15 @@ class Room {
                 if (this.hasEnoughWaiting(ws, track.videoId)) return;
                 // A video that waits already is not added again. Whoever suggests
                 // it must not learn that it waits: all else goes as for a new one.
-                // Once the list is full, the oldest make way.
+                // The same for somebody the owner blocks, whose suggestion is
+                // not kept. Once the list is full, what blocked people
+                // suggested before makes way, or else the oldest.
                 const pending = this.state.pendingSuggestions;
-                const isNew = !pending.some(t => t.videoId === track.videoId);
-                const newPending = isNew ? withOneMore(pending, { ...track, suggestedAt: Date.now() }) : pending;
+                const blocked = this.blockedByOwner();
+                const shown = pending.filter(t => !blocked.has(t.suggestedBy));
+                const isNew = !blocked.has(track.suggestedBy) && !shown.some(t => t.videoId === track.videoId);
+                const kept = pending.length < MAX_WAITING ? pending : shown;
+                const newPending = isNew ? withOneMore(kept, { ...track, suggestedAt: Date.now() }) : pending;
                 this.updateState({ pendingSuggestions: newPending });
                 ws.send(JSON.stringify({ type: "info", message: "Submitted" }));
                 return;
@@ -2226,6 +2343,19 @@ class Room {
         }
     }
 
+    // The library once `track` has ended: by itself, or because the host skipped
+    // or deleted it. Of the guests in there, only the one behind the song that
+    // ended last can still be reported, blocked or removed: somebody may be
+    // writing a report just then, and a host's first step with a bad song is to
+    // take it off. When the next one ends, only the guest's tag is left. One
+    // that could not play does not count: nobody heard it.
+    libraryAfter(track) {
+        if (!track) return this.state.history;
+        const played = forLibrary(track);
+        dbAsync.addToRoomHistory(this.id, played); // in the worker thread
+        return [...this.state.history.map(withoutGuest), played].slice(-200);
+    }
+
     // saveToHistory: false for a track that never played (an Apple item the
     // host's storefront does not offer): history feeds the library and Auto-DJ.
     handleNextTrack({ saveToHistory = true, auto = false } = {}) {
@@ -2233,14 +2363,16 @@ class Room {
         // moveOnFromFailedTrack), a track that could not play stays out of
         // the history. When the room moves on by itself (auto) and the host
         // seems to be the cause, a wish gets its one more try at the end of
-        // the queue, but never straight back. Otherwise, and on a skip by
-        // hand, the track is dropped.
+        // the queue, but never straight back, and not once whoever asked for
+        // it is shut out. Otherwise, and on a skip by hand, the track is
+        // dropped.
         const failed = this.settleFailedMove(this.state.currentTrack);
         let requeued = null;
         if (failed) {
             saveToHistory = false;
             if (failed.notice) this.broadcast({ type: "VIDEO_STATUS", payload: failed.notice });
-            if (auto && failed.requeue && this.state.queue.length > 1) {
+            if (auto && failed.requeue && this.state.queue.length > 1
+                && !this.isShutOut(this.state.currentTrack.suggestedBy)) {
                 requeued = this.requeueEntry(this.state.currentTrack);
             } else if (failed.onDrop) {
                 failed.onDrop();
@@ -2248,19 +2380,7 @@ class Room {
         }
         const newQueue = [...this.state.queue];
 
-        // Move current track to history
-        let newHistory = [...this.state.history];
-        if (this.state.currentTrack && saveToHistory) {
-            const trackToSave = forLibrary(this.state.currentTrack);
-            newHistory.push(trackToSave);
-
-            dbAsync.addToRoomHistory(this.id, trackToSave);
-        }
-
-        // Cap memory history
-        if (newHistory.length > 200) {
-            newHistory = newHistory.slice(-200);
-        }
+        const newHistory = saveToHistory ? this.libraryAfter(this.state.currentTrack) : this.state.history;
 
         newQueue.shift();
         if (requeued) newQueue.push(requeued);
@@ -2840,15 +2960,7 @@ class Room {
                 // Preserve deleted current track in history for Auto-DJ pool,
                 // unless it could not play here.
                 const failed = this.settleFailedMove(this.state.currentTrack);
-                let newHistory = [...this.state.history];
-                if (this.state.currentTrack && !failed) {
-                    const trackToSave = forLibrary(this.state.currentTrack);
-                    newHistory.push(trackToSave);
-                    dbAsync.addToRoomHistory(this.id, trackToSave);
-                }
-                if (newHistory.length > 200) {
-                    newHistory = newHistory.slice(-200);
-                }
+                const newHistory = failed ? this.state.history : this.libraryAfter(this.state.currentTrack);
 
                 const newState = {
                     queue: newQueue,
@@ -2875,6 +2987,71 @@ class Room {
                 this.updateState({ queue: newQueue });
             }
         }
+    }
+
+    // Someone shut out of this channel, or of CueVote: their upcoming entries
+    // and pending suggestions leave, and their votes on what is still to come
+    // are taken back. What plays now plays on. Returns the entries removed.
+    purgeParticipant(userId) {
+        if (!userId) return 0;
+        const next = withoutParticipants(this.state.queue, this.state.pendingSuggestions, (id) => id === userId);
+        if (!next) return 0;
+        this.updateState({ queue: next.queue, pendingSuggestions: next.pendingSuggestions });
+        return next.removed;
+    }
+
+    // Banned from CueVote, or taken out of this channel by its owner: nothing
+    // of theirs joins the queue any more.
+    isShutOut(userId) {
+        if (!userId) return false;
+        if (moderation.isBanned(userId)) return true;
+        try {
+            return db.isRemovedFromRoom(this.id, userId);
+        } catch (err) {
+            logger.error(`[Room ${this.id}] Could not read who was removed: ${err && err.message}`);
+            return false;
+        }
+    }
+
+    // The owner takes someone out of this channel and keeps them out: their
+    // sockets leave, a JOIN_ROOM is refused (index.js), and their upcoming
+    // entries and votes go (purgeParticipant). The owner points at an entry the
+    // person suggested; their list of removals shows names only.
+    handleRemoveParticipant(ws, { trackId }) {
+        const person = moderation.personBehind(this.findTrack(trackId, ws));
+        if (!person) {
+            ws.send(JSON.stringify({ type: "error", code: "TARGET_GONE", message: "This entry is no longer there." }));
+            return;
+        }
+        if (person.id === this.metadata.owner_id) {
+            ws.send(JSON.stringify({ type: "error", code: "CANNOT_TARGET_SELF", message: "That is you." }));
+            return;
+        }
+        db.addRoomRemoval(this.id, person.id, person.isGuest ? null : person.name);
+        this.purgeParticipant(person.id);
+        this.ejectUser(person.id);
+        ws.send(JSON.stringify({ type: "PARTICIPANT_REMOVED", payload: moderation.nameFields(person.id, person.name) }));
+        this.sendRemovedList(ws);
+    }
+
+    // Every socket of one person leaves this channel.
+    ejectUser(userId) {
+        for (const client of [...this.clients]) {
+            if (!client.user || client.user.id !== userId) continue;
+            if (client.readyState === 1) {
+                client.send(JSON.stringify({ type: "error", code: "REMOVED_FROM_ROOM", message: "The host removed you from this channel." }));
+            }
+            this.removeClient(client);
+        }
+    }
+
+    sendRemovedList(ws) {
+        const items = db.listRoomRemovals(this.id).map((r) => ({
+            id: r.id,
+            ...moderation.nameFields(r.user_id, r.label),
+            at: r.created_at,
+        }));
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: "REMOVED_LIST", payload: { items } }));
     }
 
     handleDeleteRoom(ws) {
@@ -2957,7 +3134,8 @@ class Room {
             if (updated.suggestedBy === fromId) {
                 const { suggestedByGuestTag: _tag, ...rest } = updated;
                 updated = { ...rest, suggestedBy: toId, suggestedByIsGuest: false };
-                if (toName) updated.suggestedByUsername = toName;
+                // null: the account's name is not shown (content-filter.publicName).
+                if (toName !== undefined) updated.suggestedByUsername = toName;
             }
 
             return updated;
@@ -2969,7 +3147,11 @@ class Room {
 
             let collectionChanged = false;
             const next = collection.map((track) => {
-                const updated = rekey(track);
+                // What has played does not move to the account, as the privacy
+                // notice says. It lets go of the guest: a removal or a block
+                // through that song would no longer reach the person.
+                const updated = key !== 'history' ? rekey(track)
+                    : track?.suggestedBy === fromId ? withoutGuest(track) : track;
                 if (updated !== track) collectionChanged = true;
                 return updated;
             });
@@ -2997,17 +3179,11 @@ class Room {
 
     scrubDeletedUser(userId) {
         const id = String(userId).trim();
+        const guestTag = guest.tagOf(id);
         const scrubTrack = (track) => {
             if (!track) return track;
-            const next = { ...track };
-            if (next.voters && next.voters[id] !== undefined) {
-                const { [id]: _, ...rest } = next.voters;
-                next.voters = rest;
-            }
-            if (next.suggestedBy === id) {
-                next.suggestedBy = null;
-                next.suggestedByUsername = '[deleted]';
-            }
+            const next = { ...track, ...(track.voters && { voters: { ...track.voters } }) };
+            scrubPersonFromTrack(next, id, guestTag);
             return next;
         };
 

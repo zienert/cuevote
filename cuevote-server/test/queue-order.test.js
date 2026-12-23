@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { sortUpcoming, AUTO_DJ } = require('../queue-order');
+const { sortUpcoming, withoutParticipants, AUTO_DJ } = require('../queue-order');
 
 const track = (id, score = 0, extra = {}) => ({ id, score, ...extra });
 const ids = (queue) => queue.map((t) => t.id);
@@ -98,5 +98,31 @@ describe('sortUpcoming', () => {
   it('passes a non-array through untouched rather than inventing a queue', () => {
     assert.equal(sortUpcoming(undefined), undefined);
     assert.equal(sortUpcoming(null), null);
+  });
+});
+
+describe('withoutParticipants', () => {
+  const gone = new Set(['x', 'y']);
+  const isGone = (id) => gone.has(id);
+
+  it('takes out what the people still had coming, and their votes, but not the head', () => {
+    const queue = [
+      track('now', 0, { suggestedBy: 'x', voters: { y: 'up' } }),
+      track('a', 1, { suggestedBy: 'y' }),
+      track('b', 1, { suggestedBy: 'z', voters: { x: 'up', z: 'down', y: 'down' } }),
+      track('c', 3, { suggestedBy: null }),
+    ];
+    const next = withoutParticipants(queue, [track('p', 0, { suggestedBy: 'x' }), track('q', 0, { suggestedBy: 'z' })], isGone);
+    assert.deepEqual(ids(next.queue), ['now', 'c', 'b']);
+    assert.deepEqual(next.queue[0].voters, { y: 'up' }, 'the head keeps its votes');
+    assert.deepEqual(next.queue[2].voters, { z: 'down' });
+    assert.equal(next.queue[2].score, 1);
+    assert.deepEqual(ids(next.pendingSuggestions), ['q']);
+    assert.equal(next.removed, 2);
+  });
+
+  it('answers null when nobody is affected', () => {
+    assert.equal(withoutParticipants([track('now'), track('a', 0, { suggestedBy: 'z' })], [], isGone), null);
+    assert.equal(withoutParticipants(undefined, undefined, isGone), null);
   });
 });

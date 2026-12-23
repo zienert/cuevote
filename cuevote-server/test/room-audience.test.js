@@ -8,7 +8,7 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { makeWorkDir, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
-const { FIELDS, APPLE_FIELDS } = require('./helpers/room-fields');
+const { FIELDS, APPLE_FIELDS, TRACK_FIELDS, trackFields } = require('./helpers/room-fields');
 const { HOLD_BACK_BYTES } = require('../unread');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -33,6 +33,7 @@ describe('what a room tells whom', () => {
   let dir;
   let db;
   let Room;
+  let moderation;
   let rooms = [];
   let count = 0;
 
@@ -43,6 +44,7 @@ describe('what a room tells whom', () => {
     db = require('../db');
     process.chdir(cwd);
     Room = require('../Room');
+    moderation = require('../moderation');
     for (const user of [OWNER, MEMBER, LEAVER]) db.upsertUser(user);
   });
 
@@ -103,6 +105,44 @@ describe('what a room tells whom', () => {
       assert.deepEqual(told, expected, 'in updates');
     });
   }
+
+  it('these fields of a track and no others', () => {
+    const viewers = [OWNER, MEMBER, GUEST];
+    const voters = Object.fromEntries([...viewers, LEAVER].map((user) => [user.id, 'up']));
+    const everything = {
+      voters, language: 'en', startedAt: 1, playedAt: 1, isOwnerPriority: true, retried: true, suggestedByGuestTag: 'AB12',
+      category_id: '10', fetched_at: 1, played_at: 1,
+    };
+    const track = (n, by) => {
+      const { suggestedAt, ...rest } = suggestion(n, by);
+      assert.ok(suggestedAt, 'only while it waits');
+      return { ...rest, ...everything };
+    };
+    const queue = [LEAVER, ...viewers].map((by, n) => track(n, by));
+    const lists = {
+      queue, currentTrack: queue[0], history: [track(5)],
+      pendingSuggestions: [{ ...track(6), suggestedAt: 1 }], bannedVideos: [{ videoId: videoId(7), title: 'Song', artist: 'Artist', thumbnail: '', bannedAt: 1 }],
+    };
+    const room = newRoom(lists);
+    const people = joinAll(room);
+    newsOf(people);
+    // Once as somebody who blocks nobody, once as somebody who blocks LEAVER.
+    const seen = { owner: [], member: [], guest: [], visitor: [] };
+    for (const blocked of [[], [LEAVER.id]]) {
+      for (const who of ['owner', 'member', 'guest']) moderation.setSocketBlocks(people[who], blocked);
+      for (const send of [() => room.broadcastState(), () => room.updateState(lists)]) {
+        send();
+        room.flushBroadcast();
+        for (const [who, [{ payload }]] of Object.entries(newsOf(people))) {
+          seen[who].push(...trackFields(payload));
+          const ids = [...viewers, LEAVER].map((user) => user.id).filter((id) => JSON.stringify(payload).includes(id));
+          assert.deepEqual(ids, 'ownerId' in payload ? [OWNER.id] : [], `${who}: no id but the owner's own`);
+        }
+      }
+    }
+    const sorted = (fields) => [...new Set(fields)].sort();
+    for (const who of Object.keys(seen)) assert.deepEqual(sorted(seen[who]), sorted(TRACK_FIELDS[who]), who);
+  });
 
   describe('of the suggestions that wait for approval', () => {
     it('all of them to the owner on joining, nothing to the others', () => {
@@ -197,6 +237,27 @@ describe('what a room tells whom', () => {
       assert.deepEqual(Object.values(others), [[], [], []]);
       room.broadcastProgress(7);
       for (const [message] of Object.values(newsOf(people))) assert.deepEqual(message, { type: 'progress', payload: 7 });
+    });
+
+    it('nothing of them, and nothing of who made them, to anybody else who asks by an id or in the lobby', () => {
+      const room = newRoom({ suggestionMode: 'manual', queue: [suggestion(1, OWNER)], pendingSuggestions: [suggestion(2)], bannedVideos: [{ videoId: videoId(3), bannedAt: 1 }] });
+      moderation.init({ rooms: new Map([[room.id, room]]), clients: new Set() });
+      const people = joinAll(room);
+      for (const [who, ws] of Object.entries(people)) {
+        ws.roomId = room.id;
+        const asks = {
+          reported: (trackId) => moderation.fileReport(ws, { kind: 'track', trackId, reason: 'spam' }),
+          'reported the person of': (trackId) => moderation.fileReport(ws, { kind: 'person', trackId, reason: 'spam' }),
+          blocked: (trackId) => moderation.block(ws, trackId),
+        };
+        for (const [what, ask] of Object.entries(asks)) {
+          if (who === 'owner') assert.equal(ask('s-2').ok, true, what);
+          else assert.deepEqual(ask('s-2'), ask('no-such-id'), `${who} ${what} it: the answer for one that is not there`);
+        }
+      }
+      db.removeBlock(OWNER.id, LEAVER.id);
+      const lobby = JSON.stringify(room.getSummary());
+      for (const secret of ['pending', 'banned', LEAVER.name, 'Song 2', videoId(2), videoId(3)]) assert.equal(lobby.includes(secret), false, secret);
     });
 
     it('nothing to anybody in a room without an owner', () => {

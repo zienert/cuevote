@@ -5,15 +5,16 @@ import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { GoogleAuthButton } from "./GoogleAuthButton";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
-import { dangerousHtml } from '../utils/sanitizeHtml';
+import { DeleteAccountForm } from './DeleteAccountForm';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
 import { Avatar } from "./Avatar";
+import { useSheetHistory } from "../hooks/useSheetHistory";
 
 
 export function Header({
@@ -25,7 +26,6 @@ export function Header({
   isOwner,
   showQRCode,
   onShowQRCode,
-  onDeleteAccount,
   showSettings,
   onToggleSettings,
   onCloseSettings,
@@ -46,11 +46,25 @@ export function Header({
   // besides the playlist and the library.
   channelName,
   hasPlayerView = false,
+  // The channel's "More": report it, blocked people, rules and contact.
+  onMore,
+  // How many requests wait that the room has no space to show; the settings
+  // lead to them.
+  waitingRequests = 0,
 }) {
   const headerRef = React.useRef(null);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
   const [showProfileModal, setShowProfileModal] = React.useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false); // Account Delete
+  // Back closes these before it leaves the page, as it does a sheet:
+  // the Android app answers its back button with the page's history
+  // (useSheetHistory). The account deletion is a step inside the profile dialog.
+  useSheetHistory(showExitConfirm, () => setShowExitConfirm(false));
+  useSheetHistory(showProfileModal, () => {
+    setShowProfileModal(false);
+    setShowDeleteConfirm(false);
+  });
+  useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
   // const [showDeleteChannelConfirm, setShowDeleteChannelConfirm] = React.useState(false); // Moved to SettingsView
   // const [deleteChannelText, setDeleteChannelText] = React.useState(""); // Moved to SettingsView
 
@@ -63,9 +77,16 @@ export function Header({
     return () => onFullscreenOverlay?.(false);
   }, [showExitConfirm, showProfileModal, onFullscreenOverlay]);
   const pillsRef = useRef(null);
+  const settingsPillRef = useRef(null);
   const dragRef = useRef({ startX: 0, startScrollLeft: 0, isDragging: false });
   const [isPillDragging, setIsPillDragging] = React.useState(false);
-  const [deleteConfirmationText, setDeleteConfirmationText] = React.useState("");
+  // The profile, with the deletion in it, is the account's. It closes once that
+  // is signed out, also because it was deleted on another device (as in the lobby).
+  useEffect(() => {
+    if (isSignedIn(user)) return;
+    setShowProfileModal(false);
+    setShowDeleteConfirm(false);
+  }, [user]);
   const { t } = Language.useLanguage();
   const isTouchDevice = deviceDetection.isMobile() || deviceDetection.isTablet();
 
@@ -139,10 +160,14 @@ export function Header({
     return () => window.removeEventListener('keydown', handleEscape);
   }, [showProfileModal, showDeleteConfirm, onShowSuggest, onShowQRCode]);
 
+  // With large text the row is wider than its place: from its start again when
+  // its buttons change, unless a count on the settings has to be seen.
+  const requestsUnseen = waitingRequests > 0;
   useLayoutEffect(() => {
     const el = pillsRef.current;
     if (el) el.scrollLeft = 0;
-  }, [mode, isOwner]);
+    if (requestsUnseen) settingsPillRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [mode, isOwner, requestsUnseen]);
 
   useEffect(() => {
     const el = pillsRef.current;
@@ -202,6 +227,18 @@ export function Header({
 
   const isPlaylistMode = mode === "playlist" || mode === "library";
 
+  const settingsLabel = requestsUnseen
+    ? `${t('header.settings')}: ${t('header.reviewRequests')} (${waitingRequests})`
+    : t('header.settings');
+  const settingsIcon = (size) => (
+    <span className="relative flex">
+      <Settings size={size} />
+      {requestsUnseen && (
+        <span className="absolute -top-2 start-2 min-w-4 rounded-full bg-accent px-1 text-center text-[0.6875rem] font-semibold leading-4 tabular-nums text-accent-ink">{waitingRequests}</span>
+      )}
+    </span>
+  );
+
   const renderPills = ({ includeSuggest = !isTouchDevice } = {}) => {
     if (isPlaylistMode) {
       return (
@@ -234,8 +271,8 @@ export function Header({
           <QrCode size={16} /><span>{t('header.share')}</span>
         </button>
         {isOwner && (
-          <button onClick={onToggleSettings} className={pillClass(showSettings)}>
-            <Settings size={16} /><span>{t('header.settings')}</span>
+          <button ref={settingsPillRef} onClick={onToggleSettings} aria-label={settingsLabel} className={pillClass(showSettings)}>
+            {settingsIcon(16)}<span className={requestsUnseen ? "ms-2.5" : ""}>{t('header.settings')}</span>
           </button>
         )}
         {includeSuggest && (
@@ -357,42 +394,69 @@ export function Header({
             {suggestButton}
           </div>
         )}
+        {onMore && (
+          <button
+            onClick={onMore}
+            title={t('safety.more')}
+            aria-label={t('safety.more')}
+            className="keep-open cv-hit flex h-9 w-9 flex-none items-center justify-center rounded-lg text-ink-2 transition-[background-color,color,transform] duration-150 ease-cv hover:bg-raised hover:text-ink active:scale-90"
+          >
+            <Ellipsis size={18} />
+          </button>
+        )}
         {showYouTubeAttribution && <YouTubeBrandSubtitle className="flex-shrink-0 whitespace-nowrap" />}
       </div>
 
       {/* Phones (< md): one slim row (leave, wordmark, the channel's name over
           its music source, share, settings, account) and the room's views as
           tabs below it. Suggesting lives at the bottom of the screen there,
-          see RoomBody. */}
-      <div className="md:hidden">
-        <div className="flex items-center gap-1 min-w-0">
+          see RoomBody.
+          A narrow row keeps the name and every button on the screen, from
+          280 px and at large text sizes (rem, so a larger root font counts
+          as a narrower row): under 21.5rem the wordmark makes way for the
+          name (screen readers still find it), and where the name would get
+          less than 3rem the buttons move to a second row of their own. */}
+      <div className="md:hidden [container-type:inline-size]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           {leaveButton}
-          {wordmark}
-          <div className="ml-2 min-w-0 flex-1 leading-tight">
+          <div className="flex-none [@container(max-width:21.49rem)]:sr-only">{wordmark}</div>
+          <div className="ml-2 min-w-[3rem] flex-1 leading-tight [@container(max-width:21.49rem)]:ml-0.5">
             <p id="room-channel-name" dir="auto" title={channelName} className="cv-bidi truncate text-sm font-semibold text-ink">{channelName}</p>
             {showYouTubeAttribution
               ? <YouTubeBrandSubtitle className="max-w-full truncate align-top" />
               : <span className="block truncate text-[11px] font-semibold leading-4 text-orange-400">Apple Music</span>}
           </div>
-          <button
-            onClick={onShare}
-            title={t('header.share')}
-            aria-label={t('header.share')}
-            className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
-          >
-            <QrCode size={18} />
-          </button>
-          {isOwner && (
+          <div className="ml-auto flex flex-none items-center gap-1">
             <button
-              onClick={onToggleSettings}
-              title={t('header.settings')}
-              aria-label={t('header.settings')}
-              className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+              onClick={onShare}
+              title={t('header.share')}
+              aria-label={t('header.share')}
+              className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
             >
-              <Settings size={18} />
+              <QrCode size={18} />
             </button>
-          )}
-          {userIdentity}
+            {onMore && (
+              <button
+                onClick={onMore}
+                title={t('safety.more')}
+                aria-label={t('safety.more')}
+                className={`${phoneIconButton} text-ink-2 hover:bg-raised hover:text-ink`}
+              >
+                <Ellipsis size={18} />
+              </button>
+            )}
+            {isOwner && (
+              <button
+                onClick={onToggleSettings}
+                title={settingsLabel}
+                aria-label={settingsLabel}
+                className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+              >
+                {settingsIcon(18)}
+              </button>
+            )}
+            {userIdentity}
+          </div>
         </div>
         <div className="mt-2 mb-0.5">
           <SegmentedControl
@@ -401,14 +465,18 @@ export function Header({
             value={mode || "default"}
             onChange={selectPhoneTab}
             size={phoneTabs.length > 2 ? "sm" : "md"}
+            wrap
           />
         </div>
       </div>
 
       {
         showExitConfirm && createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center">
+          // This dialog and the two below scroll on a short screen instead
+          // of reaching past the top and the bottom of the screen: my-auto
+          // centres the card only while it fits.
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+            <div className="my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center">
               <h3 className="text-xl font-semibold text-ink mb-2">{t('header.leaveChannel')}</h3>
               <p className="text-ink-2 mb-6">{t('header.leaveChannelConfirm')}</p>
 
@@ -458,11 +526,11 @@ export function Header({
       {
         showQRCode && createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
             onClick={() => onShowQRCode(false)}
           >
             <div
-              className="qr-code-modal bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center flex flex-col items-center"
+              className="qr-code-modal my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200 text-center flex flex-col items-center"
               onClick={(e) => e.stopPropagation()}
             >
               <h3 className="text-xl font-semibold text-accent mb-4">{t('header.share')}</h3>
@@ -519,11 +587,11 @@ export function Header({
       {
         showProfileModal && createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+            className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
             onClick={() => setShowProfileModal(false)}
           >
             <div
-              className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
+              className="my-auto bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
               onClick={(e) => e.stopPropagation()}
             >
 
@@ -562,51 +630,7 @@ export function Header({
                   </div>
                 </div>
               ) : (
-                <div className="text-center animate-in fade-in slide-in-from-bottom-2">
-                  <h4 className="text-lg font-bold text-red-500 mb-2">{t('lobby.deleteAccountConfirm')}</h4>
-                  <p className="text-sm text-ink-2 mb-4 leading-relaxed" dangerouslySetInnerHTML={dangerousHtml(t('lobby.deleteAccountWarning'))} />
-
-                  <div className="mb-6">
-                    <label className="block text-xs text-ink-2 mb-2 font-medium">
-                      {t('lobby.deleteAccountType')} <span className="text-ink font-semibold select-none">{t('lobby.deleteAccountPhrase')}</span> {t('lobby.deleteAccountToConfirm')}
-                    </label>
-                    <input
-                      type="text"
-                      value={deleteConfirmationText}
-                      onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                      className="w-full bg-page border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-red-500/50 transition-colors duration-150 placeholder:text-ink-3"
-                      placeholder={t('header.deleteChannelType')}
-                      autoFocus
-                    />
-                  </div>
-
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => {
-                        setShowDeleteConfirm(false);
-                        setDeleteConfirmationText("");
-                      }}
-                      className="cv-btn cv-btn-quiet flex-1"
-                    >
-                      {t('lobby.cancel')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (import.meta.env.DEV) {
-                          console.log("Delete button clicked in Header");
-                        }
-                        onDeleteAccount();
-                        setShowProfileModal(false);
-                        setShowDeleteConfirm(false);
-                        setDeleteConfirmationText("");
-                      }}
-                      disabled={deleteConfirmationText !== t('lobby.deleteAccountPhrase')}
-                      className="flex-1 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
-                    >
-                      {t('lobby.delete')}
-                    </button>
-                  </div>
-                </div>
+                <DeleteAccountForm onCancel={() => setShowDeleteConfirm(false)} />
               )}
             </div>
           </div>,
@@ -626,7 +650,6 @@ Header.propTypes = {
   isOwner: PropTypes.bool,
   showQRCode: PropTypes.bool,
   onShowQRCode: PropTypes.func,
-  onDeleteAccount: PropTypes.func,
   showSettings: PropTypes.bool,
   onToggleSettings: PropTypes.func,
   onCloseSettings: PropTypes.func,
@@ -644,4 +667,6 @@ Header.propTypes = {
   onFullscreenOverlay: PropTypes.func,
   channelName: PropTypes.string,
   hasPlayerView: PropTypes.bool,
+  onMore: PropTypes.func,
+  waitingRequests: PropTypes.number,
 };

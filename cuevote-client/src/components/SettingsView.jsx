@@ -4,6 +4,7 @@ import React, { useEffect, useId, useState } from "react";
 import PropTypes from "prop-types";
 import { HelpCircle, ChevronLeft } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
+import { useSheetHistory } from '../hooks/useSheetHistory';
 
 // One setting: its name, an optional explanation that opens under the name
 // when the question mark is tapped (a hover bubble cannot be reached on a
@@ -141,6 +142,7 @@ export function SettingsView({
 	captionsEnabled,
 	isConnected = true,
 	onFullscreenOverlay,
+	onShowRemoved,
 	// Apple Music channels: music only, venue mode and captions do nothing
 	// there (the catalog is music, guests always get the playlist, no captions).
 	isAppleRoom = false,
@@ -148,6 +150,8 @@ export function SettingsView({
 	const { t } = Language.useLanguage();
 	const [deleteChannelText, setDeleteChannelText] = useState("");
 	const [showDeleteChannelConfirm, setShowDeleteChannelConfirm] = useState(false);
+	// Back closes the confirmation first, like a sheet (useSheetHistory).
+	useSheetHistory(showDeleteChannelConfirm, () => setShowDeleteChannelConfirm(false));
 
 	useEffect(() => {
 		onFullscreenOverlay?.(showDeleteChannelConfirm);
@@ -301,6 +305,24 @@ export function SettingsView({
 							<Row label={t('header.popups')}>
 								{(id) => <Toggle on={ownerPopups} onChange={set('ownerPopups')} labelledBy={id} />}
 							</Row>
+
+							{onShowRemoved && (
+								<Row label={t('safety.removedPeople')} help={t('safety.removedHelp')}>
+									{(id) => (
+										<button
+											type="button"
+											aria-describedby={id}
+											onClick={(event) => {
+												event.stopPropagation();
+												onShowRemoved();
+											}}
+											className="cv-btn cv-btn-quiet h-9 flex-none px-3"
+										>
+											{t('safety.show')}
+										</button>
+									)}
+								</Row>
+							)}
 						</Section>
 
 						<button
@@ -320,8 +342,11 @@ export function SettingsView({
 			{/* Delete Channel Confirmation Modal - Rendered locally within SettingsView is fine, or Portal */}
 			{
 				showDeleteChannelConfirm && (
-					<div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-200">
-						<div className="w-full max-w-sm rounded-2xl border border-line bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+					// On a short screen the dialog scrolls instead of reaching
+					// past the top and the bottom of the screen: my-auto
+					// centres it only while it fits.
+					<div className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+						<div className="my-auto w-full max-w-sm rounded-2xl border border-line bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200">
 							<h3 className="mb-2 text-center text-xl font-semibold text-red-400">{t('header.deleteChannelTitle')}</h3>
 							<p className="mb-6 text-center text-sm leading-relaxed text-ink-2">
 								{t('header.deleteChannelWarning')} <br />
@@ -392,4 +417,5 @@ SettingsView.propTypes = {
 	isAppleRoom: PropTypes.bool,
 	isConnected: PropTypes.bool,
 	onFullscreenOverlay: PropTypes.func,
+	onShowRemoved: PropTypes.func,
 };

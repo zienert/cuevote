@@ -189,7 +189,7 @@ export function PlaybackControls({
       )}
       <footer
         ref={footerRef}
-        className={`w-full bg-page/95 backdrop-blur-md border-t border-line px-4 pt-3 flex flex-col gap-3 select-none md:px-6 ${docked
+        className={`w-full bg-page/95 backdrop-blur-md border-t border-line px-4 pt-3 flex flex-col gap-3 select-none md:px-6 [container-type:inline-size] ${docked
           ? 'relative flex-none pb-3 group-data-[tight]/room:hidden'
           : `fixed bottom-0 left-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-[70] transition-transform duration-300 ease-cv ${shouldShow ? 'translate-y-0' : 'translate-y-full'}`}`}
         onMouseEnter={handleMouseEnter}
@@ -219,8 +219,11 @@ export function PlaybackControls({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
+        {/* With less than 15rem inside the bar (a narrow phone with large
+            text) the buttons on the right move to a line of their own:
+            next to them the title would keep a few letters at most. */}
+        <div className="flex items-center justify-between gap-x-3 gap-y-2 [@container(max-width:14.99rem)]:flex-wrap">
+          <div className="flex items-center gap-3 flex-1 min-w-0 [@container(max-width:14.99rem)]:basis-full">
             <button
               onClick={(event) => {
                 event.stopPropagation();
@@ -250,7 +253,7 @@ export function PlaybackControls({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-ink-2 flex-shrink-0">
+          <div className="flex items-center gap-1 text-ink-2 flex-shrink-0 [@container(max-width:14.99rem)]:ml-auto">
             {showVolume && (
               <button
                 onClick={(event) => {

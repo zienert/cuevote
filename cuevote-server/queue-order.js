@@ -48,4 +48,42 @@ function sortUpcoming(queue) {
     return [current, ...upcoming];
 }
 
-module.exports = { sortUpcoming, compareUpcoming, AUTO_DJ };
+/**
+ * Takes people out of what is still to come: the entries they suggested after
+ * index 0 and their pending suggestions leave, and their votes on the entries
+ * that stay are taken back. The head plays on, votes and all. `isGone(id)`
+ * says who goes. One rule for a loaded room (Room.purgeParticipant), a room
+ * whose state is loaded (Room's constructor) and a stored state
+ * (cleanup-helpers.purgeParticipantsFromState).
+ *
+ * Returns { queue, pendingSuggestions, removed }, or null when nothing changes.
+ */
+function withoutParticipants(queue, pendingSuggestions, isGone) {
+    const list = Array.isArray(queue) ? queue : [];
+    const pending = Array.isArray(pendingSuggestions) ? pendingSuggestions : [];
+    const goes = (track) => !!track && typeof track === 'object' && !!track.suggestedBy && isGone(track.suggestedBy);
+    const head = list.slice(0, 1);
+    const kept = list.slice(1).filter((track) => !goes(track));
+    const keptPending = pending.filter((track) => !goes(track));
+    const removed = (list.length - head.length - kept.length) + (pending.length - keptPending.length);
+
+    let votesTaken = false;
+    const upcoming = kept.map((track) => {
+        if (!track || !track.voters || typeof track.voters !== 'object') return track;
+        let voters = null;
+        let score = track.score || 0;
+        for (const [id, vote] of Object.entries(track.voters)) {
+            if (!isGone(id)) continue;
+            voters = voters || { ...track.voters };
+            delete voters[id];
+            score -= vote === 'up' ? 1 : -1;
+        }
+        if (!voters) return track;
+        votesTaken = true;
+        return { ...track, voters, score };
+    });
+    if (!removed && !votesTaken) return null;
+    return { queue: sortUpcoming([...head, ...upcoming]), pendingSuggestions: keptPending, removed };
+}
+
+module.exports = { sortUpcoming, compareUpcoming, withoutParticipants, AUTO_DJ };

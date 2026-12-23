@@ -15,7 +15,8 @@ const fs = require('fs');
 const logger = require('./logger');
 const db = require('./db');
 const dbAsync = require('./db-async');
-const { purgeUserFromMemory, signOutSockets } = require('./gdpr');
+const { eraseAccount } = require('./gdpr');
+const moderation = require('./moderation');
 
 function sendJson(res, code, obj) {
     const body = JSON.stringify(obj);
@@ -154,24 +155,110 @@ function deleteRoom(rooms, roomId) {
     return { ok: true, dbChanges: result.changes, wasActive: !!room };
 }
 
-function gdprDelete(rooms, clients, userId) {
-    const dbDeleted = db.deleteUser(userId);
-    // Its sockets act no more under the account (gdpr.js). Started without
-    // index.js's list of them, as a test may start it, this server can sign
-    // out none: `signedOut` is then null, not a count.
-    let signedOut = null;
-    if (clients) signedOut = signOutSockets(clients, userId);
-    else logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
-    const purge = purgeUserFromMemory(rooms, userId);
-    logger.info(`[Admin][GDPR] Deleted user (redacted). Sockets signed out: ${signedOut}, rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}.`);
-    return { ok: true, dbDeleted, signedOut, destroyedRooms: purge.destroyedRooms.length, scrubbedRooms: purge.scrubbedRooms };
+// Erases an account (or the traces of a guest id) as DELETE_ACCOUNT does
+// (gdpr.eraseAccount). Null when nothing was there under that id: no account
+// row and nothing about it in the database, and no open socket. Open reports
+// about the person outlast the deletion until they are decided or their date;
+// the answer names them, also when the account itself went earlier.
+function gdprDelete({ rooms, clients }, userId) {
+    // Started without index.js's list of the sockets, as a test may start it,
+    // this server can sign out none: `signedOut` is then null, not a count.
+    if (!clients) logger.warn('[Admin][GDPR] Started without the open sockets: none signed out.');
+    const erased = eraseAccount({ rooms, clients }, userId);
+    const { deleted, purge, signedOut, reportsKept, reportsKeptUntil } = erased;
+    if (!erased.found && !reportsKept && !signedOut) {
+        logger.info('[Admin][GDPR] Nothing stored under the id (redacted); nothing deleted.');
+        return null;
+    }
+    logger.info(`[Admin][GDPR] Deleted user (redacted). Rooms destroyed: ${purge.destroyedRooms.length}, scrubbed: ${purge.scrubbedRooms}, sockets signed out: ${signedOut}. Open reports about them kept: ${reportsKept}.`);
+    // dbDeleted, destroyedRooms, scrubbedRooms and the kept reports are what
+    // the operator tool prints; `deleted` counts the rows per kind.
+    return {
+        ok: true,
+        dbDeleted: erased.found,
+        deleted,
+        signedOut,
+        reportsKept,
+        reportsKeptUntil,
+        destroyedRooms: purge.destroyedRooms.length,
+        scrubbedRooms: purge.scrubbedRooms,
+    };
+}
+
+// ---- Reports and bans (operator moderation)
+
+const REPORT_LIST_STATUSES = new Set(['open', 'resolved', 'dismissed', 'all']);
+const DECISIONS = new Set(['resolved', 'dismissed']);
+const TEXT_MAX = 500;
+
+// A path segment as the MCP sends it (encodeURIComponent); guest ids carry a colon.
+function segment(raw) {
+    try { return decodeURIComponent(raw || ''); } catch { return ''; }
+}
+
+function shortText(value) {
+    if (value === undefined || value === null || value === '') return null;
+    return String(value).slice(0, TEXT_MAX);
+}
+
+// One report with what the operator needs to decide: how many reports and
+// reporters there are on the same target and their pseudonyms, whether the
+// person is banned (or their next account will be), and whether the channel is
+// out of the lobby. A reporter
+// is only ever a pseudonym (R-…, db.listReports): the same person gets the
+// same one on every report, so the operator sees who keeps coming back
+// without learning who it is.
+function reportView(report) {
+    const open = db.openReportCount(report.target_key);
+    return {
+        report,
+        openOnTarget: open,
+        openReporters: db.openReporterTags(report.target_key),
+        targetBanned: report.target_user ? moderation.hasBan(report.target_user) : false,
+        hiddenFromLobby: report.room_id ? moderation.isHiddenFromLobby(report.room_id) : false,
+    };
+}
+
+function resolveReport(reportId, body) {
+    const report = db.getReport(reportId);
+    if (!report) return { status: 404, json: { error: 'report_not_found' } };
+    const status = body.status;
+    if (!DECISIONS.has(status)) return { status: 400, json: { error: 'invalid_status', message: "status must be 'resolved' or 'dismissed'" } };
+    const scope = body.scope === 'report' ? 'report' : 'target';
+    const changed = moderation.resolveReport(reportId, { status, resolution: shortText(body.resolution), scope });
+    return { status: 200, json: { ok: true, changed, scope } };
+}
+
+// Bans the person a report is about: the suggester for an entry or a person,
+// the owner for a channel. Unless resolve is false, every open report on the
+// same target is closed as resolved.
+function banFromReport(reportId, body) {
+    const report = db.getReport(reportId);
+    if (!report) return { status: 404, json: { error: 'report_not_found' } };
+    if (!report.target_user) {
+        return { status: 409, json: { error: 'no_person', message: 'Nobody stands behind this report: the Auto-DJ, or an account deleted before the report.' } };
+    }
+    const reason = shortText(body.reason) || `report #${reportId}: ${report.reason}`;
+    const result = moderation.banUser(report.target_user, { reason, reportId });
+    if (!result.ok) return { status: 404, json: { error: 'unknown_person', message: result.message } };
+    let resolved = 0;
+    if (body.resolve !== false) {
+        resolved = moderation.resolveReport(reportId, { status: 'resolved', resolution: shortText(body.resolution) || 'banned', scope: 'target' });
+    }
+    return { status: 200, json: { ...result, resolved, userId: report.target_user, person: report.target_tag } };
 }
 
 // Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
 // open a WS connection AS that user after it has authenticated them via OAuth.
-function mintSession(userId) {
+// `approvedAt` (seconds) is when the person approved that AI. An account made
+// later is another one, also when the same person signed in again after
+// deleting the first, and is answered like none at all. Without the time (an
+// MCP process from before it was sent), any account does.
+function mintSession(userId, approvedAt) {
     const user = db.getUser(userId);
-    if (!user) return { error: 'user_not_found' };
+    if (!user || (approvedAt !== undefined && !(user.created_at <= approvedAt))) return { error: 'user_not_found' };
+    // A banned person's AI cannot act for them either.
+    if (moderation.isBanned(userId)) return { error: 'user_banned' };
     const token = crypto.randomBytes(32).toString('hex');
     const ttl = parseInt(process.env.MCP_SESSION_TTL || '3600', 10);
     const expiresAt = Math.floor(Date.now() / 1000) + ttl;
@@ -179,7 +266,7 @@ function mintSession(userId) {
     return { ok: true, token, expiresAt };
 }
 
-async function handle(req, res, rooms, clients, secrets) {
+async function handle(req, res, { rooms, clients }, secrets) {
     const url = new URL(req.url, 'http://localhost');
     const parts = url.pathname.split('/').filter(Boolean); // e.g. ['admin','rooms','id','skip']
     const M = req.method;
@@ -195,8 +282,9 @@ async function handle(req, res, rooms, clients, secrets) {
             const body = await readBody(req);
             const userId = body && body.userId ? String(body.userId) : '';
             if (!userId) return sendJson(res, 400, { error: 'missing_userId' });
-            const result = mintSession(userId);
-            return sendJson(res, result.error ? 404 : 200, result);
+            const result = mintSession(userId, body.approvedAt);
+            const status = !result.error ? 200 : result.error === 'user_banned' ? 403 : 404;
+            return sendJson(res, status, result);
         }
         return sendJson(res, 404, { error: 'not_found' });
     }
@@ -261,12 +349,86 @@ async function handle(req, res, rooms, clients, secrets) {
         }
     }
 
-    // POST /admin/users/:id/gdpr-delete
-    if (parts[1] === 'users' && parts[3] === 'gdpr-delete' && M === 'POST') {
-        const userId = parts[2];
-        if (!userId) return sendJson(res, 400, { error: 'missing_user' });
-        try { return sendJson(res, 200, gdprDelete(rooms, clients, userId)); }
-        catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
+    // /admin/reports ...
+    if (parts[1] === 'reports') {
+        // GET /admin/reports?status=open|resolved|dismissed|all&limit=N&offset=N
+        // `total` counts the whole status, `unverified` those of it from guests
+        // and accounts younger than a week.
+        if (parts.length === 2 && M === 'GET') {
+            const status = url.searchParams.get('status') || 'open';
+            if (!REPORT_LIST_STATUSES.has(status)) return sendJson(res, 400, { error: 'invalid_status' });
+            const limit = parseInt(url.searchParams.get('limit') || '50', 10);
+            const offset = parseInt(url.searchParams.get('offset') || '0', 10);
+            return sendJson(res, 200, { reports: db.listReports({ status, limit, offset }), ...db.countReports(status) });
+        }
+        // POST /admin/reports/dismiss-unverified {resolution?}: closes every
+        // open report of guests and new accounts, for after a flood.
+        if (parts.length === 3 && parts[2] === 'dismiss-unverified' && M === 'POST') {
+            const body = await readBody(req);
+            return sendJson(res, 200, { ok: true, dismissed: moderation.dismissUnverifiedReports({ resolution: shortText(body.resolution) }) });
+        }
+        const reportId = /^\d{1,12}$/.test(parts[2] || '') ? Number(parts[2]) : null;
+        if (!reportId) return sendJson(res, 404, { error: 'not_found' });
+
+        // GET /admin/reports/:id
+        if (parts.length === 3 && M === 'GET') {
+            const report = db.getReport(reportId);
+            if (!report) return sendJson(res, 404, { error: 'report_not_found' });
+            return sendJson(res, 200, reportView(report));
+        }
+        // POST /admin/reports/:id/resolve {status, resolution?, scope?}
+        if (parts.length === 4 && parts[3] === 'resolve' && M === 'POST') {
+            const result = resolveReport(reportId, await readBody(req));
+            return sendJson(res, result.status, result.json);
+        }
+        // POST /admin/reports/:id/ban {reason?, resolution?, resolve?}
+        if (parts.length === 4 && parts[3] === 'ban' && M === 'POST') {
+            const result = banFromReport(reportId, await readBody(req));
+            return sendJson(res, result.status, result.json);
+        }
+        return sendJson(res, 404, { error: 'not_found' });
+    }
+
+    // GET /admin/bans, each with the person's pseudonym (P-…) as reports show it.
+    if (parts[1] === 'bans' && parts.length === 2 && M === 'GET') {
+        return sendJson(res, 200, { bans: db.listBans().map((b) => ({ ...b, user_tag: db.personTag(b.user_id) })) });
+    }
+
+    // GET /admin/ban-markers: bans kept after the account was deleted, as a
+    // keyed hash of the sign-in identity only.
+    if (parts[1] === 'ban-markers' && parts.length === 2 && M === 'GET') {
+        return sendJson(res, 200, { markers: db.listBanMarkers() });
+    }
+
+    // DELETE /admin/ban-markers/:hash lifts one.
+    if (parts[1] === 'ban-markers' && parts.length === 3 && M === 'DELETE') {
+        const hash = segment(parts[2]);
+        if (!hash || hash.length > 100) return sendJson(res, 400, { error: 'missing_marker' });
+        return sendJson(res, 200, { ok: true, lifted: db.removeBanMarker(hash) > 0 });
+    }
+
+    // POST /admin/users/:id/ban {reason?, reportId?} and /unban. 404 for a ban
+    // on an id that nobody has (moderation.banUser).
+    if (parts[1] === 'users' && parts.length === 4 && (parts[3] === 'ban' || parts[3] === 'unban') && M === 'POST') {
+        const userId = segment(parts[2]);
+        if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
+        if (parts[3] === 'unban') return sendJson(res, 200, moderation.unbanUser(userId));
+        const body = await readBody(req);
+        const reportId = Number.isSafeInteger(body.reportId) && body.reportId > 0 ? body.reportId : null;
+        const result = moderation.banUser(userId, { reason: shortText(body.reason), reportId });
+        if (!result.ok) return sendJson(res, 404, { error: 'unknown_person', message: result.message });
+        return sendJson(res, 200, { ...result, person: db.personTag(userId) });
+    }
+
+    // POST /admin/users/:id/gdpr-delete; 404 when nothing is stored under the id.
+    if (parts[1] === 'users' && parts.length === 4 && parts[3] === 'gdpr-delete' && M === 'POST') {
+        const userId = segment(parts[2]);
+        if (!userId || userId.length > 200) return sendJson(res, 400, { error: 'missing_user' });
+        try {
+            const result = gdprDelete({ rooms, clients }, userId);
+            if (!result) return sendJson(res, 404, { error: 'user_not_found' });
+            return sendJson(res, 200, result);
+        } catch (e) { return sendJson(res, 500, { error: 'gdpr_delete_failed', message: e.message }); }
     }
 
     // POST /admin/maintenance/:task
@@ -324,7 +486,7 @@ function start({ rooms, clients = null }) {
     }
 
     const server = http.createServer((req, res) => {
-        handle(req, res, rooms, clients, { adminToken, mcpSecret }).catch((err) => {
+        handle(req, res, { rooms, clients }, { adminToken, mcpSecret }).catch((err) => {
             logger.error('[Admin] handler error:', err);
             try { sendJson(res, 500, { error: 'internal_error' }); } catch { /* ignore */ }
         });

@@ -18,6 +18,17 @@ interface Waiter {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+// The server refuses a suggestion until the account behind this bridge has
+// agreed to the community rules. Only the person can do that, in the app, so
+// the assistant passes this on.
+const termsHint = (): string =>
+  "This CueVote account has not agreed to the current community rules. " +
+  `Ask the user to open ${config.ws.origin}, sign in, suggest a song in a channel ` +
+  "and agree to the rules there. Then try again.";
+
+const errorText = (m: AnyMsg): string =>
+  m.code === "TERMS_REQUIRED" ? termsHint() : m.message || m.code || "error";
+
 export class CueVoteBridge {
   private ws: WebSocket | null = null;
   private clientId = "mcp-" + randomUUID();
@@ -49,6 +60,9 @@ export class CueVoteBridge {
   private url(): string {
     const u = new URL(config.ws.url);
     u.searchParams.set("clientId", this.clientId);
+    // This client can pass the community rules on to its person (termsHint), so
+    // the server refuses a suggestion until the account has agreed to them.
+    u.searchParams.set("caps", "rules");
     return u.toString();
   }
 
@@ -159,7 +173,7 @@ export class CueVoteBridge {
     );
     this.send({ ...obj, msgId });
     const m = await settled;
-    if (m.type === "error") return { ok: false, error: m.message || m.code || "error" };
+    if (m.type === "error") return { ok: false, error: errorText(m) };
     await sleep(settleMs); // let the resulting state_delta land
     return { ok: true };
   }
@@ -195,7 +209,12 @@ export class CueVoteBridge {
     const p = this.waitFor((m) => m.type === "state" || m.type === "error");
     this.send({ type: "JOIN_ROOM", payload: { roomId, ...(password ? { password } : {}) }, msgId });
     const m = await p;
-    if (m.type === "error") throw new Error(m.message || m.code || "Join failed");
+    if (m.type === "error") {
+      // The server has taken the person out of the channel they were in.
+      this.roomId = null;
+      this.latestState = null;
+      throw new Error(m.message || m.code || "Join failed");
+    }
     this.roomId = roomId;
     this.latestState = m.payload;
     return m.payload;

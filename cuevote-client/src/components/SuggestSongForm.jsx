@@ -5,6 +5,7 @@ import PropTypes from "prop-types";
 import { CheckCircle, Send, Clock } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
 import { useLatestRef } from '../hooks/useLatestRef';
+import { isAnnouncement, serverText } from '../utils/participation';
 
 // `docked`: the form as the room's bar at the bottom of a phone. It is always
 // there, one row with a round send button, and under it it shows only the
@@ -109,7 +110,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
 
     // Docked: an error that arrives while an entry is on its way answers it.
     if (serverMessage?.type === "error" && isSubmittingRef.current) {
-      setAnswerError(serverError || serverMessage.message || "");
+      setAnswerError(serverText(serverMessage, t));
     }
 
     if (serverError) {
@@ -117,9 +118,9 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
       setIsSubmittingSuggestion(false); // Stop spinning/disabled
     }
 
-    if (serverMessage && serverMessage.type === "info") {
+    if (serverMessage && serverMessage.type === "info" && !isAnnouncement(serverMessage)) {
       // It's a non-error message (e.g. "Suggestion submitted for review")
-      setInfoMessage(serverMessage.message);
+      setInfoMessage(serverText(serverMessage, t));
       setSubmissionSuccess(true); // Treat as success state strictly for UI green check
       setSongSuggestion(""); // Clear input if not already
       setIsSubmittingSuggestion(false);
@@ -144,7 +145,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
         onShowSuggest(false); // Auto-minimize fast
       }, 1500);
     }
-  }, [serverError, serverMessage, onShowSuggest, isSubmittingRef]);
+  }, [serverError, serverMessage, onShowSuggest, isSubmittingRef, t]);
 
   // Docked, the bar never opens or closes. "Open" then means: an entry is on
   // its way or its answer is showing, and the room holds back its own notices
@@ -163,6 +164,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
       <div className="keep-open flex items-center gap-2">
         <input
           type="text"
+          data-suggest-input=""
           value={songSuggestion}
           onChange={handleInputChange}
           onKeyDown={handleKeyPress}

@@ -152,10 +152,15 @@ async function startServer({ cwd, env = {}, preload = [], timeoutMs = 30_000 }) 
   };
 }
 
-/** A WebSocket, as nginx passes on one of a visitor at `ip`. */
-function connect(port, { ip } = {}) {
+/**
+ * A WebSocket, as nginx passes on one of a visitor at `ip`. `caps` is what the
+ * client says it can do (the web client sends 'rules'); without it, it is an
+ * older client.
+ */
+function connect(port, { ip, caps } = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/?clientId=${randomUUID()}`, {
+    const query = `clientId=${randomUUID()}${caps ? `&caps=${encodeURIComponent(caps)}` : ''}`;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/?${query}`, {
       origin: ORIGIN,
       headers: ip ? { 'X-Real-IP': ip } : {},
     });
@@ -206,6 +211,18 @@ function joinRoom(ws, roomId, password) {
   return request(ws, { type: 'JOIN_ROOM', payload }, (m) => m.type === 'state' || m.type === 'error');
 }
 
+// For a server started with google-probe.js (and a GOOGLE_CLIENT_ID): the
+// access token of somebody Google reports as `profile` { sub, email,
+// email_verified, name, picture }.
+function googleToken(profile) {
+  return Buffer.from(JSON.stringify(profile)).toString('base64url');
+}
+
+/** LOGIN with Google: resolves with LOGIN_SUCCESS or the error sent instead. */
+function signInWithGoogle(ws, profile) {
+  return request(ws, { type: 'LOGIN', payload: { token: googleToken(profile) } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+}
+
 // For a server started with held-fetch.js: what it has logged in `dir`, its
 // CUEVOTE_TEST_FETCH_DIR. Questions are { n, url }, answers { n, answered }.
 function fetchLog(dir) {
@@ -235,5 +252,5 @@ async function answerHeld(dir, n, body) {
 }
 
 module.exports = {
-  ORIGIN, makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor, fetchLog, heldQuestion, answerHeld,
+  ORIGIN, makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor, signInWithGoogle, fetchLog, heldQuestion, answerHeld,
 };
