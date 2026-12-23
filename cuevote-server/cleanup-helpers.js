@@ -105,7 +105,7 @@ function cleanRoomStates(db) {
  * GDPR: takes a deleted person out of a track, in place: their vote, their id
  * and how the track names them. `guestTag` is the tag of a deleted guest id
  * (guest.tagOf). A guest's song that has played names them by the tag alone
- * (forLibrary in Room.js), so there the tag decides; another guest with the
+ * (libraryAfter in Room.js), so there the tag decides; another guest with the
  * same tag then loses it too. Returns whether anything went.
  */
 function scrubPersonFromTrack(track, id, guestTag) {

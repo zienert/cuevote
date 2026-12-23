@@ -779,9 +779,9 @@ module.exports = {
   `).get(targetKey),
 
   // Open channel reports that can take a channel out of the lobby: those of
-  // accounts that were at least 7 days old when they reported. Not those of an
-  // account whose report about the same channel, whatever the reason, or whose
-  // reports about `maxDismissed` channels were dismissed in the last 30 days.
+  // accounts that were at least 7 days old when they reported, and of whose
+  // reports in the last 30 days none about the same channel was dismissed,
+  // whatever the reason, and fewer than `maxDismissed` about any channel.
   // Oldest first.
   openLobbyReports: (maxDismissed = Infinity) => db.prepare(`
     SELECT r.room_id, r.reporter, r.created_at FROM reports r
