@@ -101,6 +101,10 @@ const AFTERMATH_MS = 100;
 // page hears that it is hidden.
 const LEAVING_MS = 1000;
 
+// The server tells a room's position every five seconds, and not with a pause:
+// a paused room stands at most this far from where a page knows it (seconds).
+const SAME_PLACE_S = 8;
+
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
 const SEEK_AFTER_CHANGE_MS = 2000;
@@ -1125,6 +1129,29 @@ function RoomBody() {
     setIsLocallyPaused(!plays && roomPlayed);
     setIsLocallyPlaying(plays && !roomPlayed && !isPlayingRef.current);
   }, [isPlayingRef]);
+  // The owner plays a block that they paused for the room: this device has
+  // started with the tap, and the room follows. Without a connection the room
+  // does not hear the tap: it is told once this page is back in it, if this
+  // device still plays alone then and the room stands where it stood. One that
+  // stands elsewhere was played and paused again meanwhile, on another device:
+  // that pause is newer, and this device keeps it as well.
+  const endedPauseRef = useRef(null); // { entryId, position }
+  const endPause = () => {
+    if (!isOwner || isPlaying) return;
+    endedPauseRef.current = { entryId: currentTrack?.id, position: progressRef.current };
+    if (isConnected) sendMessage({ type: "PLAY_PAUSE", payload: true });
+  };
+  useEffect(() => {
+    if (isPlaying || !isLocallyPlaying) endedPauseRef.current = null;
+  }, [isPlaying, isLocallyPlaying]);
+  const backInRoomRef = useLatestRef(() => {
+    const ended = endedPauseRef.current;
+    if (!ended) return;
+    const stands = currentTrack?.id === ended.entryId && Math.abs(progressRef.current - ended.position) < SAME_PLACE_S;
+    if (stands) sendMessage({ type: "PLAY_PAUSE", payload: true });
+    else setIsLocallyPlaying(false);
+  });
+  useEffect(() => backInRoomRef.current(), [joins, backInRoomRef]);
   // The entry the player was last given: the same video can come twice in a row.
   // The player names its video only once it has answered: asked before, the page
   // would start the same load again.
@@ -2060,23 +2087,6 @@ function RoomBody() {
     player.setVolume?.(volumeRef.current);
     loadEntry(currentTrackRef.current);
   }, [isPlayingRef, loadEntry, volumeRef]);
-
-  // The owner plays a block that they paused for the room: this device has
-  // started with the tap, and the room follows. Without a connection the room
-  // does not hear the tap: it is told once this page is back in it, if this
-  // device still plays alone then.
-  const roomShouldPlayRef = useRef(false);
-  const endPause = () => {
-    if (!isOwner || isPlaying) return;
-    roomShouldPlayRef.current = true;
-    if (isConnected) sendMessage({ type: "PLAY_PAUSE", payload: true });
-  };
-  useEffect(() => {
-    if (isPlaying || !isLocallyPlaying) roomShouldPlayRef.current = false;
-  }, [isPlaying, isLocallyPlaying]);
-  useEffect(() => {
-    if (roomShouldPlayRef.current) sendMessage({ type: "PLAY_PAUSE", payload: true });
-  }, [joins, sendMessage]);
 
   const handlePlayPause = () => {
     // What a press on this page starts is no start by script.
