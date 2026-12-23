@@ -108,10 +108,12 @@ export function suggesterLabel(track, t) {
 
 /**
  * A person in a block or removal list, as the server names them: an
- * account's name, or a guest's tag after the translated word.
+ * account's name, or a guest's tag after the translated word. Of somebody who
+ * deleted their account and came back, the server keeps no name.
  */
 export function personLabel(item, t) {
 	if (!item) return '';
 	if (item.name) return item.name;
+	if (item.nameNotKept) return t('safety.nameNotKept');
 	return item.guestTag ? `${t('track.guest')} ${item.guestTag}` : t('track.guest');
 }

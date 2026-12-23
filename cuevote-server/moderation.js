@@ -33,7 +33,12 @@ const REPORT_NOTE_MAX = 300;
 // or a guest id costs nothing, so neither counts. The channel comes back after
 // 72 hours if the operator has not decided by then, so reports alone cannot
 // keep it out. It keeps working for anyone with its link throughout.
+// An account does not count for 30 days after the operator dismissed its report
+// about the channel, or three of its channel reports in all: the same three
+// people could name another reason and hide the channel again at once. What
+// they report still reaches the operator.
 const LOBBY_HIDE_WEIGHT = 3;
+const LOBBY_MAX_DISMISSED = 3;
 const LOBBY_REPORTER_MIN_AGE_S = 7 * 24 * 60 * 60;
 const LOBBY_HIDE_MAX_S = 72 * 60 * 60;
 
@@ -55,8 +60,9 @@ const REPORT_CAPS = Object.freeze({
 });
 
 // A block list is a short list of people. The cap keeps a script from filling
-// the table through one account.
-const MAX_BLOCKS = 500;
+// the table through one account, and a guest's list small enough for one
+// message (index.js takes 64 KB).
+const MAX_BLOCKS = 300;
 
 const REFRESH_MS = 60 * 60 * 1000;
 const WEBHOOK_TIMEOUT_MS = 5000;
@@ -111,7 +117,7 @@ function refresh() {
         banned = new Set(bans.map((b) => b.user_id));
         // A banned person's reports do not take a channel out of the lobby.
         const bannedReporters = new Set(bans.map((b) => db.reporterKey(b.user_id)));
-        const lobbyReports = db.openLobbyReports().filter((row) => !bannedReporters.has(row.reporter));
+        const lobbyReports = db.openLobbyReports(LOBBY_MAX_DISMISSED).filter((row) => !bannedReporters.has(row.reporter));
         const next = hiddenByReports(lobbyReports, Math.floor(Date.now() / 1000));
         for (const roomId of db.roomsOfBannedOwners()) next.set(roomId, Infinity);
         hidden = next;
@@ -216,15 +222,13 @@ function isGuestId(id) {
     return typeof id === 'string' && id.startsWith('guest:');
 }
 
-function guestTag(id) {
-    return guest.userFromId(id.slice('guest:'.length)).guestTag;
-}
-
 // How a list (blocked people, removed people) names someone: a guest by the
 // tag the client puts after its own word for "guest", an account by name.
+// '' is somebody who deleted their account and came back
+// (db.applyIdentityMarkers): the list says that their name is not kept.
 function nameFields(id, name) {
-    if (isGuestId(id)) return { name: null, guestTag: guestTag(id) };
-    return { name: name || null };
+    if (isGuestId(id)) return { name: null, guestTag: guest.tagOf(id) };
+    return name === '' ? { name: null, nameNotKept: true } : { name: name || null };
 }
 
 function findTarget(ws, trackId) {
@@ -237,6 +241,10 @@ function findTarget(ws, trackId) {
 
 let sealKey = null;
 const SEAL_AAD = Buffer.from('cuevote-person');
+// Every id is filled up to one length first. A Google id has 21 characters, a
+// guest's 28 and an Apple id about 50, so otherwise the length of the token
+// would tell the blocker how the person signs in.
+const SEALED_ID_LENGTH = 64;
 
 function getSealKey() {
     if (sealKey) return sealKey;
@@ -248,7 +256,7 @@ function sealId(id) {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', getSealKey(), iv);
     cipher.setAAD(SEAL_AAD);
-    const body = Buffer.concat([cipher.update(String(id), 'utf8'), cipher.final()]);
+    const body = Buffer.concat([cipher.update(String(id).padEnd(SEALED_ID_LENGTH), 'utf8'), cipher.final()]);
     return Buffer.concat([iv, body, cipher.getAuthTag()]).toString('base64url');
 }
 
@@ -260,7 +268,7 @@ function openSealed(token) {
         const decipher = crypto.createDecipheriv('aes-256-gcm', getSealKey(), raw.subarray(0, 12));
         decipher.setAAD(SEAL_AAD);
         decipher.setAuthTag(raw.subarray(raw.length - 16));
-        return Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]).toString('utf8');
+        return Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]).toString('utf8').trimEnd();
     } catch {
         return null;
     }
@@ -278,7 +286,7 @@ function viewerId(ws) {
 // ids are gone (forLibrary in Room.js).
 function setSocketBlocks(ws, ids) {
     ws.blocks = new Set(ids);
-    ws.blockedTags = new Set([...ws.blocks].filter(isGuestId).map(guestTag));
+    ws.blockedTags = new Set([...ws.blocks].filter(isGuestId).map(guest.tagOf));
     ws.blockSig = ws.blocks.size
         ? crypto.createHash('sha256').update([...ws.blocks].sort().join('\n')).digest('base64url').slice(0, 16)
         : '';
@@ -456,12 +464,14 @@ function isEstablishedAccount(user) {
 }
 
 /**
- * Files a report. A repeat of an open report by the same person counts once
- * and costs nothing from their budget. Returns { ok, duplicate, reviewed } or
- * a refusal; reviewed says the operator already looked at this person's
- * report about the same target for the same reason and took no action. A
- * report one of the REPORT_CAPS keeps out is never dropped without a trace:
- * the reporter hears it, or the log says what was already reported often enough.
+ * Files a report. A repeat of an open report by the same person counts once.
+ * It costs as much from their budget as a new one: if it were free, the limit
+ * would tell them whether the first was stored. Returns { ok, duplicate,
+ * reviewed } or a refusal; reviewed says the operator already looked at this
+ * person's report about the same target for the same reason and took no
+ * action. A report one of the REPORT_CAPS keeps out is never dropped without a
+ * trace: the reporter hears it, or the log says what was already reported often
+ * enough.
  */
 function fileReport(ws, data) {
     if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
@@ -486,8 +496,10 @@ function fileReport(ws, data) {
     // raised again for the same reason: counted nowhere. The reporter learns
     // the second case, so that they report something else under its reason.
     if (result.duplicate) {
-        reportBudget.refund(reporterId);
-        if (result.quiet) logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
+        if (result.quiet) {
+            reportBudget.refund(reporterId);
+            logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
+        }
         return { ok: true, duplicate: true, reviewed: result.quiet };
     }
     if (result.full === 'target') {
@@ -732,7 +744,6 @@ module.exports = {
     isHiddenFromLobby,
     banUser,
     hasBan,
-    clearBannedEntries,
     unbanUser,
     personBehind,
     nameFields,

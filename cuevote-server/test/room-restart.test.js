@@ -456,6 +456,33 @@ describe('what a room keeps', () => {
       assertNothingOf(member, room.state);
     });
 
+    // The operator can delete the id of a guest too. A song of theirs that has
+    // played names them by the tag alone.
+    it('nothing of a guest is left either, nor their tag, awake or asleep', () => {
+      const visitor = require('../guest').userFromId('deleted-by-the-operator');
+      const byGuest = (n, id = visitor.id) => ({ ...suggestion(n, visitor), suggestedBy: id, suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag });
+      const played = byGuest(3);
+      delete played.suggestedBy;
+      // Another guest with the same tag keeps their place in the queue.
+      const twin = byGuest(5, 'guest:somebody-else');
+      const state = () => structuredClone({
+        currentTrack: byGuest(1), queue: [byGuest(1), { ...suggestion(2), voters: { [visitor.id]: 'up' } }, twin],
+        history: [played], pendingSuggestions: [{ ...byGuest(4), suggestedAt: NOW }],
+      });
+      const room = load();
+      Object.assign(room.state, state());
+      room.scrubDeletedUser(visitor.id);
+      const asleep = newRoomId();
+      putState(asleep, state());
+      db.deleteUser(visitor.id);
+      for (const { currentTrack, queue, history, pendingSuggestions } of [room.state, JSON.parse(savedJson(asleep))]) {
+        const gone = [currentTrack, queue[0], history[0], pendingSuggestions[0]];
+        assert.deepEqual(gone.map((t) => [t.suggestedBy, t.suggestedByUsername]), Array(4).fill([null, '[deleted]']));
+        for (const text of [visitor.id, visitor.guestTag, 'IsGuest":true']) assert.equal(JSON.stringify(gone).includes(text), false, text);
+        assert.deepEqual([queue[1].voters, queue[2]], [{}, twin]);
+      }
+    });
+
     // The privacy notice, "Reports": what is kept until the report is decided.
     it('no table names it but an open report, which keeps what the privacy notice says', () => {
       const member = newMember();

@@ -386,6 +386,7 @@ export default {
 		"blockedPeople": "Người bị chặn",
 		"blockedEmpty": "Bạn chưa chặn ai. Để chặn ai đó, hãy mở một bài hát họ đã thêm rồi nhấn “Chặn”.",
 		"blockedDeviceNote": "Bạn chưa đăng nhập nên danh sách này chỉ được lưu trên thiết bị này.",
+		"nameNotKept": "Tên không còn được lưu",
 		"unblock": "Bỏ chặn",
 		"rulesContact": "Quy tắc và liên hệ",
 		"contactLine": "Có vấn đề với một kênh hoặc với ai đó? Hãy viết đến",

@@ -21,7 +21,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { config } from "./config.js";
 import { CueVoteBridge } from "./wsClient.js";
 import { registerDjTools } from "./tools/dj.js";
-import { provider, finalizeAuthorization } from "./oauth/provider.js";
+import { provider, finalizeAuthorization, type Grant } from "./oauth/provider.js";
 import { registerGuard } from "./oauth/registerGuard.js";
 import { audit } from "./audit.js";
 import { mintSessionToken } from "./minter.js";
@@ -29,7 +29,7 @@ import { mintSessionToken } from "./minter.js";
 interface Session {
   transport: StreamableHTTPServerTransport;
   bridge: CueVoteBridge;
-  userId: string;
+  grantId: string;
   lastSeen: number;
 }
 const sessions = new Map<string, Session>();
@@ -39,8 +39,15 @@ const sessions = new Map<string, Session>();
 const SESSION_TTL_MS = Number(process.env.CUEVOTE_HTTP_SESSION_TTL_MS || 30 * 60 * 1000);
 const MAX_SESSIONS = Number(process.env.CUEVOTE_HTTP_MAX_SESSIONS || 1000);
 
-const userIdOf = (req: Request): string =>
-  (((req as Request & { auth?: AuthInfo }).auth?.extra?.userId as string) || "");
+// The approval behind the request's access token (verifyAccessToken).
+const grantOf = (req: Request): Partial<Grant> => (req as Request & { auth?: AuthInfo }).auth?.extra ?? {};
+
+// The session a request names, if it belongs to the same approval. After a new
+// one, the client starts a session that connects on the new one's behalf.
+function sessionOf(req: Request): Session | undefined {
+  const s = sessions.get(String(req.headers["mcp-session-id"]));
+  return s && s.grantId === grantOf(req).grantId ? s : undefined;
+}
 
 function rpcErr(res: Response, status: number, message: string): void {
   res.status(status).json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null });
@@ -133,24 +140,21 @@ app.get("/health", (_req: Request, res: Response) => res.json({ status: "ok", se
 const bearer = requireBearerAuth({ verifier: provider, requiredScopes: [] });
 
 app.post("/mcp", bearer, express.json(), async (req: Request, res: Response) => {
-  const userId = userIdOf(req);
-  const sid = req.headers["mcp-session-id"] as string | undefined;
-
-  if (sid) {
-    const s = sessions.get(sid);
+  if (req.headers["mcp-session-id"]) {
+    const s = sessionOf(req);
     if (!s) return rpcErr(res, 404, "Unknown or expired session.");
-    if (s.userId !== userId) return rpcErr(res, 403, "Session does not belong to this user.");
     s.lastSeen = Date.now();
     await s.transport.handleRequest(req, res, req.body);
     return;
   }
 
   if (!isInitializeRequest(req.body)) return rpcErr(res, 400, "Initialize a session first.");
-  if (!userId) return rpcErr(res, 401, "No user associated with token.");
+  const { userId, grantId, approvedAt } = grantOf(req);
+  if (!userId || !grantId || !approvedAt) return rpcErr(res, 401, "No user associated with token.");
   if (sessions.size >= MAX_SESSIONS) return rpcErr(res, 503, "Too many active sessions; try again later.");
 
   // Bridge connects AS this user via a freshly minted WS session per connect.
-  const bridge = new CueVoteBridge(() => mintSessionToken(userId));
+  const bridge = new CueVoteBridge(() => mintSessionToken({ userId, grantId, approvedAt }));
   const server = new McpServer({ name: "cuevote-dj", version: "0.1.0" });
   registerDjTools(server, bridge); // DJ tools ONLY.
 
@@ -158,7 +162,7 @@ app.post("/mcp", bearer, express.json(), async (req: Request, res: Response) => 
     sessionIdGenerator: () => randomUUID(),
     enableJsonResponse: true,
     onsessioninitialized: (id: string) => {
-      sessions.set(id, { transport, bridge, userId, lastSeen: Date.now() });
+      sessions.set(id, { transport, bridge, grantId, lastSeen: Date.now() });
     },
   });
   transport.onclose = () => {
@@ -178,10 +182,8 @@ app.post("/mcp", bearer, express.json(), async (req: Request, res: Response) => 
 });
 
 async function handleSession(req: Request, res: Response): Promise<void> {
-  const sid = req.headers["mcp-session-id"] as string | undefined;
-  const s = sid ? sessions.get(sid) : undefined;
+  const s = sessionOf(req);
   if (!s) return rpcErr(res, 404, "Unknown or expired session.");
-  if (s.userId !== userIdOf(req)) return rpcErr(res, 403, "Session does not belong to this user.");
   s.lastSeen = Date.now();
   await s.transport.handleRequest(req, res);
 }

@@ -392,6 +392,7 @@ export default {
 		"blockedPeople": "Zablokované osoby",
 		"blockedEmpty": "Nikoho ste nezablokovali. Ak chcete niekoho zablokovať, otvorte skladbu, ktorú táto osoba pridala, a klepnite na „Zablokovať“.",
 		"blockedDeviceNote": "Nie ste prihlásení, preto sa tento zoznam ukladá iba v tomto zariadení.",
+		"nameNotKept": "Meno už nie je uložené",
 		"unblock": "Odblokovať",
 		"rulesContact": "Pravidlá a kontakt",
 		"contactLine": "Problém s kanálom alebo osobou? Napíšte na",

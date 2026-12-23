@@ -390,6 +390,7 @@ export default {
 		"blockedPeople": "Blokirani korisnici",
 		"blockedEmpty": "Niste blokirali nikoga. Da biste nekog blokirali, otvorite pesmu koju je dodao taj korisnik i dodirnite „Blokiraj“.",
 		"blockedDeviceNote": "Niste prijavljeni, pa se ova lista čuva samo na ovom uređaju.",
+		"nameNotKept": "Ime se više ne čuva",
 		"unblock": "Odblokiraj",
 		"rulesContact": "Pravila i kontakt",
 		"contactLine": "Problem sa kanalom ili korisnikom? Pišite na",

@@ -388,6 +388,7 @@ export default {
 		"blockedPeople": "Mga na-block na tao",
 		"blockedEmpty": "Wala ka pang na-block. Para mag-block ng tao, buksan ang kantang idinagdag niya at i-tap ang “I-block”.",
 		"blockedDeviceNote": "Hindi ka naka-sign in, kaya sa device na ito lang naka-save ang listahang ito.",
+		"nameNotKept": "Hindi na naka-save ang pangalan",
 		"unblock": "I-unblock",
 		"rulesContact": "Mga panuntunan at contact",
 		"contactLine": "May problema sa channel o sa isang tao? Sumulat sa",

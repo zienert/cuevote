@@ -386,6 +386,7 @@ export default {
 		"blockedPeople": "Orang yang diblokir",
 		"blockedEmpty": "Anda belum memblokir siapa pun. Untuk memblokir seseorang, buka lagu yang ditambahkannya dan ketuk Blokir.",
 		"blockedDeviceNote": "Anda belum masuk, jadi daftar ini hanya disimpan di perangkat ini.",
+		"nameNotKept": "Nama tidak lagi disimpan",
 		"unblock": "Buka blokir",
 		"rulesContact": "Aturan dan kontak",
 		"contactLine": "Ada masalah dengan kanal atau seseorang? Kirim email ke",

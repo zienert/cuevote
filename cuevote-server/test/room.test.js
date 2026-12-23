@@ -1715,28 +1715,36 @@ describe('Room', () => {
       closed.destroy();
     });
 
-    it('keeps no vote and no guest id once a track has played', () => {
+    it('keeps no vote once a track has played, and no guest id once the next one has', (t) => {
       const ends = {
         'to its end': (room) => { room.state.currentTrack.startedAt -= 1000 * 1000; room.tick(); },
         'until it was skipped': (room) => room.handleNextTrack({ auto: false }),
-        'until it was removed': (room) => room.handleDeleteSong({ trackId: 'track-1' }),
+        'until it was removed': (room) => room.handleDeleteSong({ trackId: room.state.currentTrack.id }),
       };
       for (const [how, end] of Object.entries(ends)) {
         for (const guest of [true, false]) {
           const id = guest ? 'guest:abc123' : 'account-1';
-          const track = {
-            id: 'track-1', videoId: 'v1', title: 'T1', duration: 200, startedAt: Date.now(), score: 1, voters: { [id]: 'up', other: 'up' },
+          const track = (n) => ({
+            id: `track-${n}`, videoId: `v${n}`, title: `T${n}`, duration: 200, score: 1, voters: { [id]: 'up', other: 'up' },
             suggestedBy: id, suggestedByUsername: 'Someone', suggestedByIsGuest: guest,
-          };
+          });
+          const queue = [1, 2, 3].map(track);
           const room = new Room(`played-${how}-${guest}`, 'Played', null, { owner_id: 'owner-1' });
-          Object.assign(room.state, { queue: [track], currentTrack: track, isPlaying: true, autoRefill: false });
+          t.after(() => room.destroy());
+          Object.assign(room.state, { queue, currentTrack: { ...queue[0], startedAt: Date.now() }, isPlaying: true, autoRefill: false });
+          const library = () => room.state.history.map(({ playedAt, startedAt, ...left }) => {
+            assert.ok(Math.abs(Date.now() - playedAt) < 5000);
+            return left;
+          });
+          const kept = (n) => (({ voters, ...left }) => left)(track(n));
+          const without = (n) => (({ suggestedBy, ...left }) => (guest ? left : { ...left, suggestedBy }))(kept(n));
           end(room);
-          assert.equal(room.state.currentTrack, null, how);
-          const [{ playedAt, ...played }, ...more] = room.state.history;
-          const { voters, suggestedBy, ...left } = track;
-          assert.deepEqual([played, more], [guest ? left : { ...left, suggestedBy }, []], `${how}, ${id}`);
-          assert.ok(Math.abs(Date.now() - playedAt) < 5000);
-          room.destroy();
+          assert.deepEqual(library(), [kept(1)], `${how}, ${id}`);
+          end(room);
+          assert.deepEqual(library(), [without(1), kept(2)], `${how}, ${id}`);
+          end(room);
+          assert.deepEqual(library(), [without(1), without(2), kept(3)], `${how}, ${id}`);
+          assert.equal(room.state.currentTrack, null);
         }
       }
     });
@@ -1806,6 +1814,15 @@ describe('Room', () => {
       assert.equal(track.suggestedByIsGuest, false);
       assert.equal('suggestedByGuestTag' in track, false);
       room.destroy();
+    });
+
+    it('leaves a song that has played to the guest', (t) => {
+      const room = new Room('merge-played', 'Merge Played', null, { owner_id: 'owner-1' });
+      t.after(() => room.destroy());
+      const played = { id: 'last', videoId: 'v1', title: 'T1', suggestedBy: 'guest:abc123', suggestedByIsGuest: true, suggestedByGuestTag: '4F2A', playedAt: 1 };
+      room.state.history = [played];
+      assert.equal(room.mergeIdentity('guest:abc123', 'guest-1', 'Second User'), false);
+      assert.deepEqual(room.state.history, [played]);
     });
 
     it('shows the account name on a suggestion made as a guest', () => {

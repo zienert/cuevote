@@ -139,6 +139,10 @@ function webNonceDate(value) {
     return at;
 }
 
+// The account as its owner sees it after sign-in: an account without a
+// confirmed address (db.upsertUser) shows none rather than the placeholder.
+const ownAccountView = (user) => (user && db.isPlaceholderEmail(user.email) ? { ...user, email: null } : user);
+
 async function verifyGoogleToken(token) {
     try {
         const tokenInfoRes = await fetch(
@@ -275,17 +279,20 @@ adminApi.start({ rooms, clients: wss.clients });
 
 moderation.init({ rooms, clients });
 
-// A socket that was a guest and has just signed in: hand its votes to the
-// account. Guest ids never appear in `users`, so nothing else would ever
+// A socket that was a guest and has just signed in: hand its votes and songs
+// to the account. Guest ids never appear in `users`, so nothing else would ever
 // reconcile them, and the queue would show the person's own votes as somebody
-// else's while letting them vote again.
+// else's while letting them vote again. When the account is banned, or removed
+// from this channel, they leave instead, and nobody here reads its name.
 function adoptGuestIdentity(ws, previousIdentity) {
     if (!guest.isGuestUser(previousIdentity)) return;
     if (!ws.user || ws.user.id === previousIdentity.id) return;
     ws.guestToken = undefined;
     if (!ws.roomId || !rooms.has(ws.roomId)) return;
     try {
-        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
+        const room = rooms.get(ws.roomId);
+        if (room.isShutOut(ws.user.id)) room.purgeParticipant(previousIdentity.id);
+        else room.mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
     }
@@ -522,9 +529,13 @@ wss.on("connection", (ws, req) => {
                                 : await verifyGoogleToken(credential.token);
                             logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
 
+                        // Anybody can enter the address of somebody else, so
+                        // only one that Google has confirmed is stored.
+                        const confirmed = payload.email_verified === true || payload.email_verified === 'true';
                         const userData = {
                             id: payload.sub,
-                            email: payload.email,
+                            email: confirmed ? payload.email : null,
+                            unconfirmed: confirmed ? null : payload.email,
                             name: payload.name,
                             picture: payload.picture
                         };
@@ -536,20 +547,21 @@ wss.on("connection", (ws, req) => {
                         // Atomic: upsert user + create session in one transaction
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
-                        let bannedAgain = false;
                         let keptAgainst = { blockers: [], rooms: [] };
                         try {
-                            ws.user = db.loginUser(userData, sessionToken, expiresAt);
+                            const user = db.loginUser(userData, sessionToken, expiresAt);
+                            // A ban the identity carried before deleting an
+                            // earlier account applies to this one too.
+                            if (db.applyBanMarker('google', payload.sub, user.id)) moderation.refresh();
+                            // So do blocks and channel removals others set
+                            // against it.
+                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, user.id);
+                            // Last: a ban that could not be applied must not
+                            // leave the socket signed in without it.
+                            ws.user = user;
                             // Rules accepted on this socket were a guest's; the
                             // account counts with its own.
                             moderation.forgetTerms(ws);
-                            // A ban the identity carried before deleting an
-                            // earlier account applies to this one too.
-                            bannedAgain = db.applyBanMarker('google', payload.sub, ws.user.id);
-                            if (bannedAgain) moderation.refresh();
-                            // So do blocks and channel removals others set
-                            // against it.
-                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, ws.user.id, publicName(ws.user));
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
@@ -559,16 +571,14 @@ wss.on("connection", (ws, req) => {
                         logger.info("[LOGIN TRACE] Sending LOGIN_SUCCESS");
                         ws.send(JSON.stringify({
                             type: "LOGIN_SUCCESS",
-                            payload: { user: ws.user, sessionToken }
+                            payload: { user: ownAccountView(ws.user), sessionToken }
                         }));
+                        // Before the account's name can reach the channel.
+                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         // Carry the guest's votes over to the account, so signing
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
-                        // Banned again by a marker: what the guest suggested is
-                        // the account's now, and leaves like any banned entry.
-                        if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
-                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         rememberInside(ws);
@@ -671,7 +681,7 @@ wss.on("connection", (ws, req) => {
                             moderation.loadBlocks(ws);
                             keepOutIfRemoved(ws);
                             rememberInside(ws);
-                            const resumePayload = { user: ws.user, sessionToken: token };
+                            const resumePayload = { user: ownAccountView(ws.user), sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
                             ws.send(JSON.stringify({
@@ -1127,7 +1137,10 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate, reviewed: filed.reviewed } }));
+                    // Not whether it was a repeat: only a stored report has
+                    // one, so that would tell when a target has so many that
+                    // no more are stored.
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { reviewed: filed.reviewed } }));
                     return;
                 }
                 case "BLOCK_USER": {
@@ -1201,7 +1214,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: accepted.code, message: accepted.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "TERMS_ACCEPTED", payload: { version: accepted.version, user: ws.user } }));
+                    ws.send(JSON.stringify({ type: "TERMS_ACCEPTED", payload: { version: accepted.version, user: ownAccountView(ws.user) } }));
                     return;
                 }
                 case "DEBUG": {

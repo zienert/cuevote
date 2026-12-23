@@ -27,8 +27,9 @@ function loadJose() {
 }
 
 /**
- * Returns `verify(idToken)`, which resolves with { sub, email, name, picture }
- * for a valid token and rejects otherwise.
+ * Returns `verify(idToken)`, which resolves with { sub, email, email_verified,
+ * name, picture }, as the userinfo endpoint names them, for a valid token and
+ * rejects otherwise.
  *
  * - `audience`: the OAuth client ID the token must be issued for. The app asks
  *   Credential Manager for a token for the web client ID (serverClientId),
@@ -91,6 +92,7 @@ function createIdTokenVerifier({
     return {
       sub: payload.sub,
       email: payload.email,
+      email_verified: payload.email_verified,
       name: payload.name,
       picture: payload.picture,
     };
