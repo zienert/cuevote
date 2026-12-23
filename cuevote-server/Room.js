@@ -2429,9 +2429,14 @@ class Room {
         const phase = this.programme
             ? programmes.programmeAt(this.programme, this.programmeChecks, this.programmeShownAt(now)).phase
             : null;
-        // Another device of the owner planned the next block meanwhile, or
-        // deleted the list: that counts, not a change to the old list.
-        if (over && phase !== 'ended') return 'replaced';
+        // Another device of the owner deleted the list meanwhile: that counts,
+        // not a change to it. One that planned the next block set its start:
+        // the changed list goes into that block.
+        if (over && !phase) return 'replaced';
+        if (over && phase === 'upcoming') {
+            over = false;
+            startsAt = this.programme.startsAt;
+        }
         if (phase === 'running') {
             fail("PROGRAMME_RUNNING", "Stop the programme before you change it.");
             return true;

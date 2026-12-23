@@ -182,6 +182,14 @@ export function infoByVideo(programme) {
 	return map;
 }
 
+/**
+ * Whether the room holds only a list, of a block that is over, changed since
+ * and not planned again. It ended before its start (cuevote-server/programme.js).
+ */
+export function isUnplanned(programme) {
+	return programme.phase === 'ended' && programme.endsAt < programme.startsAt;
+}
+
 /** Whether the room's current track is an entry of a block. */
 export function isProgrammeEntry(track) {
 	return !!(track && track.programmeId);

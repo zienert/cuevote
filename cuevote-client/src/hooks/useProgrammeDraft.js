@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PROGRAMME_LIMITS, firstStart, infoByVideo, planEntries } from '../utils/programme';
+import { PROGRAMME_LIMITS, firstStart, infoByVideo, isUnplanned, planEntries } from '../utils/programme';
 import { useLatestRef } from './useLatestRef';
 
 let nextKey = 0;
@@ -53,10 +53,6 @@ function planKey({ title, startsAt, over, items }) {
 		(items || []).map(({ videoId, start, end }) => [videoId, start, end ?? null]),
 	]);
 }
-
-// Whether the room holds only a list, of a block that is over, changed since
-// and not planned again. It ended before its start (cuevote-server/programme.js).
-const isUnplanned = (programme) => programme.phase === 'ended' && programme.endsAt < programme.startsAt;
 
 // The programme the room shows, as a plan's text.
 const roomKey = (programme) => (programme ? planKey({ ...programme, over: isUnplanned(programme) }) : null);
@@ -317,6 +313,24 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		// here or on another device.
 		const over = phase === 'ended' && (seen.phase !== 'ended' || (other && !isUnplanned(programme)));
 		if (!other && !over && phase !== 'running') return;
+		// The room's plan is the last save of this editor: also a changed list
+		// that went into a block planned meanwhile (Room.handleProgrammeSave).
+		const own = !!programme && programme.id === sentRef.current?.id;
+		if (own && serverKey !== sentKeyRef.current) {
+			sentKeyRef.current = serverKey;
+			setSentKey(serverKey);
+		}
+		// Another device planned the next block meanwhile: a list changed here
+		// goes into that one, at its start. So does a plan whose own block came
+		// and went while this device slept: with that start, the next change
+		// would begin the block once more, if it was stopped soon after it.
+		const slept = other && !own && phase !== 'ended'
+			&& latestRef.current.startsAt === seen.startsAt && seen.startsAt <= Date.now();
+		if (phase === 'upcoming' && (slept || latestRef.current.over)) {
+			restart({ startsAt: programme.startsAt, proposed: false, day: null, over: false });
+		} else if (slept) {
+			restart({ ...proposal(), over: !!programme });
+		}
 		if (other && serverKey != null && serverKey === sentKeyRef.current) {
 			answeredRef.current = true;
 			if (stuckRef.current === BEGAN) {
@@ -336,15 +350,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		// after its start. A start the host has set here meanwhile stays.
 		const { startsAt } = latestRef.current;
 		if (over && (startsAt === programme.startsAt || startsAt === seen.startsAt
-			|| (stuckRef.current === BEGAN && startsAt <= Date.now()))) {
-			latestRef.current = { ...latestRef.current, ...proposal(), over: true };
-			setDraft(latestRef.current);
-			// A device that woke after the start said so of the change itself.
-			if (stuckRef.current === 'startInPast') {
-				stuckRef.current = BEGAN;
-				setStuck(BEGAN);
-			}
-		}
+			|| (stuckRef.current === BEGAN && startsAt <= Date.now()))) restart({ ...proposal(), over: true });
 		// A block this editor saw run: the room refused what went out from here
 		// meanwhile, so nothing is on its way any more.
 		const ran = over && seen.phase === 'running';
@@ -365,6 +371,17 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		// A change made after this render and before the effect runs wins.
 		if (!timerRef.current) goOn(phase === 'ended');
 	}, [following]); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// What stands here goes on with another start than its own, which means
+	// nothing any more.
+	function restart(start) {
+		latestRef.current = { ...latestRef.current, ...start };
+		setDraft(latestRef.current);
+		// A device that woke after the start said so of the change itself.
+		if (stuckRef.current !== 'startInPast') return;
+		stuckRef.current = BEGAN;
+		setStuck(BEGAN);
+	}
 
 	// The block runs, and the room refuses what has not gone in. That stays
 	// with the editor, which has it again once the block is over.

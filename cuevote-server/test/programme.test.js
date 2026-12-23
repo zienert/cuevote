@@ -686,30 +686,33 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('leaves a block planned meanwhile, and a deleted one, to the device that did it last', async () => {
+  it('takes a changed list into the block another device planned meanwhile, but not into one that runs or in place of a deleted one', async () => {
     const phone = owner();
     const laptop = owner();
     const room = await roomWithBlockOver(phone);
-    const change = async (msgId) => {
+    const change = async (msgId, videoId) => {
       await room.handleMessage(phone, {
-        type: 'PROGRAMME_SAVE', msgId, payload: plan([item('ccccccccccc')], { startsAt: Date.now() + 60 * MIN, over: true, id: `list-save-${msgId}` }),
+        type: 'PROGRAMME_SAVE', msgId, payload: plan([item(videoId)], { startsAt: Date.now() + 60 * MIN, over: true, id: `list-save-${msgId}` }),
       });
       for (let i = 0; i < 5; i++) await settle();
       return phone._messages.find(m => m.type === 'ACK' && m.msgId === msgId);
     };
     try {
-      await save(room, laptop, plan([item('bbbbbbbbbbb')], { startsAt: Date.now() + MIN, id: 'laptop-save-0001' }));
-      assert.equal((await change('0001')).replaced, true, 'the editor goes on from the plan the room shows');
-      assert.equal(room.programme.id, 'laptop-save-0001');
+      const startsAt = Date.now() + MIN;
+      await save(room, laptop, plan([item('bbbbbbbbbbb')], { startsAt, id: 'laptop-save-0001' }));
+      assert.equal((await change('0001', 'ccccccccccc')).replaced, undefined);
+      assert.equal(room.state.programme.id, 'list-save-0001');
       assert.equal(room.state.programme.phase, 'upcoming');
       await run(room, 61);
-      assert.equal(room.isProgrammePlaying(), true);
-      assert.equal((await change('0002')).replaced, true);
-      assert.equal(room.isProgrammePlaying(), true);
-      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: 'laptop-save-0001' } });
-      assert.equal((await change('0003')).replaced, true);
+      assert.equal(room.state.currentTrack.videoId, 'ccccccccccc');
+      assert.equal((await change('0002', 'ddddddddddd')).replaced, undefined);
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error').map(m => m.code), ['PROGRAMME_RUNNING'], 'as any change then');
+      assert.equal(room.state.currentTrack.videoId, 'ccccccccccc');
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: 'list-save-0001' } });
+      assert.equal((await change('0003', 'ddddddddddd')).replaced, true, 'the editor goes on from what the room shows');
       assert.equal(room.state.programme, null);
-      assert.deepEqual(phone._messages.filter(m => m.type === 'error'), []);
+      assert.equal(room.state.programme.startsAt, startsAt, 'the start set on the laptop stays');
+      assert.deepEqual(room.state.programme.items.map(i => i.videoId), ['ccccccccccc']);
     } finally {
       room.destroy();
     }
