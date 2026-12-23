@@ -15,7 +15,7 @@ import { AppleContentNotice } from "./components/AppleContentNotice";
 import { ApplePreviewOverlay } from "./components/ApplePreviewOverlay";
 import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
-import { NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
+import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
@@ -79,10 +79,9 @@ const patience = (failed, tries, limit) => {
 // gives up on a song after a few tries. The trouble often lasts only seconds.
 const NEW_PLAYER_AFTER_MS = 20 * 1000;
 
-// Where nothing says that the player failed, it gets this long to be ready. On
-// a very slow line the first load takes longer, so the next two get twice and
-// three times as long.
-const READY_WITHIN_MS = 60 * 1000;
+// Where nothing says that the player failed, it gets this long to be ready: on a
+// very slow line the first load takes more than two minutes.
+const READY_WITHIN_MS = 180 * 1000;
 
 // How long the player may take to answer a call of this page: 20 ms on a
 // laptop, up to half a second on a slow phone.
@@ -956,7 +955,7 @@ function RoomBody() {
   // The entry the player was last given: the same video can come twice in a row.
   // The player names its video only once it has answered: asked before, the page
   // would start the same load again.
-  const songId = previewTrack?.id ?? currentTrack?.id;
+  const songId = previewTrack ? previewTrack.id ?? previewTrack.videoId : currentTrack?.id; // A search result has no id.
   const givenSongRef = useRef(null);
   const loadVideo = useCallback((videoId, start) => {
     loadRef.current = { since: Date.now(), failed: false };
@@ -1031,9 +1030,14 @@ function RoomBody() {
       const script = document.createElement("script");
       script.src = "https://www.youtube.com/iframe_api";
       script.onload = () => {
-        window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+        // An older request may have been answered first.
+        if (window.YT?.Player) return resolve(window.YT);
+        const earlier = window.onYouTubeIframeAPIReady; // Of a request that still waits.
+        window.onYouTubeIframeAPIReady = () => { earlier?.(); resolve(window.YT); };
+        // This script loads a second one. Without that, nothing would come.
+        document.getElementById('www-widgetapi-script')?.addEventListener('error', reject);
       };
-      script.onerror = reject;
+      script.onerror = (error) => { script.remove(); reject(error); };
       document.head.appendChild(script);
     });
   }, [hasConsent]);
@@ -1193,6 +1197,14 @@ function RoomBody() {
       // The frame has loaded. If no player answers from it now, it holds the
       // browser's error page.
       playerRef.current.getIframe?.()?.addEventListener('load', failed);
+      // Safari says nothing of a frame that gets no page. So the page asks for
+      // YouTube's small script once more. It is a script because the content
+      // security policy lets the page fetch nothing else from there.
+      const probe = document.createElement('script');
+      probe.src = `https://www.youtube.com/iframe_api?${initId}`;
+      probe.onload = () => probe.remove();
+      probe.onerror = () => { probe.remove(); failed(); };
+      document.head.appendChild(probe);
     }, failed);
   }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomSong, forgetViewerDid, viewerPlays]);
 
@@ -1231,7 +1243,7 @@ function RoomBody() {
       // Half a load of YouTube's script would keep the next one from starting.
       if (!window.YT?.Player) window.YT = undefined;
       setPlayerNumber((number) => number + 1);
-    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS * Math.min(playerNumber, 3));
+    }, playerFailed ? NEW_PLAYER_AFTER_MS : READY_WITHIN_MS);
     return () => clearTimeout(again);
   }, [awaitsPlayer, isPlayerReady, playerFailed, playerNumber]);
 
@@ -1300,18 +1312,29 @@ function RoomBody() {
     if (!isPlayerReady || !playerRef.current || !isPlaying || previewTrack) return;
     const interval = setInterval(() => {
       const state = playerRef.current?.getPlayerState?.();
+      const ended = state === YouTubeState.ENDED;
       // While it loads there is nothing to compare, and a jump would start
       // the loading over.
-      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED) return;
+      if (state !== YouTubeState.PLAYING && state !== YouTubeState.PAUSED && !ended) return;
       if (Date.now() - progressAtRef.current > 10000) return;
       const roomProgress = roomPositionNow(progressRef, progressAtRef, true);
       const localProgress = playerRef.current?.getCurrentTime?.();
       if (!localProgress) return;
+      if (ended) {
+        // The host went back in a song that has ended here: it starts anew.
+        // Not while the next one loads, which the player still knows nothing of.
+        const track = currentTrackRef.current;
+        if (!track || loadRef.current || localProgress - roomProgress <= AWAY_S) return;
+        if (!wantsPlayRef.current || hasFullscreenOverlayRef.current) return;
+        placeInRoomRef.current = sentTo(placeInRoomRef.current, roomProgress, false);
+        loadVideo(track.videoId, roomProgress);
+        return;
+      }
       placeInRoomRef.current = placeInRoom(placeInRoomRef.current, roomProgress, localProgress, state === YouTubeState.PAUSED);
       if (placeInRoomRef.current.jump) playerRef.current?.seekTo?.(roomProgress);
     }, 5000);
     return () => clearInterval(interval);
-  }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef]);
+  }, [isPlayerReady, isPlaying, previewTrack, progressRef, progressAtRef, wantsPlayRef, hasFullscreenOverlayRef, loadVideo]);
 
   // Returning from a backgrounded tab: refresh the playback timer anchor and,
   // if the server says we should be playing but the player isn't, nudge it.
@@ -1333,6 +1356,7 @@ function RoomBody() {
         setIsAway(true);
       } else {
         setIsAway(false);
+        if (!loadRef.current?.failed) loadRef.current = null; // It gets the full time again.
         stallRetriesRef.current = 0;
         stuckReportedRef.current = false;
         lastSuccessfulPlayRef.current = Date.now();
@@ -1363,6 +1387,7 @@ function RoomBody() {
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (!document.hidden) setIsAway(false); // It can have come to the front since the first look.
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isPlayerReady, currentTrack, isPlaying, isLocallyPaused, hasFullscreenOverlay, previewTrack, callPlayer, forgetViewerDid, viewerPlays]);
 
@@ -1385,10 +1410,11 @@ function RoomBody() {
       const failed = !!loadRef.current?.failed;
       // Silent on purpose: paused here, or under a page that stops the player.
       const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current;
-      // Backgrounded tabs throttle the player into BUFFERING/UNSTARTED — counting that as a stall
-      // would falsely flag an IP block. Same for the slow first-load before any track has played.
+      // Chrome holds a muted player back in a hidden tab — counting that as a stall would falsely
+      // flag an IP block. Same for the slow first-load before any track has played. With sound, a
+      // hidden tab plays like one in front, and somebody listens to it.
       // A player that failed is not slow, and starts again only here.
-      const excused = !failed && (document.hidden || !hasEverPlayedRef.current);
+      const excused = !failed && ((document.hidden && isMutedRef.current) || !hasEverPlayedRef.current);
       if (silenced || excused) {
         if (!failed) loadRef.current = null; // It gets the full time afterwards.
         return;
@@ -1401,14 +1427,15 @@ function RoomBody() {
         console.warn(`[Player] Stall detected (Attempt ${stallRetriesRef.current}). Loading the video again.`);
       }
 
-      if (stallRetriesRef.current > stallLimit && !isOwner) {
+      if (stallRetriesRef.current > stallLimit && !isOwner && !document.hidden) {
         // Guests just surface a local indicator; the overlay is driven by
         // the stuck-deadline detector below, which already escalates a
-        // guest-side total stuck condition.
+        // guest-side total stuck condition. In a hidden tab the tries go on:
+        // nobody sees the notice, and Chrome lets no new player start there.
         setPlaybackError(5);
         return;
       }
-      if (stallRetriesRef.current === stallLimit + 1) {
+      if (stallRetriesRef.current === stallLimit + 1 && isOwner) {
         // The room gives the song a while after this, so the tries go on.
         sendMessage({
           type: "PLAYBACK_ERROR",
@@ -2299,6 +2326,7 @@ function RoomBody() {
                 hasConsent={hasConsent}
                 playbackError={playbackError}
                 playerContainerRef={playerContainerRef}
+                playerNumber={playerNumber}
                 isCinemaMode={isCinemaMode}
                 t={t}
               />
