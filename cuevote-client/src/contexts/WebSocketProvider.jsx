@@ -327,12 +327,20 @@ export function WebSocketProvider({ children }) {
       const removed = event.newValue === null && (event.key === SESSION_KEY || event.key === null);
       if (removed && sessionTokenRef.current) signOut();
     };
+    // Back in the browser's history can bring the whole page out of its
+    // memory, as someone left it. Its room shows again once the server has
+    // let the page in anew.
+    const handlePageShow = (event) => {
+      if (!event.persisted) return;
+      followSignOut();
+      setState(null);
+    };
     window.addEventListener('storage', handleStorage);
-    window.addEventListener('pageshow', followSignOut);
+    window.addEventListener('pageshow', handlePageShow);
     document.addEventListener('visibilitychange', followSignOut);
     return () => {
       window.removeEventListener('storage', handleStorage);
-      window.removeEventListener('pageshow', followSignOut);
+      window.removeEventListener('pageshow', handlePageShow);
       document.removeEventListener('visibilitychange', followSignOut);
     };
   }, [signOut, followSignOut]);
