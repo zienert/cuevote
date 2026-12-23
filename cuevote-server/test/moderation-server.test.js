@@ -51,6 +51,16 @@ describe('user-content safety over the wire', () => {
     return ws;
   };
 
+  // What the MCP server asks for on behalf of a connected AI assistant.
+  const mint = async (body) => {
+    const res = await fetch(`http://127.0.0.1:${adminPort}/internal/mint-session`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${MINT_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, json: await res.json() };
+  };
+
   const lobby = async (type = 'public', ws = null) => {
     const socket = ws || await open('192.0.2.250');
     const list = await request(socket, { type: 'LIST_ROOMS', payload: { type } }, (m) => m.type === 'ROOM_LIST');
@@ -194,13 +204,29 @@ describe('user-content safety over the wire', () => {
     });
 
     it('mints no session for a banned person\'s AI', async () => {
-      const res = await fetch(`http://127.0.0.1:${adminPort}/internal/mint-session`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${MINT_SECRET}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: 'mallory' }),
-      });
-      assert.equal(res.status, 403);
-      assert.deepEqual(await res.json(), { error: 'user_banned' });
+      assert.deepEqual(await mint({ userId: 'mallory' }), { status: 403, json: { error: 'user_banned' } });
+    });
+  });
+
+  // cuevote-mcp/test/assistant-keys-server.test.mjs runs the whole chain.
+  describe('the session of a connected AI assistant', () => {
+    it('is refused for an approval from before the account, as for an account that does not exist', async () => {
+      const Database = require('better-sqlite3');
+      const raw = new Database(path.join(dir, 'cuevote.db'), { readonly: true });
+      const { created_at: created } = raw.prepare("SELECT created_at FROM users WHERE id = 'alice'").get();
+      raw.close();
+      const nobody = await mint({ userId: 'no-such-account', approvedAt: created });
+      assert.deepEqual(nobody, { status: 404, json: { error: 'user_not_found' } });
+      // The last three are no times: refused, not taken for a request without one.
+      for (const approvedAt of [created - 1, 0, null, 'soon', {}]) {
+        assert.deepEqual(await mint({ userId: 'alice', approvedAt }), nobody, `approved at ${JSON.stringify(approvedAt)}`);
+      }
+      // In the same second, later, and from an MCP process that does not say.
+      for (const body of [{ approvedAt: created }, { approvedAt: created + 86400 }, {}]) {
+        const { status, json } = await mint({ userId: 'alice', ...body });
+        assert.equal(status, 200, JSON.stringify(body));
+        assert.match(json.token, /^[0-9a-f]{64}$/);
+      }
     });
   });
 
