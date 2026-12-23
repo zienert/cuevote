@@ -329,10 +329,12 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			tooLate();
 			return;
 		}
-		// The block is over without the last change made here (BEGAN): the same
-		// list goes on without a start, as in an editor that opens now. A change
-		// to a plan that began a moment ago would begin the block again.
-		if (seen.phase === 'running' && stuckRef.current === BEGAN && latestRef.current.startsAt <= Date.now()) {
+		// The block is over without the last change made here: it came too late
+		// (BEGAN), or there was no connection until the block was over. The
+		// same list goes on without a start, as in an editor that opens now. A
+		// plan that began a moment ago would begin the block again.
+		const unsaved = stuckRef.current === BEGAN || !!timerRef.current || !answeredRef.current;
+		if (over && unsaved && latestRef.current.startsAt <= Date.now()) {
 			latestRef.current = { ...latestRef.current, ...proposal(), over: true };
 			setDraft(latestRef.current);
 		}
