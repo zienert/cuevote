@@ -16,6 +16,9 @@ import {
 } from '../utils/programme';
 import { isSameDay, programmeClock, programmeLongDay, programmeMoment, textDirection } from './programmeFormat';
 
+// How soon after a press the next one at the same place belongs to it.
+const DOUBLE_CLICK_MS = 400;
+
 const FIELD = 'h-11 min-w-0 rounded-xl border border-line bg-card px-3 text-base font-normal text-ink placeholder:text-ink-3 transition-[border-color,box-shadow] duration-150 [color-scheme:dark] focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70 disabled:opacity-60';
 
 // A word to the host at the top of the page. `lit` frames the one thing the
@@ -420,6 +423,16 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	// Links wait in the field, and the block has no room for them.
 	const note = found > 0 && room === 0 ? 'full' : linkNote;
 
+	// Takes a video out. The next row comes to stand under the pointer: the
+	// second press of a double click must not take that one out as well.
+	const removedAt = useRef(-DOUBLE_CLICK_MS);
+	const remove = (key) => {
+		const now = performance.now();
+		if (now - removedAt.current < DOUBLE_CLICK_MS) return;
+		removedAt.current = now;
+		editor.remove(key);
+	};
+
 	const move = (key, delta, button) => {
 		const hadFocus = document.activeElement === button;
 		editor.move(key, delta);
@@ -696,7 +709,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 											playing={running && index === programme.current}
 											past={running && programme.current >= 0 && index < programme.current}
 											onMove={(delta, button) => move(row.key, delta, button)}
-											onRemove={() => editor.remove(row.key)}
+											onRemove={() => remove(row.key)}
 											onCut={(cut) => editor.setCut(row.key, cut)}
 											onHold={(cut, before) => editor.holdCut(row.key, cut, before)}
 										/>
