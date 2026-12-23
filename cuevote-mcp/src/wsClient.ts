@@ -209,7 +209,12 @@ export class CueVoteBridge {
     const p = this.waitFor((m) => m.type === "state" || m.type === "error");
     this.send({ type: "JOIN_ROOM", payload: { roomId, ...(password ? { password } : {}) }, msgId });
     const m = await p;
-    if (m.type === "error") throw new Error(m.message || m.code || "Join failed");
+    if (m.type === "error") {
+      // The server has taken the person out of the channel they were in.
+      this.roomId = null;
+      this.latestState = null;
+      throw new Error(m.message || m.code || "Join failed");
+    }
     this.roomId = roomId;
     this.latestState = m.payload;
     return m.payload;
