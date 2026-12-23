@@ -105,7 +105,9 @@ describe('many guests behind one address', () => {
     assert.equal(floods.readyState, floods.OPEN);
     floods.ping();
     await ended;
-    assert.equal(server.output().split('floods the server with pings').length - 1, 1);
+    const noted = () => server.output().split('floods the server with pings').length - 1;
+    await waitFor(() => noted() > 0, { what: 'the line in the log' }); // can come after the end of the socket
+    assert.equal(noted(), 1);
     await request(reads, { type: 'PING' }, (m) => m.type === 'PONG');
   });
 });
