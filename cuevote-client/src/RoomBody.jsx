@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
 import { Volume2, VolumeX, ArrowLeft, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
@@ -32,7 +32,7 @@ import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
 import { canParticipate, isSignedIn, participationErrorKey } from "./utils/participation";
-import { keepProgramme, leftProgramme, roomKey } from "./utils/leftProgrammes";
+import { keepProgramme, leftProgramme, onLeftProgrammes, roomKey } from "./utils/leftProgrammes";
 import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -327,15 +327,24 @@ function RoomBody() {
     programmeClosed.current = false;
     unsavedProgramme.current = null;
   }, [showProgrammePage, unsavedProgramme]);
-  // A change that only waited to go out when the host left the channel waits
-  // with the connection, not here.
-  useEffect(() => {
-    if (!isUnfinished(unsavedProgramme.current)) unsavedProgramme.current = null;
-  }, [unsavedProgramme]);
+  // What became of it. A change that had no answer yet when the page closed
+  // goes in by itself, or the room refuses it, or the room has gone on to
+  // another plan and it does not go out any more (WebSocketProvider, which
+  // renders the room again with every answer).
+  const becameOf = useCallback((left) => {
+    if (!left) return null;
+    if (isUnfinished(left)) return 'unsaved';
+    const waiting = waitingRoomChange("PROGRAMME_SAVE")?.payload;
+    if (waiting && waiting.id === left.sent?.id) return 'onItsWay';
+    return roomTookSave(left.sent?.id) ? 'saved' : 'unsaved';
+  }, [waitingRoomChange, roomTookSave]);
+  const leftIs = becameOf(useSyncExternalStore(onLeftProgrammes, () => leftProgramme(activeRoomId)));
   const editsProgramme = isOwner && programmeAvailable && inThisRoom;
   useEffect(() => {
-    if (editsProgramme && unsavedProgramme.current) setShowProgrammePage(true);
-  }, [editsProgramme, unsavedProgramme]);
+    if (!editsProgramme || showProgrammePage) return;
+    if (leftIs === 'unsaved') setShowProgrammePage(true);
+    else if (leftIs === 'saved') unsavedProgramme.current = null;
+  }, [editsProgramme, showProgrammePage, leftIs, unsavedProgramme]);
   // The owner of an Apple Music channel asked for Apple Music by creating it:
   // MusicKit and Apple's cover art need no further consent on their side.
   // Guests load nothing from Apple until they turn it on (AppleContentNotice).

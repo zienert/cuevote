@@ -239,6 +239,7 @@ export function WebSocketProvider({ children }) {
       }
     } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
+      if (message.type === "JOIN_ROOM") ws.current.joinSent = true;
     } else if (QUEUEABLE_TYPES.includes(message.type)) {
       if (messageQueue.current.length < 50) {
         messageQueue.current.push(message);
@@ -350,6 +351,7 @@ export function WebSocketProvider({ children }) {
         while (messageQueue.current.length > 0) {
           const queued = messageQueue.current.shift();
           socket.send(JSON.stringify(queued));
+          if (queued.type === "JOIN_ROOM") socket.joinSent = true;
         }
         // Only reset the backoff after the socket survives 10s. Without this, a server
         // that closes immediately after opening (e.g. rate limit at server/index.js:169)
@@ -481,6 +483,17 @@ export function WebSocketProvider({ children }) {
               sessionTokenRef.current = message.payload.sessionToken;
               localStorage.setItem(SESSION_KEY, message.payload.sessionToken);
             }
+            // The page shows no room (its join would have gone out by now) and
+            // was in one until a gap in the connection, as it still is after
+            // the host went to the start page: a change that waits for that
+            // room would go out only once they open it again.
+            if (!inRoomRef.current && !socket.joinSent) {
+              const waiting = roomChanges.current.find(mayGoOut);
+              if (waiting) {
+                socket.joinedForChange = true;
+                socket.send(JSON.stringify({ type: "JOIN_ROOM", payload: { roomId: waiting.roomId } }));
+              }
+            }
           } else if (message.type === "GUEST_SESSION_OK") {
             // Same inline handling as LOGIN_SUCCESS, and for the same reason:
             // routing identity through `lastMessage` loses it to batching.
@@ -502,6 +515,9 @@ export function WebSocketProvider({ children }) {
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
               socket.send(guestSessionMessage(guestTokenRef.current));
             }
+          } else if (message.type === "error" && message.code === "ROOM_NOT_FOUND" && socket.joinedForChange && !socket.joinSent) {
+            // The room that a change waited for is gone, and nobody asked for it.
+            roomChanges.current = [];
           } else {
             // Listeners hear every message as it arrives: none is lost when
             // React batches two into one render, and none is replayed to a

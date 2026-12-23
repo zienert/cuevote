@@ -10,12 +10,24 @@ export const roomKey = (id) => String(id ?? '').trim().toLowerCase();
 // channel. Only the channel's owner has its editor. Once someone signs out by
 // hand or signs in with another account, nothing of it is left.
 const left = new Map();
+const listeners = new Set();
+const tell = () => { for (const listener of listeners) listener(); };
 
 export const leftProgramme = (roomId) => left.get(roomKey(roomId)) ?? null;
 
 export function keepProgramme(roomId, draft) {
 	if (draft) left.set(roomKey(roomId), draft);
 	else left.delete(roomKey(roomId));
+	tell();
 }
 
-export const forgetProgrammes = () => left.clear();
+export function forgetProgrammes() {
+	left.clear();
+	tell();
+}
+
+/** For useSyncExternalStore: calls `listener` whenever something is kept or gone. */
+export function onLeftProgrammes(listener) {
+	listeners.add(listener);
+	return () => listeners.delete(listener);
+}
