@@ -102,16 +102,39 @@ function cleanRoomStates(db) {
 }
 
 /**
- * GDPR: remove a deleted user's PII (voters entry, suggestedBy id,
- * suggestedByUsername) from a persisted room_state JSON blob. DB-side twin of
- * Room.scrubDeletedUser, which only reaches rooms currently loaded in memory —
- * snapshots of unloaded rooms would otherwise re-broadcast the deleted user's
- * id and display name on the next load.
+ * GDPR: takes a deleted person out of a track, in place: their vote, their id
+ * and how the track names them. `guestTag` is the tag of a deleted guest id
+ * (guest.tagOf). A guest's song that has played names them by the tag alone
+ * (forLibrary in Room.js), so there the tag decides; another guest with the
+ * same tag then loses it too. Returns whether anything went.
+ */
+function scrubPersonFromTrack(track, id, guestTag) {
+  let changed = false;
+  if (track.voters && track.voters[id] !== undefined) {
+    delete track.voters[id];
+    changed = true;
+  }
+  const byTagAlone = !!guestTag && !track.suggestedBy && track.suggestedByGuestTag === guestTag;
+  if (track.suggestedBy === id || byTagAlone) {
+    track.suggestedBy = null;
+    track.suggestedByUsername = '[deleted]';
+    delete track.suggestedByIsGuest;
+    delete track.suggestedByGuestTag;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * GDPR: remove a deleted user's PII from a persisted room_state JSON blob.
+ * DB-side twin of Room.scrubDeletedUser, which only reaches rooms currently
+ * loaded in memory — snapshots of unloaded rooms would otherwise re-broadcast
+ * the deleted user's id and display name on the next load.
  *
  * @returns {{ json: string, changed: boolean }} the (possibly) rewritten JSON
  *          and whether anything was actually removed (skip the write if not).
  */
-function scrubUserFromState(stateJson, userId) {
+function scrubUserFromState(stateJson, userId, guestTag) {
   let state;
   try {
     state = JSON.parse(stateJson);
@@ -121,17 +144,7 @@ function scrubUserFromState(stateJson, userId) {
 
   const id = String(userId).trim();
   let changed = false;
-  for (const track of tracksOf(state)) {
-    if (track.voters && track.voters[id] !== undefined) {
-      delete track.voters[id];
-      changed = true;
-    }
-    if (track.suggestedBy === id) {
-      track.suggestedBy = null;
-      track.suggestedByUsername = '[deleted]';
-      changed = true;
-    }
-  }
+  for (const track of tracksOf(state)) changed = scrubPersonFromTrack(track, id, guestTag) || changed;
 
   return changed ? { json: JSON.stringify(state), changed: true } : { json: stateJson, changed: false };
 }
@@ -276,6 +289,7 @@ module.exports = {
   cleanState,
   cleanRoomStates,
   storePlayedVideo,
+  scrubPersonFromTrack,
   scrubUserFromState,
   purgeParticipantsFromState,
   forgetRoomInModeration,

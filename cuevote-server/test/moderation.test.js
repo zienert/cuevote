@@ -222,7 +222,7 @@ describe('moderation', () => {
       assert.equal(lastReport().target_key, 'person:bob');
     });
 
-    it('limits reports per reporter, and a repeat costs nothing', () => {
+    it('limits reports per reporter', () => {
       const queue = [track('r0', 'owner')];
       for (let i = 1; i <= 7; i++) queue.push(track(`r${i}`, 'owner'));
       openRoom('budget', 'grace', queue);
@@ -231,9 +231,6 @@ describe('moderation', () => {
         assert.equal(moderation.fileReport(ws, { kind: 'track', trackId: `r${i}`, reason: 'spam' }).ok, true, `report ${i}`);
       }
       assert.equal(moderation.fileReport(ws, { kind: 'track', trackId: 'r6', reason: 'spam' }).code, 'REPORT_LIMIT');
-      const fresh = socket(account('grace'), { roomId: 'budget' });
-      assert.equal(moderation.fileReport(fresh, { kind: 'track', trackId: 'r1', reason: 'spam' }).ok, true);
-      assert.equal(moderation.fileReport(fresh, { kind: 'track', trackId: 'r1', reason: 'spam' }).duplicate, true);
     });
 
     it('caps the open reports of guests and new accounts on one target for one reason, and always hears an older account', () => {
@@ -537,6 +534,24 @@ describe('moderation', () => {
       }
     });
 
+    it('hands out tokens of one length, whoever they are for', () => {
+      const ids = ['109876543210987654321', guest.userFromId('A'.repeat(22)).id, 'apple:001234.0a1b2c3d4e5f60718293a4b5c6d7e8f9.0123', 'bob'];
+      const tokens = ids.map(moderation.sealId);
+      assert.equal(new Set(tokens.map((token) => token.length)).size, 1, JSON.stringify(tokens.map((token) => token.length)));
+      assert.deepEqual(tokens.map(moderation.openSealed), ids);
+    });
+
+    it('takes a full list from a device in one message', () => {
+      const { BlocksSyncPayload } = require('../schemas');
+      const name = 'A long name with more than forty letters';
+      const items = Array.from({ length: 300 }, (_, n) => ({ token: moderation.sealId(`person-${n}`), name }));
+      assert.ok(BlocksSyncPayload.safeParse({ items }).success);
+      assert.ok(Buffer.byteLength(JSON.stringify({ type: 'BLOCKS_SYNC', payload: { items } })) < 64 * 1024, 'index.js: maxPayload');
+      const ws = socket(guest.userFromId('blocks-many'));
+      moderation.syncBlocks(ws, items);
+      assert.equal(ws.blocks.size, 300);
+    });
+
     it('keeps a guest\'s blocks off the server and takes them from its device', () => {
       const room = blockRoom('blk-guest');
       const visitor = socket(guest.userFromId('blocker'), { roomId: 'blk-guest' });
@@ -573,7 +588,7 @@ describe('moderation', () => {
       assert.equal(rawDb().prepare("SELECT COUNT(*) AS n FROM block_markers WHERE blocker_id = 'yara'").get().n, 1);
       // The same Google account signs up again: the block is back.
       db.upsertUser({ id: 'xavier', email: 'xavier@example.test', name: 'Xavier Again', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'xavier', 'xavier', 'Xavier Again').blockers, ['yara']);
+      assert.deepEqual(db.applyIdentityMarkers('google', 'xavier', 'xavier').blockers, ['yara']);
       assert.deepEqual(db.listBlocks('yara').map((b) => b.blocked_id), ['xavier']);
     });
 
@@ -621,18 +636,21 @@ describe('moderation', () => {
     it('hides a guest on what has played, where only its tag is left', (t) => {
       t.mock.method(require('../db-async'), 'addToRoomHistory', () => {}); // a worker of its own (db-worker.js)
       const [noisy, quiet] = ['noisy-played', 'quiet-played'].map((id) => guest.userFromId(id));
-      const room = openRoom('blk-played', 'owner', [noisy, quiet, noisy].map((user, n) => track(`pl${n}`, user.id, {
-        suggestedByUsername: user.name, suggestedByIsGuest: true, suggestedByGuestTag: user.guestTag,
-      })));
+      const room = openRoom('blk-played', 'owner', [
+        ...[noisy, quiet].map((user, n) => track(`pl${n}`, user.id, {
+          suggestedByUsername: user.name, suggestedByIsGuest: true, suggestedByGuestTag: user.guestTag,
+        })),
+        track('pl2', 'owner'),
+      ]);
       const [erin, lena, themselves] = [account('erin'), account('lena'), noisy].map((user) => socket(user, { roomId: 'blk-played' }));
       for (const ws of [erin, lena, themselves]) room.addClient(ws);
       const { item } = moderation.block(erin, 'pl0');
-      for (let n = 0; n < 2; n++) room.handleNextTrack();
+      for (let n = 0; n < 3; n++) room.handleNextTrack();
       assert.ok(!JSON.stringify(room.state.history).includes('guest:'), 'the library holds no id of a guest');
 
       const played = (ws) => {
         room.sendStateTo(ws);
-        return lastState(ws).history.map((entry) => ['hiddenSuggester', 'mine', 'suggestedByGuestTag'].map((field) => entry[field]).find(Boolean));
+        return lastState(ws).history.slice(0, 2).map((entry) => ['hiddenSuggester', 'mine', 'suggestedByGuestTag'].map((field) => entry[field]).find(Boolean));
       };
       assert.deepEqual(played(erin), [true, quiet.guestTag]);
       assert.ok(!JSON.stringify(lastState(erin)).includes(noisy.guestTag));
@@ -646,8 +664,55 @@ describe('moderation', () => {
       const { target_user, target_name, video_id } = lastReport();
       assert.deepEqual([target_user, target_name, video_id], [null, null, 'vid-pl0']);
       assert.equal(moderation.fileReport(lena, { kind: 'person', trackId: 'pl0', reason: 'spam' }).code, 'TARGET_GONE');
-      assert.ok(lastState(lena).history.every((entry) => !('byPerson' in entry)), 'so the page offers it nowhere');
+      assert.deepEqual(lastState(lena).history.map((entry) => 'byPerson' in entry), [false, false, true], 'so the page offers it only for the account');
     });
+
+    // Somebody may be writing the report when the song ends, and a host's
+    // first step with a bad song is to take it off.
+    const ways = {
+      ended: (room) => { room.state.currentTrack.startedAt -= 1000 * 1000; room.tick(); },
+      'was skipped': (room, owner) => room.handleMessage(owner, { type: 'NEXT_TRACK' }),
+      'was deleted': (room, owner) => room.handleMessage(owner, { type: 'DELETE_SONG', payload: { trackId: room.state.currentTrack.id } }),
+    };
+    for (const [how, end] of Object.entries(ways)) {
+      it(`still finds the guest behind the song that just ${how}, until the next one is over`, async (t) => {
+        t.mock.method(require('../db-async'), 'addToRoomHistory', () => {}); // a worker of its own (db-worker.js)
+        const id = `last-${how}`;
+        const visitor = guest.userFromId(id);
+        const room = openRoom(id, 'owner', [
+          track('lg0', visitor.id, { suggestedByUsername: visitor.name, suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag }),
+          track('lg1', 'owner'),
+          track('lg2', 'owner'),
+        ]);
+        Object.assign(room.state, { isPlaying: true, autoRefill: false });
+        room.state.currentTrack = { ...room.state.queue[0], duration: 200, startedAt: Date.now() };
+        const [owner, viewer, themselves] = [account('owner'), oldAccount(`viewer of ${id}`), visitor].map((user) => socket(user, { roomId: id }));
+        for (const ws of [owner, viewer, themselves]) room.addClient(ws);
+        const offered = (ws) => {
+          room.sendStateTo(ws);
+          return lastState(ws).history.map((entry) => [entry.id, !!entry.byPerson, !!entry.mine]);
+        };
+
+        await end(room, owner);
+        assert.deepEqual([viewer, themselves].map(offered), [[['lg0', true, false]], [['lg0', false, true]]]);
+        assert.equal(moderation.fileReport(viewer, { kind: 'person', trackId: 'lg0', reason: 'hateful' }).ok, true);
+        assert.equal(lastReport().target_user, visitor.id);
+        const { item } = moderation.block(viewer, 'lg0');
+        assert.equal(item.guestTag, visitor.guestTag);
+        moderation.unblock(viewer, item.token);
+        await room.handleMessage(owner, { type: 'REMOVE_PARTICIPANT', payload: { trackId: 'lg0' } });
+        assert.equal(db.isRemovedFromRoom(id, visitor.id), true);
+        assert.equal(themselves._messages.at(-1).code, 'REMOVED_FROM_ROOM');
+        room.saveState();
+        assert.ok(!rawDb().prepare('SELECT state_json FROM room_state WHERE room_id = ?').pluck().get(id).includes('guest:'), 'never on disk');
+
+        await end(room, owner);
+        assert.ok(!JSON.stringify(room.state.history).includes('guest:'));
+        assert.deepEqual(offered(viewer), [['lg0', false, false], ['lg1', true, false]]);
+        assert.equal(moderation.block(viewer, 'lg0').code, 'TARGET_GONE');
+        assert.equal(moderation.fileReport(viewer, { kind: 'person', trackId: 'lg0', reason: 'spam' }).code, 'TARGET_GONE');
+      });
+    }
 
     it('cannot block yourself, the Auto-DJ or an entry that is gone', () => {
       openRoom('blk-self', 'owner', [track('s0', 'frank'), track('s1', 'System')]);
@@ -744,15 +809,44 @@ describe('moderation', () => {
       assert.equal(alice._messages.some((m) => m.type === 'REMOVED_LIST'), false);
     });
 
-    it('lets the owner take a removal back', async () => {
+    it('lets the owner take a removal back, and nobody else', async () => {
       const room = rooms.get('rm');
-      const owner = socket(account('owner'), { roomId: 'rm' });
-      room.addClient(owner);
+      const [owner, alice] = ['owner', 'alice'].map((id) => socket(account(id), { roomId: 'rm' }));
+      for (const ws of [owner, alice]) room.addClient(ws);
       await send(room, owner, 'LIST_REMOVED');
       const [entry] = owner._messages.at(-1).payload.items;
+      await send(room, alice, 'UNREMOVE_PARTICIPANT', { removalId: entry.id });
+      assert.equal(db.isRemovedFromRoom('rm', 'bob'), true);
+      assert.ok(!alice._messages.some((m) => m.type === 'REMOVED_LIST'));
       await send(room, owner, 'UNREMOVE_PARTICIPANT', { removalId: entry.id });
       assert.equal(db.isRemovedFromRoom('rm', 'bob'), false);
       assert.deepEqual(owner._messages.at(-1).payload.items, []);
+    });
+
+    it('names nobody who deleted their account and came back, in neither list, until they are blocked again', async () => {
+      const wanda = oldAccount('wanda');
+      const room = openRoom('rm-back', 'owner', [track('rb0', 'owner'), track('rb1', 'wanda')]);
+      const [owner, alice] = ['owner', 'alice'].map((id) => socket(account(id), { roomId: 'rm-back' }));
+      for (const ws of [owner, alice]) room.addClient(ws);
+      moderation.block(alice, 'rb1');
+      await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'rb1' });
+      const listed = async () => {
+        await send(room, owner, 'LIST_REMOVED');
+        return [moderation.listBlocks(alice)[0], owner._messages.at(-1).payload.items[0]];
+      };
+      assert.deepEqual((await listed()).map((item) => [item.name, item.nameNotKept]), [[wanda.name, undefined], [wanda.name, undefined]]);
+
+      db.deleteUser('wanda');
+      db.upsertUser({ id: 'wanda', email: 'wanda@example.test', name: 'Wanda New', picture: '' });
+      db.applyIdentityMarkers('google', 'wanda', 'wanda');
+      const back = await listed();
+      assert.deepEqual(back.map((item) => [item.name, item.nameNotKept]), [[null, true], [null, true]]);
+      assert.ok(!JSON.stringify(back).includes('Wanda'));
+
+      moderation.unblock(alice, back[0].token);
+      room.state.queue.push(track('rb2', 'wanda', { suggestedByUsername: 'Wanda New' }));
+      moderation.block(alice, 'rb2');
+      assert.deepEqual((await listed()).map((item) => [item.name, item.nameNotKept]), [['Wanda New', undefined], [null, true]]);
     });
 
     it('removes a guest by its id and names it by its tag', async () => {
@@ -808,6 +902,30 @@ describe('moderation', () => {
       assert.equal(entry.suggestedBy, 'alice');
       assert.equal(entry.suggestedByUsername, null);
       assert.equal(entry.suggestedByIsGuest, false);
+    });
+
+    it('nor on what they suggest, whoever knows the title', async (t) => {
+      const suggested = async (room, query) => {
+        const rude = socket({ ...oldAccount('rude-name'), name: 'Fuck Face' }, { roomId: room.id });
+        room.addClient(rude);
+        await room.handleSuggestSong(rude, { query });
+        const [entry] = room.state.queue;
+        return [entry.suggestedBy, entry.suggestedByUsername];
+      };
+      const nameless = ['rude-name', null];
+      db.upsertVideo({ id: 'rudename001', title: 'A song', artist: 'Artist', thumbnail: '', duration: 180, category_id: '10', language: null });
+      assert.deepEqual(await suggested(openYouTubeRoom('rude-stored', 'owner'), 'https://youtu.be/rudename001'), nameless, 'a video we know');
+      await whileYouTubeAnswers(async () => {}, async () => {
+        assert.deepEqual(await suggested(openYouTubeRoom('rude-youtube', 'owner'), 'https://youtu.be/rudename002'), nameless, 'one that YouTube knows');
+      });
+
+      Room.setAppleCatalog({ lookup: async (storefront, keys) => new Map(keys.map((key) => [key, { videoId: key, title: 'A song', artist: 'Artist', thumbnail: '', duration: 180 }])) });
+      t.after(() => Room.setAppleCatalog(null));
+      db.createRoom({ id: 'rude-apple', name: 'Room rude-apple', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null, provider: 'apple' });
+      db.updateRoomAppleStorefront('rude-apple', 'nl');
+      const apple = new Room('rude-apple', 'Room rude-apple', null, db.getRoom('rude-apple'));
+      rooms.set('rude-apple', apple);
+      assert.deepEqual(await suggested(apple, 'https://music.apple.com/nl/music-video/song-1/1'), nameless, 'one that Apple knows');
     });
   });
 
@@ -1079,10 +1197,10 @@ describe('moderation', () => {
       report(newAccount('fresh-2'));
       report(newAccount('fresh-3'));
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'guests and new accounts');
-      report(oldAccount('alice'));
-      report(oldAccount('bob'));
+      report(oldAccount('hide-1'));
+      report(oldAccount('hide-2'));
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'two established accounts');
-      report(oldAccount('carol'));
+      report(oldAccount('hide-3'));
       assert.equal(moderation.isHiddenFromLobby('hide-me'), true, 'three established accounts');
     });
 
@@ -1106,16 +1224,54 @@ describe('moderation', () => {
       assert.equal(reportRow(open.id).status, 'dismissed');
     });
 
-    it('does not let the same people hide it again for the same reason right after a dismissal', () => {
+    it('does not let the same people hide it again in the 30 days after a dismissal', () => {
       const report = (id, reason = 'hateful') => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason });
+      const same = ['hide-1', 'hide-2', 'hide-3'];
       // They hear that it was looked at, so they can name what else is wrong.
-      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
-      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      for (const id of same) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
       assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
-      // Others still can, and so can they for another reason.
-      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false, reviewed: false }, id);
-      assert.deepEqual(report('alice', 'spam'), { ok: true, duplicate: false, reviewed: false });
+      // That reaches the operator, but the channel stays in the lobby.
+      for (const id of same) assert.deepEqual(report(id, 'spam'), { ok: true, duplicate: false, reviewed: false }, id);
       assert.deepEqual(db.openReportCount('room:hide-me'), { reports: 3, reporters: 3 });
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      // Others count as before, and so do they once the time is over.
+      for (const id of ['dina', 'emil']) report(id);
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'two others');
+      report('finn');
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), true, 'three others');
+      rawDb().prepare("DELETE FROM reports WHERE reason = 'hateful' AND target_key = 'room:hide-me' AND status = 'open'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      rawDb().prepare("UPDATE report_dismissals SET until = unixepoch() - 1 WHERE target_key = 'room:hide-me'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), true);
+    });
+
+    it('does not count an account whose reports about three channels were dismissed', () => {
+      const people = ['wolf-1', 'wolf-2', 'wolf-3'];
+      const all = (roomId, kind = 'room') => people.map((id) => (kind === 'room'
+        ? moderation.fileReport(socket(oldAccount(id)), { kind, roomId, reason: 'spam' })
+        : moderation.fileReport(socket(oldAccount(id), { roomId }), { kind, trackId: 'wolf-song', reason: 'spam' })));
+      const dismiss = (key) => {
+        const [open] = db.listReports({ status: 'open', limit: 200 }).filter((r) => r.target_key === key);
+        moderation.resolveReport(open.id, { status: 'dismissed' });
+      };
+      for (const n of [1, 2, 3, 4]) openRoom(`wolf-${n}`, 'owner', [track('wolf-song', 'zed')]);
+      all('wolf-1', 'track');
+      dismiss('track:wolf-1:vid-wolf-song');
+      for (const n of [1, 2]) {
+        all(`wolf-${n}`);
+        dismiss(`room:wolf-${n}`);
+      }
+      all('wolf-3');
+      assert.equal(moderation.isHiddenFromLobby('wolf-3'), true, 'two channels, and a song, which is no channel');
+      all('wolf-4');
+      dismiss('room:wolf-4');
+      assert.equal(moderation.isHiddenFromLobby('wolf-3'), false, 'the third one also ends what they hid before');
+      assert.equal(db.openReportCount('room:wolf-3').reports, 3, 'the operator still has their reports');
+      rawDb().prepare("UPDATE report_dismissals SET until = unixepoch() - 1 WHERE target_key = 'room:wolf-1'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('wolf-3'), true, 'the first was more than 30 days ago');
     });
 
     it('does not count the reports of a banned person toward hiding a channel', () => {

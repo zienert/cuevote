@@ -44,7 +44,8 @@ CREATE INDEX idx_reports_room ON reports(room_id);
 -- After the operator dismisses reports, their reporters cannot raise the same
 -- target for the same reason again at once: such a report of theirs is
 -- taken like a repeat and not counted until `until` (30 days). A report with
--- another reason goes through. Keyed like reports.reporter; kept apart from
+-- another reason goes through, but takes no channel out of the lobby until
+-- then (db.openLobbyReports). Keyed like reports.reporter; kept apart from
 -- reports, whose retention is separate.
 CREATE TABLE report_dismissals (
   reporter TEXT NOT NULL,
@@ -77,7 +78,8 @@ CREATE TABLE ban_markers (
 );
 
 -- Whom a signed-in person has blocked. Guests keep their blocks on their own
--- device. The name is the one the blocker saw, for their own list.
+-- device. The name is the one the blocker saw, for their own list; '' for
+-- somebody who deleted their account since and came back (block_markers).
 CREATE TABLE user_blocks (
   blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   blocked_id TEXT NOT NULL,
@@ -88,6 +90,7 @@ CREATE TABLE user_blocks (
 CREATE INDEX idx_user_blocks_blocked ON user_blocks(blocked_id);
 
 -- People a channel's owner has removed and keeps out. Gone with the channel.
+-- The label is the name as in user_blocks.
 CREATE TABLE room_removals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -103,6 +106,7 @@ CREATE INDEX idx_room_removals_user ON room_removals(user_id);
 -- (db.banMarkerKey) and no name, so the next account of that identity is
 -- blocked or kept out again at sign-in. They go with the blocker's account or
 -- the channel, when they apply again, and two years after the deletion.
+-- created_at is when the person was blocked or removed.
 CREATE TABLE block_markers (
   identity_hash TEXT NOT NULL,
   blocker_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

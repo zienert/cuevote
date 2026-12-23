@@ -98,7 +98,7 @@ describe('while the write worker writes, the server still', () => {
     db.addBlock('blocker', 'blocked', 'Person blocked');
     db.deleteUser('blocked');
     user('blocked');
-    const { blockers } = await duringAWrite(() => db.applyIdentityMarkers('google', 'blocked', 'blocked', 'Person blocked'));
+    const { blockers } = await duringAWrite(() => db.applyIdentityMarkers('google', 'blocked', 'blocked'));
     assert.deepEqual(blockers, ['blocker']);
     assert.deepEqual(db.listBlocks('blocker').map((b) => b.blocked_id), ['blocked']);
   });

@@ -213,6 +213,7 @@ module.exports = {
     stmt.run(user);
     return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   },
+  isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
   createSession: (token, userId, expiresAt) => {
     db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').run(token, userId, expiresAt);
   },
@@ -228,16 +229,6 @@ module.exports = {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
   },
 
-  // Atomic login: upsert user + create session in one transaction
-  loginUser: (user, sessionToken, expiresAt) => {
-    const transaction = db.transaction(() => {
-      module.exports.upsertUser(user);
-      module.exports.createSession(sessionToken, user.id, expiresAt);
-    });
-    transaction();
-    return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
-  },
-
   // Sign-in through a provider identity (migration 014): the account the
   // identity opens, created on first use, plus a new session, in one
   // transaction. Every identity has an account of its own: an address never
@@ -246,7 +237,9 @@ module.exports = {
   // else's account. `identity`:
   //   provider, subject: 'google' or 'apple' and the provider's account id
   //   email: the address the provider reports, if any
-  //   emailVerified: the provider vouches for the address
+  //   emailVerified: the provider vouches for the address. Without that it
+  //     could be somebody else's: it is not stored, not looked up, and an
+  //     account that still holds it from before loses it (Google)
   //   name, picture: shown in channels; Apple sends a name only once
   //   newUserId: the id of an account created for this identity
   // Returns the user row and how it was found: 'identity', 'legacy' (a Google
@@ -257,7 +250,8 @@ module.exports = {
       const { provider, subject } = identity;
       const name = typeof identity.name === 'string' && identity.name.trim() ? identity.name.trim().slice(0, 100) : null;
       const picture = typeof identity.picture === 'string' ? identity.picture : null;
-      const email = typeof identity.email === 'string' && identity.email.trim() ? identity.email.trim() : null;
+      const reported = typeof identity.email === 'string' && identity.email.trim() ? identity.email.trim() : null;
+      const email = provider === 'google' && !identity.emailVerified ? null : reported;
       const link = (userId) => db.prepare('INSERT INTO user_identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
 
       let how = 'identity';
@@ -295,6 +289,10 @@ module.exports = {
       if (email) {
         db.prepare('UPDATE user_identities SET email_hash = ? WHERE provider = ? AND subject = ?')
           .run(module.exports.emailHash(email), provider, subject);
+      } else if (reported) {
+        db.prepare('UPDATE users SET email = ? WHERE id = ? AND email = ?').run(placeholderEmail(provider, subject), userId, reported);
+        db.prepare('UPDATE user_identities SET email_hash = NULL WHERE provider = ? AND subject = ? AND email_hash = ?')
+          .run(provider, subject, module.exports.emailHash(reported));
       }
       // Apple: a private relay address forwards mail until Apple says it does
       // not (email-disabled); another address has no relay state.
@@ -444,8 +442,6 @@ module.exports = {
   replaceStoredAppleToken: ({ kind, id, token }, next) => (kind === 'identity'
     ? db.prepare("UPDATE user_identities SET refresh_token = ? WHERE provider = 'apple' AND subject = ? AND refresh_token = ?").run(next, id, token).changes
     : db.prepare('UPDATE apple_revocations SET token = ? WHERE id = ? AND token = ?').run(next, id, token).changes),
-
-  isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
 
   // Room Management
   createRoom: (room) => {
@@ -720,11 +716,13 @@ module.exports = {
   // memory; this covers the unloaded ones. Called inside deleteUser's
   // transaction so erasure is atomic.
   scrubUserFromRoomStates: (userId) => {
+    // Here and not at the top: guest.js itself loads this module.
+    const guestTag = require('./guest').tagOf(userId);
     const rows = db.prepare('SELECT room_id, state_json FROM room_state').all();
     const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
     let scrubbed = 0;
     for (const row of rows) {
-      const { json, changed } = scrubUserFromState(row.state_json, userId);
+      const { json, changed } = scrubUserFromState(row.state_json, userId, guestTag);
       if (changed) {
         update.run(json, row.room_id);
         scrubbed++;
@@ -990,12 +988,23 @@ module.exports = {
   `).get(targetKey),
 
   // Open channel reports that can take a channel out of the lobby: those of
-  // accounts that were at least 7 days old when they reported. Oldest first.
-  openLobbyReports: () => db.prepare(`
-    SELECT room_id, reporter, created_at FROM reports
-    WHERE status = 'open' AND kind = 'room' AND room_id IS NOT NULL AND reporter_established = 1
-    ORDER BY created_at ASC, id ASC
-  `).all(),
+  // accounts that were at least 7 days old when they reported. Not those of an
+  // account whose report about the same channel, whatever the reason, or whose
+  // reports about `maxDismissed` channels were dismissed in the last 30 days.
+  // Oldest first.
+  openLobbyReports: (maxDismissed = Infinity) => db.prepare(`
+    SELECT r.room_id, r.reporter, r.created_at FROM reports r
+    WHERE r.status = 'open' AND r.kind = 'room' AND r.room_id IS NOT NULL AND r.reporter_established = 1
+      AND NOT EXISTS (
+        SELECT 1 FROM report_dismissals d
+        WHERE d.reporter = r.reporter AND d.target_key = r.target_key AND d.until > unixepoch()
+      )
+      AND (
+        SELECT COUNT(*) FROM report_dismissals d
+        WHERE d.reporter = r.reporter AND substr(d.target_key, 1, 5) = 'room:' AND d.until > unixepoch()
+      ) < ?
+    ORDER BY r.created_at ASC, r.id ASC
+  `).all(maxDismissed),
 
   // A page of reports. Open ones: first those of accounts at least a week old,
   // which a flood of guests cannot push out of sight, then the others, each
@@ -1178,26 +1187,28 @@ module.exports = {
     const kept = { blockMarkers: 0, removalMarkers: 0 };
     const identities = module.exports.identitiesOf(userId);
     if (!identities.length) return kept;
-    // Only blockers and channels that still exist: a marker goes with them.
+    // Only blockers and channels that still exist: a marker goes with them. It
+    // takes over the time of the block or removal, which is what they see in
+    // their list if the person comes back, not the time of the deletion.
     const blockers = db.prepare(
-      'SELECT b.blocker_id FROM user_blocks b JOIN users u ON u.id = b.blocker_id WHERE b.blocked_id = ?',
+      'SELECT b.blocker_id, b.created_at FROM user_blocks b JOIN users u ON u.id = b.blocker_id WHERE b.blocked_id = ?',
     ).all(userId);
     const rooms = db.prepare(
-      'SELECT m.room_id FROM room_removals m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = ?',
+      'SELECT m.room_id, m.created_at FROM room_removals m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = ?',
     ).all(userId);
     const ttl = BAN_MARKER_DAYS * DAY_S;
     const addBlock = db.prepare(`
-      INSERT INTO block_markers (identity_hash, blocker_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      INSERT INTO block_markers (identity_hash, blocker_id, created_at, expires_at) VALUES (?, ?, ?, unixepoch() + ?)
       ON CONFLICT(identity_hash, blocker_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
     `);
     const addRemoval = db.prepare(`
-      INSERT INTO removal_markers (identity_hash, room_id, expires_at) VALUES (?, ?, unixepoch() + ?)
+      INSERT INTO removal_markers (identity_hash, room_id, created_at, expires_at) VALUES (?, ?, ?, unixepoch() + ?)
       ON CONFLICT(identity_hash, room_id) DO UPDATE SET expires_at = MAX(expires_at, excluded.expires_at)
     `);
     for (const { provider, subject } of identities) {
       const hash = module.exports.banMarkerKey(provider, subject);
-      for (const { blocker_id: blocker } of blockers) kept.blockMarkers += addBlock.run(hash, blocker, ttl).changes;
-      for (const { room_id: room } of rooms) kept.removalMarkers += addRemoval.run(hash, room, ttl).changes;
+      for (const b of blockers) kept.blockMarkers += addBlock.run(hash, b.blocker_id, b.created_at, ttl).changes;
+      for (const r of rooms) kept.removalMarkers += addRemoval.run(hash, r.room_id, r.created_at, ttl).changes;
     }
     return kept;
   },
@@ -1285,31 +1296,34 @@ module.exports = {
   },
 
   // At sign-in: the blocks and removals the identity's earlier account was
-  // under apply to this account too, under the name it shows now. The
-  // markers turn back into rows and go. Returns { blockers, rooms } (ids).
-  applyIdentityMarkers: (provider, subject, userId, name = null) => {
+  // under apply to this account too. The markers turn back into rows and go.
+  // A row keeps the time of its marker and has '' for the name (null is an
+  // account that shows none): the blocker and the owner hear neither the
+  // person's new name nor when they came back. Returns { blockers, rooms }
+  // (ids).
+  applyIdentityMarkers: (provider, subject, userId) => {
     const hash = module.exports.banMarkerKey(provider, subject);
     const tx = db.transaction(() => {
-      const blockers = db.prepare(
-        'SELECT blocker_id FROM block_markers WHERE identity_hash = ? AND expires_at > unixepoch() AND blocker_id != ?',
-      ).all(hash, userId).map((r) => r.blocker_id);
-      const rooms = db.prepare(`
-        SELECT m.room_id FROM removal_markers m JOIN rooms r ON r.id = m.room_id
+      const blocks = db.prepare(
+        'SELECT blocker_id, created_at FROM block_markers WHERE identity_hash = ? AND expires_at > unixepoch() AND blocker_id != ?',
+      ).all(hash, userId);
+      const removals = db.prepare(`
+        SELECT m.room_id, m.created_at FROM removal_markers m JOIN rooms r ON r.id = m.room_id
         WHERE m.identity_hash = ? AND m.expires_at > unixepoch() AND r.owner_id IS NOT ?
-      `).all(hash, userId).map((r) => r.room_id);
+      `).all(hash, userId);
       const block = db.prepare(`
-        INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name) VALUES (?, ?, ?)
+        INSERT INTO user_blocks (blocker_id, blocked_id, blocked_name, created_at) VALUES (?, ?, '', ?)
         ON CONFLICT(blocker_id, blocked_id) DO NOTHING
       `);
-      for (const blocker of blockers) block.run(blocker, userId, name);
+      for (const b of blocks) block.run(b.blocker_id, userId, b.created_at);
       const remove = db.prepare(`
-        INSERT INTO room_removals (room_id, user_id, label) VALUES (?, ?, ?)
+        INSERT INTO room_removals (room_id, user_id, label, created_at) VALUES (?, ?, '', ?)
         ON CONFLICT(room_id, user_id) DO NOTHING
       `);
-      for (const room of rooms) remove.run(room, userId, name);
+      for (const r of removals) remove.run(r.room_id, userId, r.created_at);
       db.prepare('DELETE FROM block_markers WHERE identity_hash = ?').run(hash);
       db.prepare('DELETE FROM removal_markers WHERE identity_hash = ?').run(hash);
-      return { blockers, rooms };
+      return { blockers: blocks.map((b) => b.blocker_id), rooms: removals.map((r) => r.room_id) };
     });
     return tx.immediate();
   },

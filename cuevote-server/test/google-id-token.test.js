@@ -9,10 +9,12 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
+const Database = require('better-sqlite3');
 const { createIdTokenVerifier } = require('../google-id-token');
 const { createNonceStore } = require('../login-nonce');
 const schemas = require('../schemas');
-const { makeWorkDir, startServer, connect } = require('./helpers/server');
+const { makeWorkDir, startServer, connect, request } = require('./helpers/server');
 
 const AUDIENCE = '123-web.apps.googleusercontent.com';
 const ANDROID_CLIENT = '123-android.apps.googleusercontent.com';
@@ -22,6 +24,7 @@ const KID = 'test-key-1';
 let jose;
 let signingKey;
 let otherKey;
+let publicJwk;
 let server;
 let jwksUrl;
 let jwksRequests = 0;
@@ -64,7 +67,7 @@ before(async () => {
   const pair = await jose.generateKeyPair('RS256');
   signingKey = pair.privateKey;
   otherKey = (await jose.generateKeyPair('RS256')).privateKey;
-  const publicJwk = { ...(await jose.exportJWK(pair.publicKey)), kid: KID, alg: 'RS256', use: 'sig' };
+  publicJwk = { ...(await jose.exportJWK(pair.publicKey)), kid: KID, alg: 'RS256', use: 'sig' };
 
   server = http.createServer((req, res) => {
     if (req.url !== '/oauth2/v3/certs') {
@@ -135,9 +138,11 @@ describe('Google ID token verification', () => {
     await assert.rejects(verifier()(token), { code: 'ERR_JWT_CLAIM_VALIDATION_FAILED', claim: 'iss' });
   });
 
-  it('rejects an account whose email is not verified', async () => {
-    const { verify, token } = await signedInWithNonce({ email_verified: false });
-    await assert.rejects(verify(token), /email is not verified/);
+  it('says when Google does not call the address verified', async () => {
+    for (const value of [false, 'false', undefined]) {
+      const { verify, token } = await signedInWithNonce({ email_verified: value });
+      assert.equal((await verify(token)).email_verified, value);
+    }
   });
 
   it('rejects a token signed with a shared secret instead of Google\'s key', async () => {
@@ -373,6 +378,57 @@ describe('GET_LOGIN_NONCE on the server', () => {
     const replies = (await Promise.all(guests.map((ws) => askMany(ws, 40)))).flat();
     assert.equal(new Set(replies.map((reply) => reply.nonce)).size, 15 * 40);
     for (const reply of replies) assert.match(reply.nonce, /^[A-Za-z0-9_-]{56}$/);
+  });
+});
+
+describe('LOGIN with an ID token on the server', () => {
+  let dir;
+  let server;
+  let raw;
+  const sockets = [];
+  // The app's sign-in: a nonce from the server, then a token that names it.
+  const signIn = async (claims) => {
+    const ws = await connect(server.port, { ip: '198.51.100.8' });
+    sockets.push(ws);
+    const { payload: { nonce } } = await request(ws, { type: 'GET_LOGIN_NONCE' }, (m) => m.type === 'LOGIN_NONCE');
+    const idToken = await makeToken({ claims: { nonce, ...claims } });
+    return request(ws, { type: 'LOGIN', payload: { idToken } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+  };
+  const storedEmail = (sub) => raw.prepare('SELECT email FROM users WHERE id = ?').pluck().get(sub);
+
+  before(async () => {
+    dir = makeWorkDir();
+    server = await startServer({
+      cwd: dir,
+      preload: [path.join(__dirname, 'helpers', 'google-probe.js')],
+      env: { GOOGLE_CLIENT_ID: AUDIENCE, CUEVOTE_TEST_GOOGLE_JWKS: JSON.stringify({ keys: [publicJwk] }) },
+    });
+    raw = new Database(path.join(dir, 'cuevote.db'), { readonly: true });
+  });
+
+  after(async () => {
+    for (const ws of sockets) ws.close();
+    raw?.close();
+    await server?.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('stores the address Google has confirmed, also when the account signs in again', async () => {
+    for (const time of ['first', 'second']) {
+      const reply = await signIn({ sub: 'app-user', email: 'app-user@example.com' });
+      assert.equal(reply.type, 'LOGIN_SUCCESS', reply.message);
+      assert.equal(reply.payload.user.email, 'app-user@example.com', time);
+      assert.equal(storedEmail('app-user'), 'app-user@example.com', time);
+    }
+  });
+
+  it('signs in without the address when Google has not confirmed it, as on the web', async () => {
+    for (const [sub, value] of [['no', false], ['no-text', 'false'], ['silent', undefined]]) {
+      const reply = await signIn({ sub, email: 'someone-else@example.com', email_verified: value });
+      assert.equal(reply.type, 'LOGIN_SUCCESS', reply.message);
+      assert.equal(reply.payload.user.email, null, sub);
+      assert.match(storedEmail(sub), /@no-email\.cuevote\.invalid$/);
+    }
   });
 });
 

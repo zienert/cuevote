@@ -387,6 +387,7 @@ export default {
 		"blockedPeople": "Orang yang disekat",
 		"blockedEmpty": "Anda belum menyekat sesiapa. Untuk menyekat seseorang, buka lagu yang ditambahkannya dan ketik Sekat.",
 		"blockedDeviceNote": "Anda belum log masuk, jadi senarai ini hanya disimpan pada peranti ini.",
+		"nameNotKept": "Nama tidak lagi disimpan",
 		"unblock": "Nyahsekat",
 		"rulesContact": "Peraturan dan hubungi kami",
 		"contactLine": "Ada masalah dengan saluran atau seseorang? Hantar e-mel ke",

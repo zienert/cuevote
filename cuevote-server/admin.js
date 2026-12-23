@@ -250,9 +250,13 @@ function banFromReport(reportId, body) {
 
 // Mint a short-lived CueVote session for a user — used by the remote DJ MCP to
 // open a WS connection AS that user after it has authenticated them via OAuth.
-function mintSession(userId) {
+// `approvedAt` (seconds) is when the person approved that AI. An account made
+// later is another one, also when the same person signed in again after
+// deleting the first, and is answered like none at all. Without the time (an
+// MCP process from before it was sent), any account does.
+function mintSession(userId, approvedAt) {
     const user = db.getUser(userId);
-    if (!user) return { error: 'user_not_found' };
+    if (!user || (approvedAt !== undefined && !(user.created_at <= approvedAt))) return { error: 'user_not_found' };
     // A banned person's AI cannot act for them either.
     if (moderation.isBanned(userId)) return { error: 'user_banned' };
     const token = crypto.randomBytes(32).toString('hex');
@@ -278,7 +282,7 @@ async function handle(req, res, { rooms, clients, appleSignIn }, secrets) {
             const body = await readBody(req);
             const userId = body && body.userId ? String(body.userId) : '';
             if (!userId) return sendJson(res, 400, { error: 'missing_userId' });
-            const result = mintSession(userId);
+            const result = mintSession(userId, body.approvedAt);
             const status = !result.error ? 200 : result.error === 'user_banned' ? 403 : 404;
             return sendJson(res, status, result);
         }

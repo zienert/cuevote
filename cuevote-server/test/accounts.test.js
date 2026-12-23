@@ -167,6 +167,33 @@ describe('finding the accounts of an address', () => {
     assert.equal(db.fillIdentityEmailHashes(), 0);
   });
 
+  for (const identity of [google]) {
+    const { provider } = identity('any', null);
+
+    it(`keeps nothing of an address ${provider} does not call verified`, () => {
+      const { user } = signIn(identity('v-1', `claimed-${provider}@example.test`, { emailVerified: false }));
+      assert.ok(db.isPlaceholderEmail(user.email));
+      assert.equal(hashOf(provider, 'v-1'), null);
+      assert.deepEqual(db.findAccountsByEmail(`claimed-${provider}@example.test`), []);
+      // It is free for the person it belongs to.
+      assert.equal(signIn(identity('v-2', `claimed-${provider}@example.test`)).user.email, `claimed-${provider}@example.test`);
+    });
+
+    it(`takes it from a ${provider} account that holds it from before, and only that one`, () => {
+      const { user } = signIn(identity('v-3', `held-${provider}@example.test`));
+      const held = () => [db.getUser(user.id).email, hashOf(provider, 'v-3')];
+      const before = [`held-${provider}@example.test`, db.emailHash(`held-${provider}@example.test`)];
+      assert.deepEqual(held(), before);
+      signIn(identity('v-3', 'another@example.test', { emailVerified: false }));
+      assert.deepEqual(held(), before, 'the confirmed one stays');
+
+      signIn(identity('v-3', `held-${provider}@example.test`, { emailVerified: false }));
+      assert.ok(db.isPlaceholderEmail(held()[0]));
+      assert.equal(held()[1], null);
+      assert.equal(db.fillIdentityEmailHashes(), 0, 'and does not come back at the next start');
+    });
+  }
+
   it('finds nothing of a deleted account', () => {
     signIn(apple('e-6', 'gone@example.test'));
     db.deleteUser('apple:e-6');

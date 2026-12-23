@@ -389,6 +389,7 @@ export default {
 		"blockedPeople": "Blokkerte personer",
 		"blockedEmpty": "Du har ikke blokkert noen. Hvis du vil blokkere noen, åpner du en sang de har lagt til, og trykker på Blokker.",
 		"blockedDeviceNote": "Du er ikke logget inn, så denne listen lagres bare på denne enheten.",
+		"nameNotKept": "Navnet er ikke lenger lagret",
 		"unblock": "Opphev blokkering",
 		"rulesContact": "Regler og kontakt",
 		"contactLine": "Et problem med en kanal eller en person? Skriv til",

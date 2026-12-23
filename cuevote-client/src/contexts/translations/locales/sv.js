@@ -389,6 +389,7 @@ export default {
 		"blockedPeople": "Blockerade personer",
 		"blockedEmpty": "Du har inte blockerat någon. Om du vill blockera någon öppnar du en låt som personen har lagt till och trycker på Blockera.",
 		"blockedDeviceNote": "Du är inte inloggad, så listan sparas bara på den här enheten.",
+		"nameNotKept": "Namnet sparas inte längre",
 		"unblock": "Avblockera",
 		"rulesContact": "Regler och kontakt",
 		"contactLine": "Problem med en kanal eller en person? Skriv till",

@@ -387,6 +387,7 @@ export default {
 		"blockedPeople": "已屏蔽的用户",
 		"blockedEmpty": "你还没有屏蔽任何人。如需屏蔽某人，请打开对方添加的歌曲，然后点击“屏蔽”。",
 		"blockedDeviceNote": "你尚未登录，因此此列表仅保存在这台设备上。",
+		"nameNotKept": "名字已不再保存",
 		"unblock": "取消屏蔽",
 		"rulesContact": "规则与联系方式",
 		"contactLine": "频道或用户有问题？请发邮件至",

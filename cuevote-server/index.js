@@ -155,6 +155,7 @@ function webNonceDate(value) {
 }
 // Sign in with Apple from the iOS app; off unless APPLE_* is configured.
 const appleSignIn = appleSignInModule.setup({ logger, db });
+
 // The account as its owner sees it after sign-in: an account without a usable
 // address (db.signInWithIdentity) shows none rather than the placeholder.
 const ownAccountView = (user) => (user && db.isPlaceholderEmail(user.email) ? { ...user, email: null } : user);
@@ -327,17 +328,20 @@ appleNotificationHandler = appleNotifications.setup({ appleSignIn, db, rooms, cl
 
 moderation.init({ rooms, clients });
 
-// A socket that was a guest and has just signed in: hand its votes to the
-// account. Guest ids never appear in `users`, so nothing else would ever
+// A socket that was a guest and has just signed in: hand its votes and songs
+// to the account. Guest ids never appear in `users`, so nothing else would ever
 // reconcile them, and the queue would show the person's own votes as somebody
-// else's while letting them vote again.
+// else's while letting them vote again. When the account is banned, or removed
+// from this channel, they leave instead, and nobody here reads its name.
 function adoptGuestIdentity(ws, previousIdentity) {
     if (!guest.isGuestUser(previousIdentity)) return;
     if (!ws.user || ws.user.id === previousIdentity.id) return;
     ws.guestToken = undefined;
     if (!ws.roomId || !rooms.has(ws.roomId)) return;
     try {
-        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
+        const room = rooms.get(ws.roomId);
+        if (room.isShutOut(ws.user.id)) room.purgeParticipant(previousIdentity.id);
+        else room.mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
     }
@@ -618,22 +622,22 @@ wss.on("connection", (ws, req) => {
                         // Atomic: upsert user + create session in one transaction
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
-                        let bannedAgain = false;
                         let keptAgainst = { blockers: [], rooms: [] };
                         try {
-                            const signedIn = db.signInWithIdentity(identity, sessionToken, expiresAt);
-                            ws.user = signedIn.user;
+                            const { user, how } = db.signInWithIdentity(identity, sessionToken, expiresAt);
+                            // A ban the identity carried before deleting an
+                            // earlier account applies to this one too.
+                            if (db.applyBanMarker(identity.provider, identity.subject, user.id)) moderation.refresh();
+                            // So do blocks and channel removals others set
+                            // against it.
+                            keptAgainst = db.applyIdentityMarkers(identity.provider, identity.subject, user.id);
+                            // Last: a ban that could not be applied must not
+                            // leave the socket signed in without it.
+                            ws.user = user;
                             // Rules accepted on this socket were a guest's; the
                             // account counts with its own.
                             moderation.forgetTerms(ws);
-                            // A ban the identity carried before deleting an
-                            // earlier account applies to this one too.
-                            bannedAgain = db.applyBanMarker(identity.provider, identity.subject, ws.user.id);
-                            if (bannedAgain) moderation.refresh();
-                            // So do blocks and channel removals others set
-                            // against it.
-                            keptAgainst = db.applyIdentityMarkers(identity.provider, identity.subject, ws.user.id, publicName(ws.user));
-                            logger.info(`[LOGIN TRACE] Login transaction successful (${identity.provider}, account ${signedIn.how}).`);
+                            logger.info(`[LOGIN TRACE] Login transaction successful (${identity.provider}, account ${how}).`);
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
                             throw dbErr;
@@ -644,14 +648,12 @@ wss.on("connection", (ws, req) => {
                             type: "LOGIN_SUCCESS",
                             payload: { user: ownAccountView(ws.user), sessionToken }
                         }));
+                        // Before the account's name can reach the channel.
+                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         // Carry the guest's votes over to the account, so signing
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
-                        // Banned again by a marker: what the guest suggested is
-                        // the account's now, and leaves like any banned entry.
-                        if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
-                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         rememberInside(ws);
@@ -1219,7 +1221,10 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate, reviewed: filed.reviewed } }));
+                    // Not whether it was a repeat: only a stored report has
+                    // one, so that would tell when a target has so many that
+                    // no more are stored.
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { reviewed: filed.reviewed } }));
                     return;
                 }
                 case "BLOCK_USER": {

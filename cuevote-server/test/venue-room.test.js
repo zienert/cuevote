@@ -153,7 +153,7 @@ describe('a venue: many guests behind one address in one room', () => {
       (m) => m.type === 'REPORT_RECEIVED' || m.type === 'error',
     )));
     replies.forEach((reply, i) => {
-      assert.deepEqual(reply, { type: 'REPORT_RECEIVED', payload: { duplicate: false, reviewed: false } }, `guest ${i}`);
+      assert.deepEqual(reply, { type: 'REPORT_RECEIVED', payload: { reviewed: false } }, `guest ${i}`);
     });
   });
 });

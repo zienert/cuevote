@@ -144,11 +144,13 @@ is gated on the YouTube quota review. Users then add
 - The audit log also records the OAuth lifecycle of the public DJ server:
   `oauth_client_registered`, `oauth_consent_requested`, `oauth_consent_granted`,
   `oauth_consent_failed`, `oauth_token_issued`, `oauth_token_revoked`,
-  `oauth_finalize_rejected`, and `oauth_dev_bypass`. Client registration is open
-  and the client/token stores are in-memory, so without this log a restart
-  leaves no way to tell which clients were ever registered. Tokens themselves
-  are never logged — only a 12-char SHA-256 prefix, enough to tie an issue to
-  its revocation.
+  `oauth_grant_ended`, `oauth_finalize_rejected`, and `oauth_dev_bypass`. Client
+  registration is open and the client/token stores are in-memory, so without
+  this log a restart leaves no way to tell which clients were ever registered.
+  Tokens themselves are never logged — only a 12-char SHA-256 prefix, enough to
+  tie an issue to its revocation. `oauth_grant_ended` means the account that
+  approved the client is gone (or was deleted and made again): every key of
+  that approval ends.
 - The audit log names accounts only by a keyed reference (`acct:` and 16 hex
   characters), never by id; an `email` field is written as `[removed]`.
   `audit()` does this for every entry, and at start it rewrites entries an

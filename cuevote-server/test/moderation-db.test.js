@@ -356,6 +356,9 @@ describe('moderation storage', () => {
         db.resolveReports({ id, status: 'dismissed', scope: 'report' });
         return id;
       });
+      // And the one after a dismissed report of theirs.
+      const dismissed = db.insertReport(report({ kind: 'track', target_key: 'track:r1:v4', target_user: 'user-c', reporter: db.reporterKey('leaver') }));
+      db.resolveReports({ id: dismissed.id, status: 'dismissed', scope: 'report' });
       db.addBlock('leaver', 'user-c', 'User C');
       db.addBlock('owner-a', 'leaver', 'Leaver');
       db.addBlock('owner-a', 'user-c', 'User C');
@@ -365,11 +368,11 @@ describe('moderation storage', () => {
 
       const deleted = db.deleteUser('leaver');
 
-      assert.equal(deleted.reports, 1);
+      assert.equal(deleted.reports, 2);
       assert.equal(deleted.reportsKept, 2);
       assert.equal(deleted.reportsDecided, 3);
-      assert.equal(deleted.dismissals, 2);
-      assert.equal(db.getReport(filed.id), undefined);
+      assert.equal(deleted.dismissals, 3);
+      for (const { id } of [filed, dismissed]) assert.equal(db.getReport(id), undefined);
       for (const id of decided) assert.equal(db.getReport(id), undefined, 'a decided report has nothing to wait for');
       for (const { id } of [about, theirRoom]) {
         assert.ok(Math.abs(db.getReport(id).expires_at - (now() + 29 * DAY)) <= 5, 'the daily cleanup takes it within 30 days');
@@ -562,10 +565,14 @@ describe('moderation storage', () => {
       blocks: raw.prepare('SELECT * FROM block_markers').all(),
       removals: raw.prepare('SELECT * FROM removal_markers').all(),
     });
+    const BLOCKED_AT = now() - 40 * DAY;
+    const REMOVED_AT = now() - 30 * DAY;
     const leave = () => {
       db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
       db.addBlock('owner-a', 'returner', 'Returner');
       db.addRoomRemoval('r2', 'returner', 'Returner');
+      raw.prepare("UPDATE user_blocks SET created_at = ? WHERE blocked_id = 'returner'").run(BLOCKED_AT);
+      raw.prepare("UPDATE room_removals SET created_at = ? WHERE user_id = 'returner'").run(REMOVED_AT);
       return db.deleteUser('returner');
     };
 
@@ -581,19 +588,21 @@ describe('moderation storage', () => {
       assert.deepEqual(kept.blocks.map((m) => [m.identity_hash, m.blocker_id]), [[hash(), 'owner-a']]);
       assert.deepEqual(kept.removals.map((m) => [m.identity_hash, m.room_id]), [[hash(), 'r2']]);
       assert.ok(!JSON.stringify(kept).includes('eturner'), 'neither the id nor the name');
-      for (const m of [...kept.blocks, ...kept.removals]) assert.ok(m.expires_at - m.created_at <= 730 * DAY);
+      for (const m of [...kept.blocks, ...kept.removals]) assert.ok(m.expires_at - now() <= 730 * DAY);
+      assert.deepEqual([kept.blocks[0].created_at, kept.removals[0].created_at], [BLOCKED_AT, REMOVED_AT], 'not when the account went');
       assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM user_blocks WHERE blocked_id = 'returner'").get().n, 0);
       assert.equal(db.isRemovedFromRoom('r2', 'returner'), false);
     });
 
-    it('blocks and keeps out the next account of the identity, under its new name', () => {
+    it('blocks and keeps out the next account of the identity, without its new name and when it came', () => {
       db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Back Again', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', 'Back Again'), { blockers: ['owner-a'], rooms: ['r2'] });
-      assert.deepEqual(db.listBlocks('owner-a').filter((b) => b.blocked_id === 'returner').map((b) => b.blocked_name), ['Back Again']);
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner'), { blockers: ['owner-a'], rooms: ['r2'] });
+      assert.deepEqual(db.listBlocks('owner-a').filter((b) => b.blocked_id === 'returner'), [{ blocked_id: 'returner', blocked_name: '', created_at: BLOCKED_AT }]);
       assert.equal(db.isRemovedFromRoom('r2', 'returner'), true);
+      assert.deepEqual(db.listRoomRemovals('r2').filter((r) => r.user_id === 'returner').map((r) => [r.label, r.created_at]), [['', REMOVED_AT]]);
       assert.deepEqual(markers(), { blocks: [], removals: [] }, 'the markers turned back into rows');
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', 'Back Again'), { blockers: [], rooms: [] });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'stranger', 'stranger', null), { blockers: [], rooms: [] });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner'), { blockers: [], rooms: [] });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'stranger', 'stranger'), { blockers: [], rooms: [] });
     });
 
     it('drops them with the blocker\'s account and with the channel', () => {
@@ -614,15 +623,21 @@ describe('moderation storage', () => {
     });
 
     it('drops them two years after the deletion, in the daily cleanup', () => {
-      raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
-      db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', null).blockers, [], 'an expired marker applies no more');
-      db.addBlock('owner-a', 'returner', 'Returner');
-      db.deleteUser('returner');
-      raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
-      const purged = purgeModerationData(raw);
-      assert.equal(purged.blockMarkers, 1);
-      assert.equal(markers().blocks.length, 0);
+      const returner = () => db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
+      const leftTwoYearsAgo = () => {
+        returner();
+        db.addBlock('owner-a', 'returner', 'Returner');
+        db.addRoomRemoval('r1', 'returner', 'Returner');
+        db.deleteUser('returner');
+        for (const table of ['block_markers', 'removal_markers']) raw.prepare(`UPDATE ${table} SET expires_at = ?`).run(now() - 1);
+      };
+      leftTwoYearsAgo();
+      returner();
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner'), { blockers: [], rooms: [] }, 'an expired marker applies no more');
+      leftTwoYearsAgo();
+      const { blockMarkers, removalMarkers } = purgeModerationData(raw);
+      assert.deepEqual([blockMarkers, removalMarkers], [1, 1]);
+      assert.deepEqual(markers(), { blocks: [], removals: [] });
     });
 
     it('leaves none for a guest id', () => {
@@ -650,10 +665,10 @@ describe('moderation storage', () => {
       assert.ok(!/002\.blocked|Old Name/.test(JSON.stringify(kept)), 'neither the Apple ID nor the name');
 
       // A Google account with the same subject is someone else.
-      assert.deepEqual(db.applyIdentityMarkers('google', '002.blocked', '002.blocked', null), { blockers: [], rooms: [] });
+      assert.deepEqual(db.applyIdentityMarkers('google', '002.blocked', '002.blocked'), { blockers: [], rooms: [] });
       // The same Apple ID signs in again, now without a name.
       const again = db.signInWithIdentity({ ...apple, name: null }, token(), now() + 3600).user;
-      assert.deepEqual(db.applyIdentityMarkers('apple', '002.blocked', again.id, null), { blockers: ['owner-ap'], rooms: ['r-ap'] });
+      assert.deepEqual(db.applyIdentityMarkers('apple', '002.blocked', again.id), { blockers: ['owner-ap'], rooms: ['r-ap'] });
       assert.deepEqual(db.listBlocks('owner-ap').map((b) => b.blocked_id), [again.id]);
       assert.equal(db.isRemovedFromRoom('r-ap', again.id), true);
       assert.deepEqual(markers(), { blocks: [], removals: [] }, 'the markers turned back into rows');
@@ -684,6 +699,7 @@ describe('moderation storage', () => {
       // An account that only a quiet time still names, and quiet times that stay.
       const quiet = raw.prepare("INSERT INTO report_dismissals (reporter, target_key, reason, until) VALUES (?, ?, 'spam', ?)");
       for (const key of ['person:gone-quiet', 'person:user-c', 'person:guest:g5', 'track:r1:v8', 'track:gone-room:v8']) quiet.run('someone', key, now() + DAY);
+      quiet.run(db.reporterKey('gone-sub'), 'track:r1:v6', now() + DAY);
       // Reports about and in a channel that is gone.
       db.createRoom({ id: 'gone-room', name: 'Gone Room', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
       const there = { room_id: 'gone-room', room_name: 'Gone Room', reporter: db.reporterKey('owner-a') };
@@ -699,7 +715,7 @@ describe('moderation storage', () => {
     it('clears what deleted accounts and channels left at the next start, and keeps markers like a deletion', () => {
       const counts = db.purgeOrphanedModeration();
       assert.deepEqual(counts, {
-        accounts: 3, rooms: 1, reports: 1, reportsDecided: 1, reportsKept: 1, dismissals: 2, bans: 1, banMarkers: 1,
+        accounts: 3, rooms: 1, reports: 1, reportsDecided: 1, reportsKept: 1, dismissals: 3, bans: 1, banMarkers: 1,
         blocks: 2, blockMarkers: 1, removals: 1, removalMarkers: 1,
       });
       assert.equal(db.listBanMarkers()[0].identity_hash, db.banMarkerKey('google', 'gone-sub'));
