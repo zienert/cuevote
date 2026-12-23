@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { WebSocketContext } from './WebSocketContext';
+import { forgetProgrammes } from '../utils/leftProgrammes';
 
 const getWebSocketUrl = () => {
   const envUrl = import.meta.env.VITE_WS_URL;
@@ -127,8 +128,10 @@ export function WebSocketProvider({ children }) {
   const roomChanges = useRef([]);
   // The ids of this page's saves, the newest last.
   const ownSaves = useRef([]);
-  // The room of the last full state, and whether this socket has had it.
+  // The room of the last full state, whom it was sent to (null: a guest), and
+  // whether this socket has had it.
   const roomIdRef = useRef(null);
+  const stateAccountRef = useRef(null);
   const inRoomRef = useRef(false);
   // How many sockets of this page a room has taken in: with a new one, the
   // server knows nothing of what the page told it on the last.
@@ -261,6 +264,7 @@ export function WebSocketProvider({ children }) {
     userRef.current = null;
     accountRef.current = null;
     roomChanges.current = [];
+    forgetProgrammes();
     // Signing out drops the account, not the ability to take part: pick the
     // guest identity back up so voting keeps working in an open room.
     if (joinedRoomRef.current) {
@@ -410,6 +414,7 @@ export function WebSocketProvider({ children }) {
           if (message.type === "state") {
             setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
+            stateAccountRef.current = userRef.current?.id === accountRef.current ? accountRef.current : null;
             if (!inRoomRef.current) setJoins(count => count + 1);
             inRoomRef.current = true;
             if (shownBlocks.current.instance !== (message.payload?.instance ?? null)) {
@@ -459,9 +464,19 @@ export function WebSocketProvider({ children }) {
             if (import.meta.env.DEV) {
               console.log("Backend Login Success:", message.payload.user);
             }
+            const account = message.payload.user?.id ?? null;
+            // Someone else signs in on this page: nothing of the account
+            // before stays here. A state from before a gap in the connection
+            // is still that account's view of the room, with what only the
+            // owner may see, until this socket has the room's state.
+            if (accountRef.current && accountRef.current !== account) {
+              roomChanges.current = [];
+              forgetProgrammes();
+            }
+            if (!inRoomRef.current && stateAccountRef.current && stateAccountRef.current !== account) setState(null);
             setUser(message.payload.user);
             userRef.current = message.payload.user;
-            accountRef.current = message.payload.user?.id ?? null;
+            accountRef.current = account;
             if (message.payload.sessionToken) {
               sessionTokenRef.current = message.payload.sessionToken;
               localStorage.setItem(SESSION_KEY, message.payload.sessionToken);

@@ -32,6 +32,7 @@ import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
 import { canParticipate, isSignedIn, participationErrorKey } from "./utils/participation";
+import { keepProgramme, leftProgramme, roomKey } from "./utils/leftProgrammes";
 import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -121,13 +122,6 @@ const SEEK_AFTER_CHANGE_MS = 2000;
 const BESIDE_FROM = 1200;
 const columnWidth = (width) => Math.round(Math.min(440, Math.max(380, 0.28 * width)));
 const fitsBeside = (width, height) => width >= BESIDE_FROM && width - columnWidth(width) >= 0.6 * height * 16 / 9;
-
-// What the programme editor of a channel held and had not saved when it was
-// taken off the page (useProgrammeDraft), as long as the tab is open: a host
-// whose session ran out may sign in on the start page and come back. Only the
-// channel's owner has its editor.
-const unsavedProgrammes = new Map();
-const roomKey = (id) => String(id ?? '').trim().toLowerCase();
 
 function RoomBody() {
   const [CookieBlockedPlaceholderComponent, setCookieBlockedPlaceholder] = useState(null);
@@ -316,15 +310,12 @@ function RoomBody() {
   const inThisRoom = roomKey(serverRoomId) === roomKey(activeRoomId);
   // Whether the programme page covers the room, the player included.
   const programmeOpen = showProgrammePage && isOwner && programmeAvailable && inThisRoom;
-  // The page also closes when the owner's session runs out, and is there again
-  // after the sign-in, here or on the start page. What it had not saved waits
-  // meanwhile (unsavedProgrammes). Closed by the owner, it leaves nothing.
+  // The page also closes when the owner's session runs out or they leave the
+  // channel, and is there again once they are back with something not saved
+  // (leftProgrammes.js). Closed by the owner, it leaves nothing.
   const unsavedProgramme = useMemo(() => ({
-    get current() { return unsavedProgrammes.get(roomKey(activeRoomId)) ?? null; },
-    set current(draft) {
-      if (draft) unsavedProgrammes.set(roomKey(activeRoomId), draft);
-      else unsavedProgrammes.delete(roomKey(activeRoomId));
-    },
+    get current() { return leftProgramme(activeRoomId); },
+    set current(draft) { keepProgramme(activeRoomId, draft); },
   }), [activeRoomId]);
   const programmeClosed = useRef(false);
   const closeProgrammePage = useCallback(() => {
