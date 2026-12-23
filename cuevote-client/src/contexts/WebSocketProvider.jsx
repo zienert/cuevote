@@ -332,13 +332,20 @@ export function WebSocketProvider({ children }) {
       if (programmeOver(shownProgrammeRef.current, shown)) {
         roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
       }
-      // A change held for its account to sign in again may wait for hours. It
-      // is void once the room shows another block than the one it was made
-      // on, or none: the host went on on another device, and signing in must
-      // not undo that.
-      if (!ownSaves.current.includes(shown.id)) {
-        roomChanges.current = roomChanges.current.filter(change => !change.held || !sameRoom(change.roomId, roomId) || change.shown === shown.id);
-      }
+      // A change held for its account to sign in again may wait for hours, and
+      // one the host left behind on the way to the start page goes out with
+      // nobody watching. It is void once the room shows another block than the
+      // one it was made on, or none: the host went on on another device, and
+      // that must not be undone. A held save the room shows needs no answer
+      // any more, and a stop of a block that is over nothing to stop.
+      const ownSave = ownSaves.current.includes(shown.id);
+      roomChanges.current = roomChanges.current.filter((change) => {
+        if (!sameRoom(change.roomId, roomId) || (!change.held && roomShownRef.current)) return true;
+        const { type, payload } = change.message;
+        if (type === "PROGRAMME_SAVE" && payload?.id === shown.id) return !change.held;
+        if (type === "PROGRAMME_STOP" && shown.over) return false;
+        return ownSave || change.shown === shown.id;
+      });
       shownProgrammeRef.current = shown;
     };
 
