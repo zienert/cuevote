@@ -1727,6 +1727,7 @@ function RoomBody() {
     placeInRoomRef.current = sentTo(placeInRoomRef.current, startSeconds, false);
     loadVideo({ videoId: track.videoId, startSeconds, endSeconds: track.end });
   }, [livePosition, loadVideo, holdEntry, askedNow]);
+  const loadEntryRef = useLatestRef(loadEntry);
 
   // Takes the player to where the room is, if it is too far away from it. The
   // server tells the position every five seconds, so it is counted on from
@@ -1737,11 +1738,25 @@ function RoomBody() {
     const track = currentTrackRef.current;
     const isEntry = isProgrammeEntry(track);
     const localProgress = playerRef.current?.getCurrentTime?.();
+    // Where the video ends. After a jump to its end, by a key in the player
+    // itself, the player has ended but still tells where it was before.
+    const videoEnd = playerRef.current?.getDuration?.() || Infinity;
     if (isEntry) {
       // A seek on a cued video starts it: an entry nobody switched on, or one
       // the viewer paused here, stays still, and one still waiting to load is
-      // not this video. One that ended here waits for the next.
-      if (state === YouTubeState.ENDED || !switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track)) return;
+      // not this video.
+      if (!switchedOnRef.current || isLocallyPausedRef.current || !entryLoaded(track)) return;
+      if (state === YouTubeState.ENDED) {
+        // One that ended in its place waits for the next. After such a jump it
+        // loads again where the block is, now or once the player is in view.
+        if (loadRef.current || !wantsPlayRef.current || Math.min(track.end, videoEnd) - livePositionRef.current() <= AWAY_S) return;
+        if (playerVisibleRef.current && !hasFullscreenOverlayRef.current) loadEntryRef.current(track);
+        else {
+          holdEntry(OVER);
+          setWaitingEntryId(track.id);
+        }
+        return;
+      }
       // Nor does it start one out of view: the effect below lets it wait.
       if (entryStageRef.current === 'shown' && !playerVisibleRef.current) return;
       // Cued at the very start of the video, it is at 0.
@@ -1749,11 +1764,12 @@ function RoomBody() {
     } else {
       // Without news a song stays where it is. A block goes by its clock.
       if (!localProgress || Date.now() - progressAtRef.current > NO_NEWS_MS) return;
-      // The song has ended here, and the host went back in it: it starts anew.
+      // The song has ended here, and the host went back in it, or someone
+      // jumped to its end in the player itself: it starts anew.
       if (state === YouTubeState.ENDED && wantsPlayRef.current && !hasFullscreenOverlayRef.current) {
         const room = roomPositionNow(progressRef, progressAtRef, true);
         // With a load on its way, the next video is only not there yet.
-        if (loadRef.current || localProgress - room <= AWAY_S) return;
+        if (loadRef.current || videoEnd - room <= AWAY_S) return;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, room, false);
         loadVideo(track.videoId, room);
         return;
@@ -1767,7 +1783,7 @@ function RoomBody() {
     // then does not tell how long a jump takes.
     if (starts || state === YouTubeState.PLAYING) jumpTo(wanted);
     else playerRef.current?.seekTo?.(wanted, true);
-  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo, loadVideo, wantsPlayRef, hasFullscreenOverlayRef]);
+  }, [progressRef, progressAtRef, switchedOnRef, isLocallyPausedRef, playerVisibleRef, entryLoaded, livePositionRef, jumpTo, loadVideo, loadEntryRef, holdEntry, wantsPlayRef, hasFullscreenOverlayRef]);
 
   // A block goes on while its owner pauses the room, and while a page lies
   // over the player here. As the room plays again the server tells where the
