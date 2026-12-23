@@ -47,6 +47,11 @@ function useLocalizedCountries(uiLanguage) {
     }, [uiLanguage]);
 }
 
+// The windows over the lobby. One that is taller than the screen, as on a phone
+// on its side or with large text, scrolls as a room's do (Header.jsx).
+const WINDOW = "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200";
+const WINDOW_CARD = "my-auto min-w-0 w-full bg-card border border-line rounded-2xl p-[min(1.5rem,7.5vw)] shadow-2xl scale-100 animate-in zoom-in-95 duration-200";
+
 export function Lobby() {
     const navigate = useNavigate();
     const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
@@ -1128,11 +1133,11 @@ export function Lobby() {
             {/* Create Room Modal */}
             {
                 isCreatingRoom && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                        <div className="bg-card border border-line rounded-2xl w-full max-w-md p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-semibold text-ink">{t('lobby.createNewChannel')}</h3>
-                                <button onClick={() => setIsCreatingRoom(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                    <div className={WINDOW}>
+                        <div className={`${WINDOW_CARD} max-w-md`}>
+                            <div className="flex justify-between items-center gap-3 mb-6">
+                                <h3 className="min-w-0 text-xl font-semibold text-ink [overflow-wrap:anywhere]">{t('lobby.createNewChannel')}</h3>
+                                <button onClick={() => setIsCreatingRoom(false)} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
@@ -1229,11 +1234,11 @@ export function Lobby() {
                                                         onClick={() => { setLanguageFlagOpen(true); setCreateFlagSearch(""); }}
                                                         className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink text-left flex items-center justify-between hover:border-ink/25 transition-colors duration-150"
                                                     >
-                                                        <span className="flex items-center gap-2">
+                                                        <span className="flex min-w-0 items-center gap-2">
                                                             <span className="text-lg">{getFlagEmoji(languageFlag)}</span>
-                                                            <span>{localizedCountries.find(l => l.code === languageFlag)?.label || 'International'}</span>
+                                                            <span className="min-w-0 [overflow-wrap:anywhere]">{localizedCountries.find(l => l.code === languageFlag)?.label || 'International'}</span>
                                                         </span>
-                                                        <svg className="w-4 h-4 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                                                        <svg className="w-4 h-4 shrink-0 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                                                     </button>
                                                 )}
                                                 {languageFlagOpen && (
@@ -1248,7 +1253,7 @@ export function Lobby() {
                                                                 className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 hover:bg-raised transition-colors duration-150 ${languageFlag === lang.code ? 'text-accent font-medium bg-accent/10' : 'text-ink'}`}
                                                             >
                                                                 <span className="text-base">{lang.emoji}</span>
-                                                                <span>{lang.label}</span>
+                                                                <span className="min-w-0 [overflow-wrap:anywhere]">{lang.label}</span>
                                                             </button>
                                                         ))}
                                                     </div>
@@ -1276,18 +1281,18 @@ export function Lobby() {
 
                                 <div className="pt-4 border-t border-line mt-6">
                                     {createError && <p role="alert" className="mb-3 text-sm text-red-400">{t(createError)}</p>}
-                                    <div className="flex justify-end gap-3">
+                                    <div className="flex flex-wrap justify-end gap-3">
                                         <button
                                             type="button"
                                             onClick={() => setIsCreatingRoom(false)}
-                                            className="cv-btn cv-btn-ghost"
+                                            className="cv-btn cv-btn-ghost h-auto min-h-10 py-2"
                                         >
                                             {t('lobby.cancel')}
                                         </button>
                                         <button
                                             type="submit"
                                             disabled={creating || !newRoomName.trim()}
-                                            className="cv-btn cv-btn-accent px-5 font-semibold"
+                                            className="cv-btn cv-btn-accent h-auto min-h-10 px-5 py-2 font-semibold"
                                         >
                                             <BusyLabel busy={creating}>{t('lobby.createChannel')}</BusyLabel>
                                         </button>
@@ -1301,13 +1306,13 @@ export function Lobby() {
 
             {
                 showPasswordModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                        <div className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-semibold text-ink flex items-center gap-2">
-                                    <Lock size={18} className="text-ink-2" /> Private Channel
+                    <div className={WINDOW}>
+                        <div className={`${WINDOW_CARD} max-w-sm`}>
+                            <div className="flex justify-between items-center gap-3 mb-6">
+                                <h3 className="min-w-0 text-xl font-semibold text-ink flex items-center gap-2 [overflow-wrap:anywhere]">
+                                    <Lock size={18} className="shrink-0 text-ink-2" /> Private Channel
                                 </h3>
-                                <button onClick={() => setShowPasswordModal(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                                <button onClick={() => setShowPasswordModal(false)} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
@@ -1332,7 +1337,7 @@ export function Lobby() {
 
                                 <button
                                     type="submit"
-                                    className="cv-btn cv-btn-accent mt-2 h-11 w-full font-semibold"
+                                    className="cv-btn cv-btn-accent mt-2 h-auto min-h-11 w-full py-2 font-semibold"
                                 >
                                     {t('lobby.unlockJoin')}
                                 </button>
@@ -1346,11 +1351,11 @@ export function Lobby() {
             {
                 showProfileModal && (
                     <div
-                        className="fixed inset-0 z-[50] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+                        className={WINDOW}
                         onClick={() => setShowProfileModal(false)}
                     >
                         <div
-                            className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
+                            className={`${WINDOW_CARD} max-w-sm`}
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="flex flex-col items-center mb-6">
@@ -1366,7 +1371,7 @@ export function Lobby() {
                                             handleLogout();
                                             setShowProfileModal(false);
                                         }}
-                                        className="cv-btn cv-btn-quiet h-11 w-full"
+                                        className="cv-btn cv-btn-quiet h-auto min-h-11 w-full py-2"
                                     >
                                         <LogOut size={18} /> {t('lobby.signOut')}
                                     </button>
