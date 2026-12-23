@@ -120,21 +120,21 @@ export function LegalPage() {
                             >
                                 <div className={`absolute inset-0 bg-gradient-to-r from-orange-500/10 to-transparent opacity-0 transition-opacity duration-300 ${activeTab === tab.id ? 'opacity-100' : 'group-hover:opacity-100'}`} />
                                 <div className="relative flex items-center justify-between">
-                                    <div className="flex items-center gap-4">
-                                        <div className={`p-2.5 rounded-xl transition-colors ${activeTab === tab.id
+                                    <div className="flex min-w-0 items-center gap-4">
+                                        <div className={`flex-none p-2.5 rounded-xl transition-colors ${activeTab === tab.id
                                             ? 'bg-orange-500 text-white'
                                             : 'bg-white/5 text-neutral-400 group-hover:text-white'
                                             }`}>
                                             <tab.icon size={20} />
                                         </div>
-                                        <div>
+                                        <div className="min-w-0 [overflow-wrap:anywhere]">
                                             <div className={`font-bold text-sm transition-colors ${activeTab === tab.id ? 'text-white' : 'text-neutral-300 group-hover:text-white'}`}>
                                                 {tab.label}
                                             </div>
                                             <div className="text-[11px] text-neutral-500 font-medium uppercase tracking-wider mt-0.5">{tab.desc}</div>
                                         </div>
                                     </div>
-                                    {activeTab === tab.id && <ChevronRight size={16} className="text-orange-500" />}
+                                    {activeTab === tab.id && <ChevronRight size={16} className="flex-none text-orange-500" />}
                                 </div>
                             </button>
                         ))}
@@ -146,13 +146,13 @@ export function LegalPage() {
 
                             {/* Header */}
                             <div className="flex flex-col md:flex-row md:items-baseline justify-between gap-2 border-b border-white/5 pb-6 mb-8">
-                                <h2 lang={langOf('tabs')} className="text-2xl font-bold text-white">
+                                <h2 lang={langOf('tabs')} className="break-words text-2xl font-bold text-white">
                                     {tabs.find(t => t.id === activeTab)?.label}
                                 </h2>
                                 <span className="text-xs text-neutral-500 font-mono">{content.lastUpdated}: {LastUpdated}</span>
                             </div>
 
-                            <article lang={langOf(activeTab)} className="prose prose-invert prose-neutral max-w-none prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
+                            <article lang={langOf(activeTab)} className="prose prose-invert prose-neutral max-w-none break-words prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
 
                                 {/* Which language is binding, on every tab: a link straight to
                                     the privacy tab (the stores' account-deletion link) shows it

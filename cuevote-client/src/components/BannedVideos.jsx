@@ -21,7 +21,7 @@ export function BannedVideosPage({ bannedVideos, onUnban, onClose, showYouTubeAt
 					{t('header.back')}
 				</button>
 				<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
-				<div className="min-w-0">
+				<div className="min-w-0 [overflow-wrap:anywhere]">
 					<h1 className="flex items-baseline gap-2 text-base font-semibold text-ink">
 						<span className="truncate">{t('banned.title')}</span>
 						<span className="font-normal tabular-nums text-ink-3">{bannedVideos.length}</span>
@@ -57,7 +57,7 @@ export function BannedVideosPage({ bannedVideos, onUnban, onClose, showYouTubeAt
 									onClick={() => onUnban(track.videoId)}
 									title={t('banned.unban')}
 									aria-label={t('banned.unban')}
-									className="cv-btn cv-btn-quiet cv-hit h-9 flex-none rounded-full px-3 text-[13px] max-sm:w-9 max-sm:px-0"
+									className="cv-btn cv-btn-quiet cv-hit h-9 min-h-9 flex-none rounded-full px-3 text-[13px] max-sm:w-9 max-sm:px-0"
 								>
 									<Undo2 size={16} aria-hidden="true" />
 									<span className="max-sm:hidden">{t('banned.unban')}</span>

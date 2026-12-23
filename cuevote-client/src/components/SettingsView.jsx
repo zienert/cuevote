@@ -317,7 +317,7 @@ export function SettingsView({
 												event.stopPropagation();
 												onShowRemoved();
 											}}
-											className="cv-btn cv-btn-quiet h-9 flex-none px-3"
+											className="cv-btn cv-btn-quiet min-h-9 max-w-full flex-none px-3"
 										>
 											{t('safety.show')}
 										</button>
@@ -332,7 +332,7 @@ export function SettingsView({
 								setDeleteChannelText("");
 								setShowDeleteChannelConfirm(true);
 							}}
-							className="cv-btn h-11 w-full border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+							className="cv-btn min-h-11 w-full border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
 						>
 							{t('header.deleteChannel')}
 						</button>
@@ -363,10 +363,10 @@ export function SettingsView({
 								className="mb-6 w-full rounded-xl border border-line bg-page px-4 py-3 text-center font-mono text-sm text-ink placeholder:text-ink-3 transition-colors duration-150 focus:border-red-500/60 focus:outline-none"
 							/>
 
-							<div className="flex gap-3">
+							<div className="flex flex-wrap gap-3">
 								<button
 									onClick={() => setShowDeleteChannelConfirm(false)}
-									className="cv-btn cv-btn-quiet h-11 flex-1"
+									className="cv-btn cv-btn-quiet min-h-11 flex-1"
 								>
 									{t('lobby.cancel')}
 								</button>
@@ -379,7 +379,7 @@ export function SettingsView({
 											if (onClose) onClose();
 										}
 									}}
-									className="cv-btn h-11 flex-1 bg-red-600 font-semibold text-white hover:bg-red-500 disabled:bg-raised disabled:text-ink-3 disabled:opacity-100"
+									className="cv-btn min-h-11 flex-1 bg-red-600 font-semibold text-white hover:bg-red-500 disabled:bg-raised disabled:text-ink-3 disabled:opacity-100"
 								>
 									{t('lobby.delete')}
 								</button>

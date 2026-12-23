@@ -488,7 +488,7 @@ export function Header({
               <h3 className="text-xl font-semibold text-ink mb-2">{t('header.leaveChannel')}</h3>
               <p className="text-ink-2 mb-6">{t('header.leaveChannelConfirm')}</p>
 
-              <div className="flex gap-3 justify-center">
+              <div className="flex flex-wrap gap-3 justify-center">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -496,7 +496,7 @@ export function Header({
                     e.stopPropagation();
                     setShowExitConfirm(false);
                   }}
-                  className={`cv-btn h-11 flex-1 border border-line bg-raised ${exitConfirmIndex === 0
+                  className={`cv-btn min-h-11 flex-1 border border-line bg-raised ${exitConfirmIndex === 0
                     ? "text-ink ring-2 ring-accent/60"
                     : "text-ink-2"
                     }`}
@@ -516,7 +516,7 @@ export function Header({
                     setShowExitConfirm(false);
                     onShowSuggest(false);
                   }}
-                  className={`cv-btn h-11 flex-1 font-semibold ${exitConfirmIndex === 1
+                  className={`cv-btn min-h-11 flex-1 font-semibold ${exitConfirmIndex === 1
                     ? "bg-accent text-accent-ink"
                     : "border border-line bg-raised text-ink"
                     }`}
@@ -640,7 +640,7 @@ export function Header({
                       onLogout();
                       setShowProfileModal(false);
                     }}
-                    className="cv-btn cv-btn-quiet h-11 w-full"
+                    className="cv-btn cv-btn-quiet min-h-11 w-full"
                   >
                     <LogOut size={18} /> {t('lobby.signOut')}
                   </button>
@@ -648,7 +648,7 @@ export function Header({
                   <div className="pt-4 border-t border-line mt-4 space-y-3">
                     <a
                       href="/legal"
-                      className="cv-btn cv-btn-quiet h-11 w-full text-ink-2 hover:text-ink"
+                      className="cv-btn cv-btn-quiet min-h-11 w-full text-ink-2 hover:text-ink"
                     >
                       <Scale size={18} /> {t('header.legal')}
                     </a>

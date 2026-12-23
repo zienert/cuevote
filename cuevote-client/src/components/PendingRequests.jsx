@@ -71,7 +71,7 @@ export const PendingRequestsExports = {
 						{t('header.back')}
 					</button>
 					<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
-					<div className="min-w-0">
+					<div className="min-w-0 [overflow-wrap:anywhere]">
 						<h1 className="flex items-baseline gap-2 text-base font-semibold text-ink">
 							<span className="truncate">{t('pending.title')}</span>
 							<span className="font-normal tabular-nums text-ink-3">{requests.length}</span>

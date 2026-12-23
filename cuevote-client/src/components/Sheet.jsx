@@ -123,7 +123,7 @@ export function Sheet({ open, onClose, onReopen, fallbackFocus, title, children,
 				className="cv-sheet relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-line bg-card shadow-2xl shadow-black/50 focus:outline-none sm:max-w-md sm:rounded-2xl"
 			>
 				<div className="flex flex-none items-start justify-between gap-3 px-5 pb-2 pt-5">
-					<h2 id={titleId} className="min-w-0 text-lg font-semibold leading-6 text-ink">{title}</h2>
+					<h2 id={titleId} className="min-w-0 break-words text-lg font-semibold leading-6 text-ink">{title}</h2>
 					<button
 						type="button"
 						onClick={() => onCloseRef.current()}

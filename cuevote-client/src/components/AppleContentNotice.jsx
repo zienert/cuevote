@@ -28,7 +28,7 @@ export function AppleContentNotice({ onAccept, layout = 'bar' }) {
 				<button
 					type="button"
 					onClick={onAccept}
-					className="cv-btn cv-btn-accent cv-hit h-9 shrink-0 font-semibold"
+					className="cv-btn cv-btn-accent cv-hit min-h-9 shrink-0 font-semibold"
 				>
 					{t('appleMusic.contentAccept')}
 				</button>

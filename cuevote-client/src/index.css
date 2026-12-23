@@ -158,9 +158,10 @@ button,
   }
 
   /* The buttons of the lobby and the room: one height, one radius, a small
-     step down when pressed. */
+     step down when pressed. A button whose words need two lines (large text)
+     grows with them: set min-h-*, not h-*, for another height. */
   .cv-btn {
-    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-[background-color,border-color,color,opacity,transform] duration-150 ease-cv active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-1.5 text-center text-sm font-medium transition-[background-color,border-color,color,opacity,transform] duration-150 ease-cv active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
   }
 
   .cv-btn-accent {
