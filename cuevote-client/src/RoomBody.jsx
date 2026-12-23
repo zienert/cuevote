@@ -2094,7 +2094,7 @@ function RoomBody() {
         setProgress(Math.max(0, Math.min(100, share * 100)));
         return;
       }
-      const duration = playerRef.current?.getDuration?.() || 0;
+      const duration = playerRef.current?.getDuration?.() || entry?.duration || 0;
       if (duration > 0) {
         setProgress((progressRef.current / duration) * 100);
       } else {
@@ -2400,7 +2400,9 @@ function RoomBody() {
       return;
     }
     if (!playerRef.current) return;
-    const duration = playerRef.current.getDuration();
+    // The player does not know it before the song has loaded here, as in a
+    // room that was paused when the page opened.
+    const duration = playerRef.current.getDuration?.() || currentTrack?.duration;
     if (!duration) return;
     const seconds = (percentage / 100) * duration;
     if (isOwner) {
