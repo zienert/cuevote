@@ -158,6 +158,13 @@ function isOwner(room, ws) {
     return room.metadata.owner_id === ws.user.id;
 }
 
+// How long a request to YouTube waits for its answer. After that it fails as
+// one that cannot reach YouTube. Node's fetch has no limit for the whole
+// request: it waits five minutes for the headers and five for each pause in
+// the body, so a request that hangs can take five minutes or longer (found
+// 12.12.2026).
+const YOUTUBE_TIMEOUT_MS = 10 * 1000;
+
 // Helper to parse ISO 8601 duration (PT1H2M10S) into seconds.
 // Anchored regex so we don't accept "PT1H...garbage" or "garbagePT1H";
 // non-capturing groups + an explicit '0' default replace the
@@ -1379,7 +1386,7 @@ class Room {
             youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${chunk.join(',')}&part=status,snippet,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
 
                 if (!response.ok) {
                     const errorBody = await response.text().catch(() => '');
@@ -1693,7 +1700,8 @@ class Room {
             logger.info("[Suggestions] Fetching Search for query:", encodeURIComponent(query));
 
             const response = await fetch(apiUrl, {
-                headers: { 'Referer': process.env.URL || 'https://cuevote.com' }
+                headers: { 'Referer': process.env.URL || 'https://cuevote.com' },
+                signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
             });
             const data = await response.json();
             logger.info("[Suggestions] YouTube Response: items:", data.items?.length ?? 0);
@@ -1841,7 +1849,8 @@ class Room {
                     const searchRes = await fetch(searchUrl, {
                         headers: {
                             'Referer': process.env.URL || 'https://cuevote.com'
-                        }
+                        },
+                        signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
                     });
                     const searchData = await searchRes.json();
                     // An empty quota holds for everyone, whoever asked.
@@ -1933,7 +1942,8 @@ class Room {
                 const response = await fetch(apiUrl, {
                     headers: {
                         'Referer': process.env.URL || 'https://cuevote.com'
-                    }
+                    },
+                    signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS),
                 });
                 const data = await response.json();
                 if (!speaksFor(ws, who)) return endSuggestion(ws);
@@ -2455,7 +2465,7 @@ class Room {
             youtubeQuota.noteLookup();
             try {
                 const apiUrl = `https://www.googleapis.com/youtube/v3/videos?id=${videoId}&part=status,contentDetails&key=${this.apiKey}`;
-                const response = await fetch(apiUrl);
+                const response = await fetch(apiUrl, { signal: AbortSignal.timeout(YOUTUBE_TIMEOUT_MS) });
                 const data = await response.json();
 
                 if (!response.ok || data.error) {
