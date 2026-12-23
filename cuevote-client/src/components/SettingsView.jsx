@@ -16,7 +16,7 @@ function Row({ label, help, indent = false, children }) {
 	return (
 		<div className={`rounded-xl bg-card px-3 py-2.5 ${indent ? "ml-4" : ""}`}>
 			<div className="flex min-h-7 flex-wrap items-center justify-end gap-x-3 gap-y-2">
-				<div className="flex min-w-0 flex-[1_1_min-content] items-center gap-1.5">
+				<div className="flex min-w-0 grow items-center gap-1.5 [flex-basis:min-content]">
 					<span id={id} className="min-w-0 text-sm font-medium text-ink">{label}</span>
 					{help && (
 						<button
