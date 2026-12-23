@@ -13,8 +13,9 @@ const watch = (watcher) => {
 	return () => watchers.delete(watcher);
 };
 
-/** Whether the message `text` has the place, that is, no newer one came. */
-export function useMessagePlace(text) {
+/** Whether this message has the place, that is, no newer one came. `shown` is
+ *  new whenever a message comes, also when it says the same again. */
+export function useMessagePlace(shown) {
 	const [self] = useState(() => ({}));
 	useEffect(() => {
 		messages.push(self);
@@ -23,7 +24,7 @@ export function useMessagePlace(text) {
 			messages.splice(messages.indexOf(self), 1);
 			changed();
 		};
-	}, [self, text]);
+	}, [self, shown]);
 	return useSyncExternalStore(watch, () => messages[messages.length - 1] === self);
 }
 

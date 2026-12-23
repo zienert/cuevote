@@ -461,7 +461,7 @@ export function SafetyProvider({ children }) {
 				onClose={closeSheet}
 				onReopen={reopenRemoved}
 			/>
-			{toast && <Toast key={toast.message} message={toast.message} type={toast.type} onClose={dismissToast} duration={toast.duration ?? 4000} />}
+			{toast && <Toast key={toast.message} shown={toast} message={toast.message} type={toast.type} onClose={dismissToast} duration={toast.duration ?? 4000} />}
 		</SafetyContext.Provider>
 	);
 }
