@@ -636,18 +636,21 @@ describe('moderation', () => {
     it('hides a guest on what has played, where only its tag is left', (t) => {
       t.mock.method(require('../db-async'), 'addToRoomHistory', () => {}); // a worker of its own (db-worker.js)
       const [noisy, quiet] = ['noisy-played', 'quiet-played'].map((id) => guest.userFromId(id));
-      const room = openRoom('blk-played', 'owner', [noisy, quiet, noisy].map((user, n) => track(`pl${n}`, user.id, {
-        suggestedByUsername: user.name, suggestedByIsGuest: true, suggestedByGuestTag: user.guestTag,
-      })));
+      const room = openRoom('blk-played', 'owner', [
+        ...[noisy, quiet].map((user, n) => track(`pl${n}`, user.id, {
+          suggestedByUsername: user.name, suggestedByIsGuest: true, suggestedByGuestTag: user.guestTag,
+        })),
+        track('pl2', 'owner'),
+      ]);
       const [erin, lena, themselves] = [account('erin'), account('lena'), noisy].map((user) => socket(user, { roomId: 'blk-played' }));
       for (const ws of [erin, lena, themselves]) room.addClient(ws);
       const { item } = moderation.block(erin, 'pl0');
-      for (let n = 0; n < 2; n++) room.handleNextTrack();
+      for (let n = 0; n < 3; n++) room.handleNextTrack();
       assert.ok(!JSON.stringify(room.state.history).includes('guest:'), 'the library holds no id of a guest');
 
       const played = (ws) => {
         room.sendStateTo(ws);
-        return lastState(ws).history.map((entry) => ['hiddenSuggester', 'mine', 'suggestedByGuestTag'].map((field) => entry[field]).find(Boolean));
+        return lastState(ws).history.slice(0, 2).map((entry) => ['hiddenSuggester', 'mine', 'suggestedByGuestTag'].map((field) => entry[field]).find(Boolean));
       };
       assert.deepEqual(played(erin), [true, quiet.guestTag]);
       assert.ok(!JSON.stringify(lastState(erin)).includes(noisy.guestTag));
@@ -661,8 +664,55 @@ describe('moderation', () => {
       const { target_user, target_name, video_id } = lastReport();
       assert.deepEqual([target_user, target_name, video_id], [null, null, 'vid-pl0']);
       assert.equal(moderation.fileReport(lena, { kind: 'person', trackId: 'pl0', reason: 'spam' }).code, 'TARGET_GONE');
-      assert.ok(lastState(lena).history.every((entry) => !('byPerson' in entry)), 'so the page offers it nowhere');
+      assert.deepEqual(lastState(lena).history.map((entry) => 'byPerson' in entry), [false, false, true], 'so the page offers it only for the account');
     });
+
+    // Somebody may be writing the report when the song ends, and a host's
+    // first step with a bad song is to take it off.
+    const ways = {
+      ended: (room) => { room.state.currentTrack.startedAt -= 1000 * 1000; room.tick(); },
+      'was skipped': (room, owner) => room.handleMessage(owner, { type: 'NEXT_TRACK' }),
+      'was deleted': (room, owner) => room.handleMessage(owner, { type: 'DELETE_SONG', payload: { trackId: room.state.currentTrack.id } }),
+    };
+    for (const [how, end] of Object.entries(ways)) {
+      it(`still finds the guest behind the song that just ${how}, until the next one is over`, async (t) => {
+        t.mock.method(require('../db-async'), 'addToRoomHistory', () => {}); // a worker of its own (db-worker.js)
+        const id = `last-${how}`;
+        const visitor = guest.userFromId(id);
+        const room = openRoom(id, 'owner', [
+          track('lg0', visitor.id, { suggestedByUsername: visitor.name, suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag }),
+          track('lg1', 'owner'),
+          track('lg2', 'owner'),
+        ]);
+        Object.assign(room.state, { isPlaying: true, autoRefill: false });
+        room.state.currentTrack = { ...room.state.queue[0], duration: 200, startedAt: Date.now() };
+        const [owner, viewer, themselves] = [account('owner'), oldAccount(`viewer of ${id}`), visitor].map((user) => socket(user, { roomId: id }));
+        for (const ws of [owner, viewer, themselves]) room.addClient(ws);
+        const offered = (ws) => {
+          room.sendStateTo(ws);
+          return lastState(ws).history.map((entry) => [entry.id, !!entry.byPerson, !!entry.mine]);
+        };
+
+        await end(room, owner);
+        assert.deepEqual([viewer, themselves].map(offered), [[['lg0', true, false]], [['lg0', false, true]]]);
+        assert.equal(moderation.fileReport(viewer, { kind: 'person', trackId: 'lg0', reason: 'hateful' }).ok, true);
+        assert.equal(lastReport().target_user, visitor.id);
+        const { item } = moderation.block(viewer, 'lg0');
+        assert.equal(item.guestTag, visitor.guestTag);
+        moderation.unblock(viewer, item.token);
+        await room.handleMessage(owner, { type: 'REMOVE_PARTICIPANT', payload: { trackId: 'lg0' } });
+        assert.equal(db.isRemovedFromRoom(id, visitor.id), true);
+        assert.equal(themselves._messages.at(-1).code, 'REMOVED_FROM_ROOM');
+        room.saveState();
+        assert.ok(!rawDb().prepare('SELECT state_json FROM room_state WHERE room_id = ?').pluck().get(id).includes('guest:'), 'never on disk');
+
+        await end(room, owner);
+        assert.ok(!JSON.stringify(room.state.history).includes('guest:'));
+        assert.deepEqual(offered(viewer), [['lg0', false, false], ['lg1', true, false]]);
+        assert.equal(moderation.block(viewer, 'lg0').code, 'TARGET_GONE');
+        assert.equal(moderation.fileReport(viewer, { kind: 'person', trackId: 'lg0', reason: 'spam' }).code, 'TARGET_GONE');
+      });
+    }
 
     it('cannot block yourself, the Auto-DJ or an entry that is gone', () => {
       openRoom('blk-self', 'owner', [track('s0', 'frank'), track('s1', 'System')]);

@@ -194,8 +194,9 @@ const TRACK_COLLECTIONS = ['queue', 'history', 'pendingSuggestions', 'bannedVide
 //
 // In place of the id, a viewer learns what it may do with an entry: `mine`
 // (it suggested it), `byPerson` (somebody else did, not the Auto-DJ, so the
-// person can be reported, blocked or removed: only by the id, so not a guest
-// whose track has played), or `hiddenSuggester` (it blocked whoever did).
+// person can be reported, blocked or removed: only by the id, which goes from
+// a guest's track after it has played), or `hiddenSuggester` (it blocked
+// whoever did).
 const LEFT_OUT = Symbol('left out');
 
 function projectTrack(track, viewer, canLeaveOut = false) {
@@ -204,8 +205,8 @@ function projectTrack(track, viewer, canLeaveOut = false) {
     const myVote = viewer.id && voters ? voters[viewer.id] : undefined;
     if (myVote) out.myVote = myVote;
     if (suggestedBy === AUTO_DJ) return out;
-    // Once it has played, a guest's track has no id any more (forLibrary): the
-    // tag that everybody is shown stands for it.
+    // After it has played, a guest's track has no id any more (withoutGuest):
+    // the tag that everybody is shown stands for it.
     const [who, self, blocked] = suggestedBy
         ? [suggestedBy, viewer.id, viewer.blocks]
         : [track.suggestedByGuestTag, viewer.tag, viewer.blockedTags];
@@ -224,13 +225,19 @@ function projectTrack(track, viewer, canLeaveOut = false) {
     return out;
 }
 
-// A track as the library keeps it once it has played: without the votes, and
-// without the id of a guest. The privacy notice says that both go then. The id
-// of an account stays, because deleting the account finds its name by it
-// (scrubDeletedUser).
+// A track as the library keeps it once it has played: without the votes. The
+// id of an account stays, because deleting the account finds its name by it
+// (scrubDeletedUser). The id of a guest goes one song later (libraryAfter).
+// The privacy notice says all three.
 function forLibrary(track) {
-    const { voters, suggestedBy, ...rest } = track;
-    return { ...rest, ...(rest.suggestedByIsGuest ? {} : { suggestedBy }), playedAt: Date.now() };
+    const { voters, ...rest } = track;
+    return { ...rest, playedAt: Date.now() };
+}
+
+function withoutGuest(track) {
+    if (!track || !track.suggestedByIsGuest) return track;
+    const { suggestedBy, ...rest } = track;
+    return rest;
 }
 
 // A copy of a state — or of a delta — with those fields removed and the viewer's
@@ -1064,20 +1071,7 @@ class Room {
                 // Auto-Advance
                 const newQueue = [...this.state.queue];
 
-                // Move current track to history if it exists
-                let newHistory = [...this.state.history];
-                if (this.state.currentTrack) {
-                    const trackToSave = forLibrary(this.state.currentTrack);
-                    newHistory.push(trackToSave);
-
-                    // Persist history addition to Database (non-blocking worker thread)
-                    dbAsync.addToRoomHistory(this.id, trackToSave);
-                }
-
-                // Cap memory history
-                if (newHistory.length > 200) {
-                    newHistory = newHistory.slice(-200);
-                }
+                const newHistory = this.libraryAfter(this.state.currentTrack);
 
                 newQueue.shift();
                 const newCurrentTrack = newQueue[0] || null;
@@ -2349,6 +2343,18 @@ class Room {
         }
     }
 
+    // The library once `track` has ended: by itself, or because the host skipped
+    // or deleted it. Of the guests in there, only the one behind the song that
+    // ended last can still be reported, blocked or removed: somebody may be
+    // writing a report just then, and a host's first step with a bad song is to
+    // take it off. When the next one ends, only the guest's tag is left.
+    libraryAfter(track) {
+        if (!track) return this.state.history;
+        const played = forLibrary(track);
+        dbAsync.addToRoomHistory(this.id, played); // in the worker thread
+        return [...this.state.history.map(withoutGuest), played].slice(-200);
+    }
+
     // saveToHistory: false for a track that never played (an Apple item the
     // host's storefront does not offer): history feeds the library and Auto-DJ.
     handleNextTrack({ saveToHistory = true, auto = false } = {}) {
@@ -2373,19 +2379,7 @@ class Room {
         }
         const newQueue = [...this.state.queue];
 
-        // Move current track to history
-        let newHistory = [...this.state.history];
-        if (this.state.currentTrack && saveToHistory) {
-            const trackToSave = forLibrary(this.state.currentTrack);
-            newHistory.push(trackToSave);
-
-            dbAsync.addToRoomHistory(this.id, trackToSave);
-        }
-
-        // Cap memory history
-        if (newHistory.length > 200) {
-            newHistory = newHistory.slice(-200);
-        }
+        const newHistory = saveToHistory ? this.libraryAfter(this.state.currentTrack) : this.state.history;
 
         newQueue.shift();
         if (requeued) newQueue.push(requeued);
@@ -2965,15 +2959,7 @@ class Room {
                 // Preserve deleted current track in history for Auto-DJ pool,
                 // unless it could not play here.
                 const failed = this.settleFailedMove(this.state.currentTrack);
-                let newHistory = [...this.state.history];
-                if (this.state.currentTrack && !failed) {
-                    const trackToSave = forLibrary(this.state.currentTrack);
-                    newHistory.push(trackToSave);
-                    dbAsync.addToRoomHistory(this.id, trackToSave);
-                }
-                if (newHistory.length > 200) {
-                    newHistory = newHistory.slice(-200);
-                }
+                const newHistory = failed ? this.state.history : this.libraryAfter(this.state.currentTrack);
 
                 const newState = {
                     queue: newQueue,
@@ -3156,7 +3142,8 @@ class Room {
 
         for (const key of TRACK_COLLECTIONS) {
             const collection = this.state[key];
-            if (!Array.isArray(collection)) continue;
+            // What has played stays the guest's (libraryAfter).
+            if (key === 'history' || !Array.isArray(collection)) continue;
 
             let collectionChanged = false;
             const next = collection.map((track) => {
