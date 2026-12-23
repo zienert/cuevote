@@ -234,9 +234,11 @@ export function Header({
     </button>
   );
 
+  // A tablet's browser shows it next to the playlist and the library. Upright,
+  // most languages have no room for a third word there: the icon stands alone.
   const settingsPill = isOwner && (
-    <button data-room-settings onClick={onToggleSettings} className={pillClass(showSettings)}>
-      <Settings size={16} /><span>{t('header.settings')}</span>
+    <button data-room-settings onClick={onToggleSettings} title={hasPlayerView ? undefined : t('header.settings')} aria-label={t('header.settings')} className={pillClass(showSettings)}>
+      <Settings size={16} /><span className={hasPlayerView ? undefined : "max-lg:hidden"}>{t('header.settings')}</span>
     </button>
   );
 
