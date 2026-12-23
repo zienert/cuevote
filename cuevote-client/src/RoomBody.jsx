@@ -177,6 +177,7 @@ function RoomBody() {
     state: serverState,
     isConnected,
     joins,
+    showRoom,
     sendMessage,
     subscribe,
     waitingRoomChange,
@@ -195,6 +196,10 @@ function RoomBody() {
     progressAtRef,
     applePlayerLease,
   } = useWebSocketContext();
+
+  // The channel is on the page: until it is left, the page keeps the room's
+  // state whoever signs in or out (WebSocketProvider).
+  useEffect(() => showRoom(), [showRoom]);
 
   // Debounce the reconnecting banner — brief mobile disconnects (< 2.5 s) shouldn't flash a banner
   const [showReconnectBanner, setShowReconnectBanner] = useState(false);

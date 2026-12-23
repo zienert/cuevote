@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { WebSocketContext } from './WebSocketContext';
+import { isSignedIn } from '../utils/participation';
 import { forgetProgrammes, programmeShown } from '../utils/leftProgrammes';
 
 const getWebSocketUrl = () => {
@@ -133,6 +134,11 @@ export function WebSocketProvider({ children }) {
   const roomIdRef = useRef(null);
   const stateAccountRef = useRef(null);
   const inRoomRef = useRef(false);
+  // Whether a room is on this page (showRoom), and whether what the socket
+  // gets of its room is for whoever uses the page: from a join on, until the
+  // page forgets that room.
+  const roomShownRef = useRef(false);
+  const wantsRoomRef = useRef(false);
   // How many sockets of this page a room has taken in: with a new one, the
   // server knows nothing of what the page told it on the last.
   const [joins, setJoins] = useState(0);
@@ -175,6 +181,7 @@ export function WebSocketProvider({ children }) {
   const sendMessage = useCallback((message) => {
     if (message.type === "JOIN_ROOM") {
       joinedRoomRef.current = true;
+      wantsRoomRef.current = true;
       // A change that waits for another room is void once this page goes
       // somewhere else.
       roomChanges.current = roomChanges.current.filter(change => sameRoom(change.roomId, message.payload?.roomId));
@@ -247,6 +254,26 @@ export function WebSocketProvider({ children }) {
     }
   }, [mayGoOut]);
 
+  // The room this page showed is gone from it: whoever opens it next here may
+  // have no account and not know its password. The server keeps the socket in
+  // the room until it joins one again, and what still comes is not shown.
+  const forgetRoom = useCallback(() => {
+    if (inRoomRef.current) wantsRoomRef.current = false;
+    setState(null);
+  }, []);
+
+  // A room is on the page until the function returned is called. After that
+  // only the account the room's state was sent to keeps it, for its way back.
+  const showRoom = useCallback(() => {
+    roomShownRef.current = true;
+    return () => {
+      roomShownRef.current = false;
+      if (isSignedIn(userRef.current) && userRef.current.id === stateAccountRef.current) return;
+      wantsRoomRef.current = false; // also of a join without an answer yet
+      forgetRoom();
+    };
+  }, [forgetRoom]);
+
   const handleLoginSuccess = useCallback((tokenResponse) => {
     if (import.meta.env.DEV) {
       console.log("Sending Access Token to Backend...", tokenResponse);
@@ -266,6 +293,7 @@ export function WebSocketProvider({ children }) {
     accountRef.current = null;
     roomChanges.current = [];
     forgetProgrammes();
+    if (!roomShownRef.current) forgetRoom();
     // Signing out drops the account, not the ability to take part: pick the
     // guest identity back up so voting keeps working in an open room.
     if (joinedRoomRef.current) {
@@ -274,7 +302,7 @@ export function WebSocketProvider({ children }) {
         payload: guestTokenRef.current ? { token: guestTokenRef.current } : {},
       });
     }
-  }, [sendMessage]);
+  }, [sendMessage, forgetRoom]);
 
   useEffect(() => {
     let reconnectTimeout = null;
@@ -399,6 +427,7 @@ export function WebSocketProvider({ children }) {
         const waiting = roomChanges.current.find(mayGoOut);
         if (!waiting) return;
         socket.joinedForChange = true;
+        wantsRoomRef.current = true;
         socket.send(JSON.stringify({ type: "JOIN_ROOM", payload: { roomId: waiting.roomId } }));
       };
 
@@ -428,7 +457,7 @@ export function WebSocketProvider({ children }) {
           }
 
           if (message.type === "state") {
-            setState(message.payload);
+            if (wantsRoomRef.current) setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
             stateAccountRef.current = userRef.current?.id === accountRef.current ? accountRef.current : null;
             if (!inRoomRef.current) setJoins(count => count + 1);
@@ -458,7 +487,7 @@ export function WebSocketProvider({ children }) {
               setApplePlayerLease(null);
             }
           } else if (message.type === "state_delta") {
-            setState(prev => prev ? { ...prev, ...message.payload } : message.payload);
+            setState(prev => prev && { ...prev, ...message.payload });
             if (message.payload && "programme" in message.payload) showProgramme(message.payload.programme);
             if ('progress' in message.payload) {
               progressRef.current = message.payload.progress || 0;
@@ -507,9 +536,6 @@ export function WebSocketProvider({ children }) {
             }
             setUser(message.payload.user);
             userRef.current = message.payload.user;
-            // The same without an account, on a page that shows no room. One
-            // that does keeps its player: its join is on the way (joinSent).
-            if (!inRoomRef.current && !socket.joinSent && stateAccountRef.current) setState(null);
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
             sessionTokenRef.current = null;
@@ -517,6 +543,8 @@ export function WebSocketProvider({ children }) {
             setUser(null);
             userRef.current = null;
             for (const change of roomChanges.current) change.held = true;
+            // A page that shows the room keeps it, and with it its player.
+            if (!roomShownRef.current) forgetRoom();
             // An expired session must not drop someone in a room back to having
             // no identity at all — fall back to a guest one.
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
@@ -674,7 +702,7 @@ export function WebSocketProvider({ children }) {
         try { ws.current.close(); } catch { /* already closed */ }
       }
     };
-  }, [clientId, mayGoOut]);
+  }, [clientId, mayGoOut, forgetRoom]);
 
   // The newest change of this type for this room that has no ACK yet: the
   // programme editor, opened again, goes on from a save still on its way.
@@ -697,7 +725,7 @@ export function WebSocketProvider({ children }) {
   const roomTookSave = useCallback((id) => !!id && (shownBlocks.current.ids.includes(id) || replacedSaves.current.includes(id)), []);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, joins, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, joins, showRoom, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );
