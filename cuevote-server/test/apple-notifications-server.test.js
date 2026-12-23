@@ -160,6 +160,22 @@ describe('Apple server notifications', () => {
     assert.ok(!logged('had no stored refresh token'));
   });
 
+  it('ignores a deletion at Apple from before the account that Apple ID has now', async () => {
+    const first = await signIn('210.apple');
+    const deleted = await request(first.ws, { type: 'DELETE_ACCOUNT', payload: {} }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
+    assert.equal(deleted.type, 'DELETE_ACCOUNT_SUCCESS');
+    const { ws, sessionToken, userId } = await signIn('210.apple');
+    const beforeIt = Math.floor(Date.now() / 1000) - 60;
+    assert.equal(await notify('account-delete', '210.apple', { at: beforeIt }), 200);
+    await waitForLog('Server notification account-delete: older than the account, ignored.');
+    assert.equal(read('SELECT 1 FROM users WHERE id = ?', userId).length, 1);
+    assert.equal(await resume(sessionToken), 'LOGIN_SUCCESS');
+    assert.ok(!received(ws, 'SESSION_INVALID'));
+
+    assert.equal(await notify('account-delete', '210.apple'), 200);
+    assert.equal(read('SELECT 1 FROM users WHERE id = ?', userId).length, 0, 'one from now counts');
+  });
+
   // The server closes a connection, as it does when its channel is deleted, and
   // hears nothing back. It has taken it off index.js's list of clients by then,
   // and still handles for up to 30 s what the phone sends.
@@ -246,7 +262,7 @@ describe('Apple server notifications', () => {
 
   it('writes no Apple ID and no address to the log', () => {
     const output = server.output();
-    for (const sub of ['200.apple', '201.apple', '202.apple', '203.apple', '204.apple', '205.apple', '206.apple', '207.apple', '208.apple', '209.apple']) {
+    for (const sub of ['200.apple', '201.apple', '202.apple', '203.apple', '204.apple', '205.apple', '206.apple', '207.apple', '208.apple', '209.apple', '210.apple']) {
       assert.ok(!output.includes(sub), `${sub} is in the log`);
     }
     assert.ok(!output.includes('privaterelay'));

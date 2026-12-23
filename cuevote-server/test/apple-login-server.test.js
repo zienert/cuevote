@@ -6,6 +6,7 @@
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -16,6 +17,7 @@ const { sha256Hex } = require('../apple-sign-in');
 
 const BUNDLE_ID = 'com.cuevote.app';
 const ADMIN_TOKEN = 'a'.repeat(32);
+const MCP_SECRET = 'm'.repeat(32);
 
 // Log lines come through the server's output, which can arrive after a reply
 // or a database change: wait for them instead of reading them at once.
@@ -66,11 +68,13 @@ describe('Sign in with Apple over the wire', () => {
   let dir;
   let server;
   let log;
+  let db;
+  let raw;
   let adminPort;
   const sockets = [];
-  const admin = (method, route, body) => fetch(`http://127.0.0.1:${adminPort}${route}`, {
+  const admin = (method, route, body, secret = ADMIN_TOKEN) => fetch(`http://127.0.0.1:${adminPort}${route}`, {
     method,
-    headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
@@ -82,8 +86,9 @@ describe('Sign in with Apple over the wire', () => {
     fs.writeFileSync(log, '');
     const cwd = process.cwd();
     process.chdir(dir);
-    const db = require('../db');
+    db = require('../db');
     process.chdir(cwd);
+    raw = new Database(path.join(dir, 'cuevote.db'));
     db.upsertUser({ id: 'google-1', email: 'shared@example.test', name: 'Google Person', picture: '' });
     adminPort = await freePort();
     server = await startServer({
@@ -98,17 +103,32 @@ describe('Sign in with Apple over the wire', () => {
         CUEVOTE_TEST_APPLE_LOG: log,
         ADMIN_TOKEN,
         ADMIN_PORT: String(adminPort),
+        MCP_SESSION_SECRET: MCP_SECRET,
       },
     });
   });
 
   after(async () => {
     for (const ws of sockets) ws.close();
+    raw?.close();
     await server?.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const calls = () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
+  const signIn = async (sub, extra = {}) => {
+    const ws = await open(server.port);
+    sockets.push(ws);
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    const apple = { identityToken: await identityToken(sub, null, nonce), nonce, ...extra };
+    const reply = await request(ws, { type: 'LOGIN', payload: { apple } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'LOGIN_SUCCESS', reply.message);
+    return ws;
+  };
+  const deleteAccount = async (ws) => {
+    const reply = await request(ws, { type: 'DELETE_ACCOUNT', payload: {} }, (m) => m.type === 'DELETE_ACCOUNT_SUCCESS' || m.type === 'error');
+    assert.equal(reply.type, 'DELETE_ACCOUNT_SUCCESS');
+  };
 
   it('tells the page that Apple sign-in is on', async () => {
     const ws = await open(server.port);
@@ -212,6 +232,69 @@ describe('Sign in with Apple over the wire', () => {
     const state = await request(ws, { type: 'JOIN_ROOM', payload: { roomId: created.payload.id } }, (m) => m.type === 'state' || m.type === 'error');
     assert.equal(state.type, 'state');
     assert.ok(!/"null"|Hosted by|undefined/.test(shown(state.payload)), 'the channel state shows no "null"');
+  });
+
+  it('ends the access at Apple when the operator deletes the account', async () => {
+    await signIn('020.apple', { authorizationCode: 'code-20' });
+    const stored = raw.prepare("SELECT refresh_token FROM user_identities WHERE subject = '020.apple'").pluck();
+    await waitFor(() => stored.get(), { what: 'the stored token' });
+    const res = await admin('POST', '/admin/users/apple%3A020.apple/gdpr-delete');
+    assert.equal(res.status, 200);
+    assert.equal(db.getUser('apple:020.apple'), undefined);
+    await waitFor(() => calls().includes(`revoke:${BUNDLE_ID}:refresh-code-20`), { what: 'the revocation' });
+  });
+
+  it('gives an AI approved by a deleted Apple account no session for the next one of that Apple ID', async () => {
+    const seconds = () => Math.floor(Date.now() / 1000);
+    const mint = async (approvedAt) => {
+      const res = await admin('POST', '/internal/mint-session', { userId: 'apple:021.apple', approvedAt }, MCP_SECRET);
+      return [res.status, (await res.json()).error];
+    };
+    const ws = await signIn('021.apple');
+    const approvedAt = seconds();
+    assert.deepEqual(await mint(approvedAt), [200, undefined]);
+    await deleteAccount(ws);
+    const nobody = [404, 'user_not_found'];
+    assert.deepEqual(await mint(approvedAt), nobody);
+
+    await waitFor(() => seconds() > approvedAt, { what: 'the next second' });
+    await signIn('021.apple');
+    assert.deepEqual(await mint(approvedAt), nobody, 'the person is back, on another account');
+    assert.deepEqual(await mint(seconds()), [200, undefined], 'a new approval is for that one');
+  });
+
+  it('tells a blocker and a host neither that somebody uses Apple nor, once they are back, their name and when they came', async () => {
+    const sub = '001234.0a1b2c3d4e5f60718293a4b5c6d7e8f9.0123';
+    const id = `apple:${sub}`;
+    const BLOCKED_AT = 1_700_000_000;
+    const ws = await signIn(sub, { givenName: 'Old', familyName: 'Name' });
+    db.upsertUser({ id: '109876543210987654321', email: 'g@example.test', name: 'Google Person', picture: '' });
+    for (const [other, name] of [[id, 'Old Name'], ['109876543210987654321', 'Google Person'], [`guest:${'A'.repeat(22)}`, null]]) db.addBlock('google-1', other, name);
+    db.createRoom({ id: 'party', name: 'Party', description: '', owner_id: 'google-1', color: 'x', is_public: 1, password: null });
+    db.addRoomRemoval('party', id, 'Old Name');
+    for (const table of ['user_blocks', 'room_removals']) raw.prepare(`UPDATE ${table} SET created_at = ?`).run(BLOCKED_AT);
+
+    const host = await open(server.port);
+    sockets.push(host);
+    db.createSession('h'.repeat(64), 'google-1', Math.floor(Date.now() / 1000) + 3600);
+    await request(host, { type: 'RESUME_SESSION', payload: { token: 'h'.repeat(64) } }, (m) => m.type === 'LOGIN_SUCCESS');
+    await request(host, { type: 'JOIN_ROOM', payload: { roomId: 'party' } }, (m) => m.type === 'state');
+    const list = async (type, answer) => (await request(host, { type }, (m) => m.type === answer)).payload.items;
+    const blocked = () => list('LIST_BLOCKS', 'BLOCK_LIST');
+    const lengths = (items) => [items.length, new Set(items.map((item) => item.token.length)).size];
+    assert.deepEqual(lengths(await blocked()), [3, 1], 'three people, tokens of one length');
+
+    await deleteAccount(ws);
+    assert.equal((await blocked()).length, 2);
+    const back = await signIn(sub, { givenName: 'New', familyName: 'Name' });
+    assert.deepEqual(lengths(await blocked()), [3, 1]);
+    const [again] = (await blocked()).filter((item) => item.nameNotKept);
+    assert.deepEqual([again.name, again.at], [null, BLOCKED_AT]);
+    const [removed] = await list('LIST_REMOVED', 'REMOVED_LIST');
+    assert.deepEqual([removed.name, removed.nameNotKept, removed.at], [null, true, BLOCKED_AT]);
+    assert.ok(!JSON.stringify(host.received).includes('New Name'));
+    const refused = await request(back, { type: 'JOIN_ROOM', payload: { roomId: 'party' } }, (m) => m.type === 'state' || m.type === 'error');
+    assert.equal(refused.code, 'REMOVED_FROM_ROOM');
   });
 
   it('finds every account of an address for the operator, with the address only in the request body', async () => {
