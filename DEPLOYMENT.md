@@ -807,6 +807,21 @@ earlier version leaves:
   notifications with 404, so those sent meanwhile may be lost. Google
   accounts made under the old code get their identity row at their first
   sign-in after it;
+* the addresses of the Apple accounts in place: a new Google account with an
+  address that an Apple account holds cannot be made. `users.email` is unique,
+  and the old code has no placeholder for the second account. The person reads
+  "Login failed. Please try again." on every try, and the log says
+  `UNIQUE constraint failed: users.email`. Google accounts from before the
+  rollback sign in as usual. The next forward deploy ends this. If the rollback
+  has to stay longer, free the addresses in `cuevote-server/`:
+
+  ```bash
+  sqlite3 cuevote.db "UPDATE users SET email = 'apple-' || lower(hex(randomblob(16))) || '@no-email.cuevote.invalid' WHERE id LIKE 'apple:%' AND email NOT LIKE '%@no-email.cuevote.invalid';"
+  ```
+
+  The Apple accounts keep the keyed hash of their address, so
+  `find_accounts_by_email` finds them again after the next forward deploy. The
+  person no longer sees the address in the menu;
 * after an account deletion under the old code, no identity rows: they go with
   the users row (foreign key), address hashes included, and the trigger of 014
   puts an Apple refresh token into `apple_revocations`, still encrypted. The
