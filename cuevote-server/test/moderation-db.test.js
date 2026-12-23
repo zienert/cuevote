@@ -538,10 +538,14 @@ describe('moderation storage', () => {
       blocks: raw.prepare('SELECT * FROM block_markers').all(),
       removals: raw.prepare('SELECT * FROM removal_markers').all(),
     });
+    const BLOCKED_AT = now() - 40 * DAY;
+    const REMOVED_AT = now() - 30 * DAY;
     const leave = () => {
       db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
       db.addBlock('owner-a', 'returner', 'Returner');
       db.addRoomRemoval('r2', 'returner', 'Returner');
+      raw.prepare("UPDATE user_blocks SET created_at = ? WHERE blocked_id = 'returner'").run(BLOCKED_AT);
+      raw.prepare("UPDATE room_removals SET created_at = ? WHERE user_id = 'returner'").run(REMOVED_AT);
       return db.deleteUser('returner');
     };
 
@@ -557,19 +561,21 @@ describe('moderation storage', () => {
       assert.deepEqual(kept.blocks.map((m) => [m.identity_hash, m.blocker_id]), [[hash(), 'owner-a']]);
       assert.deepEqual(kept.removals.map((m) => [m.identity_hash, m.room_id]), [[hash(), 'r2']]);
       assert.ok(!JSON.stringify(kept).includes('eturner'), 'neither the id nor the name');
-      for (const m of [...kept.blocks, ...kept.removals]) assert.ok(m.expires_at - m.created_at <= 730 * DAY);
+      for (const m of [...kept.blocks, ...kept.removals]) assert.ok(m.expires_at - now() <= 730 * DAY);
+      assert.deepEqual([kept.blocks[0].created_at, kept.removals[0].created_at], [BLOCKED_AT, REMOVED_AT], 'not when the account went');
       assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM user_blocks WHERE blocked_id = 'returner'").get().n, 0);
       assert.equal(db.isRemovedFromRoom('r2', 'returner'), false);
     });
 
-    it('blocks and keeps out the next account of the identity, under its new name', () => {
+    it('blocks and keeps out the next account of the identity, without its new name and when it came', () => {
       db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Back Again', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', 'Back Again'), { blockers: ['owner-a'], rooms: ['r2'] });
-      assert.deepEqual(db.listBlocks('owner-a').filter((b) => b.blocked_id === 'returner').map((b) => b.blocked_name), ['Back Again']);
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner'), { blockers: ['owner-a'], rooms: ['r2'] });
+      assert.deepEqual(db.listBlocks('owner-a').filter((b) => b.blocked_id === 'returner'), [{ blocked_id: 'returner', blocked_name: '', created_at: BLOCKED_AT }]);
       assert.equal(db.isRemovedFromRoom('r2', 'returner'), true);
+      assert.deepEqual(db.listRoomRemovals('r2').filter((r) => r.user_id === 'returner').map((r) => [r.label, r.created_at]), [['', REMOVED_AT]]);
       assert.deepEqual(markers(), { blocks: [], removals: [] }, 'the markers turned back into rows');
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', 'Back Again'), { blockers: [], rooms: [] });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'stranger', 'stranger', null), { blockers: [], rooms: [] });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner'), { blockers: [], rooms: [] });
+      assert.deepEqual(db.applyIdentityMarkers('google', 'stranger', 'stranger'), { blockers: [], rooms: [] });
     });
 
     it('drops them with the blocker\'s account and with the channel', () => {
@@ -592,7 +598,7 @@ describe('moderation storage', () => {
     it('drops them two years after the deletion, in the daily cleanup', () => {
       raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
       db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner', null).blockers, [], 'an expired marker applies no more');
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner').blockers, [], 'an expired marker applies no more');
       db.addBlock('owner-a', 'returner', 'Returner');
       db.deleteUser('returner');
       raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);

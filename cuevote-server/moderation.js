@@ -223,9 +223,11 @@ function guestTag(id) {
 
 // How a list (blocked people, removed people) names someone: a guest by the
 // tag the client puts after its own word for "guest", an account by name.
+// '' is somebody who deleted their account and came back
+// (db.applyIdentityMarkers): the list says that their name is not kept.
 function nameFields(id, name) {
     if (isGuestId(id)) return { name: null, guestTag: guestTag(id) };
-    return { name: name || null };
+    return name === '' ? { name: null, nameNotKept: true } : { name: name || null };
 }
 
 function findTarget(ws, trackId) {

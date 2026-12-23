@@ -385,6 +385,7 @@ export default {
 		"blockedPeople": "已封鎖的使用者",
 		"blockedEmpty": "你尚未封鎖任何人。如要封鎖某人，請開啟對方新增的歌曲，然後點選「封鎖」。",
 		"blockedDeviceNote": "你尚未登入，因此此清單只會儲存在這部裝置上。",
+		"nameNotKept": "名稱已不再儲存",
 		"unblock": "解除封鎖",
 		"rulesContact": "規則與聯絡方式",
 		"contactLine": "頻道或使用者有問題嗎？請來信至",

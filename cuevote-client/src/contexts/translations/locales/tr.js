@@ -387,6 +387,7 @@ export default {
 		"blockedPeople": "Engellenen kişiler",
 		"blockedEmpty": "Kimseyi engellemediniz. Birini engellemek için onun eklediği bir şarkıyı açıp “Engelle” düğmesine dokunun.",
 		"blockedDeviceNote": "Giriş yapmadığınız için bu liste yalnızca bu cihazda saklanır.",
+		"nameNotKept": "Ad artık saklanmıyor",
 		"unblock": "Engeli kaldır",
 		"rulesContact": "Kurallar ve iletişim",
 		"contactLine": "Bir kanal veya kişiyle ilgili bir sorun mu var? Bize yazın:",

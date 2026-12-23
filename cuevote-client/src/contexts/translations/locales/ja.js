@@ -385,6 +385,7 @@ export default {
 		"blockedPeople": "ブロックした人",
 		"blockedEmpty": "ブロックした人はいません。ブロックするには、その人が追加した曲を開いて「ブロック」をタップしてください。",
 		"blockedDeviceNote": "ログインしていないため、このリストはこのデバイスにのみ保存されます。",
+		"nameNotKept": "名前はもう保存されていません",
 		"unblock": "ブロック解除",
 		"rulesContact": "ルールとお問い合わせ",
 		"contactLine": "チャンネルや人に関する問題の連絡先:",

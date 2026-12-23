@@ -389,6 +389,7 @@ export default {
 		"blockedPeople": "Personas bloqueadas",
 		"blockedEmpty": "No has bloqueado a nadie. Para bloquear a alguien, abre una canción que haya añadido y toca Bloquear.",
 		"blockedDeviceNote": "No has iniciado sesión, así que esta lista se guarda solo en este dispositivo.",
+		"nameNotKept": "El nombre ya no está guardado",
 		"unblock": "Desbloquear",
 		"rulesContact": "Normas y contacto",
 		"contactLine": "¿Un problema con un canal o una persona? Escribe a",

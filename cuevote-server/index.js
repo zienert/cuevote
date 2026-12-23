@@ -523,7 +523,7 @@ wss.on("connection", (ws, req) => {
                             if (bannedAgain) moderation.refresh();
                             // So do blocks and channel removals others set
                             // against it.
-                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, ws.user.id, publicName(ws.user));
+                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, ws.user.id);
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);

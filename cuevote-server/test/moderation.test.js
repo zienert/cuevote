@@ -591,7 +591,7 @@ describe('moderation', () => {
       assert.equal(rawDb().prepare("SELECT COUNT(*) AS n FROM block_markers WHERE blocker_id = 'yara'").get().n, 1);
       // The same Google account signs up again: the block is back.
       db.upsertUser({ id: 'xavier', email: 'xavier@example.test', name: 'Xavier Again', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'xavier', 'xavier', 'Xavier Again').blockers, ['yara']);
+      assert.deepEqual(db.applyIdentityMarkers('google', 'xavier', 'xavier').blockers, ['yara']);
       assert.deepEqual(db.listBlocks('yara').map((b) => b.blocked_id), ['xavier']);
     });
 
@@ -771,6 +771,32 @@ describe('moderation', () => {
       await send(room, owner, 'UNREMOVE_PARTICIPANT', { removalId: entry.id });
       assert.equal(db.isRemovedFromRoom('rm', 'bob'), false);
       assert.deepEqual(owner._messages.at(-1).payload.items, []);
+    });
+
+    it('names nobody who deleted their account and came back, in neither list, until they are blocked again', async () => {
+      const wanda = oldAccount('wanda');
+      const room = openRoom('rm-back', 'owner', [track('rb0', 'owner'), track('rb1', 'wanda')]);
+      const [owner, alice] = ['owner', 'alice'].map((id) => socket(account(id), { roomId: 'rm-back' }));
+      for (const ws of [owner, alice]) room.addClient(ws);
+      moderation.block(alice, 'rb1');
+      await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'rb1' });
+      const listed = async () => {
+        await send(room, owner, 'LIST_REMOVED');
+        return [moderation.listBlocks(alice)[0], owner._messages.at(-1).payload.items[0]];
+      };
+      assert.deepEqual((await listed()).map((item) => [item.name, item.nameNotKept]), [[wanda.name, undefined], [wanda.name, undefined]]);
+
+      db.deleteUser('wanda');
+      db.upsertUser({ id: 'wanda', email: 'wanda@example.test', name: 'Wanda New', picture: '' });
+      db.applyIdentityMarkers('google', 'wanda', 'wanda');
+      const back = await listed();
+      assert.deepEqual(back.map((item) => [item.name, item.nameNotKept]), [[null, true], [null, true]]);
+      assert.ok(!JSON.stringify(back).includes('Wanda'));
+
+      moderation.unblock(alice, back[0].token);
+      room.state.queue.push(track('rb2', 'wanda', { suggestedByUsername: 'Wanda New' }));
+      moderation.block(alice, 'rb2');
+      assert.deepEqual((await listed()).map((item) => [item.name, item.nameNotKept]), [['Wanda New', undefined], [null, true]]);
     });
 
     it('removes a guest by its id and names it by its tag', async () => {
