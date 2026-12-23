@@ -633,10 +633,12 @@ function RoomBody() {
     const password = attempt || accepted;
     const again = refusal.code === "SERVER_BUSY"
       || (refusal.code === "RATE_LIMITED" && !!password && password === accepted);
+    // Without a password there is nothing to ask for: the channel is only not
+    // to be had right now, and the page goes on asking for it.
     if (again && joinRetry.schedule(refusal.retryAfter, () => {
       lastPasswordAttemptRef.current = password;
       sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password } });
-    })) {
+    }, !password)) {
       setPasswordError("retrying"); // in an open prompt, or as a line over the room
       return;
     }
@@ -651,8 +653,11 @@ function RoomBody() {
       if (attempt === knownPasswordRef.current) knownPasswordRef.current = null;
       if (attempt === location.state?.password) lobbyPasswordRefusedRef.current = true;
       setPasswordError("wrong");
+    } else {
+      // Refused for having none: what the prompt says already stays, but
+      // nothing is tried again now.
+      setPasswordError((said) => (said === "retrying" ? "" : said));
     }
-    // Refused for having none: what the prompt says already stays.
   });
   useEffect(() => subscribe((message) => {
     if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
