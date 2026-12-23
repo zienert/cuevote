@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from "react";
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
 import { Volume2, VolumeX, ArrowLeft, Flag, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
@@ -842,7 +842,7 @@ function RoomBody() {
   // mode the video makes room for it, as it does for the playback controls.
   const cinemaBarHeight = Math.min(controlsHeight, windowHeight - 200 - cinemaLineHeight);
   const messageShown = useMessageShown();
-  useLayoutEffect(() => {
+  React.useLayoutEffect(() => {
     if (!videoBox) return undefined;
     const root = document.documentElement;
     root.dataset.message = headerHeight ? 'header' : 'footer';

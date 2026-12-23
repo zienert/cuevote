@@ -129,19 +129,19 @@ export function WebSocketProvider({ children }) {
     return false;
   }, []);
 
-  const handleLoginSuccess = useCallback((tokenResponse) => {
-    if (import.meta.env.DEV) {
-      console.log("Sending Access Token to Backend...", tokenResponse);
-    }
-    sendMessage({ type: "LOGIN", payload: { token: tokenResponse.access_token } });
-  }, [sendMessage]);
-
   const sendSignOuts = useCallback((socket) => {
     for (const token of signOutsRef.current.keys()) {
       signOutsRef.current.set(token, Date.now());
       socket.send(JSON.stringify({ type: "LOGOUT", payload: { token } }));
     }
   }, []);
+
+  const handleLoginSuccess = useCallback((tokenResponse) => {
+    if (import.meta.env.DEV) {
+      console.log("Sending Access Token to Backend...", tokenResponse);
+    }
+    sendMessage({ type: "LOGIN", payload: { token: tokenResponse.access_token } });
+  }, [sendMessage]);
 
   const handleLogout = useCallback(() => {
     const token = sessionTokenRef.current;
