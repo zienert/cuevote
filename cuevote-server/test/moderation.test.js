@@ -1147,16 +1147,54 @@ describe('moderation', () => {
       assert.equal(reportRow(open.id).status, 'dismissed');
     });
 
-    it('does not let the same people hide it again for the same reason right after a dismissal', () => {
+    it('does not let the same people hide it again in the 30 days after a dismissal', () => {
       const report = (id, reason = 'hateful') => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason });
+      const same = ['hide-1', 'hide-2', 'hide-3'];
       // They hear that it was looked at, so they can name what else is wrong.
-      for (const id of ['hide-1', 'hide-2', 'hide-3']) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
-      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      for (const id of same) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
       assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
-      // Others still can, and so can they for another reason.
-      for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false, reviewed: false }, id);
-      assert.deepEqual(report('hide-1', 'spam'), { ok: true, duplicate: false, reviewed: false });
+      // That reaches the operator, but the channel stays in the lobby.
+      for (const id of same) assert.deepEqual(report(id, 'spam'), { ok: true, duplicate: false, reviewed: false }, id);
       assert.deepEqual(db.openReportCount('room:hide-me'), { reports: 3, reporters: 3 });
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      // Others count as before, and so do they once the time is over.
+      for (const id of ['dina', 'emil']) report(id);
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'two others');
+      report('finn');
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), true, 'three others');
+      rawDb().prepare("DELETE FROM reports WHERE reason = 'hateful' AND target_key = 'room:hide-me' AND status = 'open'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
+      rawDb().prepare("UPDATE report_dismissals SET until = unixepoch() - 1 WHERE target_key = 'room:hide-me'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('hide-me'), true);
+    });
+
+    it('does not count an account whose reports about three channels were dismissed', () => {
+      const people = ['wolf-1', 'wolf-2', 'wolf-3'];
+      const all = (roomId, kind = 'room') => people.map((id) => (kind === 'room'
+        ? moderation.fileReport(socket(oldAccount(id)), { kind, roomId, reason: 'spam' })
+        : moderation.fileReport(socket(oldAccount(id), { roomId }), { kind, trackId: 'wolf-song', reason: 'spam' })));
+      const dismiss = (key) => {
+        const [open] = db.listReports({ status: 'open', limit: 200 }).filter((r) => r.target_key === key);
+        moderation.resolveReport(open.id, { status: 'dismissed' });
+      };
+      for (const n of [1, 2, 3, 4]) openRoom(`wolf-${n}`, 'owner', [track('wolf-song', 'zed')]);
+      all('wolf-1', 'track');
+      dismiss('track:wolf-1:vid-wolf-song');
+      for (const n of [1, 2]) {
+        all(`wolf-${n}`);
+        dismiss(`room:wolf-${n}`);
+      }
+      all('wolf-3');
+      assert.equal(moderation.isHiddenFromLobby('wolf-3'), true, 'two channels, and a song, which is no channel');
+      all('wolf-4');
+      dismiss('room:wolf-4');
+      assert.equal(moderation.isHiddenFromLobby('wolf-3'), false, 'the third one also ends what they hid before');
+      assert.equal(db.openReportCount('room:wolf-3').reports, 3, 'the operator still has their reports');
+      rawDb().prepare("UPDATE report_dismissals SET until = unixepoch() - 1 WHERE target_key = 'room:wolf-1'").run();
+      moderation.refresh();
+      assert.equal(moderation.isHiddenFromLobby('wolf-3'), true, 'the first was more than 30 days ago');
     });
 
     it('does not count the reports of a banned person toward hiding a channel', () => {

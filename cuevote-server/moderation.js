@@ -33,7 +33,12 @@ const REPORT_NOTE_MAX = 300;
 // or a guest id costs nothing, so neither counts. The channel comes back after
 // 72 hours if the operator has not decided by then, so reports alone cannot
 // keep it out. It keeps working for anyone with its link throughout.
+// An account does not count for 30 days after the operator dismissed its report
+// about the channel, or three of its channel reports in all: the same three
+// people could name another reason and hide the channel again at once. What
+// they report still reaches the operator.
 const LOBBY_HIDE_WEIGHT = 3;
+const LOBBY_MAX_DISMISSED = 3;
 const LOBBY_REPORTER_MIN_AGE_S = 7 * 24 * 60 * 60;
 const LOBBY_HIDE_MAX_S = 72 * 60 * 60;
 
@@ -112,7 +117,7 @@ function refresh() {
         banned = new Set(bans.map((b) => b.user_id));
         // A banned person's reports do not take a channel out of the lobby.
         const bannedReporters = new Set(bans.map((b) => db.reporterKey(b.user_id)));
-        const lobbyReports = db.openLobbyReports().filter((row) => !bannedReporters.has(row.reporter));
+        const lobbyReports = db.openLobbyReports(LOBBY_MAX_DISMISSED).filter((row) => !bannedReporters.has(row.reporter));
         const next = hiddenByReports(lobbyReports, Math.floor(Date.now() / 1000));
         for (const roomId of db.roomsOfBannedOwners()) next.set(roomId, Infinity);
         hidden = next;

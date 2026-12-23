@@ -779,12 +779,23 @@ module.exports = {
   `).get(targetKey),
 
   // Open channel reports that can take a channel out of the lobby: those of
-  // accounts that were at least 7 days old when they reported. Oldest first.
-  openLobbyReports: () => db.prepare(`
-    SELECT room_id, reporter, created_at FROM reports
-    WHERE status = 'open' AND kind = 'room' AND room_id IS NOT NULL AND reporter_established = 1
-    ORDER BY created_at ASC, id ASC
-  `).all(),
+  // accounts that were at least 7 days old when they reported. Not those of an
+  // account whose report about the same channel, whatever the reason, or whose
+  // reports about `maxDismissed` channels were dismissed in the last 30 days.
+  // Oldest first.
+  openLobbyReports: (maxDismissed = Infinity) => db.prepare(`
+    SELECT r.room_id, r.reporter, r.created_at FROM reports r
+    WHERE r.status = 'open' AND r.kind = 'room' AND r.room_id IS NOT NULL AND r.reporter_established = 1
+      AND NOT EXISTS (
+        SELECT 1 FROM report_dismissals d
+        WHERE d.reporter = r.reporter AND d.target_key = r.target_key AND d.until > unixepoch()
+      )
+      AND (
+        SELECT COUNT(*) FROM report_dismissals d
+        WHERE d.reporter = r.reporter AND substr(d.target_key, 1, 5) = 'room:' AND d.until > unixepoch()
+      ) < ?
+    ORDER BY r.created_at ASC, r.id ASC
+  `).all(maxDismissed),
 
   // A page of reports. Open ones: first those of accounts at least a week old,
   // which a flood of guests cannot push out of sight, then the others, each

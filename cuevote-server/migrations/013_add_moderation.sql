@@ -44,7 +44,8 @@ CREATE INDEX idx_reports_room ON reports(room_id);
 -- After the operator dismisses reports, their reporters cannot raise the same
 -- target for the same reason again at once: such a report of theirs is
 -- taken like a repeat and not counted until `until` (30 days). A report with
--- another reason goes through. Keyed like reports.reporter; kept apart from
+-- another reason goes through, but takes no channel out of the lobby until
+-- then (db.openLobbyReports). Keyed like reports.reporter; kept apart from
 -- reports, whose retention is separate.
 CREATE TABLE report_dismissals (
   reporter TEXT NOT NULL,
