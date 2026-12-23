@@ -6,23 +6,15 @@
 const { parentPort } = require('worker_threads');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
-const { stripStateMetadata, dropOldSuggestions } = require('./cleanup-helpers');
+const { cleanRoomStates, storePlayedVideo } = require('./cleanup-helpers');
 
 const db = new Database('cuevote.db');
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
 db.pragma('foreign_keys = ON');
+db.pragma('secure_delete = ON'); // see db.js
 
 // Pre-compiled prepared statements for hot-path operations
-const upsertVideoStmt = db.prepare(`
-  INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
-  VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, unixepoch())
-  ON CONFLICT(id) DO UPDATE SET
-    title = @title, artist = @artist, thumbnail = @thumbnail,
-    duration = @duration, category_id = @category_id, language = @language,
-    fetched_at = unixepoch()
-`);
-
 const insertHistoryStmt = db.prepare(`
   INSERT INTO room_history (room_id, video_id, played_at)
   VALUES (?, ?, ?)
@@ -32,15 +24,7 @@ const insertHistoryStmt = db.prepare(`
 
 // Transactions
 const addToRoomHistoryTx = db.transaction((roomId, track) => {
-  upsertVideoStmt.run({
-    id: track.videoId,
-    title: track.title || null,
-    artist: track.artist || null,
-    thumbnail: track.thumbnail || null,
-    duration: track.duration || null,
-    category_id: track.category_id || '10',
-    language: track.language || null
-  });
+  storePlayedVideo(db, track);
   const playedAt = track.playedAt
     ? Math.floor(track.playedAt / 1000)
     : Math.floor(Date.now() / 1000);
@@ -62,35 +46,6 @@ const runDailyCleanupTx = db.transaction(() => {
   `).run(twentyEightDays);
   logger.info(`[DB Worker Cleanup] Cleared metadata from ${s2.changes} stale video entries.`);
 
-  // Strip cached YouTube metadata from dormant room-state snapshots (the videos
-  // cleanup above doesn't touch these). Keep video IDs + app data for rehydrate.
-  const staleStates = db.prepare('SELECT room_id, state_json FROM room_state WHERE saved_at < ?').all(twentyEightDays);
-  const updateRoomState = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
-  let clearedStates = 0;
-  for (const row of staleStates) {
-    const { json, changed } = stripStateMetadata(row.state_json);
-    if (changed) {
-      updateRoomState.run(json, row.room_id);
-      clearedStates++;
-    }
-  }
-  if (clearedStates > 0) {
-    logger.info(`[DB Worker Cleanup] Stripped stale metadata from ${clearedStates} room state(s).`);
-  }
-
-  // End the suggestions nobody decided on in time (db.js cleanupOldSuggestions).
-  let changedStates = 0;
-  for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
-    const { json, changed } = dropOldSuggestions(row.state_json);
-    if (changed) {
-      updateRoomState.run(json, row.room_id);
-      changedStates++;
-    }
-  }
-  if (changedStates > 0) {
-    logger.info(`[DB Worker Cleanup] Ended old suggestions in ${changedStates} room state(s).`);
-  }
-
   const s3 = db.prepare('DELETE FROM search_cache WHERE created_at < ?').run(twentyEightDays);
   logger.info(`[DB Worker Cleanup] Removed ${s3.changes} stale search cache entries.`);
 
@@ -98,10 +53,12 @@ const runDailyCleanupTx = db.transaction(() => {
   logger.info(`[DB Worker Cleanup] Removed ${s4.changes} stale related videos cache entries.`);
 
   // lobby_preview embeds cached YouTube metadata for the lobby cards; the
-  // lobby stops showing previews of rooms dormant 28+ days — delete them too.
+  // lobby stops showing previews of rooms dormant 28+ days — delete them too,
+  // and those with an older title (db.js cleanupStaleLobbyPreviews).
   const s6 = db.prepare(`
     UPDATE rooms SET lobby_preview = NULL
-    WHERE lobby_preview IS NOT NULL AND COALESCE(last_active_at, 0) < ?
+    WHERE lobby_preview IS NOT NULL
+      AND COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?
   `).run(twentyEightDays);
   if (s6.changes > 0) {
     logger.info(`[DB Worker Cleanup] Cleared ${s6.changes} stale lobby preview(s).`);
@@ -129,9 +86,12 @@ parentPort.on('message', (msg) => {
           addToRoomHistoryTx(msg.roomId, msg.track);
         }
         break;
-      case 'runDailyCleanup':
+      case 'runDailyCleanup': {
         runDailyCleanupTx();
+        const cleaned = cleanRoomStates(db);
+        if (cleaned > 0) logger.info(`[DB Worker Cleanup] Cleaned up ${cleaned} room state(s).`);
         break;
+      }
       case 'shutdown':
         db.close();
         process.exit(0);
