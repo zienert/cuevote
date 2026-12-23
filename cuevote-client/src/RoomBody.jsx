@@ -101,6 +101,10 @@ const AFTERMATH_MS = 100;
 // page hears that it is hidden.
 const LEAVING_MS = 1000;
 
+// For this long after a press on Play, what starts here is what the press
+// asked for, not a start by script: a slow connection brings it late.
+const ASKED_MS = 5 * 1000;
+
 // The server tells a room's position every five seconds, and not with a pause:
 // a paused room stands at most this far from where a page knows it (seconds).
 const SAME_PLACE_S = 8;
@@ -1207,6 +1211,8 @@ function RoomBody() {
   const playerVisibleRef = useLatestRef(playerVisible);
   // The entry that waits here for that, on a device switched on.
   const [waitingEntryId, setWaitingEntryId] = useState(null);
+  // When someone last pressed Play here, or left a preview (ASKED_MS).
+  const askedAtRef = useRef(0);
 
   // Where the block is now: the position the server last told, counted on.
   const livePosition = useCallback(
@@ -1227,6 +1233,8 @@ function RoomBody() {
   // Someone scrolled the player away, and the block's next entry waits for it.
   // The Play button says so, and a press on it starts the entry at once.
   const entryAwaitsView = programmeEntry && !hasFullscreenOverlay && waitingEntryId === currentTrack?.id;
+  // Which of the two the Play button is now.
+  const showsPause = (isPlaying || isLocallyPlaying) && !isLocallyPaused && !entryIsOff && !entryAwaitsView;
 
   const currentTrackRef = useRef(currentTrack);
   // Clear a stale playback error only when the track actually changes.
@@ -1685,7 +1693,7 @@ function RoomBody() {
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
     const starts = switchedOn && !isLocallyPaused && (isPlaying || isLocallyPlaying);
-    const inView = playerVisible && !hasFullscreenOverlay;
+    const inView = !hasFullscreenOverlay && (playerVisible || (!document.hidden && Date.now() - askedAtRef.current < ASKED_MS));
     const onlyShown = loadedEntryRef.current === currentTrack.id && entryStageRef.current === 'shown';
     if (entryLoaded(currentTrack) && !(onlyShown && starts && !inView)) {
       if (entryStageRef.current !== 'played') entryStageRef.current = starts ? 'asked' : 'shown';
@@ -2092,6 +2100,7 @@ function RoomBody() {
   const handlePlayPause = () => {
     // What a press on this page starts is no start by script.
     if (entryStageRef.current === 'shown') entryStageRef.current = 'asked';
+    if (!showsPause) askedAtRef.current = Date.now();
     // The play button on a device nobody switched on switches it on.
     if (programmeEntry && !switchedOn) {
       switchOn();
@@ -2263,6 +2272,7 @@ function RoomBody() {
   };
 
   const handleStopPreview = useCallback(() => {
+    askedAtRef.current = Date.now();
     setPreviewTrack(null);
     setIsLocallyPaused(false);
     playerRef.current?.seekTo?.(progressRef.current);
@@ -2981,7 +2991,7 @@ function RoomBody() {
         ) : (
           !isAnyPlaylistView && !showPendingPage && !programmeOpen && playerConsent && (
             <PlaybackControls
-              isPlaying={(isPlaying || isLocallyPlaying) && !isLocallyPaused && !(programmeEntry && !switchedOn) && !entryAwaitsView}
+              isPlaying={showsPause}
               onPlayPause={handlePlayPause}
               progress={progress}
               currentTrack={currentTrack}
