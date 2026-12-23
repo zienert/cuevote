@@ -791,7 +791,7 @@ export function Lobby() {
         </>
     );
     const tabClass = (active, index) =>
-        `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors duration-150 sm:flex-none ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
+        `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 text-sm font-medium transition-colors duration-150 sm:flex-none sm:px-3 ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
     const avatar = (size) => <Avatar picture={user.picture} name={displayName(user, t)} className={size} />;
     // The server gives a channel the line "Hosted by <name>"; say it in the
     // reader's language. Anything else a channel carries there shows as it
@@ -967,8 +967,11 @@ export function Lobby() {
                         </div>
                     </div>
 
-                    {/* Filters: three equal tabs on a phone, as wide as their words above that */}
-                    <div className="flex w-full gap-1 rounded-xl border border-line bg-card p-1 sm:w-fit">
+                    {/* Filters: three equal tabs on a phone, as wide as their words
+                        above that. Words that do not fit beside each other (large
+                        text) take a second row: a page wider than the screen would
+                        push the windows out of it. */}
+                    <div className="flex w-full flex-wrap gap-1 rounded-xl border border-line bg-card p-1 sm:w-fit">
                         <button onClick={() => setChannelType('public')} className={tabClass(channelType === 'public', -2)}>
                             <Globe size={16} className="max-sm:hidden" /> {t('lobby.public')}
                         </button>
@@ -997,20 +1000,19 @@ export function Lobby() {
                                 }}
                                 onMouseEnter={() => pointAt(0)}
                                 onMouseMove={() => pointAt(0)}
-                                className={`group order-first relative aspect-[4/3] w-full scroll-mb-24 scroll-mt-56 rounded-2xl border border-accent bg-card transition-[background-color,box-shadow,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(0) ? "ring-4 ring-accent" : "ring-2 ring-accent/50"} ${isSignedIn(user) ? "cursor-pointer hover:bg-raised" : "cursor-not-allowed"}`}
+                                className={`group order-first relative flex aspect-[4/3] w-full flex-col self-stretch items-center justify-center gap-3 scroll-mb-24 scroll-mt-56 rounded-2xl border border-accent bg-card px-2 py-2 sm:gap-4 sm:p-5 transition-[background-color,box-shadow,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(0) ? "ring-4 ring-accent" : "ring-2 ring-accent/50"} ${isSignedIn(user) ? "cursor-pointer hover:bg-raised" : "cursor-not-allowed"}`}
                                 title={createLabel}
                             >
                                 {/* The lobby's one lit tile: an orange outline, the icon in
                                     orange, the words in ink. The cookie banner below carries
                                     the cookie, so the tile keeps its sparkles in every state.
                                     Reached with the arrow keys (TV remote) the outline
-                                    doubles in width. */}
-                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-2 py-3 sm:gap-4 sm:p-5">
-                                    <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
-                                    <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
-                                        {createLabel}
-                                    </span>
-                                </div>
+                                    doubles in width. With very large text every tile
+                                    grows with its words. */}
+                                <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
+                                <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
+                                    {createLabel}
+                                </span>
                             </button>
                         )}
 
@@ -1040,12 +1042,12 @@ export function Lobby() {
                                     }}
                                     onMouseEnter={() => pointAt(actualIndex)}
                                     onMouseMove={() => pointAt(actualIndex)}
-                                    className={`group relative aspect-[4/3] w-full cursor-pointer scroll-mb-24 scroll-mt-56 overflow-hidden rounded-2xl border bg-card text-left transition-[border-color,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(actualIndex)
+                                    className={`group relative flex aspect-[4/3] w-full cursor-pointer flex-col self-stretch scroll-mb-24 scroll-mt-56 rounded-2xl border bg-card text-left transition-[border-color,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(actualIndex)
                                         ? "z-10 border-transparent ring-2 ring-accent"
                                         : "border-line hover:border-ink/25"
                                         }`}
                                 >
-                                    <div className="absolute inset-0">
+                                    <div className="absolute inset-0 overflow-hidden rounded-[15px]">
                                         {hasThumbnail ? (
                                             <>
                                                 <img
@@ -1082,15 +1084,15 @@ export function Lobby() {
                                         </button>
                                     )}
 
-                                    <div className="absolute inset-0 z-10 flex flex-col p-3 sm:p-5">
+                                    <div className="relative z-10 flex flex-1 flex-col p-3 sm:p-5">
                                         {/* The source in words, set like the rest of the card: Apple
                                             allows its badges and icon only as links to Apple Music,
-                                            and the name stays "Apple Music" in every language. */}
-                                        {channel.provider === 'apple' && (
-                                            <span className="text-xs font-semibold text-orange-400">
-                                                Apple Music
-                                            </span>
-                                        )}
+                                            and the name stays "Apple Music" in every language. The
+                                            line is there in every card: it keeps a long name from
+                                            under the report button. */}
+                                        <span className="min-h-6 flex-none text-xs font-semibold text-orange-400">
+                                            {channel.provider === 'apple' ? 'Apple Music' : ''}
+                                        </span>
 
                                         <div className="mt-auto min-w-0">
                                             {/* The whole name, on up to two lines. */}
