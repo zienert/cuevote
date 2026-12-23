@@ -310,6 +310,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             // system browser and replaced by the last CueVote page (APP-04).
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                // The page before this one cannot take its QR button back any
+                // more, and in a channel it would cover the page's own Send
+                // button. The lobby asks for it again when it opens.
+                if (::fab.isInitialized) fab.hide()
                 if (isCueVoteUrl(url)) return
                 webView.stopLoading()
                 this@MainActivity.openExternally(
