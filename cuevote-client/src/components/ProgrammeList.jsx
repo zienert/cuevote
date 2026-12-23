@@ -21,6 +21,7 @@ import { Language } from '../contexts/LanguageContext';
 import { Consent } from '../contexts/ConsentContext';
 import { CoverImage } from './CoverImage';
 import { Skeleton } from './Skeleton';
+import { isUnplanned } from '../utils/programme';
 import { isSameDay, programmeClock, programmeDay, programmeMoment } from './programmeFormat';
 
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
@@ -42,12 +43,17 @@ ListHeading.propTypes = {
 	accent: PropTypes.bool,
 };
 
+// The block's name. The one of a list the host changed since the block was
+// over is the next block's: nothing by that name is over.
+const blockTitle = (programme) => (isUnplanned(programme) ? '' : programme.title);
+
 // A block's name and when it runs: the heading of its group. The owner reaches
 // the editor here.
 function BlockHead({ programme, onEdit }) {
 	const { t, language } = Language.useLanguage();
 	const clock = (ms) => programmeClock(ms, language);
 	const { phase } = programme;
+	const title = blockTitle(programme);
 	const running = phase === 'running';
 
 	let when;
@@ -61,7 +67,7 @@ function BlockHead({ programme, onEdit }) {
 			? t('programme.upcomingToday', { time: clock(programme.startsAt) })
 			: t('programme.upcomingOn', { date: programmeDay(programme.startsAt, language), time: clock(programme.startsAt) });
 	} else {
-		when = t('programme.ended');
+		when = t(isUnplanned(programme) ? 'programme.endedTitle' : 'programme.ended');
 	}
 	// What runs now carries the accent, as "Now playing" does in the playlist.
 	const whenColour = running ? 'font-medium text-accent' : 'text-ink-2';
@@ -72,12 +78,12 @@ function BlockHead({ programme, onEdit }) {
 	return (
 		<div className="flex items-center gap-3 px-3 pb-1">
 			<div className="min-w-0 flex-1">
-				{programme.title ? (
+				{title ? (
 					<>
 						{/* The name in full: the longest the server takes is two lines on
 						    a phone and three on the narrowest one. */}
-						<h3 dir="auto" className="cv-bidi line-clamp-3 break-words text-[15px] font-medium leading-5 text-ink" title={programme.title}>
-							{programme.title}
+						<h3 dir="auto" className="cv-bidi line-clamp-3 break-words text-[15px] font-medium leading-5 text-ink" title={title}>
+							{title}
 						</h3>
 						<p className={`text-[13px] leading-5 tabular-nums ${whenColour}`}>{when}</p>
 					</>
@@ -115,7 +121,8 @@ BlockHead.propTypes = {
 export function BlockLine({ programme, block, onEdit, stacked = false }) {
 	const { t, language } = Language.useLanguage();
 	const clock = (ms) => programmeClock(ms, language);
-	const { phase, title } = programme;
+	const { phase } = programme;
+	const title = blockTitle(programme);
 	const running = phase === 'running';
 
 	// After a name the time goes on in the name's sentence ("90s block until
@@ -136,7 +143,7 @@ export function BlockLine({ programme, block, onEdit, stacked = false }) {
 			: t(title ? 'programme.onDayAt' : 'programme.upcomingOn', { date: programmeDay(programme.startsAt, language), time });
 		joins = true;
 	} else {
-		when = t('programme.ended');
+		when = t(isUnplanned(programme) ? 'programme.endedTitle' : 'programme.ended');
 	}
 	// What runs now carries the accent, as in the block's head.
 	const whenColour = running ? 'font-medium text-accent' : title ? 'text-ink-2' : 'font-medium text-ink';
@@ -300,7 +307,7 @@ export function BlockGroup({ programme, block, onEdit, withCurrent = false, curr
 	const { t } = Language.useLanguage();
 	const rows = withCurrent && block.current ? [block.current, ...block.shown] : block.shown;
 	return (
-		<section className="space-y-1" aria-label={programme.title || undefined}>
+		<section className="space-y-1" aria-label={blockTitle(programme) || undefined}>
 			<BlockHead programme={programme} onEdit={onEdit} />
 			{rows.length > 0 && (
 				<ol className="space-y-1">
