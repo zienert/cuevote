@@ -18,6 +18,7 @@ import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
+import { remToPx } from "./utils/remToPx";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -26,7 +27,7 @@ import { PlaylistView } from "./components/PlaylistView";
 import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
-import { canParticipate, serverText } from "./utils/participation";
+import { canParticipate, isAnnouncement, serverText } from "./utils/participation";
 import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -206,7 +207,8 @@ function RoomBody() {
     if (import.meta.env.DEV) {
       console.log("SENDING DELETE_ROOM message");
     }
-    sendMessage({ type: "DELETE_ROOM", payload: {} });
+    // The settings close with it, as if it were done.
+    if (!sendMessage({ type: "DELETE_ROOM", payload: {} })) setToast({ message: t("errors.notSent"), type: "error" });
   };
 
   // Destructure server state (Moved up for useEffect access)
@@ -355,6 +357,7 @@ function RoomBody() {
   const cinemaLineHeight = useElementHeight(cinemaLine);
   const [videoBox, setVideoBox] = useState(null);
   const [requestsCard, setRequestsCard] = useState(null);
+  const [keyboardUp, setKeyboardUp] = useState(false);
   const requestsHeight = useElementHeight(requestsCard);
   const [previewBar, setPreviewBar] = useState(null);
   const previewBarHeight = useElementHeight(previewBar);
@@ -403,25 +406,28 @@ function RoomBody() {
     };
   }, [isPhoneLayout]);
 
-  // On a small phone the room does not fit above the keyboard, and scrolls
-  // with the header and the field over the player. The header and the playback
-  // controls then make way (data-tight) for the player and the field.
+  // Until the on-screen keyboard is down again, the card with the requests that
+  // wait goes. On a small phone the room does not fit above the keyboard even
+  // then, and scrolls with the header and the field over the player: the header
+  // and the playback controls make way, too (data-tight).
   useEffect(() => {
     const viewport = window.visualViewport;
-    const room = bottomBar?.parentElement;
-    if (!isPhoneLayout || !viewport || !room) return undefined;
+    if (!viewport) return undefined;
+    const room = isPhoneLayout ? bottomBar?.parentElement : null;
     const fit = () => {
-      room.toggleAttribute('data-tight', false);
+      const up = isKeyboardUp() || (isTyping() && window.innerHeight - viewport.height > 120);
+      setKeyboardUp(up);
+      room?.toggleAttribute('data-tight', false);
       // One pixel can be rounding.
-      room.toggleAttribute('data-tight', isTyping() && room.scrollHeight > room.clientHeight + 1);
+      room?.toggleAttribute('data-tight', up && room.scrollHeight > room.clientHeight + 1);
     };
     fit();
     viewport.addEventListener('resize', fit);
     return () => {
       viewport.removeEventListener('resize', fit);
-      room.removeAttribute('data-tight');
+      room?.removeAttribute('data-tight');
     };
-  }, [isPhoneLayout, bottomBar]);
+  }, [isPhoneLayout, bottomBar, requestsHeight]);
 
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
@@ -680,12 +686,14 @@ function RoomBody() {
     }
   }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, t]);
 
-  // A suggestion that waits for the host, or a word from whoever runs the
-  // server (admin.js). One that was added needs none: it is in the queue. Nor
+  // An announcement, or a suggestion that waits for the host, unless the form
+  // is open and says so. One that was added needs none: it is in the queue. Nor
   // does the owner's deletion of the channel: the page leaves with it.
   useEffect(() => subscribe((message) => {
-    if (message.type !== "info" || showSuggestRef.current || /^Processing deletion/.test(message.message)) return;
-    setToast({ message: serverText(message, t), type: "info" });
+    if (isAnnouncement(message)) setToast({ message: message.message, type: "info" });
+    else if (message.type === "info" && message.message === "Submitted" && !showSuggestRef.current) {
+      setToast({ message: serverText(message, t), type: "info" });
+    }
   }), [subscribe, showSuggestRef, t]);
 
   // Handle VIDEO_STATUS from server (playback error diagnosis)
@@ -874,6 +882,10 @@ function RoomBody() {
     : isQueueMinimized
       ? { marginBottom: `calc(6.5rem + ${requestsHeight - belowVideo}px)` }
       : { maxHeight: `min(60vh, calc(100dvh - 6.5rem - var(--bottom-bar-h, 0px) - ${headerHeight + requestsHeight}px))` };
+  // Where that leaves the card less than one whole request (6.5rem below it, as
+  // above, and 8.75rem for it), the settings button says how many wait instead.
+  const requestsWait = isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests;
+  const requestsFit = isAnyPlaylistView || (requestsWait && windowHeight - headerHeight - 200 - bottomBarHeight >= remToPx(15.25));
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -1880,7 +1892,7 @@ function RoomBody() {
     return (
       <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-page px-6 py-8 text-center text-ink">
         {/* The answer to a report that was on its way. */}
-        {toast && <Toast message={toast.message} type={toast.type} onClose={dismissToast} />}
+        {toast && <Toast shown={toast} message={toast.message} type={toast.type} onClose={dismissToast} />}
         <h2 dir="auto" className="mb-2 text-2xl font-semibold">{t('safety.removedTitle')}</h2>
         <p dir="auto" className="mb-8 max-w-sm text-sm leading-relaxed text-ink-2">{t('safety.removedBody')}</p>
         <div className="flex max-w-full flex-wrap justify-center gap-3">
@@ -2201,6 +2213,7 @@ function RoomBody() {
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
             onMore={() => safety.openRoomMenu({ roomId: activeRoomId, name: activeChannel, isOwner })}
+            waitingRequests={requestsWait && !requestsFit ? pendingSuggestions.length : 0}
           />
           {connectionBar}
           {showSuggest && !isPhoneLayout && (
@@ -2212,7 +2225,7 @@ function RoomBody() {
       )}
 
       {/* Not in cinema mode: the video fills the window there. */}
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && !isCinemaMode && (() => {
+      {requestsWait && requestsFit && !isCinemaMode && !keyboardUp && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests
@@ -2546,6 +2559,7 @@ function RoomBody() {
       )}
       {toast && (
         <Toast
+          shown={toast}
           message={toast.message}
           type={toast.type}
           onClose={dismissToast}

@@ -19,6 +19,8 @@ const PAGE = path.join(SERVER, '..', 'cuevote-client', 'src');
 // the page of a channel is gone before its deletion could be read there.
 const OWN_PAGE = /^(AI connection|Authorization expired|Could not complete the AI|Processing deletion)/;
 const OWN_PAGE_CODES = ['NOT_LOGGED_IN'];
+// To the operator's tools only (admin.js).
+const OPERATOR_CODES = ['UNKNOWN_PERSON'];
 
 const source = (file) => fs.readFileSync(path.join(SERVER, file), 'utf8');
 const load = (file) => import(pathToFileURL(path.join(PAGE, file)).href);
@@ -35,9 +37,9 @@ describe("the page's words for the server's answers", () => {
 
   it('has a text for every code', () => {
     const codes = new Set(['index.js', 'Room.js', 'moderation.js']
-      .flatMap((file) => [...source(file).matchAll(/\bcode: ?["']([A-Z][A-Z_]+)["']/g)])
+      .flatMap((file) => [...source(file).matchAll(/(?:\bcode: ?|\bfail\()["']([A-Z][A-Z_]+)["']/g)])
       .map(([, code]) => code)
-      .filter((code) => !OWN_PAGE_CODES.includes(code)));
+      .filter((code) => ![...OWN_PAGE_CODES, ...OPERATOR_CODES].includes(code)));
     assert.ok(codes.size > 15, `only ${codes.size} codes found`);
     const without = [...codes].filter((code) => !english(page.participationErrorKey(code) || ''));
     assert.deepEqual(without, []);
@@ -55,5 +57,15 @@ describe("the page's words for the server's answers", () => {
       return !/^text: ./.test(says);
     });
     assert.deepEqual(without, []);
+  });
+
+  it('knows its own messages from an announcement of the operator', () => {
+    const own = ['index.js', 'Room.js']
+      .flatMap((file) => [...source(file).matchAll(/type: ?["']info["'],\s*message: ?["']([^"']+)["']/g)])
+      .map(([, sentence]) => sentence);
+    assert.ok(own.includes('Submitted'));
+    assert.deepEqual(own.filter((message) => page.isAnnouncement({ type: 'info', message })), []);
+    assert.equal(page.isAnnouncement({ type: 'info', message: 'Database maintenance at 23:00.' }), true);
+    assert.equal(page.isAnnouncement({ type: 'error', message: 'Database error' }), false);
   });
 });

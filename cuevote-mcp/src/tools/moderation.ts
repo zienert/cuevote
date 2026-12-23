@@ -214,6 +214,9 @@ export function registerModerationTools(server: McpServer): void {
         "channel or banned the person) or 'dismissed' (nothing wrong). scope 'target' " +
         "(default) closes every open report on the same channel, entry or person; " +
         "a channel hidden from the lobby comes back once no reports keep it out. " +
+        "For about a month after a dismissal, its reporters cannot repeat that report, and " +
+        "they do not count for hiding that channel (after three dismissals, for hiding any), " +
+        "so use scope 'report' when the other reports give a different reason. " +
         "A report about a deleted account is deleted with the decision.",
       inputSchema: {
         reportId: z.number().int().positive(),

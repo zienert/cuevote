@@ -193,13 +193,14 @@ export function WebSocketProvider({ children }) {
     socket.send(JSON.stringify({ type: "GET_LOGIN_NONCE" }));
   }), []);
 
-  const handleLogout = useCallback(() => {
+  // Signs this page out. What the browser has stored is not touched: by the
+  // time another tab's sign-out arrives here, a new sign-in can stand there.
+  const leaveAccount = useCallback(() => {
     const token = sessionTokenRef.current;
     if (token) {
       signOutsRef.current.set(token, Infinity);
       if (ws.current && ws.current.readyState === WebSocket.OPEN) sendSignOuts(ws.current);
       sessionTokenRef.current = null;
-      localStorage.removeItem(SESSION_KEY);
     }
     setUser(null);
     userRef.current = null;
@@ -213,6 +214,21 @@ export function WebSocketProvider({ children }) {
       });
     }
   }, [sendMessage, sendSignOuts]);
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem(SESSION_KEY);
+    leaveAccount();
+  }, [leaveAccount]);
+
+  // Signing out in one tab signs the others out, too: their connections stay
+  // open, and the server asks for the session only when one begins.
+  useEffect(() => {
+    const handleStorage = ({ key, newValue }) => {
+      if (key === SESSION_KEY && newValue === null && sessionTokenRef.current) leaveAccount();
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [leaveAccount]);
 
   useEffect(() => {
     let reconnectTimeout = null;
@@ -330,6 +346,10 @@ export function WebSocketProvider({ children }) {
             return;
           }
 
+          // Whoever signed out while the answer to their resumed session was
+          // on its way stays signed out.
+          if (message.type === "LOGIN_SUCCESS" && signOutsRef.current.has(message.payload.sessionToken)) return;
+
           // Listeners hear every message as it arrives: none is lost when
           // React batches two into one render, and none is replayed to a
           // component that subscribes later (see `lastMessage`).
@@ -396,8 +416,9 @@ export function WebSocketProvider({ children }) {
             if (waiter) waiter(typeof message.payload?.nonce === 'string' ? message.payload.nonce : null);
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
+            // Another tab can have signed in since; its session stays.
+            if (localStorage.getItem(SESSION_KEY) === sessionTokenRef.current) localStorage.removeItem(SESSION_KEY);
             sessionTokenRef.current = null;
-            localStorage.removeItem(SESSION_KEY);
             setUser(null);
             userRef.current = null;
             // An expired session must not drop someone in a room back to having
