@@ -21,10 +21,10 @@ export function BannedVideosPage({ bannedVideos, onUnban, onClose, showYouTubeAt
 					{t('header.back')}
 				</button>
 				<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
-				<div className="min-w-0 [overflow-wrap:anywhere]">
-					<h1 className="flex items-baseline gap-2 text-base font-semibold text-ink">
-						<span className="truncate">{t('banned.title')}</span>
-						<span className="font-normal tabular-nums text-ink-3">{bannedVideos.length}</span>
+				<div className="min-w-0 break-words">
+					<h1 className="text-base font-semibold text-ink">
+						{t('banned.title')}{'\u00a0'}
+						<span className="ms-1 whitespace-nowrap font-normal tabular-nums text-ink-3">{bannedVideos.length}</span>
 					</h1>
 					{showYouTubeAttribution && <YouTubeBrandSubtitle />}
 				</div>
