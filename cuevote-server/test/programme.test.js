@@ -2273,6 +2273,30 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('starts its block after a crash although the room was last saved in a pause of the block before', async () => {
+    const room = makeRoom();
+    const host = owner();
+    try {
+      mock.timers.tick(30 * MIN);
+      await save(room, host, plan(known('paused', 1)));
+      await run(room, 3);
+      await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: false });
+    } finally {
+      room.destroy();
+    }
+    // The database holds the paused entry, and by now another block that runs.
+    db.saveRoomProgramme({ ...db.getRoomProgramme(room.id), id: 'the-next-block', starts_at: Date.now() - 10 * 1000 });
+    const again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    try {
+      assert.deepEqual([again.isProgrammePlaying(), again.state.isPlaying], [true, false], 'as the room last saved itself');
+      await run(again, 1);
+      assert.deepEqual([again.state.currentTrack.programmeId, again.state.isPlaying], ['the-next-block', true]);
+      assert.equal(again.currentPosition(), 11);
+    } finally {
+      again.destroy();
+    }
+  });
+
   it('plays its entry on after a restart while YouTube is asked for lengths the database does not hold', async () => {
     const room = makeRoom();
     const host = owner();

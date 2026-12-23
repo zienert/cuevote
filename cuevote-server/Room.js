@@ -2280,8 +2280,9 @@ class Room {
         const position = Math.max(0, Math.floor((now - wanted.startedAt) / 1000));
 
         // The owner paused the room: it holds still while the block goes on,
-        // and playing again joins the block where it is by then.
-        if (playingEntry && !this.state.isPlaying) return true;
+        // and playing again joins the block where it is by then. A pause in
+        // the block before, which a crash brought back, does not hold this one.
+        if (playingEntry && current.programmeId === programme.id && !this.state.isPlaying) return true;
 
         if (!current || current.id !== wanted.id) {
             this.settleFailedEntry();
