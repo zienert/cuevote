@@ -255,17 +255,20 @@ adminApi.start({ rooms, clients: wss.clients });
 
 moderation.init({ rooms, clients });
 
-// A socket that was a guest and has just signed in: hand its votes to the
-// account. Guest ids never appear in `users`, so nothing else would ever
+// A socket that was a guest and has just signed in: hand its votes and songs
+// to the account. Guest ids never appear in `users`, so nothing else would ever
 // reconcile them, and the queue would show the person's own votes as somebody
-// else's while letting them vote again.
+// else's while letting them vote again. To an account that is banned, or
+// removed from this channel, they go only to leave with the rest of it.
 function adoptGuestIdentity(ws, previousIdentity) {
     if (!guest.isGuestUser(previousIdentity)) return;
     if (!ws.user || ws.user.id === previousIdentity.id) return;
     ws.guestToken = undefined;
     if (!ws.roomId || !rooms.has(ws.roomId)) return;
     try {
-        rooms.get(ws.roomId).mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
+        const room = rooms.get(ws.roomId);
+        room.mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
+        if (room.isShutOut(ws.user.id)) room.purgeParticipant(ws.user.id);
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
     }

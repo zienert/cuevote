@@ -9,12 +9,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { makeWorkDir, startServer, connect, request, signInWithGoogle } = require('./helpers/server');
+const { makeWorkDir, startServer, connect, request, joinRoom, signInWithGoogle } = require('./helpers/server');
+
+const HOST = 'host';
+const WAYS = ['LOGIN', 'RESUME_SESSION'];
+const session = (id) => id.padEnd(64, '0').slice(0, 64);
 
 describe('signing in with Google', () => {
   let dir;
   let server;
   let raw;
+  let db;
+  let guest;
   const sockets = [];
 
   const open = async (caps = 'rules') => {
@@ -30,10 +36,47 @@ describe('signing in with Google', () => {
     return { ws: socket, user: reply.payload.user, sessionToken: reply.payload.sessionToken };
   };
 
+  // The same person as before, on a session of theirs.
+  const resume = async (id, ws) => {
+    const socket = ws || await open();
+    const reply = await request(socket, { type: 'RESUME_SESSION', payload: { token: session(id) } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'SESSION_INVALID');
+    assert.equal(reply.type, 'LOGIN_SUCCESS', `session of ${id}`);
+    return { ws: socket, user: reply.payload.user };
+  };
+  const account = (id) => {
+    db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
+    db.createSession(session(id), id, Math.floor(Date.now() / 1000) + 3600);
+  };
+  const entry = (id, by, extra = {}) => ({
+    id, videoId: `vid${id}`.slice(0, 11).padEnd(11, '0'), title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200,
+    score: 0, voters: {}, suggestedBy: by, suggestedByUsername: `Person ${by}`, ...extra,
+  });
+  const openRoom = (id, { queue, pendingSuggestions = [] }) => {
+    db.createRoom({ id, name: `Room ${id}`, description: '', owner_id: HOST, color: 'x', is_public: 1, password: null });
+    db.saveRoomState(id, { queue, currentTrack: queue[0], pendingSuggestions, progress: 0, isPlaying: false });
+  };
+  // What the host of a channel sees.
+  const seenByHost = async (roomId) => {
+    const { ws } = await resume(HOST);
+    return (await joinRoom(ws, roomId)).payload;
+  };
+
   before(async () => {
     dir = makeWorkDir();
+    const cwd = process.cwd();
+    process.chdir(dir); // db.js opens ./cuevote.db
+    db = require('../db');
+    guest = require('../guest');
+    process.chdir(cwd);
+    account(HOST);
+    // The server reads the bans when it starts.
+    for (const how of WAYS) {
+      account(`banned-${how}`);
+      db.addBan(`banned-${how}`, { reason: 'test' });
+    }
     server = await startServer({ cwd: dir, env: { GOOGLE_CLIENT_ID: 'test-client-id' }, preload: [path.join(__dirname, 'helpers', 'google-probe.js')] });
     raw = new Database(path.join(dir, 'cuevote.db'));
+    raw.pragma('busy_timeout = 5000');
   });
 
   after(async () => {
@@ -41,6 +84,53 @@ describe('signing in with Google', () => {
     if (raw) raw.close();
     if (server) await server.stop();
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('as somebody who was a guest in the channel until now', () => {
+    // A guest with a song in the queue, one that waits for approval, and a
+    // vote signs in there. What is theirs goes with them.
+    const signsInAs = async (id, how) => {
+      const token = guest.issueToken();
+      const visitor = guest.userFromId(guest.verifyToken(token));
+      const byGuest = { suggestedByUsername: visitor.name, suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag };
+      const roomId = `guest-of-${id}`;
+      openRoom(roomId, {
+        queue: [entry('playing', HOST), entry('voted', HOST, { voters: { [visitor.id]: 'up' }, score: 1 }), entry('theirs', visitor.id, byGuest)],
+        pendingSuggestions: [entry('waits', visitor.id, { ...byGuest, suggestedAt: Date.now() })],
+      });
+      if (id.startsWith('removed')) db.addRoomRemoval(roomId, id, `Person ${id}`);
+      const ws = await open();
+      await request(ws, { type: 'GUEST_SESSION', payload: { token } }, (m) => m.type === 'GUEST_SESSION_OK');
+      assert.equal((await joinRoom(ws, roomId)).type, 'state');
+      await (how === 'LOGIN' ? signIn(profile(id), ws) : resume(id, ws));
+      const { queue, pendingSuggestions } = await seenByHost(roomId);
+      return {
+        queue: queue.map((t) => [t.id, t.score, t.suggestedByUsername]),
+        waiting: pendingSuggestions.map((t) => [t.id, t.suggestedByUsername]),
+      };
+    };
+
+    for (const how of WAYS) {
+      it(`hands the guest's songs and votes to the account (${how})`, async () => {
+        const id = `welcome-${how}`;
+        account(id);
+        assert.deepEqual(await signsInAs(id, how), {
+          queue: [['playing', 0, `Person ${HOST}`], ['voted', 1, `Person ${HOST}`], ['theirs', 0, `Person ${id}`]],
+          waiting: [['waits', `Person ${id}`]],
+        });
+      });
+
+      for (const why of ['banned', 'removed']) {
+        it(`takes them out when the account is ${why} (${how})`, async () => {
+          const id = `${why}-${how}`;
+          if (why === 'removed') account(id);
+          assert.deepEqual(await signsInAs(id, how), {
+            queue: [['playing', 0, `Person ${HOST}`], ['voted', 0, `Person ${HOST}`]],
+            waiting: [],
+          });
+        });
+      }
+    }
   });
 
   describe('an address Google does not call verified', () => {
