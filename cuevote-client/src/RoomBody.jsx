@@ -199,7 +199,8 @@ function RoomBody() {
     if (import.meta.env.DEV) {
       console.log("SENDING DELETE_ROOM message");
     }
-    sendMessage({ type: "DELETE_ROOM", payload: {} });
+    // The settings close with it, as if it were done.
+    if (!sendMessage({ type: "DELETE_ROOM", payload: {} })) setToast({ message: t("errors.notSent"), type: "error" });
   };
 
   // Destructure server state (Moved up for useEffect access)
