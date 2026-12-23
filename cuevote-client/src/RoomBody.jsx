@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
-import { Volume2, VolumeX, ArrowLeft, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
+import { Volume2, VolumeX, ArrowLeft, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CircleAlert, CirclePause, Monitor } from "lucide-react";
 import { Consent } from './contexts/ConsentContext';
 import { ConsentContext } from './contexts/ConsentContextValue.js';
 import { Language } from './contexts/LanguageContext';
@@ -18,7 +18,7 @@ import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
 import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
-import { programmeMoment } from "./components/programmeFormat";
+import { programmeMoment, textDirection } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
 import { isUnfinished } from "./hooks/useProgrammeDraft";
 import { useProgrammeSaves } from "./hooks/useProgrammeSaves";
@@ -782,24 +782,24 @@ function RoomBody() {
     [waitingRoomChange]
   );
   // The owner's session ran out: a change of the programme that has not gone
-  // in waits for the next sign-in, and the programme page is gone. The room
-  // says so, after a prompt for its password too, until the owner closes the
-  // message or signs in. With nothing left to save the page stays closed: back
-  // with the sign-in, it would stop the music that plays here by then.
+  // in waits for the next sign-in, and the programme page is gone. A line under
+  // the header says so until then. With nothing left to save the page stays
+  // closed: back with the sign-in, it would stop the music that plays here by
+  // then.
   const signedOut = !isSignedIn(user);
+  const waitsForSignIn = signedOut && ((leftIs && leftIs !== 'saved') || programmeUnanswered());
   useEffect(() => {
     if (!signedOut) {
       setToast(shown => (shown?.signedOut ? null : shown));
       return;
     }
-    if (showPasswordModal) return;
-    if (unsavedProgramme.current || programmeUnanswered()) {
-      setToast({ message: t('programme.signedOutUnsaved'), type: "error", duration: null, signedOut: true });
-    } else if (showProgrammePage) {
-      setToast({ message: t('programme.signedOut'), type: "error", duration: 10000, signedOut: true });
-      setShowProgrammePage(false);
-    }
-  }, [signedOut, showPasswordModal, showProgrammePage, programmeUnanswered, unsavedProgramme, t]);
+    if (waitsForSignIn || !showProgrammePage || showPasswordModal) return;
+    // What the editor held is there only since it closed, after this render.
+    const left = becameOf(unsavedProgramme.current);
+    if (left && left !== 'saved') return;
+    setToast({ message: t('programme.signedOut'), type: "error", duration: 10000, signedOut: true });
+    setShowProgrammePage(false);
+  }, [signedOut, waitsForSignIn, showPasswordModal, showProgrammePage, becameOf, unsavedProgramme, t]);
 
   // A refusal the server sent, in this viewer's language where it has a code.
   // "Suggestions open at 20:21" takes its time from the programme, through a
@@ -2509,6 +2509,12 @@ function RoomBody() {
   } else if (passwordError === "retrying" && !showPasswordModal) {
     connectionBar = <StatusBar busy>{t('app.retrying')}</StatusBar>;
   }
+  // The owner's word about a change that waits for them. It may stand for
+  // hours, so it lies over nothing: cinema mode, without a header, does not
+  // show it.
+  const signInBar = waitsForSignIn && !connectionBar
+    ? <StatusBar icon={CircleAlert}><span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span></StatusBar>
+    : null;
 
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
@@ -2647,6 +2653,7 @@ function RoomBody() {
             hasPlayerView={!isVenueMode}
           />
           {connectionBar}
+          {signInBar}
           {showSuggest && !isPhoneLayout && !queueLock && (
             <div className="px-4 pb-3">
               {suggestForm(false)}

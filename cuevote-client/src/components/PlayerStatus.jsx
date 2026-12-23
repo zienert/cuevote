@@ -106,10 +106,13 @@ export function StatusBar({ icon: Icon, busy = false, action, children }) {
 	return (
 		<div role="status" className="flex-none border-b border-neutral-800 bg-neutral-900/80 px-4 py-2">
 			<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs leading-snug text-neutral-300">
-				{busy
-					? <Spinner className="h-3.5 w-3.5" />
-					: Icon && <Icon size={14} className="shrink-0 text-orange-400" aria-hidden="true" />}
-				<span>{children}</span>
+				{/* Text of two lines keeps its symbol beside the first one. */}
+				<span className="flex min-w-0 items-start gap-2">
+					{busy
+						? <Spinner className="mt-px h-3.5 w-3.5 flex-none" />
+						: Icon && <Icon size={14} className="mt-px flex-none text-orange-400" aria-hidden="true" />}
+					<span className="min-w-0">{children}</span>
+				</span>
 				{action}
 			</div>
 		</div>
