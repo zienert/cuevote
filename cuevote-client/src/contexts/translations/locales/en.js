@@ -414,8 +414,8 @@ export default {
 			"one": "Add {count} video",
 			"other": "Add {count} videos"
 		},
-		"notALink": "That is not a YouTube link. Paste the address of a video.",
-		"restNotLinks": "The rest is not a YouTube link and is still here. Correct it or delete it.",
+		"notALink": "That is not a link to a YouTube video. Paste the address of a video.",
+		"restNotLinks": "The rest is not a link to a YouTube video and is still here. Correct it or delete it.",
 		"full": "The block is full. It holds {count} videos.",
 		"delete": "Delete programme",
 		"confirmDelete": "Delete the programme? Its name, start and list will be gone.",

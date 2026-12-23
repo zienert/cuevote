@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "添加 {count} 个视频"
 		},
-		"notALink": "这不是 YouTube 链接。请粘贴视频的地址。",
-		"restNotLinks": "其余内容不是 YouTube 链接，仍留在这里。请修正或删除。",
+		"notALink": "这不是 YouTube 视频的链接。请粘贴视频的地址。",
+		"restNotLinks": "其余内容不是 YouTube 视频的链接，仍留在这里。请修正或删除。",
 		"full": "时段已满。最多可容纳 {count} 个视频。",
 		"delete": "删除节目单",
 		"confirmDelete": "删除节目单？名称、开始时间和列表都会消失。",

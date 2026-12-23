@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "동영상 {count}개 추가"
 		},
-		"notALink": "YouTube 링크가 아닙니다. 동영상 주소를 붙여넣으세요.",
-		"restNotLinks": "나머지는 YouTube 링크가 아니어서 여기에 남아 있습니다. 수정하거나 삭제하세요.",
+		"notALink": "YouTube 동영상 링크가 아닙니다. 동영상 주소를 붙여넣으세요.",
+		"restNotLinks": "나머지는 YouTube 동영상 링크가 아니어서 여기에 남아 있습니다. 수정하거나 삭제하세요.",
 		"full": "블록이 가득 찼습니다. 동영상은 {count}개까지 들어갑니다.",
 		"delete": "프로그램 삭제",
 		"confirmDelete": "프로그램을 삭제하시겠습니까? 이름, 시작 시간, 목록이 사라집니다.",

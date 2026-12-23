@@ -419,8 +419,8 @@ export default {
 			"few": "Dodaj {count} video snimka",
 			"other": "Dodaj {count} video snimaka"
 		},
-		"notALink": "To nije YouTube link. Nalepite adresu videa.",
-		"restNotLinks": "Ostatak nije YouTube link i još je ovde. Ispravite ga ili ga obrišite.",
+		"notALink": "To nije link ka YouTube videu. Nalepite adresu videa.",
+		"restNotLinks": "Ostatak nije link ka YouTube videu i još je ovde. Ispravite ga ili ga obrišite.",
 		"full": "Blok je pun. U njega staje {count} video snimaka.",
 		"delete": "Obriši program",
 		"confirmDelete": "Obrisati program? Nestaće njegovo ime, početak i lista.",

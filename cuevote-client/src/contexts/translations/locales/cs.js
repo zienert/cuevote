@@ -424,8 +424,8 @@ export default {
 			"many": "Přidat {count} videa",
 			"other": "Přidat {count} videí"
 		},
-		"notALink": "To není odkaz na YouTube. Vložte adresu videa.",
-		"restNotLinks": "Zbytek není odkaz na YouTube a je tu pořád. Opravte ho, nebo ho smažte.",
+		"notALink": "To není odkaz na video na YouTube. Vložte adresu videa.",
+		"restNotLinks": "Zbytek není odkaz na video na YouTube a je tu pořád. Opravte ho, nebo ho smažte.",
 		"full": "Blok je plný. Vejde se do něj {count} videí.",
 		"delete": "Smazat program",
 		"confirmDelete": "Smazat program? Jeho název, začátek a seznam zmizí.",

@@ -414,8 +414,8 @@ export default {
 			"one": "{count} video toevoegen",
 			"other": "{count} video's toevoegen"
 		},
-		"notALink": "Dat is geen YouTube-link. Plak het adres van een video.",
-		"restNotLinks": "De rest is geen YouTube-link en staat er nog. Corrigeer of verwijder het.",
+		"notALink": "Dat is geen link naar een YouTube-video. Plak het adres van een video.",
+		"restNotLinks": "De rest is geen link naar een YouTube-video en staat er nog. Corrigeer of verwijder het.",
 		"full": "Het blok is vol. Er passen {count} video's in.",
 		"delete": "Programma verwijderen",
 		"confirmDelete": "Programma verwijderen? De naam, begintijd en lijst zijn dan weg.",

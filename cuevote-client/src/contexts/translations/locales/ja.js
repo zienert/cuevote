@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "動画を {count} 本追加"
 		},
-		"notALink": "YouTubeのリンクではありません。動画のアドレスを貼り付けてください。",
-		"restNotLinks": "残りの部分はYouTubeのリンクではなく、まだここにあります。修正するか削除してください。",
+		"notALink": "YouTubeの動画のリンクではありません。動画のアドレスを貼り付けてください。",
+		"restNotLinks": "残りの部分はYouTubeの動画のリンクではなく、まだここにあります。修正するか削除してください。",
 		"full": "ブロックはいっぱいです。入るのは {count} 本までです。",
 		"delete": "プログラムを削除",
 		"confirmDelete": "プログラムを削除しますか？名前、開始時刻、リストが消えます。",

@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "Thêm {count} video"
 		},
-		"notALink": "Đây không phải link YouTube. Hãy dán địa chỉ của một video.",
-		"restNotLinks": "Nội dung còn lại không phải link YouTube và vẫn ở đây. Hãy sửa hoặc xóa nó.",
+		"notALink": "Đây không phải link của một video YouTube. Hãy dán địa chỉ của một video.",
+		"restNotLinks": "Nội dung còn lại không phải link của một video YouTube và vẫn ở đây. Hãy sửa hoặc xóa nó.",
 		"full": "Phần này đã đầy. Nó chứa được {count} video.",
 		"delete": "Xóa chương trình",
 		"confirmDelete": "Xóa chương trình? Tên, giờ bắt đầu và danh sách sẽ mất.",

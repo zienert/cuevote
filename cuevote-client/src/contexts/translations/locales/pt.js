@@ -419,8 +419,8 @@ export default {
 			"many": "Adicionar {count} vídeos",
 			"other": "Adicionar {count} vídeos"
 		},
-		"notALink": "Isso não é um link do YouTube. Cole o endereço de um vídeo.",
-		"restNotLinks": "O resto não é um link do YouTube e continua aqui. Corrija ou exclua.",
+		"notALink": "Isso não é um link para um vídeo do YouTube. Cole o endereço de um vídeo.",
+		"restNotLinks": "O resto não é um link para um vídeo do YouTube e continua aqui. Corrija ou exclua.",
 		"full": "O bloco está cheio. Cabem {count} vídeos.",
 		"delete": "Excluir programa",
 		"confirmDelete": "Excluir o programa? O nome, o horário de início e a lista serão apagados.",

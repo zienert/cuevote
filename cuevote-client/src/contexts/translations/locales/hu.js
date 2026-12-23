@@ -414,8 +414,8 @@ export default {
 			"one": "{count} videó hozzáadása",
 			"other": "{count} videó hozzáadása"
 		},
-		"notALink": "Ez nem YouTube-link. Illeszd be egy videó linkjét.",
-		"restNotLinks": "A maradék nem YouTube-link, és még itt van. Javítsd ki vagy töröld.",
+		"notALink": "Ez nem egy YouTube-videó linkje. Illeszd be egy videó linkjét.",
+		"restNotLinks": "A maradék nem egy YouTube-videó linkje, és még itt van. Javítsd ki vagy töröld.",
 		"full": "A blokk megtelt. {count} videó fér bele.",
 		"delete": "Műsor törlése",
 		"confirmDelete": "Törlöd a műsort? A neve, a kezdése és a listája elvész.",

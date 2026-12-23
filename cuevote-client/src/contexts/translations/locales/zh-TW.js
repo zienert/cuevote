@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "新增 {count} 個影片"
 		},
-		"notALink": "這不是 YouTube 連結。請貼上影片的網址。",
-		"restNotLinks": "其餘內容不是 YouTube 連結，仍留在這裡。請修正或刪除。",
+		"notALink": "這不是 YouTube 影片的連結。請貼上影片的網址。",
+		"restNotLinks": "其餘內容不是 YouTube 影片的連結，仍留在這裡。請修正或刪除。",
 		"full": "時段已滿。最多可容納 {count} 個影片。",
 		"delete": "刪除節目單",
 		"confirmDelete": "刪除節目單？名稱、開始時間和清單都會消失。",

@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "Tambah {count} video"
 		},
-		"notALink": "Itu bukan pautan YouTube. Tampal alamat sebuah video.",
-		"restNotLinks": "Selebihnya bukan pautan YouTube dan masih di sini. Betulkan atau padamkannya.",
+		"notALink": "Itu bukan pautan ke video YouTube. Tampal alamat sebuah video.",
+		"restNotLinks": "Selebihnya bukan pautan ke video YouTube dan masih di sini. Betulkan atau padamkannya.",
 		"full": "Slot sudah penuh. Ia boleh memuatkan {count} video.",
 		"delete": "Padam atur cara",
 		"confirmDelete": "Padam atur cara? Nama, masa mula dan senarainya akan hilang.",

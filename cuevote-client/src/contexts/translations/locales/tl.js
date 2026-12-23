@@ -414,8 +414,8 @@ export default {
 			"one": "Idagdag ang {count} video",
 			"other": "Idagdag ang {count} video"
 		},
-		"notALink": "Hindi iyan YouTube link. Mag-paste ng address ng isang video.",
-		"restNotLinks": "Hindi YouTube link ang natitira at nandito pa rin ito. Itama o tanggalin ito.",
+		"notALink": "Hindi iyan link ng YouTube video. Mag-paste ng address ng isang video.",
+		"restNotLinks": "Hindi link ng YouTube video ang natitira at nandito pa rin ito. Itama o tanggalin ito.",
 		"full": "Puno na ang block. Kasya rito ang {count} video.",
 		"delete": "Tanggalin ang programa",
 		"confirmDelete": "Tanggalin ang programa? Mawawala ang pangalan, simula, at listahan nito.",

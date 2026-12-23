@@ -414,8 +414,8 @@ export default {
 			"one": "{count} video ekle",
 			"other": "{count} video ekle"
 		},
-		"notALink": "Bu bir YouTube bağlantısı değil. Bir videonun adresini yapıştırın.",
-		"restNotLinks": "Geri kalanı YouTube bağlantısı değil ve hâlâ burada. Düzeltin ya da silin.",
+		"notALink": "Bu bir YouTube videosunun bağlantısı değil. Bir videonun adresini yapıştırın.",
+		"restNotLinks": "Geri kalanı bir YouTube videosunun bağlantısı değil ve hâlâ burada. Düzeltin ya da silin.",
 		"full": "Blok dolu. En fazla {count} video alır.",
 		"delete": "Programı sil",
 		"confirmDelete": "Programı silmek istiyor musunuz? Adı, başlangıcı ve listesi kaybolur.",

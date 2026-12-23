@@ -419,8 +419,8 @@ export default {
 			"few": "Adaugă {count} videoclipuri",
 			"other": "Adaugă {count} de videoclipuri"
 		},
-		"notALink": "Acesta nu este un link YouTube. Lipește adresa unui videoclip.",
-		"restNotLinks": "Restul nu este un link YouTube și este încă aici. Corectează-l sau șterge-l.",
+		"notALink": "Acesta nu este un link către un videoclip YouTube. Lipește adresa unui videoclip.",
+		"restNotLinks": "Restul nu este un link către un videoclip YouTube și este încă aici. Corectează-l sau șterge-l.",
 		"full": "Blocul este plin. Are loc pentru {count} de videoclipuri.",
 		"delete": "Șterge programul",
 		"confirmDelete": "Ștergi programul? Numele, începutul și lista lui vor dispărea.",

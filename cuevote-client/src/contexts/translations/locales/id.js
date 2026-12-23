@@ -409,8 +409,8 @@ export default {
 		"addCount": {
 			"other": "Tambah {count} video"
 		},
-		"notALink": "Itu bukan link YouTube. Tempel alamat sebuah video.",
-		"restNotLinks": "Sisanya bukan link YouTube dan masih ada di sini. Perbaiki atau hapus.",
+		"notALink": "Itu bukan link ke video YouTube. Tempel alamat sebuah video.",
+		"restNotLinks": "Sisanya bukan link ke video YouTube dan masih ada di sini. Perbaiki atau hapus.",
 		"full": "Blok sudah penuh. Isinya maksimal {count} video.",
 		"delete": "Hapus acara",
 		"confirmDelete": "Hapus acara? Nama, waktu mulai, dan daftarnya akan hilang.",

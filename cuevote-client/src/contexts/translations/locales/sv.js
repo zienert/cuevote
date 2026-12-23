@@ -414,8 +414,8 @@ export default {
 			"one": "Lägg till {count} video",
 			"other": "Lägg till {count} videor"
 		},
-		"notALink": "Det är ingen YouTube-länk. Klistra in adressen till en video.",
-		"restNotLinks": "Resten är ingen YouTube-länk och finns kvar här. Rätta den eller ta bort den.",
+		"notALink": "Det är ingen länk till en YouTube-video. Klistra in adressen till en video.",
+		"restNotLinks": "Resten är ingen länk till en YouTube-video och finns kvar här. Rätta den eller ta bort den.",
 		"full": "Blocket är fullt. Det rymmer {count} videor.",
 		"delete": "Ta bort program",
 		"confirmDelete": "Ta bort programmet? Namn, starttid och lista försvinner.",

@@ -414,8 +414,8 @@ export default {
 			"one": "Lisää {count} video",
 			"other": "Lisää {count} videota"
 		},
-		"notALink": "Tämä ei ole YouTube-linkki. Liitä videon osoite.",
-		"restNotLinks": "Muu teksti ei ole YouTube-linkki ja on yhä tässä. Korjaa tai poista se.",
+		"notALink": "Tämä ei ole linkki YouTube-videoon. Liitä videon osoite.",
+		"restNotLinks": "Muu teksti ei ole linkki YouTube-videoon ja on yhä tässä. Korjaa tai poista se.",
 		"full": "Osio on täynnä. Siihen mahtuu {count} videota.",
 		"delete": "Poista ohjelma",
 		"confirmDelete": "Poistetaanko ohjelma? Nimi, alkamisaika ja lista katoavat.",

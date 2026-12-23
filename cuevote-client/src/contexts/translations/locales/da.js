@@ -414,8 +414,8 @@ export default {
 			"one": "Tilføj {count} video",
 			"other": "Tilføj {count} videoer"
 		},
-		"notALink": "Det er ikke et YouTube-link. Indsæt adressen på en video.",
-		"restNotLinks": "Resten er ikke et YouTube-link og står her stadig. Ret den, eller slet den.",
+		"notALink": "Det er ikke et link til en YouTube-video. Indsæt adressen på en video.",
+		"restNotLinks": "Resten er ikke et link til en YouTube-video og står her stadig. Ret den, eller slet den.",
 		"full": "Blokken er fuld. Den rummer {count} videoer.",
 		"delete": "Slet program",
 		"confirmDelete": "Slet programmet? Navn, starttid og liste forsvinder.",

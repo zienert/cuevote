@@ -414,8 +414,8 @@ export default {
 			"one": "{count} Video hinzufügen",
 			"other": "{count} Videos hinzufügen"
 		},
-		"notALink": "Das ist kein YouTube-Link. Füge die Adresse eines Videos ein.",
-		"restNotLinks": "Der Rest ist kein YouTube-Link und steht noch hier. Korrigiere oder lösche ihn.",
+		"notALink": "Das ist kein Link zu einem YouTube-Video. Füge die Adresse eines Videos ein.",
+		"restNotLinks": "Der Rest ist kein Link zu einem YouTube-Video und steht noch hier. Korrigiere oder lösche ihn.",
 		"full": "Der Block ist voll. Er fasst {count} Videos.",
 		"delete": "Programm löschen",
 		"confirmDelete": "Programm löschen? Name, Beginn und Liste sind dann weg.",

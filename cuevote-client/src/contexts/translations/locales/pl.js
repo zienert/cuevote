@@ -424,8 +424,8 @@ export default {
 			"many": "Dodaj {count} wideo",
 			"other": "Dodaj {count} wideo"
 		},
-		"notALink": "To nie jest link do YouTube. Wklej adres wideo.",
-		"restNotLinks": "Reszta nie jest linkiem do YouTube i nadal tu jest. Popraw ją lub usuń.",
+		"notALink": "To nie jest link do wideo na YouTube. Wklej adres wideo.",
+		"restNotLinks": "Reszta nie jest linkiem do wideo na YouTube i nadal tu jest. Popraw ją lub usuń.",
 		"full": "Blok jest pełny. Mieści {count} wideo.",
 		"delete": "Usuń program",
 		"confirmDelete": "Usunąć program? Jego nazwa, początek i lista znikną.",
