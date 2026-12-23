@@ -138,9 +138,11 @@ describe('Google ID token verification', () => {
     await assert.rejects(verifier()(token), { code: 'ERR_JWT_CLAIM_VALIDATION_FAILED', claim: 'iss' });
   });
 
-  it('rejects an account whose email is not verified', async () => {
-    const { verify, token } = await signedInWithNonce({ email_verified: false });
-    await assert.rejects(verify(token), /email is not verified/);
+  it('says when Google does not call the address verified', async () => {
+    for (const value of [false, 'false', undefined]) {
+      const { verify, token } = await signedInWithNonce({ email_verified: value });
+      assert.equal((await verify(token)).email_verified, value);
+    }
   });
 
   it('rejects a token signed with a shared secret instead of Google\'s key', async () => {
@@ -406,6 +408,15 @@ describe('LOGIN with an ID token on the server', () => {
       assert.equal(reply.type, 'LOGIN_SUCCESS', reply.message);
       assert.equal(reply.payload.user.email, 'app-user@example.com', time);
       assert.equal(storedEmail('app-user'), 'app-user@example.com', time);
+    }
+  });
+
+  it('signs in without the address when Google has not confirmed it, as on the web', async () => {
+    for (const [sub, value] of [['no', false], ['no-text', 'false'], ['silent', undefined]]) {
+      const reply = await signIn({ sub, email: 'someone-else@example.com', email_verified: value });
+      assert.equal(reply.type, 'LOGIN_SUCCESS', reply.message);
+      assert.equal(reply.payload.user.email, null, sub);
+      assert.match(storedEmail(sub), /@no-email\.cuevote\.invalid$/);
     }
   });
 });

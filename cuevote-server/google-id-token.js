@@ -29,7 +29,8 @@ function loadJose() {
 /**
  * Returns `verify(idToken)`, which resolves with { sub, email, email_verified,
  * name, picture }, as the userinfo endpoint names them, for a valid token and
- * rejects otherwise.
+ * rejects otherwise. An address that is not verified could belong to someone
+ * else: LOGIN then signs the person in without one.
  *
  * - `audience`: the OAuth client ID the token must be issued for. The app asks
  *   Credential Manager for a token for the web client ID (serverClientId),
@@ -77,10 +78,6 @@ function createIdTokenVerifier({
       // Room for a server clock a little behind Google's.
       clockTolerance: 30,
     });
-    // An unverified address could belong to someone else.
-    if (payload.email_verified !== true && payload.email_verified !== 'true') {
-      throw new Error('Google account email is not verified');
-    }
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
       throw new Error('ID token has no subject');
     }
