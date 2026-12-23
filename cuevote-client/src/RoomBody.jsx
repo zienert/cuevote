@@ -1180,6 +1180,7 @@ function RoomBody() {
   // would start the same load again.
   const songId = previewTrack ? previewTrack.id ?? previewTrack.videoId : currentTrack?.id; // A search result has no id.
   const givenSongRef = useRef(null);
+  const cueVideo = useCallback((video) => callPlayer('cueVideoById', video), [callPlayer]);
   const loadVideo = useCallback((video, start) => {
     loadRef.current = { since: Date.now(), failed: false };
     callPlayer('loadVideoById', video, start);
@@ -1723,7 +1724,7 @@ function RoomBody() {
       holdEntry(currentTrack.id);
       entryStageRef.current = 'shown';
       setWaitingEntryId(null);
-      callPlayer('cueVideoById', { videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
+      cueVideo({ videoId: currentTrack.videoId, startSeconds: Math.floor(entrySeekPosition(currentTrack, livePosition())), endSeconds: currentTrack.end });
       return;
     }
     if (!inView) {
@@ -1738,7 +1739,7 @@ function RoomBody() {
     if (import.meta.env.DEV) console.log("[Programme] Loads", currentTrack.videoId, "at", Math.round(livePosition()), "to", currentTrack.end);
     stallRetriesRef.current = 0; // As a new song, it starts with all its tries.
     loadEntry(currentTrack);
-  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded, holdEntry, askedNow, callPlayer]);
+  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded, holdEntry, askedNow, callPlayer, cueVideo]);
 
   // Once for every song, for every wish and after what the viewer did on the
   // video. Not with each piece of news about the same song: until the page
@@ -2357,9 +2358,12 @@ function RoomBody() {
     if (isOwner) {
       sendMessage({ type: "SEEK_TO", payload: seconds });
       // In a paused room it is no jump: until the room plays, the player
-      // stands still, and that is no sign of a slow device (placeInRoom).
-      if (isPlaying) jumpTo(seconds);
-      else playerRef.current.seekTo?.(seconds, true);
+      // stands still, and that is no sign of a slow device (placeInRoom). A
+      // seek leaves only a paused video still. One that is over here, or never
+      // played, may start with it: it is cued at the new place.
+      if (isPlaying || isLocallyPlaying) jumpTo(seconds);
+      else if (playerRef.current.getPlayerState?.() === YouTubeState.PAUSED) playerRef.current.seekTo?.(seconds, true);
+      else cueVideo({ videoId: currentTrack.videoId, startSeconds: seconds });
       // The room is there now; the server's answer says the same a moment later.
       progressRef.current = seconds;
       progressAtRef.current = Date.now();
