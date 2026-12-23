@@ -101,10 +101,10 @@ export default {
 		"ipBlockDismiss": "Zamknij"
 	},
 	"cookie": {
-		"title": "Prywatność i Odtwarzanie",
+		"title": "Prywatność i odtwarzanie",
 		"description": "Aby odtwarzać muzykę, musimy załadować odtwarzacz YouTube. Łączy się to z serwerami Google.",
 		"policy": "Przeczytaj nasze Zasady ochrony prywatności",
-		"accept": "Zaakceptuj i Odtwarzaj",
+		"accept": "Zaakceptuj i odtwarzaj",
 		"youtubeConsent": "Potrzebujemy Twojej zgody na załadowanie odtwarzacza YouTube. Zaakceptuj pliki cookie poniżej.",
 		"signInDescription": "Aby zalogować się przez Google, wczytujemy logowanie Google, które łączy się z serwerami Google. Ta sama zgoda wczytuje też odtwarzacz YouTube na kanałach YouTube.",
 		"signInAccept": "Akceptuję"
@@ -147,7 +147,7 @@ export default {
 		"smartQueueTooltip": "Zastępuj utwory z ujemną oceną, gdy kolejka jest pełna",
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Utrzymuje kanał na żywo — automatycznie odtwarza losowe utwory z biblioteki, gdy kolejka jest pusta.",
-		"venueMode": "Tryb Imprezy",
+		"venueMode": "Tryb imprezy",
 		"venueModeTooltip": "Tryb Imprezy: Goście widzą tylko playlistę (bez wideo)",
 		"allowPrelisten": "Zezwalaj na odsłuch",
 		"allowVoting": "Zezwalaj na głosowanie",
@@ -279,17 +279,17 @@ export default {
 		"queueEmpty": "Kolejka pusta",
 		"errorNotFound": "Nie znaleziono wideo",
 		"errorRestricted": "Niedostępne w Twoim kraju",
-		"skippedRestricted": "Pominięto '{title}' (Niedostępne)",
+		"skippedRestricted": "Pominięto '{title}' (niedostępne)",
 		"skippedIPBlocked": "Pominięto '{title}' — YouTube ogranicza tę sieć",
 		"backToNow": "Wróć do teraz",
 		"addVideos": "Dodaj wideo, aby rozpocząć"
 	},
 	"mobile": {
-		"tagline": "Demokratyczna Szafa Grająca",
+		"tagline": "Demokratyczna szafa grająca",
 		"tvDescription": "Zmień ten ekran w najlepszą szafę grającą. Pozwól gościom głosować na muzykę.",
 		"mobileDescription": "Głosuj na utwory, wspólnie twórz playlistę i niech wygra najlepsza muzyka.",
-		"tvFeatureTitle": "Tryb Kinowy",
-		"mobileFeatureTitle": "Gospodarz Imprezy",
+		"tvFeatureTitle": "Tryb kinowy",
+		"mobileFeatureTitle": "Gospodarz imprezy",
 		"tvFeatureBody": "Zainstaluj aplikację TV, aby uzyskać idealne wspólne wrażenia z odtwarzacza dzięki ekranowi Always-On.",
 		"mobileFeatureBody": "Użyj naszej aplikacji na Androida, aby uruchomić odtwarzacz muzyki z płynnym odtwarzaniem w tle i ekranem „Always On”.",
 		"downloadTv": "Pobierz aplikację TV",

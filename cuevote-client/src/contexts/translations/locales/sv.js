@@ -83,7 +83,7 @@ export default {
 		"deleteAccountPhrase": "Ta bort detta konto och alla mina kanaler för alltid",
 		"deleteAccountToConfirm": "för att bekräfta",
 		"delete": "Ta bort",
-		"terms": "Villkor & Juridik",
+		"terms": "Villkor & juridik",
 		"videoLanguage": "Videospråk",
 		"international": "Internationellt",
 		"startWithCaptions": "Starta med undertexter",
@@ -101,10 +101,10 @@ export default {
 		"ipBlockDismiss": "Stäng"
 	},
 	"cookie": {
-		"title": "Integritet & Uppspelning",
+		"title": "Integritet & uppspelning",
 		"description": "För att spela musik måste vi ladda YouTube-spelaren. Detta ansluter till Googles servrar.",
 		"policy": "Läs vår integritetspolicy",
-		"accept": "Acceptera & Spela musik",
+		"accept": "Acceptera & spela musik",
 		"youtubeConsent": "Vi behöver ditt samtycke för att ladda YouTube-spelaren. Acceptera cookies nedan.",
 		"signInDescription": "För att logga in med Google laddar vi Googles inloggning, som ansluter till Googles servrar. Samma samtycke laddar även YouTube-spelaren i YouTube-kanaler.",
 		"signInAccept": "Godkänn"
@@ -119,7 +119,7 @@ export default {
 		"checking": "Kontrollerar kanalen…"
 	},
 	"header": {
-		"profileSettings": "Profil & Inställningar",
+		"profileSettings": "Profil & inställningar",
 		"signIn": "Logga in med Google",
 		"acceptCookies": "Acceptera cookies för att logga in",
 		"legal": "Juridisk information",
@@ -203,7 +203,7 @@ export default {
 		"incorrectPasswordOrNotFound": "Felaktigt lösenord eller kanalen hittades inte.",
 		"unlock": "Lås upp",
 		"listenMusic": "Lyssna på musik",
-		"unmuteAndPlay": "Ljud på & Spela",
+		"unmuteAndPlay": "Ljud på & spela",
 		"retrying": "Försöker igen...",
 		"reconnecting": "Återansluter",
 		"attempt": "Försök",
@@ -281,11 +281,11 @@ export default {
 		"channelSuffix": "Kanal"
 	},
 	"mobile": {
-		"tagline": "Den Demokratiska Jukeboxen",
+		"tagline": "Den demokratiska jukeboxen",
 		"tvDescription": "Förvandla den här skärmen till den ultimata Jukeboxen. Låt dina gäster rösta om musiken.",
 		"mobileDescription": "Rösta på låtar, bygg spellistan tillsammans, och låt den bästa musiken vinna.",
 		"tvFeatureTitle": "Bioläge",
-		"mobileFeatureTitle": "Värd för Festen",
+		"mobileFeatureTitle": "Värd för festen",
 		"tvFeatureBody": "Installera TV-appen för den perfekta delade spelarupplevelsen med Always-On-skärm.",
 		"mobileFeatureBody": "Använd vår Android-app för att köra musikspelaren med sömlös bakgrundsuppspelning och \"Always On\"-skärm.",
 		"downloadTv": "Ladda ner TV-app",
@@ -293,7 +293,7 @@ export default {
 		"requirement": "Kräver Android 7.0+",
 		"downloadFail": "Om nedladdningen misslyckas:",
 		"installInstruction": "Inställningar > Aktivera \"Installera okända appar\"",
-		"privacyLegal": "Integritet & Juridik",
+		"privacyLegal": "Integritet & juridik",
 		"appBest": "Bästa upplevelsen",
 		"recommended": "Rekommenderas",
 		"compareTitle": "Webbläsare vs. App",
