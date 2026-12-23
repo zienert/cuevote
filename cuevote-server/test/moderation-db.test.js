@@ -356,6 +356,9 @@ describe('moderation storage', () => {
         db.resolveReports({ id, status: 'dismissed', scope: 'report' });
         return id;
       });
+      // And the one after a dismissed report of theirs.
+      const dismissed = db.insertReport(report({ kind: 'track', target_key: 'track:r1:v4', target_user: 'user-c', reporter: db.reporterKey('leaver') }));
+      db.resolveReports({ id: dismissed.id, status: 'dismissed', scope: 'report' });
       db.addBlock('leaver', 'user-c', 'User C');
       db.addBlock('owner-a', 'leaver', 'Leaver');
       db.addBlock('owner-a', 'user-c', 'User C');
@@ -365,11 +368,11 @@ describe('moderation storage', () => {
 
       const deleted = db.deleteUser('leaver');
 
-      assert.equal(deleted.reports, 1);
+      assert.equal(deleted.reports, 2);
       assert.equal(deleted.reportsKept, 2);
       assert.equal(deleted.reportsDecided, 3);
-      assert.equal(deleted.dismissals, 2);
-      assert.equal(db.getReport(filed.id), undefined);
+      assert.equal(deleted.dismissals, 3);
+      for (const { id } of [filed, dismissed]) assert.equal(db.getReport(id), undefined);
       for (const id of decided) assert.equal(db.getReport(id), undefined, 'a decided report has nothing to wait for');
       for (const { id } of [about, theirRoom]) {
         assert.ok(Math.abs(db.getReport(id).expires_at - (now() + 29 * DAY)) <= 5, 'the daily cleanup takes it within 30 days');
@@ -596,15 +599,21 @@ describe('moderation storage', () => {
     });
 
     it('drops them two years after the deletion, in the daily cleanup', () => {
-      raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
-      db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
-      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner').blockers, [], 'an expired marker applies no more');
-      db.addBlock('owner-a', 'returner', 'Returner');
-      db.deleteUser('returner');
-      raw.prepare('UPDATE block_markers SET expires_at = ?').run(now() - 1);
-      const purged = purgeModerationData(raw);
-      assert.equal(purged.blockMarkers, 1);
-      assert.equal(markers().blocks.length, 0);
+      const returner = () => db.upsertUser({ id: 'returner', email: 'ret@example.test', name: 'Returner', picture: '' });
+      const leftTwoYearsAgo = () => {
+        returner();
+        db.addBlock('owner-a', 'returner', 'Returner');
+        db.addRoomRemoval('r1', 'returner', 'Returner');
+        db.deleteUser('returner');
+        for (const table of ['block_markers', 'removal_markers']) raw.prepare(`UPDATE ${table} SET expires_at = ?`).run(now() - 1);
+      };
+      leftTwoYearsAgo();
+      returner();
+      assert.deepEqual(db.applyIdentityMarkers('google', 'returner', 'returner'), { blockers: [], rooms: [] }, 'an expired marker applies no more');
+      leftTwoYearsAgo();
+      const { blockMarkers, removalMarkers } = purgeModerationData(raw);
+      assert.deepEqual([blockMarkers, removalMarkers], [1, 1]);
+      assert.deepEqual(markers(), { blocks: [], removals: [] });
     });
 
     it('leaves none for a guest id', () => {
@@ -636,6 +645,7 @@ describe('moderation storage', () => {
       // An account that only a quiet time still names, and quiet times that stay.
       const quiet = raw.prepare("INSERT INTO report_dismissals (reporter, target_key, reason, until) VALUES (?, ?, 'spam', ?)");
       for (const key of ['person:gone-quiet', 'person:user-c', 'person:guest:g5', 'track:r1:v8', 'track:gone-room:v8']) quiet.run('someone', key, now() + DAY);
+      quiet.run(db.reporterKey('gone-sub'), 'track:r1:v6', now() + DAY);
       // Reports about and in a channel that is gone.
       db.createRoom({ id: 'gone-room', name: 'Gone Room', description: '', owner_id: 'owner-b', color: 'x', is_public: 1, password: null });
       const there = { room_id: 'gone-room', room_name: 'Gone Room', reporter: db.reporterKey('owner-a') };
@@ -651,7 +661,7 @@ describe('moderation storage', () => {
     it('clears what deleted accounts and channels left at the next start, and keeps markers like a deletion', () => {
       const counts = db.purgeOrphanedModeration();
       assert.deepEqual(counts, {
-        accounts: 3, rooms: 1, reports: 1, reportsDecided: 1, reportsKept: 1, dismissals: 2, bans: 1, banMarkers: 1,
+        accounts: 3, rooms: 1, reports: 1, reportsDecided: 1, reportsKept: 1, dismissals: 3, bans: 1, banMarkers: 1,
         blocks: 2, blockMarkers: 1, removals: 1, removalMarkers: 1,
       });
       assert.equal(db.listBanMarkers()[0].identity_hash, db.banMarkerKey('google', 'gone-sub'));

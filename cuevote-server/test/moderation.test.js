@@ -809,12 +809,15 @@ describe('moderation', () => {
       assert.equal(alice._messages.some((m) => m.type === 'REMOVED_LIST'), false);
     });
 
-    it('lets the owner take a removal back', async () => {
+    it('lets the owner take a removal back, and nobody else', async () => {
       const room = rooms.get('rm');
-      const owner = socket(account('owner'), { roomId: 'rm' });
-      room.addClient(owner);
+      const [owner, alice] = ['owner', 'alice'].map((id) => socket(account(id), { roomId: 'rm' }));
+      for (const ws of [owner, alice]) room.addClient(ws);
       await send(room, owner, 'LIST_REMOVED');
       const [entry] = owner._messages.at(-1).payload.items;
+      await send(room, alice, 'UNREMOVE_PARTICIPANT', { removalId: entry.id });
+      assert.equal(db.isRemovedFromRoom('rm', 'bob'), true);
+      assert.ok(!alice._messages.some((m) => m.type === 'REMOVED_LIST'));
       await send(room, owner, 'UNREMOVE_PARTICIPANT', { removalId: entry.id });
       assert.equal(db.isRemovedFromRoom('rm', 'bob'), false);
       assert.deepEqual(owner._messages.at(-1).payload.items, []);
@@ -899,6 +902,30 @@ describe('moderation', () => {
       assert.equal(entry.suggestedBy, 'alice');
       assert.equal(entry.suggestedByUsername, null);
       assert.equal(entry.suggestedByIsGuest, false);
+    });
+
+    it('nor on what they suggest, whoever knows the title', async (t) => {
+      const suggested = async (room, query) => {
+        const rude = socket({ ...oldAccount('rude-name'), name: 'Fuck Face' }, { roomId: room.id });
+        room.addClient(rude);
+        await room.handleSuggestSong(rude, { query });
+        const [entry] = room.state.queue;
+        return [entry.suggestedBy, entry.suggestedByUsername];
+      };
+      const nameless = ['rude-name', null];
+      db.upsertVideo({ id: 'rudename001', title: 'A song', artist: 'Artist', thumbnail: '', duration: 180, category_id: '10', language: null });
+      assert.deepEqual(await suggested(openYouTubeRoom('rude-stored', 'owner'), 'https://youtu.be/rudename001'), nameless, 'a video we know');
+      await whileYouTubeAnswers(async () => {}, async () => {
+        assert.deepEqual(await suggested(openYouTubeRoom('rude-youtube', 'owner'), 'https://youtu.be/rudename002'), nameless, 'one that YouTube knows');
+      });
+
+      Room.setAppleCatalog({ lookup: async (storefront, keys) => new Map(keys.map((key) => [key, { videoId: key, title: 'A song', artist: 'Artist', thumbnail: '', duration: 180 }])) });
+      t.after(() => Room.setAppleCatalog(null));
+      db.createRoom({ id: 'rude-apple', name: 'Room rude-apple', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null, provider: 'apple' });
+      db.updateRoomAppleStorefront('rude-apple', 'nl');
+      const apple = new Room('rude-apple', 'Room rude-apple', null, db.getRoom('rude-apple'));
+      rooms.set('rude-apple', apple);
+      assert.deepEqual(await suggested(apple, 'https://music.apple.com/nl/music-video/song-1/1'), nameless, 'one that Apple knows');
     });
   });
 

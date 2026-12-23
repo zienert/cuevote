@@ -363,10 +363,13 @@ describe('user-content safety over the wire', () => {
 
     it('keeps channels named before the filter out of the lobby, and their bad descriptions too', async () => {
       const alice = await signIn('alice');
-      const list = await request(await open(), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST');
-      assert.ok(!list.payload.some((r) => r.id === 'old-name'));
-      assert.equal(list.payload.find((r) => r.id === 'old-host').description, null);
-      assert.ok((await lobby('my_channels', alice)).includes('old-name'), 'the owner still sees it');
+      for (const how of ['asleep', 'in use']) {
+        const list = await request(await open(), { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST');
+        assert.ok(!list.payload.some((r) => r.id === 'old-name'), how);
+        assert.equal(list.payload.find((r) => r.id === 'old-host').description, null, how);
+        assert.ok((await lobby('my_channels', alice)).includes('old-name'), `${how}: the owner still sees it`);
+        for (const id of ['old-host', 'old-name']) assert.equal((await joinRoom(alice, id)).type, 'state');
+      }
     });
   });
 
