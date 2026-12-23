@@ -1229,8 +1229,14 @@ function RoomBody() {
   const playerVisibleRef = useLatestRef(playerVisible);
   // The entry that waits here for that, on a device switched on.
   const [waitingEntryId, setWaitingEntryId] = useState(null);
-  // When someone last pressed Play here, or left a preview (ASKED_MS).
-  const askedAtRef = useRef(0);
+  // Someone pressed Play here, or left a preview, for this entry: { at,
+  // entryId }. It counts for the entry after it as well if that is what loads
+  // (ASKED_MS). Null once the room's track plays here, and after a pause.
+  const askedRef = useRef(null);
+  const askedNow = useCallback(() => !!askedRef.current && Date.now() - askedRef.current.at < ASKED_MS, []);
+  useEffect(() => {
+    if (!isPlaying) askedRef.current = null;
+  }, [isPlaying]);
 
   // Where the block is now: the position the server last told, counted on.
   const livePosition = useCallback(
@@ -1386,6 +1392,7 @@ function RoomBody() {
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
             if (state === YouTubeState.PLAYING) {
               if (entryLoaded(currentTrackRef.current)) entryStageRef.current = 'played';
+              if (tellsRoomTrack()) askedRef.current = null;
               lastSuccessfulPlayRef.current = Date.now();
               stuckReportedRef.current = false;
               hasEverPlayedRef.current = true;
@@ -1636,12 +1643,13 @@ function RoomBody() {
   const loadEntry = useCallback((track) => {
     if (!playerRef.current || !isProgrammeEntry(track)) return;
     holdEntry(track.id);
+    if (askedNow()) askedRef.current.entryId = track.id;
     entryStageRef.current = 'asked';
     setWaitingEntryId(null);
     const startSeconds = entrySeekPosition(track, livePosition());
     placeInRoomRef.current = sentTo(placeInRoomRef.current, startSeconds, false);
     loadVideo({ videoId: track.videoId, startSeconds, endSeconds: track.end });
-  }, [livePosition, loadVideo, holdEntry]);
+  }, [livePosition, loadVideo, holdEntry, askedNow]);
 
   // Takes the player to where the room is, if it is too far away from it. The
   // server tells the position every five seconds, so it is counted on from
@@ -1705,7 +1713,7 @@ function RoomBody() {
   useEffect(() => {
     if (!isPlayerReady || !playerRef.current || previewTrack || !isProgrammeEntry(currentTrack)) return;
     const starts = switchedOn && !isLocallyPaused && (isPlaying || isLocallyPlaying);
-    const inView = !hasFullscreenOverlay && (playerVisible || (!document.hidden && Date.now() - askedAtRef.current < ASKED_MS));
+    const inView = !hasFullscreenOverlay && (playerVisible || (!document.hidden && askedNow()));
     const onlyShown = loadedEntryRef.current === currentTrack.id && entryStageRef.current === 'shown';
     if (entryLoaded(currentTrack) && !(onlyShown && starts && !inView)) {
       if (entryStageRef.current !== 'played') entryStageRef.current = starts ? 'asked' : 'shown';
@@ -1730,7 +1738,7 @@ function RoomBody() {
     if (import.meta.env.DEV) console.log("[Programme] Loads", currentTrack.videoId, "at", Math.round(livePosition()), "to", currentTrack.end);
     stallRetriesRef.current = 0; // As a new song, it starts with all its tries.
     loadEntry(currentTrack);
-  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded, holdEntry, callPlayer]);
+  }, [isPlayerReady, isPlaying, currentTrack, previewTrack, switchedOn, isLocallyPaused, isLocallyPlaying, playerVisible, hasFullscreenOverlay, livePosition, loadEntry, entryLoaded, holdEntry, askedNow, callPlayer]);
 
   // Once for every song, for every wish and after what the viewer did on the
   // video. Not with each piece of news about the same song: until the page
@@ -1868,8 +1876,10 @@ function RoomBody() {
       }
       const failed = !!loadRef.current?.failed;
       // Silent on purpose: paused here, or under a page that stops the player.
-      // An entry starts by script only in view (see playerVisible).
-      const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current || (entry && !playerVisibleRef.current);
+      // An entry starts by script only in view (see playerVisible), if nobody
+      // here pressed Play for it.
+      const asked = !document.hidden && !!entry && askedRef.current?.entryId === entry.id;
+      const silenced = !wantsPlayRef.current || hasFullscreenOverlayRef.current || (entry && !playerVisibleRef.current && !asked);
       // Chrome holds a muted player back in a hidden tab — counting that as a stall would falsely
       // flag an IP block. Same for the slow first-load before any track has played. With sound, a
       // hidden tab plays like one in front, and somebody listens to it.
@@ -2112,7 +2122,7 @@ function RoomBody() {
   const handlePlayPause = () => {
     // What a press on this page starts is no start by script.
     if (entryStageRef.current === 'shown') entryStageRef.current = 'asked';
-    if (!showsPause) askedAtRef.current = Date.now();
+    askedRef.current = showsPause ? null : { at: Date.now(), entryId: currentTrack?.id };
     // The play button on a device nobody switched on switches it on.
     if (programmeEntry && !switchedOn) {
       switchOn();
@@ -2284,7 +2294,7 @@ function RoomBody() {
   };
 
   const handleStopPreview = useCallback(() => {
-    askedAtRef.current = Date.now();
+    askedRef.current = { at: Date.now(), entryId: currentTrackRef.current?.id };
     setPreviewTrack(null);
     setIsLocallyPaused(false);
     playerRef.current?.seekTo?.(progressRef.current);
