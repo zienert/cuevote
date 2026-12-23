@@ -101,10 +101,10 @@ export default {
 		"ipBlockDismiss": "Lukk"
 	},
 	"cookie": {
-		"title": "Personvern & Avspilling",
+		"title": "Personvern & avspilling",
 		"description": "For å spille musikk må vi laste inn YouTube-spilleren. Dette kobler til Googles servere.",
 		"policy": "Les våre personvernregler",
-		"accept": "Godta & Spill musikk",
+		"accept": "Godta & spill musikk",
 		"youtubeConsent": "Vi trenger ditt samtykke for å laste inn YouTube-spilleren. Godta informasjonskapsler nedenfor.",
 		"signInDescription": "For å logge inn med Google laster vi inn Googles pålogging, som kobler til Googles servere. Det samme samtykket laster også inn YouTube-spilleren i YouTube-kanaler.",
 		"signInAccept": "Godta"
@@ -203,7 +203,7 @@ export default {
 		"incorrectPasswordOrNotFound": "Feil passord eller kanalen ble ikke funnet.",
 		"unlock": "Lås opp",
 		"listenMusic": "Hør på musikk",
-		"unmuteAndPlay": "Lyd på & Spill",
+		"unmuteAndPlay": "Lyd på & spill",
 		"retrying": "Prøver igjen...",
 		"reconnecting": "Kobler til på nytt",
 		"attempt": "Forsøk",
@@ -281,11 +281,11 @@ export default {
 		"channelSuffix": "Kanal"
 	},
 	"mobile": {
-		"tagline": "Den Demokratiske Jukeboksen",
+		"tagline": "Den demokratiske jukeboksen",
 		"tvDescription": "Gjør denne skjermen til den ultimate jukeboksen. La gjestene dine stemme på musikken.",
 		"mobileDescription": "Stem på sanger, bygg spillelisten sammen, og la den beste musikken vinne.",
 		"tvFeatureTitle": "Kinomodus",
-		"mobileFeatureTitle": "Vær Vert for Festen",
+		"mobileFeatureTitle": "Vær vert for festen",
 		"tvFeatureBody": "Installer TV-appen for den perfekte delte spilleropplevelsen med Always-On-skjerm.",
 		"mobileFeatureBody": "Bruk Android-appen vår til å kjøre musikkspilleren med sømløs bakgrunnsavspilling og \"Always On\"-skjerm.",
 		"downloadTv": "Last ned TV-app",
