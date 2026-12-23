@@ -164,7 +164,7 @@ export default {
 	"suggest": {
 		"placeholder": "Mag-type ng pamagat...",
 		"disabledPlaceholder": "Naka-disable ang mga mungkahi",
-		"opensAt": "Bukas ang mga mungkahi nang {time}",
+		"opensAt": "Magbubukas ang mga mungkahi nang {time}",
 		"submit": "Ipadala",
 		"adding": "Nagdadagdag...",
 		"added": "Naidagdag",
