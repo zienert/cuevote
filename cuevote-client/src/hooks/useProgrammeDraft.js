@@ -150,11 +150,14 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const [opening] = useState(() => {
 		if (kept?.current) return kept.current;
 		const waiting = onItsWay ? onItsWay() : null;
-		const plan = waiting && !(replaced && replaced(waiting)) ? waiting : null;
-		const key = plan ? planKey(plan) : null;
+		// The room shows that save and only its answer is missing: its block may
+		// be over by now, or have the start another device set.
+		const shown = !!waiting && programme?.id === waiting.id;
+		const plan = waiting && !shown && !(replaced && replaced(waiting)) ? waiting : null;
+		const key = shown ? roomKey(programme) : plan && planKey(plan);
 		return {
 			draft: draftFrom(plan || programme),
-			sent: plan,
+			sent: shown ? waiting : plan,
 			sentKey: key,
 			answered: !plan || key === roomKey(programme),
 			stuck: null,

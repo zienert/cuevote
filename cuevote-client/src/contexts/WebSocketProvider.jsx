@@ -68,11 +68,13 @@ const withoutStartedSaves = (changes, roomId, now = Date.now()) => changes.filte
   change.message.type === "PROGRAMME_SAVE" && sameRoom(change.roomId, roomId) && change.message.payload?.startsAt <= now));
 
 // Whether the block a page showed (`before`) is over by what it shows now
-// (`after`): stopped or deleted, here or on another device, or played out.
-// Each is { roomId, id, over }. A block another plan replaced is not over:
-// that plan is the newer change.
-const programmeOver = (before, after) => !!before && !!before.id && !before.over &&
-  sameRoom(before.roomId, after.roomId) && (after.id === before.id ? after.over : after.id == null);
+// (`after`): stopped or deleted, here or on another device, or played out,
+// also when its list was changed since, or the next block planned on another
+// device. Each is { roomId, id, startsAt, over, own }, where own is whether
+// this page saved it. A block replaced before its start is not over: the plan
+// that replaced it is the newer change.
+const programmeOver = (before, after, now = Date.now()) => !!before && !!before.id && !before.over &&
+  sameRoom(before.roomId, after.roomId) && (after.over || (after.id !== before.id && !after.own && before.startsAt <= now));
 
 // Claims a guest identity: the stored one if this device has been a guest
 // before, otherwise a fresh one from the server.
@@ -375,7 +377,10 @@ export function WebSocketProvider({ children }) {
     // device would be undone.
     const showProgramme = (programme) => {
       const roomId = roomIdRef.current;
-      const shown = { roomId, id: programme?.id ?? null, over: !programme || programme.phase === "ended" };
+      const id = programme?.id ?? null;
+      const shown = {
+        roomId, id, startsAt: programme?.startsAt, over: !programme || programme.phase === "ended", own: ownSaves.current.includes(id),
+      };
       const blocks = shownBlocks.current;
       if (shown.id && !blocks.ids.includes(shown.id)) blocks.ids = [...blocks.ids.slice(-49), shown.id];
       if (shown.id) programmeShown(shown.id);
@@ -388,13 +393,12 @@ export function WebSocketProvider({ children }) {
       // one it was made on, or none: the host went on on another device, and
       // that must not be undone. A held save the room shows needs no answer
       // any more, and a stop of a block that is over nothing to stop.
-      const ownSave = ownSaves.current.includes(shown.id);
       roomChanges.current = roomChanges.current.filter((change) => {
         if (!sameRoom(change.roomId, roomId) || (!change.held && roomShownRef.current)) return true;
         const { type, payload } = change.message;
         if (type === "PROGRAMME_SAVE" && payload?.id === shown.id) return !change.held;
         if (type === "PROGRAMME_STOP" && shown.over) return false;
-        return ownSave || change.shown === shown.id;
+        return shown.own || change.shown === shown.id;
       });
       shownProgrammeRef.current = shown;
     };
