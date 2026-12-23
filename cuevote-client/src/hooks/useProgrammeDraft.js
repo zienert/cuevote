@@ -339,6 +339,11 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			|| (stuckRef.current === BEGAN && startsAt <= Date.now()))) {
 			latestRef.current = { ...latestRef.current, ...proposal(), over: true };
 			setDraft(latestRef.current);
+			// A device that woke after the start said so of the change itself.
+			if (stuckRef.current === 'startInPast') {
+				stuckRef.current = BEGAN;
+				setStuck(BEGAN);
+			}
 		}
 		// A block this editor saw run: the room refused what went out from here
 		// meanwhile, so nothing is on its way any more.
