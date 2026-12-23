@@ -406,8 +406,9 @@ export function WebSocketProvider({ children }) {
             if (waiter) waiter(typeof message.payload?.nonce === 'string' ? message.payload.nonce : null);
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
-            // Another tab can have signed in since; its session stays.
-            if (localStorage.getItem(SESSION_KEY) === sessionTokenRef.current) localStorage.removeItem(SESSION_KEY);
+            // Another tab can have signed in since; its session stays. Emptied,
+            // not removed: other tabs take a removal for a sign-out.
+            if (localStorage.getItem(SESSION_KEY) === sessionTokenRef.current) localStorage.setItem(SESSION_KEY, "");
             sessionTokenRef.current = null;
             setUser(null);
             userRef.current = null;
