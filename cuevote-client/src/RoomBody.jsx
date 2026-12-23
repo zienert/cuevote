@@ -347,6 +347,7 @@ function RoomBody() {
   const cinemaLineHeight = useElementHeight(cinemaLine);
   const [videoBox, setVideoBox] = useState(null);
   const [requestsCard, setRequestsCard] = useState(null);
+  const [keyboardUp, setKeyboardUp] = useState(false); // on phones only
   const requestsHeight = useElementHeight(requestsCard);
   const [previewBar, setPreviewBar] = useState(null);
   const previewBarHeight = useElementHeight(previewBar);
@@ -397,12 +398,14 @@ function RoomBody() {
 
   // On a small phone the room does not fit above the keyboard, and scrolls
   // with the header and the field over the player. The header and the playback
-  // controls then make way (data-tight) for the player and the field.
+  // controls then make way (data-tight) for the player and the field. The card
+  // with the requests that wait goes on every phone until the keyboard is down.
   useEffect(() => {
     const viewport = window.visualViewport;
     const room = bottomBar?.parentElement;
     if (!isPhoneLayout || !viewport || !room) return undefined;
     const fit = () => {
+      setKeyboardUp(isKeyboardUp() || (isTyping() && window.innerHeight - viewport.height > 120));
       room.toggleAttribute('data-tight', false);
       // One pixel can be rounding.
       room.toggleAttribute('data-tight', isTyping() && room.scrollHeight > room.clientHeight + 1);
@@ -413,7 +416,7 @@ function RoomBody() {
       viewport.removeEventListener('resize', fit);
       room.removeAttribute('data-tight');
     };
-  }, [isPhoneLayout, bottomBar]);
+  }, [isPhoneLayout, bottomBar, requestsHeight]);
 
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
@@ -2201,7 +2204,7 @@ function RoomBody() {
       )}
 
       {/* Not in cinema mode: the video fills the window there. */}
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && !isCinemaMode && (() => {
+      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && !isCinemaMode && !(isPhoneLayout && keyboardUp) && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests
