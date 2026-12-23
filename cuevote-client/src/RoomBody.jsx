@@ -2332,7 +2332,10 @@ function RoomBody() {
     const seconds = (percentage / 100) * duration;
     if (isOwner) {
       sendMessage({ type: "SEEK_TO", payload: seconds });
-      jumpTo(seconds);
+      // In a paused room it is no jump: until the room plays, the player
+      // stands still, and that is no sign of a slow device (placeInRoom).
+      if (isPlaying) jumpTo(seconds);
+      else playerRef.current.seekTo?.(seconds, true);
       // The room is there now; the server's answer says the same a moment later.
       progressRef.current = seconds;
       progressAtRef.current = Date.now();
