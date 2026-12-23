@@ -500,8 +500,15 @@ export default function RoomPreview() {
 	const socket = useMemo(() => ({
 		state: locked || (!connected && CONNECTION.startsWith('opening')) ? null : room,
 		isConnected: connected,
+		joins: 1,
+		showRoom: () => () => {},
 		sendMessage,
 		subscribe,
+		// The room below answers every change of the programme at once.
+		waitingRoomChange: () => null,
+		unsentRoomChange: () => null,
+		roomChangeWaits: () => false,
+		roomTookSave: () => true,
 		lastError: lastError?.message || null,
 		lastErrorCode: lastError?.code || null,
 		lastErrorTimestamp: lastError?.at || 0,
