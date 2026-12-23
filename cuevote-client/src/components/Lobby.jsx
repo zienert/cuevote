@@ -813,7 +813,7 @@ export function Lobby() {
 
 
             <header className={`relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4 flex-wrap gap-y-3 ${isSignedIn(user) ? 'sm:flex-nowrap' : ''}`}>
-                <div className="flex items-center gap-2 sm:gap-4">
+                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-4">
                     <div className="flex flex-col">
                         <h1 className="text-[1.75rem] font-bold leading-8 tracking-tight text-accent">
                             CueVote
@@ -837,8 +837,8 @@ export function Lobby() {
                 {/* Mobile User Profile (Visible only on small screens). The
                     sign-in button says "Sign in" beside Google's logo: the
                     longer "Sign in with Google" does not fit on a phone in
-                    most languages. With very large text the button moves to a
-                    row of its own. */}
+                    most languages. Where even that does not fit (large text, a
+                    very narrow phone) the button moves to a row of its own. */}
                 <div className={`sm:hidden ${isSignedIn(user) ? 'ms-auto flex-none' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`}>
                     {isSignedIn(user) ? (
                         <button
@@ -1007,8 +1007,8 @@ export function Lobby() {
                                     orange, the words in ink. The cookie banner below carries
                                     the cookie, so the tile keeps its sparkles in every state.
                                     Reached with the arrow keys (TV remote) the outline
-                                    doubles in width. With very large text every tile
-                                    grows with its words. */}
+                                    doubles in width. Every tile grows when its words
+                                    need more room (large text, a very narrow phone). */}
                                 <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
                                 <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
                                     {createLabel}
@@ -1107,11 +1107,11 @@ export function Lobby() {
                                                 </p>
                                             )}
 
-                                            <div className="mt-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-2 sm:mt-3">
+                                            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-medium text-ink-2 sm:mt-3">
                                                 <div className="flex items-center gap-1.5 tabular-nums">
                                                     <Users size={14} className="text-ink-3" /> <span>{formatCount(channel.listeners, language)} {t('lobby.live')}</span>
                                                 </div>
-                                                <div className="flex items-center gap-2">
+                                                <div className="ms-auto flex items-center gap-2">
                                                     {channel.is_protected && <Lock size={14} className="text-ink-2" />}
                                                     <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || t('lobby.international')}>
                                                         {/* The globe also for a country the lobby has no flag for. */}
