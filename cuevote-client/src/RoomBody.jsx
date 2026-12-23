@@ -354,6 +354,10 @@ function RoomBody() {
   const [cinemaLine, setCinemaLine] = useState(null);
   const cinemaLineHeight = useElementHeight(cinemaLine);
   const [videoBox, setVideoBox] = useState(null);
+  const [requestsCard, setRequestsCard] = useState(null);
+  const requestsHeight = useElementHeight(requestsCard);
+  const [previewBar, setPreviewBar] = useState(null);
+  const previewBarHeight = useElementHeight(previewBar);
 
   // Floating buttons and pop-ups keep clear of that bar: its height is
   // published as --bottom-bar-h (0 without it).
@@ -860,6 +864,16 @@ function RoomBody() {
       root.style.removeProperty('--message-room');
     };
   }, [videoBox, headerHeight, isCinemaMode, cinemaBarHeight, bottomBarHeight]);
+
+  // Nor does the card with the requests that wait (PendingRequests.jsx) lie over
+  // the video: it stands 6rem above the bottom edge, or above a phone's bar
+  // there, and the video ends half a rem above it.
+  const belowVideo = isPhoneLayout && previewTrack ? previewBarHeight : controlsHeight;
+  const videoRoomForRequests = !requestsHeight || isAnyPlaylistView
+    ? undefined
+    : isQueueMinimized
+      ? { marginBottom: `calc(6.5rem + ${requestsHeight - belowVideo}px)` }
+      : { maxHeight: `min(60vh, calc(100dvh - 6.5rem - var(--bottom-bar-h, 0px) - ${headerHeight + requestsHeight}px))` };
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -2080,9 +2094,10 @@ function RoomBody() {
       // is (the player's 200 px in a window 400 px tall), it scrolls between
       // the header and the suggest bar, which stay, instead of cutting off
       // the playback controls. Elsewhere the playback controls float over
-      // the bottom edge and the room leaves them room.
+      // the bottom edge and the room leaves them room, as it does everywhere
+      // for the bar of a preview.
       style={isPhoneLayout
-        ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }
+        ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)', paddingBottom: isAnyPlaylistView ? 0 : `${previewBarHeight}px` }
         : (isQueueMinimized && !isCinemaMode && !isAnyPlaylistView ? { paddingBottom: `${controlsHeight}px` } : undefined)}
     >
       {ipBlockDetected && !throttleDismissed && (
@@ -2196,10 +2211,13 @@ function RoomBody() {
         </div>
       )}
 
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && (() => {
+      {/* Not in cinema mode: the video fills the window there. */}
+      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && !isCinemaMode && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests
+            cardRef={setRequestsCard}
+            videoTop={isAnyPlaylistView ? null : headerHeight}
             requests={pendingSuggestions}
             onApprove={handleApproveSuggestion}
             onReject={handleRejectSuggestion}
@@ -2276,7 +2294,7 @@ function RoomBody() {
         ref={setVideoBox}
         style={isCinemaMode
           ? { top: `${cinemaLineHeight}px`, bottom: controlsVisible || messageShown ? `${cinemaBarHeight}px` : "0px" }
-          : { bottom: "0px" }}
+          : videoRoomForRequests}
       >
         <div
           // A preview is framed in the brand's orange; green belongs to the
@@ -2431,7 +2449,7 @@ function RoomBody() {
         previewTrack ? (
           // The bar of a preview: a quiet surface, the word "Preview" in
           // orange before the title, and the way back as the one orange button.
-          <div className="fixed bottom-0 left-0 z-[80] flex w-full select-none items-center justify-between gap-3 border-t border-line bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2 sm:px-6 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pt-3">
+          <div ref={setPreviewBar} className="fixed bottom-0 left-0 z-[80] flex w-full select-none items-center justify-between gap-3 border-t border-line bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2 sm:px-6 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pt-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <button
                 onClick={handleStopPreview}
