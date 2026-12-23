@@ -189,8 +189,9 @@ export function SafetyProvider({ children }) {
 				break;
 			case "error":
 				// A join the server is too busy for goes again by itself and
-				// shows no error (useJoinRetry): no answer to a report.
-				if (message.code === "SERVER_BUSY") break;
+				// shows no error (useJoinRetry): no answer to a report. Nor is
+				// the host removing this person meanwhile: the answer follows.
+				if (message.code === "SERVER_BUSY" || message.code === "REMOVED_FROM_ROOM") break;
 				// The server wants the current rules accepted before a
 				// suggestion or a new channel. Ask; the person tries again.
 				if (message.code === "TERMS_REQUIRED") {

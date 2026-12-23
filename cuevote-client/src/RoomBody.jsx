@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
-import { Volume2, VolumeX, ArrowLeft, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
+import { Volume2, VolumeX, ArrowLeft, Flag, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
 import { Consent } from './contexts/ConsentContext';
 import { ConsentContext } from './contexts/ConsentContextValue.js';
 import { Language } from './contexts/LanguageContext';
@@ -654,12 +654,15 @@ function RoomBody() {
   const showSuggestRef = useLatestRef(showSuggest);
 
   const [toast, setToast] = useState(null);
+  // Stable, so that the toast's timer is not restarted by every render.
+  const dismissToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
     if (showSuggestRef.current) return;
 
-    if (lastError) {
+    // The page for removed people says that one itself.
+    if (lastError && lastErrorCode !== "REMOVED_FROM_ROOM") {
       // The server answers in English. Where it also sends a code, show the
       // translated string instead — this room has 35 languages and its refusals
       // should not be the one place that ignores them.
@@ -1787,15 +1790,18 @@ function RoomBody() {
   });
 
   // Watch for Room Not Found Error, and for the owner having removed this
-  // person: the server has already taken them out.
-  useEffect(() => {
-    if (lastMessage && lastMessage.type === "error" && lastMessage.code === "ROOM_NOT_FOUND") {
-      setRoomNotFound(true);
-    }
-    if (lastMessage && lastMessage.type === "error" && lastMessage.code === "REMOVED_FROM_ROOM") {
+  // person: the server has already taken them out. Not through `lastMessage`:
+  // the answer to a report they sent right before can follow at once.
+  useEffect(() => subscribe((message) => {
+    if (message.type !== "error") return;
+    if (message.code === "ROOM_NOT_FOUND") setRoomNotFound(true);
+    if (message.code === "REMOVED_FROM_ROOM") {
       setRemovedFromRoom(true);
+      // What was open over the room is off the screen with it.
+      setShowSuggest(false);
+      setShowQRModal(false);
     }
-  }, [lastMessage]);
+  }), [subscribe]);
 
   // Reset error when changing rooms
   useEffect(() => {
@@ -1847,12 +1853,23 @@ function RoomBody() {
 
   if (removedFromRoom) {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-page px-6 text-center text-ink">
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-page px-6 py-8 text-center text-ink">
+        {/* The answer to a report that was on its way. */}
+        {toast && <Toast message={toast.message} type={toast.type} onClose={dismissToast} />}
         <h2 className="mb-2 text-2xl font-semibold">{t('safety.removedTitle')}</h2>
         <p className="mb-8 max-w-sm text-sm leading-relaxed text-ink-2">{t('safety.removedBody')}</p>
-        <button onClick={() => navigate("/")} className="cv-btn cv-btn-quiet h-11">
-          <ArrowLeft size={18} /> {t('app.goToLobby')}
-        </button>
+        <div className="flex max-w-full flex-wrap justify-center gap-3">
+          {/* Its songs can no longer be reported from here; the channel can. */}
+          <button
+            onClick={() => safety.openReport({ kind: "room", roomId: activeRoomId, name: serverState && !isStaleState ? activeChannel : null })}
+            className="cv-btn cv-btn-quiet h-auto min-h-11 py-2"
+          >
+            <Flag size={18} className="flex-none" /> {t('safety.reportChannel')}
+          </button>
+          <button onClick={() => navigate("/")} className="cv-btn cv-btn-quiet h-auto min-h-11 py-2">
+            <ArrowLeft size={18} className="flex-none" /> {t('app.goToLobby')}
+          </button>
+        </div>
       </div>
     );
   }
@@ -2501,7 +2518,7 @@ function RoomBody() {
         <Toast
           message={toast.message}
           type={toast.type}
-          onClose={() => setToast(null)}
+          onClose={dismissToast}
         />
       )}
       {/* A rejoin turned away after a reconnect: the room on screen is old. */}
