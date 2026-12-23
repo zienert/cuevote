@@ -6,7 +6,7 @@ const dbAsync = require("./db-async");
 const logger = require("./logger");
 const schemas = require("./schemas");
 const { sortUpcoming, withoutParticipants, AUTO_DJ } = require("./queue-order");
-const { MAX_METADATA_AGE_S } = require("./cleanup-helpers");
+const { MAX_METADATA_AGE_S, scrubPersonFromTrack } = require("./cleanup-helpers");
 const { keptSettings } = require("./room-settings");
 const { MAX_WAITING, withOneMore, MAX_PER_PERSON, stillWaits } = require("./review-list");
 const { HOLD_BACK_BYTES } = require("./unread");
@@ -3185,17 +3185,11 @@ class Room {
 
     scrubDeletedUser(userId) {
         const id = String(userId).trim();
+        const guestTag = guest.tagOf(id);
         const scrubTrack = (track) => {
             if (!track) return track;
-            const next = { ...track };
-            if (next.voters && next.voters[id] !== undefined) {
-                const { [id]: _, ...rest } = next.voters;
-                next.voters = rest;
-            }
-            if (next.suggestedBy === id) {
-                next.suggestedBy = null;
-                next.suggestedByUsername = '[deleted]';
-            }
+            const next = { ...track, ...(track.voters && { voters: { ...track.voters } }) };
+            scrubPersonFromTrack(next, id, guestTag);
             return next;
         };
 

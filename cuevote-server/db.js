@@ -495,11 +495,13 @@ module.exports = {
   // memory; this covers the unloaded ones. Called inside deleteUser's
   // transaction so erasure is atomic.
   scrubUserFromRoomStates: (userId) => {
+    // Here and not at the top: guest.js itself loads this module.
+    const guestTag = require('./guest').tagOf(userId);
     const rows = db.prepare('SELECT room_id, state_json FROM room_state').all();
     const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
     let scrubbed = 0;
     for (const row of rows) {
-      const { json, changed } = scrubUserFromState(row.state_json, userId);
+      const { json, changed } = scrubUserFromState(row.state_json, userId, guestTag);
       if (changed) {
         update.run(json, row.room_id);
         scrubbed++;

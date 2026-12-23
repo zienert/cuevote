@@ -98,6 +98,12 @@ function userFromId(guestId) {
     };
 }
 
+/** The tag of a guest's id ('guest:…'), '' for an account's. */
+function tagOf(userId) {
+    const id = String(userId);
+    return id.startsWith('guest:') ? userFromId(id.slice('guest:'.length)).guestTag : '';
+}
+
 function isGuestUser(user) {
     return !!(user && user.isGuest);
 }
@@ -116,4 +122,4 @@ function hasAccount(ws) {
     return !!(ws && ws.user && !ws.user.isGuest);
 }
 
-module.exports = { issueToken, verifyToken, userFromId, isGuestUser, hasAccount };
+module.exports = { issueToken, verifyToken, userFromId, tagOf, isGuestUser, hasAccount };

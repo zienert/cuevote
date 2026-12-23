@@ -217,16 +217,12 @@ function isGuestId(id) {
     return typeof id === 'string' && id.startsWith('guest:');
 }
 
-function guestTag(id) {
-    return guest.userFromId(id.slice('guest:'.length)).guestTag;
-}
-
 // How a list (blocked people, removed people) names someone: a guest by the
 // tag the client puts after its own word for "guest", an account by name.
 // '' is somebody who deleted their account and came back
 // (db.applyIdentityMarkers): the list says that their name is not kept.
 function nameFields(id, name) {
-    if (isGuestId(id)) return { name: null, guestTag: guestTag(id) };
+    if (isGuestId(id)) return { name: null, guestTag: guest.tagOf(id) };
     return name === '' ? { name: null, nameNotKept: true } : { name: name || null };
 }
 
@@ -285,7 +281,7 @@ function viewerId(ws) {
 // ids are gone (forLibrary in Room.js).
 function setSocketBlocks(ws, ids) {
     ws.blocks = new Set(ids);
-    ws.blockedTags = new Set([...ws.blocks].filter(isGuestId).map(guestTag));
+    ws.blockedTags = new Set([...ws.blocks].filter(isGuestId).map(guest.tagOf));
     ws.blockSig = ws.blocks.size
         ? crypto.createHash('sha256').update([...ws.blocks].sort().join('\n')).digest('base64url').slice(0, 16)
         : '';
