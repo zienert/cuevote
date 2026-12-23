@@ -316,6 +316,27 @@ function roomUnread(ws, roomId, err) {
     }));
 }
 
+// Closes a socket when the database could not say who it is. Left open, it
+// would go on as a stranger: a host without rights in their own channel, a
+// guest whose votes are refused. The page connects again by itself, later each
+// time, and sends everything anew.
+function identityUnread(ws, err) {
+    logger.error({ err }, `[Session] Reading the identity failed (clientId: ${ws.id})`);
+    ws.turnedAway = true;
+    ws.close(1013, 'Try again later');
+}
+
+// Ends a session. If the database refuses, again half a minute later: the page
+// has dropped the token already, and it would stay valid for up to 24 hours.
+function endSession(token) {
+    try {
+        db.deleteSession(token);
+    } catch (err) {
+        logger.error({ err }, '[Logout] Ending the session failed, trying again later');
+        setTimeout(() => endSession(token), 30 * 1000).unref();
+    }
+}
+
 // Cuts off a socket that asks on and on and reads none of its answers.
 function cutOffUnread(ws) {
     if (!readsNothing(ws)) return false;
@@ -406,7 +427,8 @@ wss.on("connection", (ws, req) => {
 
     ws.on("message", async (message) => {
         try {
-            if (cutOffUnread(ws)) return;
+            // What a page sent right behind its session is not read either.
+            if (ws.turnedAway || cutOffUnread(ws)) return;
 
             // Per-message rate limit: 60 messages per 10 seconds per socket
             const now = Date.now();
@@ -526,14 +548,19 @@ wss.on("connection", (ws, req) => {
                     }
 
                     const presented = guestResult.data?.token;
-                    let guestId = presented ? guest.verifyToken(presented) : null;
+                    let guestId;
                     let guestToken = presented;
-
-                    if (!guestId) {
-                        // A new identity for this socket. New guests are not
-                        // counted per address: a venue's guests share one.
-                        guestToken = guest.issueToken();
-                        guestId = guest.verifyToken(guestToken);
+                    try {
+                        guestId = presented ? guest.verifyToken(presented) : null;
+                        if (!guestId) {
+                            // A new identity for this socket. New guests are not
+                            // counted per address: a venue's guests share one.
+                            guestToken = guest.issueToken();
+                            guestId = guest.verifyToken(guestToken);
+                        }
+                    } catch (err) {
+                        identityUnread(ws, err); // The key of the tokens is in the database.
+                        return;
                     }
 
                     ws.user = guest.userFromId(guestId);
@@ -558,9 +585,15 @@ wss.on("connection", (ws, req) => {
                     sendAck();
                     const { token } = resumeResult.data;
                     logger.info(`[Resume Session] Received (clientId: ${ws.id})`);
-                    const session = db.getSession(token);
+                    let session, user;
+                    try {
+                        session = db.getSession(token);
+                        user = session && db.getUser(session.user_id);
+                    } catch (err) {
+                        identityUnread(ws, err);
+                        return;
+                    }
                     if (session) {
-                        const user = db.getUser(session.user_id);
                         if (user) {
                             const previousIdentity = ws.user;
                             ws.user = user;
@@ -577,7 +610,7 @@ wss.on("connection", (ws, req) => {
                         } else {
                             // Session exists but user is gone (deleted?)
                             logger.warn(`[Resume Session] Session found but user ${redactForLog(session.user_id)} is missing. Invalidating.`);
-                            db.deleteSession(token);
+                            endSession(token);
                             ws.send(JSON.stringify({ type: "SESSION_INVALID" }));
                         }
                     } else {
@@ -587,9 +620,12 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
                 case "LOGOUT": {
+                    // First, whatever the database does: a socket that kept the
+                    // account would go on getting what only the owner may see.
+                    ws.user = null;
                     const logoutResult = schemas.LogoutPayload.safeParse(parsedMessage.payload);
                     if (logoutResult.success) {
-                        db.deleteSession(logoutResult.data.token);
+                        endSession(logoutResult.data.token);
                     } else {
                         // A malformed LOGOUT used to silently no-op the DB
                         // delete while still clearing ws.user, so the client
@@ -598,7 +634,6 @@ wss.on("connection", (ws, req) => {
                         // mismatch so we notice if a client regresses.
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
-                    ws.user = null;
                     // Same reason as on login: the state this socket holds still
                     // shows the previous identity's votes.
                     if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
