@@ -13,6 +13,13 @@ const left = new Map();
 const listeners = new Set();
 const tell = () => { for (const listener of listeners) listener(); };
 
+/**
+ * Whether what an editor left behind needs its host: a change that could not go
+ * out, or a part typed into a row that leaves nothing to play. Any other waits
+ * with the connection (WebSocketProvider).
+ */
+export const isUnfinished = (draft) => !!draft && (!!draft.stuck || draft.draft.entries.some(entry => entry.typed));
+
 export const leftProgramme = (roomId) => left.get(roomKey(roomId)) ?? null;
 
 export function keepProgramme(roomId, draft) {
@@ -24,6 +31,13 @@ export function keepProgramme(roomId, draft) {
 export function forgetProgrammes() {
 	left.clear();
 	tell();
+}
+
+/** A room shows the plan `id`: a draft that only waited for that is saved. */
+export function programmeShown(id) {
+	for (const [room, draft] of left) {
+		if (draft.sent?.id === id && !isUnfinished(draft)) keepProgramme(room, null);
+	}
 }
 
 /** For useSyncExternalStore: calls `listener` whenever something is kept or gone. */

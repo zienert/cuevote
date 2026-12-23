@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { WebSocketContext } from './WebSocketContext';
-import { forgetProgrammes } from '../utils/leftProgrammes';
+import { forgetProgrammes, programmeShown } from '../utils/leftProgrammes';
 
 const getWebSocketUrl = () => {
   const envUrl = import.meta.env.VITE_WS_URL;
@@ -301,6 +301,7 @@ export function WebSocketProvider({ children }) {
       const shown = { roomId, id: programme?.id ?? null, over: !programme || programme.phase === "ended" };
       const blocks = shownBlocks.current;
       if (shown.id && !blocks.ids.includes(shown.id)) blocks.ids = [...blocks.ids.slice(-49), shown.id];
+      if (shown.id) programmeShown(shown.id);
       if (programmeOver(shownProgrammeRef.current, shown)) {
         roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
       }
