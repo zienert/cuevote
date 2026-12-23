@@ -5,7 +5,7 @@ import { AlertTriangle, Maximize2 } from 'lucide-react';
 import { Player } from './Player';
 import PlayerErrorBoundary from './PlayerErrorBoundary';
 
-export function PrelistenOverlay({ hasConsent, playbackError, playerContainerRef, t, isCinemaMode }) {
+export function PrelistenOverlay({ hasConsent, playbackError, playerContainerRef, playerNumber, t, isCinemaMode }) {
 	const containerRef = useRef(null);
 	const [isTooSmall, setIsTooSmall] = useState(false);
 	const [CookieBlockedPlaceholderComponent, setCookieBlockedPlaceholder] = useState(null);
@@ -63,6 +63,7 @@ export function PrelistenOverlay({ hasConsent, playbackError, playerContainerRef
 								</div>
 							) : (
 								<Player
+									key={playerNumber}
 									playerContainerRef={playerContainerRef}
 								/>
 							)
