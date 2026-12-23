@@ -171,6 +171,13 @@ function getReportKeySecret() {
   return reportKeySecret;
 }
 
+// An account without a confirmed email address (see upsertUser) gets one
+// under a reserved name that no mail can reach (RFC 2606).
+const PLACEHOLDER_EMAIL_DOMAIN = '@no-email.cuevote.invalid';
+function placeholderEmail(provider, subject) {
+  return `${provider}-${crypto.createHash('sha256').update(String(subject)).digest('hex').slice(0, 32)}${PLACEHOLDER_EMAIL_DOMAIN}`;
+}
+
 const REPORT_COLUMNS = `id, kind, reason, note, target_key, room_id, room_name, video_id, video_title,
   target_user, target_name, reporter, reporter_is_guest, status, resolution, created_at, resolved_at, expires_at`;
 
@@ -195,17 +202,22 @@ function reportView(row) {
 module.exports = {
   getUser: (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id),
   getUserByEmail: (email) => db.prepare('SELECT * FROM users WHERE email = ?').get(email),
-  upsertUser: (user) => {
+  // Without an `email` the account gets a placeholder: the column is required.
+  // An `unconfirmed` address is one Google does not vouch for. It is not
+  // stored, and an account that still holds it from before loses it.
+  upsertUser: ({ email, unconfirmed = null, ...user }) => {
     const stmt = db.prepare(`
       INSERT INTO users (id, email, name, picture)
       VALUES (@id, @email, @name, @picture)
       ON CONFLICT(id) DO UPDATE SET
         name = @name,
-        picture = @picture
+        picture = @picture,
+        email = CASE WHEN email = @unconfirmed THEN @email ELSE email END
     `);
-    stmt.run(user);
+    stmt.run({ ...user, email: email || placeholderEmail('google', user.id), unconfirmed });
     return db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   },
+  isPlaceholderEmail: (email) => typeof email === 'string' && email.endsWith(PLACEHOLDER_EMAIL_DOMAIN),
   createSession: (token, userId, expiresAt) => {
     db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)').run(token, userId, expiresAt);
   },

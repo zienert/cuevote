@@ -115,6 +115,10 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
 
+// The account as its owner sees it after sign-in: an account without a
+// confirmed address (db.upsertUser) shows none rather than the placeholder.
+const ownAccountView = (user) => (user && db.isPlaceholderEmail(user.email) ? { ...user, email: null } : user);
+
 async function verifyGoogleToken(token) {
     try {
         const tokenInfoRes = await fetch(
@@ -496,9 +500,13 @@ wss.on("connection", (ws, req) => {
                             const payload = await verifyGoogleToken(token);
                             logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
 
+                        // Anybody can enter the address of somebody else, so
+                        // only one that Google has confirmed is stored.
+                        const confirmed = payload.email_verified === true || payload.email_verified === 'true';
                         const userData = {
                             id: payload.sub,
-                            email: payload.email,
+                            email: confirmed ? payload.email : null,
+                            unconfirmed: confirmed ? null : payload.email,
                             name: payload.name,
                             picture: payload.picture
                         };
@@ -533,7 +541,7 @@ wss.on("connection", (ws, req) => {
                         logger.info("[LOGIN TRACE] Sending LOGIN_SUCCESS");
                         ws.send(JSON.stringify({
                             type: "LOGIN_SUCCESS",
-                            payload: { user: ws.user, sessionToken }
+                            payload: { user: ownAccountView(ws.user), sessionToken }
                         }));
                         // Carry the guest's votes over to the account, so signing
                         // in mid-party neither loses them nor lets the same person
@@ -637,7 +645,7 @@ wss.on("connection", (ws, req) => {
                             moderation.loadBlocks(ws);
                             keepOutIfRemoved(ws);
                             rememberInside(ws);
-                            const resumePayload = { user: ws.user, sessionToken: token };
+                            const resumePayload = { user: ownAccountView(ws.user), sessionToken: token };
                             if (ws.lastRoomId) resumePayload.lastRoomId = ws.lastRoomId;
                             logger.info(`[Resume Session] OK — user resumed (clientId: ${ws.id})`);
                             ws.send(JSON.stringify({
@@ -1167,7 +1175,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: accepted.code, message: accepted.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "TERMS_ACCEPTED", payload: { version: accepted.version, user: ws.user } }));
+                    ws.send(JSON.stringify({ type: "TERMS_ACCEPTED", payload: { version: accepted.version, user: ownAccountView(ws.user) } }));
                     return;
                 }
                 case "DEBUG": {
