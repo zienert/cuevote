@@ -63,7 +63,8 @@ export function LegalPage() {
     }).format(new Date(`${content.dates[activeTab]}T00:00:00Z`));
 
     return (
-        <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
+        // English, where the page around it is in a language these texts lack.
+        <div lang={currentLang} className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
             {/* Ambient Background */}
             <div className="fixed inset-0 pointer-events-none overflow-hidden">
                 <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-orange-500/10 rounded-full blur-[120px]" />
