@@ -1192,6 +1192,7 @@ export function Lobby() {
                                         <p id="create-privacy-label" className="block text-sm font-medium text-ink-2 mb-1.5">{t('lobby.privacy')}</p>
                                         <SegmentedControl
                                             labelledBy="create-privacy-label"
+                                            wrap
                                             value={isPrivate ? 'private' : 'public'}
                                             onChange={(choice) => {
                                                 if (choice === 'public') {
