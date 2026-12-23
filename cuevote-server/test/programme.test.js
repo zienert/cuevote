@@ -652,6 +652,9 @@ describe('Room with a programme', () => {
   it('keeps a changed list of a block that is over, and plans it only when its host does', async () => {
     const host = owner();
     const room = await roomWithBlockOver(host);
+    const visitor = guest();
+    room.addClient(visitor);
+    const blockId = room.programme.id;
     let again = null;
     try {
       const list = [item('bbbbbbbbbbb'), item('ccccccccccc', 60, 120)];
@@ -662,6 +665,10 @@ describe('Room with a programme', () => {
       assert.ok(shown.endsAt < shown.startsAt, 'the editor tells it from a block that has run');
       assert.deepEqual(shown.items.map(i => i.title), ['Torn', 'Macarena'], 'YouTube was asked about the new videos');
       assert.equal(room.queueClosedUntil(), null);
+      mock.timers.tick(200);
+      const told = visitor._messages.filter(m => (m.type === 'state' || m.type === 'state_delta') && 'programme' in m.payload);
+      assert.equal(told[0].payload.programme.id, blockId, 'guests knew the block');
+      assert.equal(told[told.length - 1].payload.programme, null, 'and get nothing of the list its host prepares');
 
       // The start the editor proposed comes and goes.
       await run(room, 55 * 60 + 30);
@@ -703,6 +710,8 @@ describe('Room with a programme', () => {
       assert.equal((await change('0001', 'ccccccccccc')).replaced, undefined);
       assert.equal(room.state.programme.id, 'list-save-0001');
       assert.equal(room.state.programme.phase, 'upcoming');
+      assert.equal(room.state.programme.startsAt, startsAt, 'the start set on the laptop stays');
+      assert.deepEqual(room.state.programme.items.map(i => i.videoId), ['ccccccccccc']);
       await run(room, 61);
       assert.equal(room.state.currentTrack.videoId, 'ccccccccccc');
       assert.equal((await change('0002', 'ddddddddddd')).replaced, undefined);
@@ -711,8 +720,6 @@ describe('Room with a programme', () => {
       await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: 'list-save-0001' } });
       assert.equal((await change('0003', 'ddddddddddd')).replaced, true, 'the editor goes on from what the room shows');
       assert.equal(room.state.programme, null);
-      assert.equal(room.state.programme.startsAt, startsAt, 'the start set on the laptop stays');
-      assert.deepEqual(room.state.programme.items.map(i => i.videoId), ['ccccccccccc']);
     } finally {
       room.destroy();
     }

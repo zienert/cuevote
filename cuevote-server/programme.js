@@ -253,6 +253,8 @@ function projectProgramme(programme, checks, now, { checking = false, unsaved = 
  */
 function guestProgramme(projected) {
     if (!projected || !Array.isArray(projected.items)) return projected;
+    // Guests see nothing of a list its host has yet to plan (isUnplanned).
+    if (projected.phase === 'ended' && projected.endsAt < projected.startsAt) return null;
     const items = [];
     let current = -1;
     projected.items.forEach((item, index) => {
