@@ -209,6 +209,9 @@ function wakeRoom(roomId) {
     logger.info(`Waking up idle room: ${row.name} (${row.id})`);
     const room = new Room(row.id, row.name, YOUTUBE_API_KEY, row);
     rooms.set(row.id, room);
+    // Whoever wakes it during a block of its programme hears at once where the
+    // block is by now, not a second later: the state it saved is older.
+    room.tickProgramme();
     return room;
 }
 

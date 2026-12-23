@@ -193,6 +193,32 @@ describe('a room over a restart of the server', () => {
     assert.deepEqual([gone.code, gone.roomId], ['ROOM_NOT_FOUND', 'no-such-room']);
   });
 
+  it('is where its block is by then for whoever wakes it, not where it was when it stopped', TIME_LIMIT, async () => {
+    const block = { id: 'running-block', videoId: NEW };
+    const song = { id: 'q-1', videoId: APPROVED, title: 'Song', artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {} };
+    const entry = { ...song, id: `p:${block.id}:0:${NEW}`, programmeId: block.id, videoId: NEW, start: 0, end: 600, duration: 600 };
+    // A deploy saves the entry where it was, a crash may leave the song before it.
+    const rooms = { 'deployed-room': [entry, 10], 'crashed-room': [song, 30] };
+    for (const [id, [currentTrack, progress]] of Object.entries(rooms)) {
+      db.createRoom({
+        id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 0, password: null,
+      });
+      db.saveRoomState(id, { currentTrack, progress, isPlaying: true });
+      db.saveRoomProgramme({
+        room_id: id, id: block.id, title: 'Block', starts_at: Date.now() - 60_000, items_json: JSON.stringify([{ videoId: NEW, start: 0, end: null }]),
+        lengths_json: JSON.stringify([600]), ended_at: null, region: null,
+      });
+    }
+    await start();
+    for (const id of Object.keys(rooms)) {
+      const ws = await connect(server.port);
+      sockets.push(ws);
+      const { payload } = await joinRoom(ws, id);
+      assert.deepEqual([payload.currentTrack.id, payload.isPlaying], [entry.id, true], id);
+      assert.ok(payload.progress >= 60 && payload.progress < 80, `${id}: ${payload.progress}`);
+    }
+  });
+
   it('gets the titles of its bans back on the first join after 28 days; what waited that long has ended', TIME_LIMIT, async () => {
     const [dormant, busy] = ['dormant-room', 'busy-room'];
     const old = { title: 'Old Title', artist: 'Old Artist', thumbnail: 'https://i.ytimg.com/old.jpg' };
