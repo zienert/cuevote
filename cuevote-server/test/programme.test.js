@@ -12,7 +12,7 @@ const MIN = 60 * 1000;
 const T0 = Date.UTC(2026, 11, 5, 19, 0, 0); // Saturday 5 December 2026, 20:00 in Amsterdam
 
 // A videos.list item as YouTube sends it.
-function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', upload = 'processed', age = false, live = 'none', region = null, title } = {}) {
+function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', upload = 'processed', age = false, live = 'none', region = null, title, language } = {}) {
   return {
     id,
     snippet: {
@@ -21,6 +21,7 @@ function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', uplo
       liveBroadcastContent: live,
       categoryId: '10',
       thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } },
+      ...(language ? { defaultAudioLanguage: language } : {}),
     },
     status: { privacyStatus: privacy, uploadStatus: upload, embeddable },
     contentDetails: {
@@ -3493,6 +3494,27 @@ describe('Room with a programme', () => {
     cached.tick();
     assert.equal(cached.state.currentTrack.title, 'Cached');
     assert.equal(cached.savedState().currentTrack.fetched_at, tenDaysAgo, 'playing it from the cache makes it no younger');
+    cached.destroy();
+  });
+
+  it('gives an entry the language of its captions, as a song of the queue has it', async () => {
+    youtube.germansong1 = { seconds: 240, language: 'de' };
+    const block = plan([item('germansong1')], { startsAt: Date.now() });
+    const asked = makeRoom();
+    await save(asked, owner(), block);
+    asked.tick();
+    assert.equal(asked.state.currentTrack.language, 'de', 'from YouTube');
+    // As in a room that loads during the block: nothing known yet.
+    asked.state.currentTrack = { ...asked.state.currentTrack, title: null, language: null };
+    asked.programmeChecks.clear();
+    await asked.refreshProgrammeChecks();
+    assert.equal(asked.state.currentTrack.language, 'de', 'along with the title');
+    asked.destroy();
+
+    const cached = makeRoom({ apiKey: null });
+    await save(cached, owner(), block);
+    cached.tick();
+    assert.equal(cached.state.currentTrack.language, 'de', 'from the videos cache');
     cached.destroy();
   });
 

@@ -90,6 +90,7 @@ function readCheck(item, region) {
         title: snippet.title || null,
         artist: snippet.channelTitle || null,
         thumbnail: (thumbnails.high || thumbnails.default || {}).url || null,
+        language: snippet.defaultAudioLanguage || snippet.defaultLanguage || null,
     };
 }
 
@@ -172,6 +173,8 @@ function entryTrack(programme, entry, check) {
         title: (check && check.title) || null,
         artist: (check && check.artist) || null,
         thumbnail: (check && check.thumbnail) || null,
+        // Of the captions, in a room that starts with them.
+        language: (check && check.language) || null,
         fetched_at: check && check.fetched_at,
         start: item.start,
         end,

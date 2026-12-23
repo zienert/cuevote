@@ -2066,7 +2066,12 @@ class Room {
         if (check && check.title && !current.title) {
             this.updateState({
                 currentTrack: {
-                    ...current, title: check.title, artist: check.artist, thumbnail: check.thumbnail, fetched_at: check.fetched_at,
+                    ...current,
+                    title: check.title,
+                    artist: check.artist,
+                    thumbnail: check.thumbnail,
+                    language: check.language,
+                    fetched_at: check.fetched_at,
                 },
             });
         }
@@ -2169,7 +2174,7 @@ class Room {
                                 thumbnail: answers.get(id).thumbnail,
                                 duration: answers.get(id).duration || null,
                                 category_id: item.snippet.categoryId || null,
-                                language: item.snippet.defaultAudioLanguage || item.snippet.defaultLanguage || null,
+                                language: answers.get(id).language,
                             });
                         } catch (e) { /* metadata cache only */ }
                     }
@@ -2201,6 +2206,7 @@ class Room {
             title: video.title || null,
             artist: video.artist || null,
             thumbnail: video.thumbnail || null,
+            language: video.language || null,
             fetched_at: video.fetched_at,
         };
     }
