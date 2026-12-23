@@ -162,7 +162,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			sentKey: key,
 			answered: !plan || key === roomKey(programme),
 			stuck: null,
-			seen: { id: programme?.id ?? null, phase: programme?.phase },
+			seen: { id: programme?.id ?? null, phase: programme?.phase, startsAt: programme?.startsAt },
 		};
 	});
 	const [draft, setDraft] = useState(opening.draft);
@@ -311,7 +311,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const onOverRef = useLatestRef(onOver);
 	useEffect(() => {
 		const seen = seenRef.current;
-		seenRef.current = { id: programmeId, phase };
+		seenRef.current = { id: programmeId, phase, startsAt: programme?.startsAt };
 		const other = programmeId !== seen.id;
 		// Not over once more: the list of the block that is over was changed,
 		// here or on another device.
@@ -329,12 +329,14 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			tooLate();
 			return;
 		}
-		// The block is over without the last change made here: it came too late
-		// (BEGAN), or there was no connection until the block was over. The
-		// same list goes on without a start, as in an editor that opens now. A
-		// plan that began a moment ago would begin the block again.
-		const unsaved = stuckRef.current === BEGAN || !!timerRef.current || !answeredRef.current;
-		if (over && unsaved && latestRef.current.startsAt <= Date.now()) {
+		// What stands here may outlast the block: a change that came too late,
+		// or a part that leaves nothing to play. It goes on without the start
+		// of that block, as a list does in an editor that opens now. With it,
+		// the next change would begin the block again, if it was stopped soon
+		// after its start. A start the host has set here meanwhile stays.
+		const { startsAt } = latestRef.current;
+		if (over && (startsAt === programme.startsAt || startsAt === seen.startsAt
+			|| (stuckRef.current === BEGAN && startsAt <= Date.now()))) {
 			latestRef.current = { ...latestRef.current, ...proposal(), over: true };
 			setDraft(latestRef.current);
 		}
