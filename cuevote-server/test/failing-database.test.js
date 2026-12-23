@@ -101,4 +101,18 @@ describe('a database that fails for a moment', () => {
     assert.equal('pendingSuggestions' in after.payload, false, 'the waiting suggestions are for the owner');
     await waitFor(() => !db.getSession(token), { what: 'the end of the session' });
   });
+
+  it('tells of a new room it could not start yet: the room wakes with a join', TIME_LIMIT, async () => {
+    await start('failing-wake.js');
+    const { ws, heard } = await open();
+    await request(ws, { type: 'RESUME_SESSION', payload: { token } }, (m) => m.type === 'LOGIN_SUCCESS');
+    const created = await request(
+      ws, { type: 'CREATE_ROOM', payload: { name: 'New Room', isPrivate: true } }, (m) => m.type === 'ROOM_CREATED' || m.type === 'error',
+    );
+    assert.equal(created.type, 'ROOM_CREATED');
+    let answer;
+    await waitFor(async () => { answer = await joinRoom(ws, created.payload.id); return answer.type === 'state'; }, { what: 'the room' });
+    assert.equal(answer.payload.roomId, created.payload.id);
+    assert.deepEqual([...new Set(heard.filter((m) => m.type === 'error').map((m) => m.code))], ['SERVER_BUSY']);
+  });
 });

@@ -863,7 +863,12 @@ wss.on("connection", (ws, req) => {
                             };
 
                             db.createRoom(roomData);
-                            rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
+                            try {
+                                rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
+                            } catch (err) {
+                                // The room is there all the same: it wakes with its first join.
+                                logger.error({ err, roomId: id }, '[Create Room] Starting the new room failed');
+                            }
                             // Known right from the start: no bcrypt for the guests.
                             if (passwordHash) roomPasswords.remember(id, passwordHash, password);
 
