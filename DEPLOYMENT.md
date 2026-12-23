@@ -492,9 +492,10 @@ CueVote.
 Deleting an account revokes its Apple refresh token at Apple: the token waits,
 still encrypted, in the table `apple_revocations` and is tried at once. When
 Apple does not confirm, it is tried again after 1 min, 5 min, 30 min, 2 h and
-12 h, then daily, and at every start of the server; 30 days after the deletion
-it is given up with an error in the log. The log says how many went through,
-and warns when a deleted Apple account had no token to revoke (the app sent no
+12 h, then daily, and at every start of the server. A try that fails 29 days or
+more after the deletion is the last: the token goes, with an error in the log,
+so none is kept longer than 30 days. The log says how many went through, and
+warns when a deleted Apple account had no token to revoke (the app sent no
 sign-in code, or Apple gave no token). While the `APPLE_*` values are missing,
 nothing is revoked and every start warns how many tokens wait.
 
@@ -815,7 +816,7 @@ The next start of a version with 014 removes identity rows whose account is
 gone (a users row deleted with foreign keys off, for example by hand in the
 sqlite3 shell), queueing their Apple tokens first, clears used nonces, and then
 tries every waiting Apple token at Apple. It logs counts only. A token Apple
-has not confirmed 30 days after the deletion is given up with an error in the
+has not confirmed 29 days after the deletion is given up with an error in the
 log, so keep a rollback past 014 short too.
 
 Once 013 or 014 has run on the server, never edit it again: a change goes into

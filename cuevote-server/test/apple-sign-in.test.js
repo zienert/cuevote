@@ -495,7 +495,7 @@ describe('Sign in with Apple: revoking the tokens of deleted accounts', () => {
     assert.equal(queue()[0].attempts, 7);
   });
 
-  it('gives up 30 days after the deletion, with an error in the log and no token in it', async () => {
+  it('gives up 29 days after the deletion, with an error in the log and no token in it', async () => {
     const log = recorder();
     const instance = apple({}, { db, logger: log });
     db.queueAppleRevocation(instance.encrypt({ token: 'refresh-gone', clientId: BUNDLE_ID }));
@@ -505,11 +505,26 @@ describe('Sign in with Apple: revoking the tokens of deleted accounts', () => {
     assert.deepEqual(await instance.processRevocations(), { revoked: 0, waiting: 2, givenUp: 0 });
     assert.equal(calls.length, 1, 'only the readable one reaches Apple');
     assert.match(log.lines.warn.join('\n'), /cannot be decrypted/);
-    raw.prepare('UPDATE apple_revocations SET created_at = created_at - ?').run(30 * DAY);
+    raw.prepare('UPDATE apple_revocations SET created_at = created_at - ?').run(29 * DAY);
     assert.deepEqual(await instance.processRevocations({ all: true }), { revoked: 0, waiting: 0, givenUp: 2 });
     assert.equal(queue().length, 0);
     assert.equal(log.lines.error.filter((line) => line.includes('Gave up revoking')).length, 2);
     assert.ok(!log.all().includes('refresh-gone'));
+  });
+
+  it('keeps no token longer than 30 days after the deletion when Apple never confirms', async () => {
+    let clock = Math.floor(Date.now() / 1000);
+    const instance = apple({}, { db, now: () => clock * 1000 });
+    db.queueAppleRevocation(instance.encrypt({ token: 'refresh-never', clientId: BUNDLE_ID }));
+    const deletedAt = queue()[0].created_at;
+    revokeStatus = 503;
+    for (let tries = 1; queue().length; tries++) {
+      assert.ok(tries < 50, 'it is given up');
+      clock = Math.max(clock, queue()[0].next_attempt_at);
+      await instance.processRevocations();
+    }
+    const days = (clock - deletedAt) / DAY;
+    assert.ok(days >= 29 && days <= 30, `given up after ${days} days`);
   });
 
   it('only reports the queue while Sign in with Apple is off', async () => {
@@ -517,7 +532,7 @@ describe('Sign in with Apple: revoking the tokens of deleted accounts', () => {
     const off = setup({ env: {}, logger: log, db, setTimer: () => assert.fail('no timer while off') });
     db.queueAppleRevocation('v1.waiting');
     db.queueAppleRevocation('v1.old');
-    raw.prepare("UPDATE apple_revocations SET created_at = created_at - ? WHERE token = 'v1.old'").run(30 * DAY + 1);
+    raw.prepare("UPDATE apple_revocations SET created_at = created_at - ? WHERE token = 'v1.old'").run(29 * DAY + 1);
     assert.deepEqual(await off.processRevocations({ all: true }), { revoked: 0, waiting: 1, givenUp: 1 });
     assert.equal(calls.length, 0);
     assert.deepEqual(queue().map((row) => row.token), ['v1.waiting']);

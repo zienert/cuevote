@@ -41,8 +41,9 @@ const DAY_S = 24 * 60 * 60;
 // these, one day.
 const REVOKE_RETRY_S = [60, 5 * 60, 30 * 60, 2 * 60 * 60, 12 * 60 * 60];
 // A token Apple has not confirmed revoked this long after the deletion is
-// given up, with an error in the log.
-const REVOKE_GIVE_UP_S = 30 * DAY_S;
+// given up, with an error in the log. The privacy notice says at most 30 days:
+// tries are up to a day apart, so the last one comes within them.
+const REVOKE_GIVE_UP_S = 29 * DAY_S;
 const REVOKE_BATCH = 20;
 // How old a server-to-server notification may be (Apple delivers again for a
 // while when the server did not answer); each one is taken once within it.
@@ -510,7 +511,7 @@ function setup({
     const givenUp = db.dropAppleRevocationsBefore(seconds() - REVOKE_GIVE_UP_S);
     if (givenUp) {
       counts.givenUp += givenUp;
-      logger?.error(`[Apple] Gave up revoking ${givenUp} Sign in with Apple token(s) of accounts deleted over 30 days ago: Sign in with Apple is off.`);
+      logger?.error(`[Apple] Gave up revoking ${givenUp} Sign in with Apple token(s) of accounts deleted over ${REVOKE_GIVE_UP_S / DAY_S} days ago: Sign in with Apple is off.`);
     }
     const { waiting } = db.appleRevocationQueue();
     counts.waiting += waiting;
