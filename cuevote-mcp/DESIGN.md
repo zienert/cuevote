@@ -169,7 +169,7 @@ Owner-only: `cv_skip`, `cv_play_pause`, `cv_update_settings`.
   YT-Suche) — **gleiche ToS-Haltung wie ein Mensch, der die App nutzt**, kein
   Auth-Injection (vgl. ausgeschlossene Variante).
 - Aber: automatisiertes Massen-Queuing erhöht den **YT-Search-Quota-Verbrauch**
-  (100 Units/Suche). Suchgebnis-Cache mildert das; trotzdem **Rate-Limit für
+  (eigener Topf: 100 Suchen am Tag für den ganzen Dienst). Suchgebnis-Cache mildert das; trotzdem **Rate-Limit für
   KI-Suggests** einplanen und an das offene Quota-Review denken. **Kein
   Auto-Suggest at scale.**
 

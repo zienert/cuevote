@@ -142,6 +142,7 @@ export default function LobbyPreview() {
 		state: null,
 		isConnected: connected,
 		sendMessage,
+		subscribe: () => () => {}, // no channel here refuses a join
 		lastError: null,
 		lastErrorCode: null,
 		lastErrorTimestamp: 0,
