@@ -5,8 +5,10 @@ import PropTypes from "prop-types";
 
 // A sentence from the translations with a name in it ("Block {name}?"). The
 // name sits in <bdi>, so a name in another script (Arabic, Hebrew) keeps its
-// own direction and does not move the words and the "?" around it. The
-// sentence itself follows the direction of the app's language.
+// own direction and does not move the words and the "?" around it. The element
+// around the sentence needs dir="auto": the page is laid out from left to right
+// in every language, and an Arabic sentence would fall apart at the name. The
+// name does not count for that direction, only the sentence's own words do.
 export function TextWithName({ text, name }) {
 	return text.split("{name}").map((part, index) => (
 		<React.Fragment key={index}>

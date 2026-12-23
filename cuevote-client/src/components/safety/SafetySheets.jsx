@@ -216,10 +216,12 @@ export function TermsSheet({ open, failed, onAccept, onClose, fallbackFocus }) {
 				</div>
 			}
 		>
+			{/* dir="auto": "CueVote" in the middle would tear an Arabic or
+			    Hebrew sentence apart. */}
 			<div className="space-y-3 text-sm leading-relaxed text-ink-2">
-				<p className="font-medium text-ink">{t("safety.termsZeroTolerance")}</p>
-				<p>{t("safety.termsConsequences")}</p>
-				<p>{t("safety.termsTools")}</p>
+				<p dir="auto" className="cv-bidi font-medium text-ink">{t("safety.termsZeroTolerance")}</p>
+				<p dir="auto" className="cv-bidi">{t("safety.termsConsequences")}</p>
+				<p dir="auto" className="cv-bidi">{t("safety.termsTools")}</p>
 				<a
 					href="/legal"
 					target="_blank"
@@ -278,7 +280,7 @@ export function RoomMenuSheet({ open, isOwner, onReport, onBlocked, onClose, onR
 			</div>
 			<p className="mt-4 flex items-start gap-2 border-t border-line pt-4 text-xs leading-relaxed text-ink-3">
 				<Mail size={14} className="mt-0.5 flex-none" aria-hidden="true" />
-				<span>
+				<span dir="auto" className="cv-bidi">
 					{t("safety.contactLine")}{" "}
 					<a href={`mailto:${email}`} className="text-ink-2 underline decoration-ink-3 underline-offset-2 hover:text-ink">{email}</a>
 				</span>

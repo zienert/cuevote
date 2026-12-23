@@ -399,7 +399,7 @@ export function Track({
                   }}
                   className="animate-fadeIn rounded-xl border border-line bg-page p-3"
                 >
-                  <p id={confirmTextId} className="mb-3 text-sm leading-relaxed text-ink-2">
+                  <p id={confirmTextId} dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
                     <TextWithName
                       text={t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm")}
                       name={suggester || t("safety.thisPerson")}

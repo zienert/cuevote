@@ -1074,7 +1074,7 @@ export function Lobby() {
                                             {/* One line, and none on a phone, where the card has no room
                                                 for it: the name and the source label keep theirs. */}
                                             {hosted && (
-                                                <p dir={hosted.text ? 'auto' : undefined} className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
+                                                <p dir="auto" className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
                                                     {hosted.text ?? <TextWithName text={t('lobby.hostedBy')} name={hosted.name} />}
                                                 </p>
                                             )}

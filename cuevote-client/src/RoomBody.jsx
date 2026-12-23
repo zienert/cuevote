@@ -1873,8 +1873,8 @@ function RoomBody() {
       <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-page px-6 py-8 text-center text-ink">
         {/* The answer to a report that was on its way. */}
         {toast && <Toast message={toast.message} type={toast.type} onClose={dismissToast} />}
-        <h2 className="mb-2 text-2xl font-semibold">{t('safety.removedTitle')}</h2>
-        <p className="mb-8 max-w-sm text-sm leading-relaxed text-ink-2">{t('safety.removedBody')}</p>
+        <h2 dir="auto" className="mb-2 text-2xl font-semibold">{t('safety.removedTitle')}</h2>
+        <p dir="auto" className="mb-8 max-w-sm text-sm leading-relaxed text-ink-2">{t('safety.removedBody')}</p>
         <div className="flex max-w-full flex-wrap justify-center gap-3">
           {/* Its songs can no longer be reported from here; the channel can. */}
           <button

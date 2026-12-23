@@ -38,7 +38,7 @@ export function Toast({ message, type = 'info', onClose, duration = 3000 }) {
 			<Icon size={18} className={`flex-none ${tone}`} aria-hidden="true" />
 			{/* A text longer than its place scrolls. */}
 			<div className="flex min-w-0 flex-1 self-stretch overflow-y-auto">
-				<p className="my-auto min-w-0 break-words text-[0.8125rem] font-medium leading-[1.0625rem]">{message}</p>
+				<p dir="auto" className="cv-bidi my-auto min-w-0 break-words text-[0.8125rem] font-medium leading-[1.0625rem]">{message}</p>
 			</div>
 			<button
 				onClick={onClose}
