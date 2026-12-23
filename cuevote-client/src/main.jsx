@@ -33,7 +33,7 @@ import { MobileRedirectGuard } from './components/MobileRedirectGuard.jsx';
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
     <Consent.ConsentProvider>
-      <Language.LanguageProvider>
+      <Language.LanguageProvider><ErrorBoundary>
         <BrowserRouter>
           <MobileRedirectGuard>
             <ConditionalGoogleOAuthProvider>
@@ -64,7 +64,7 @@ createRoot(document.getElementById('root')).render(
             </ConditionalGoogleOAuthProvider>
           </MobileRedirectGuard>
         </BrowserRouter>
-      </Language.LanguageProvider>
+      </ErrorBoundary></Language.LanguageProvider>
     </Consent.ConsentProvider>
   </ErrorBoundary>,
 )

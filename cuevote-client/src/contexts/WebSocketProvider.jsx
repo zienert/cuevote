@@ -56,6 +56,9 @@ export function WebSocketProvider({ children }) {
   const joinedRoomRef = useRef(false);
   // Mirrors `user` for code that runs outside React's render (sendMessage).
   const userRef = useRef(null);
+  // The sessions signed out here that the server may not know of yet, each with
+  // the time its LOGOUT went out. In memory only.
+  const signOutsRef = useRef(new Map());
   const [clientId] = useState(() => {
     let id = localStorage.getItem("cuevote_client_id");
     if (!id) {
@@ -132,6 +135,13 @@ export function WebSocketProvider({ children }) {
     return false;
   }, []);
 
+  const sendSignOuts = useCallback((socket) => {
+    for (const token of signOutsRef.current.keys()) {
+      signOutsRef.current.set(token, Date.now());
+      socket.send(JSON.stringify({ type: "LOGOUT", payload: { token } }));
+    }
+  }, []);
+
   const handleLoginSuccess = useCallback((tokenResponse) => {
     if (import.meta.env.DEV) {
       console.log("Sending Access Token to Backend...", tokenResponse);
@@ -186,7 +196,8 @@ export function WebSocketProvider({ children }) {
   const handleLogout = useCallback(() => {
     const token = sessionTokenRef.current;
     if (token) {
-      sendMessage({ type: "LOGOUT", payload: { token } });
+      signOutsRef.current.set(token, Infinity);
+      if (ws.current && ws.current.readyState === WebSocket.OPEN) sendSignOuts(ws.current);
       sessionTokenRef.current = null;
       localStorage.removeItem(SESSION_KEY);
     }
@@ -201,7 +212,7 @@ export function WebSocketProvider({ children }) {
         payload: guestTokenRef.current ? { token: guestTokenRef.current } : {},
       });
     }
-  }, [sendMessage]);
+  }, [sendMessage, sendSignOuts]);
 
   useEffect(() => {
     let reconnectTimeout = null;
@@ -246,6 +257,8 @@ export function WebSocketProvider({ children }) {
       const handleOpen = () => {
         console.log("WebSocket connected");
         setIsConnected(true);
+        // First: signing out takes this socket's identity away.
+        sendSignOuts(socket);
         const token = sessionTokenRef.current;
         if (token) {
           socket.send(JSON.stringify({ type: "RESUME_SESSION", payload: { token } }));
@@ -300,6 +313,12 @@ export function WebSocketProvider({ children }) {
           if (message.type === "PONG") {
             const latency = Date.now() - (socket.lastPingSent || Date.now());
             socket.lastPong = Date.now();
+            // A connection can be dead for seconds before anyone notices. The
+            // server has a LOGOUT once it answers a ping sent after it; until
+            // then the next connection sends it again.
+            for (const [token, sentAt] of signOutsRef.current) {
+              if (socket.lastPingSent > sentAt) signOutsRef.current.delete(token);
+            }
             if (latency < 300) setConnectionQuality('good');
             else if (latency < 1000) setConnectionQuality('fair');
             else setConnectionQuality('poor');
@@ -386,6 +405,9 @@ export function WebSocketProvider({ children }) {
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
               socket.send(guestSessionMessage(guestTokenRef.current));
             }
+          } else if (message.type === "DELETE_ACCOUNT_SUCCESS") {
+            // The account is gone, and with it what this device has of it.
+            handleLogout();
           } else {
             setLastMessage(message);
             // A join the server is too busy for goes again by itself, and the
@@ -407,6 +429,7 @@ export function WebSocketProvider({ children }) {
           console.error("Failed to parse WebSocket message:", error);
           if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
           setLastError("JSON PARSE ERROR: " + error.message);
+          setLastErrorCode("UNREADABLE");
           setLastErrorTimestamp(Date.now());
           errorClearTimer.current = setTimeout(() => {
             setLastError(null);
@@ -501,7 +524,7 @@ export function WebSocketProvider({ children }) {
         try { ws.current.close(); } catch { /* already closed */ }
       }
     };
-  }, [clientId]);
+  }, [clientId, handleLogout, sendSignOuts]);
 
   return (
     <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, requestLoginNonce, showError, serverFeatures, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>

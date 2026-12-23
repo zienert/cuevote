@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, Link } from "react-router-dom";
 import { Users, Sparkles, UserRound, AlertCircle, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown, Flag } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
@@ -8,7 +8,7 @@ import { useLatestRef } from "../hooks/useLatestRef";
 import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
-import { dangerousHtml } from '../utils/sanitizeHtml';
+import { DeleteAccountForm } from './DeleteAccountForm';
 import { LanguageSwitcherExports } from './LanguageSwitcher';
 const { LanguageSwitcher, languages } = LanguageSwitcherExports;
 import { SignInButton } from './SignInButton';
@@ -20,22 +20,23 @@ import { formatCount } from '../utils/numbers';
 import { Avatar } from './Avatar';
 
 import { LoadingScreen } from './LoadingScreen';
+import { BusyLabel } from './Spinner';
 import { SegmentedControl } from './SegmentedControl';
-import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
+import { displayName, isSignedIn, participationErrorKey, serverText } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
 import { TextWithName } from './TextWithName';
-import { useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
+import { leaveSheets, useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 import { setNativeQrButton } from '../utils/nativeBridge';
 
-function useLocalizedCountries(uiLanguage) {
+function useLocalizedCountries(uiLanguage, international) {
     return useMemo(() => {
         const displayNames = new Intl.DisplayNames([uiLanguage, 'en'], { type: 'region' });
         const enDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
         return channelLanguages.map(lang => {
             if (lang.code === 'international') {
-                return { ...lang, label: 'International', search: 'international' };
+                return { ...lang, label: international, search: `${international}\tinternational`.toLowerCase() };
             }
             const localized = displayNames.of(lang.code) || lang.code;
             const english = enDisplayNames.of(lang.code) || lang.code;
@@ -45,12 +46,17 @@ function useLocalizedCountries(uiLanguage) {
                 search: `${localized}\t${english}`.toLowerCase(),
             };
         });
-    }, [uiLanguage]);
+    }, [uiLanguage, international]);
 }
+
+// The windows over the lobby. One that is taller than the screen, as on a phone
+// on its side or with large text, scrolls as a room's do (Header.jsx).
+const WINDOW = "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200";
+const WINDOW_CARD = "my-auto min-w-0 w-full bg-card border border-line rounded-2xl p-[min(1.5rem,7.5vw)] shadow-2xl scale-100 animate-in zoom-in-95 duration-200";
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, lastErrorTimestamp, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
     const { mode: signInMode, openSignIn } = useSignIn();
     // The iOS app without Sign in with Apple offers no sign-in (SignInProvider.jsx).
     const appOffersNoSignIn = signInMode === 'none' || signInMode === 'pending';
@@ -60,7 +66,7 @@ export function Lobby() {
     const signInNote = signInMode === 'none' && !isSignedIn(user);
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
-    const localizedCountries = useLocalizedCountries(language);
+    const localizedCountries = useLocalizedCountries(language, t('lobby.international'));
     const [rooms, setRooms] = useState([]);
     const [failedThumbnails, setFailedThumbnails] = useState(new Set());
 
@@ -145,10 +151,15 @@ export function Lobby() {
     // Creation State
     const [isCreatingRoom, setIsCreatingRoom] = useState(false);
     const [newRoomName, setNewRoomName] = useState("");
-    // A name the server refused for a word that is not allowed comes back
-    // into the dialog, with the reason under it.
-    const refusedNameRef = useRef("");
+    // The new channel was sent and the server has not answered yet. The dialog
+    // stays open with every entry until it has. In a ref too: two presses can
+    // come before the next render.
+    const [creating, setCreating] = useState(false);
+    const creatingRef = useRef(false);
+    // Why there is no channel yet: a name with a word that is not allowed is
+    // marked at the name, everything else stands above the buttons (a text key).
     const [nameRefused, setNameRefused] = useState(false);
+    const [createError, setCreateError] = useState(null);
     const safety = useSafety();
     const userRef = useLatestRef(user);
     const [isPrivate, setIsPrivate] = useState(true);
@@ -184,7 +195,6 @@ export function Lobby() {
     // Profile Modal State (GDPR)
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-    const [deleteConfirmationText, setDeleteConfirmationText] = useState("");
 
     // View State
     const [channelType, setChannelType] = useState('public'); // 'public' | 'private'
@@ -252,7 +262,6 @@ export function Lobby() {
         setChannelType((type) => (type === 'my_channels' ? 'public' : type));
         setShowProfileModal(false);
         setShowDeleteConfirm(false);
-        setDeleteConfirmationText("");
     }, [user]);
 
     // Handle Messages
@@ -267,23 +276,9 @@ export function Lobby() {
             if (lastMessage.type === "ROOM_LIST") {
                 setRooms(lastMessage.payload);
                 setHasList(true);
-            } else if (lastMessage.type === "ROOM_CREATED") {
-                // Auto-share only for private channels (is_public === 0)
-                navigate(`/room/${lastMessage.payload.id}`, { state: { showShareOnLoad: !lastMessage.payload.is_public } });
-                clearMessage(); // Clear message to avoid loop
             }
         }
-    }, [lastMessage, navigate, clearMessage]);
-
-    // Handle Delete Account Success (GDPR)
-    useEffect(() => {
-        if (lastMessage && lastMessage.type === "DELETE_ACCOUNT_SUCCESS") {
-            handleLogout();
-            setShowProfileModal(false);
-            setShowDeleteConfirm(false);
-            // navigate('/'); // Already in lobby or will be redirected
-        }
-    }, [lastMessage, handleLogout]);
+    }, [lastMessage]);
 
     // Dismiss password modal if room no longer exists
     useEffect(() => {
@@ -391,6 +386,7 @@ export function Lobby() {
             return;
         }
         setIsCreatingRoom(true);
+        setCreateError(null);
         setIsPrivate(true);
         setCreatePassword("");
         // The dialog may have closed (Cancel, X, Escape or Back) while its
@@ -687,23 +683,44 @@ export function Lobby() {
     const handleJoinRefusalRef = useLatestRef((refusal) => {
         if (!showPasswordModal || sentPasswordRef.current === undefined) return;
         const again = refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin);
-        const errorKey = participationErrorKey(refusal.code);
         if (again) setPasswordError("retrying");
-        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : errorKey ? t(errorKey) : refusal.message || "");
+        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : serverText(refusal, t));
     });
     useEffect(() => subscribe((message) => {
         // Somebody the owner removed is told so here, too.
         if (message.type === "error" && (JOIN_REFUSALS.includes(message.code) || message.code === "REMOVED_FROM_ROOM")) handleJoinRefusalRef.current(message);
     }), [subscribe, handleJoinRefusalRef]);
 
-    useEffect(() => {
-        if (lastErrorCode === "TEXT_NOT_ALLOWED" && refusedNameRef.current) {
-            setNewRoomName(refusedNameRef.current);
-            refusedNameRef.current = "";
-            setNameRefused(true);
-            setIsCreatingRoom(true);
+    const waitForChannel = useCallback((waiting) => {
+        creatingRef.current = waiting;
+        setCreating(waiting);
+    }, []);
+    // The answer to a new channel: the channel opens, or the dialog says why
+    // not. A channel that was created opens even when its dialog was closed
+    // meanwhile, so that nobody has one without knowing.
+    const handleCreateAnswerRef = useLatestRef((message) => {
+        if (message.type === "ROOM_CREATED") {
+            const { id, is_public: isPublic } = message.payload;
+            // Auto-share only for private channels (is_public === 0)
+            leaveSheets((onSheet) => navigate(`/room/${id}`, { replace: onSheet, state: { showShareOnLoad: !isPublic } }));
+            return;
         }
-    }, [lastErrorCode, lastErrorTimestamp]);
+        // No answer to this: a join that goes again by itself, and a server
+        // that restarts, where the next connection brings the button back.
+        if (message.type !== "error" || !creatingRef.current || message.code === "SERVER_BUSY" || message.code === "SERVER_RESTARTING") return;
+        waitForChannel(false);
+        if (message.code === "TEXT_NOT_ALLOWED") setNameRefused(true);
+        // The rules open over the dialog (SafetyProvider).
+        else if (message.code !== "TERMS_REQUIRED") setCreateError(participationErrorKey(message.code) || "errors.failed");
+    });
+    useEffect(() => subscribe((message) => handleCreateAnswerRef.current(message)), [subscribe, handleCreateAnswerRef]);
+
+    // The connection was lost before the answer came, and is back.
+    useEffect(() => {
+        if (!isConnected || !creatingRef.current) return;
+        waitForChannel(false);
+        setCreateError("errors.failed");
+    }, [isConnected, waitForChannel]);
 
     // Signed out while this window, or the terms over it, was open: the
     // account was deleted on another device, or the session has ended.
@@ -717,18 +734,19 @@ export function Lobby() {
     // The first channel waits for the terms; after "Agree" it is created.
     const submitCreateRoom = (e) => {
         e.preventDefault();
-        if (!newRoomName.trim()) return;
+        if (creatingRef.current || !newRoomName.trim()) return;
         if (!canStillCreate()) return;
         safety.requireTerms(createRoomNow);
     };
 
     const createRoomNow = () => {
         if (!canStillCreate()) return;
-        refusedNameRef.current = newRoomName;
         setNameRefused(false);
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
         // No description: the server writes "Hosted by <name>" from the name
         // others see, or none when there is no such name.
-        sendMessage({
+        const sent = sendMessage({
             type: "CREATE_ROOM",
             payload: {
                 name: newRoomName,
@@ -739,14 +757,8 @@ export function Lobby() {
                 provider: appleMusicAvailable ? provider : 'youtube'
             }
         });
-        setIsCreatingRoom(false);
-        setNewRoomName("");
-        setProvider('youtube');
-        setIsPrivate(true);
-        setCreatePassword("");
-        setLanguageFlag('international');
-        setLanguageFlagOpen(false);
-        setCreateFlagSearch("");
+        waitForChannel(sent);
+        setCreateError(sent ? null : "errors.notSent");
     };
 
     const submitPasswordJoin = (e) => {
@@ -756,10 +768,6 @@ export function Lobby() {
         // Attempt to join directly from Lobby
         sentPasswordRef.current = passwordInput;
         sendPasswordJoin();
-    };
-
-    const handleDeleteAccount = () => {
-        sendMessage({ type: "DELETE_ACCOUNT", payload: {} });
     };
 
     // Marked by the arrow keys (see keyboardFocus).
@@ -905,7 +913,7 @@ export function Lobby() {
                 <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
                     <div className="animate-fadeIn flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#2a1311] px-4 py-3 text-ink shadow-2xl">
                         <AlertCircle size={18} className="flex-none text-red-400" />
-                        <span className="text-sm font-medium">{participationErrorKey(lastErrorCode) ? t(participationErrorKey(lastErrorCode)) : lastError}</span>
+                        <span className="text-sm font-medium">{serverText({ code: lastErrorCode, message: lastError }, t)}</span>
                     </div>
                 </div>
             )}
@@ -1090,7 +1098,7 @@ export function Lobby() {
                                             {/* One line, and none on a phone, where the card has no room
                                                 for it: the name and the source label keep theirs. */}
                                             {hosted && (
-                                                <p dir={hosted.text ? 'auto' : undefined} className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
+                                                <p dir="auto" className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
                                                     {hosted.text ?? <TextWithName text={t('lobby.hostedBy')} name={hosted.name} />}
                                                 </p>
                                             )}
@@ -1101,7 +1109,7 @@ export function Lobby() {
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     {channel.is_protected && <Lock size={14} className="text-ink-2" />}
-                                                    <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || 'International'}>
+                                                    <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || t('lobby.international')}>
                                                         {/* The globe also for a country the lobby has no flag for. */}
                                                         {hasFlag(channel.language_flag)
                                                             ? getFlagEmoji(channel.language_flag)
@@ -1131,7 +1139,7 @@ export function Lobby() {
                             </button>
 
                             <div className="text-sm font-medium tabular-nums text-ink-2">
-                                Page <span className="text-ink">{currentPage}</span> of <span className="text-ink">{totalPages}</span>
+                                <span className="text-ink">{currentPage}</span> / <span className="text-ink">{totalPages}</span>
                             </div>
 
                             <button
@@ -1149,11 +1157,11 @@ export function Lobby() {
             {/* Create Room Modal */}
             {
                 isCreatingRoom && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                        <div className="bg-card border border-line rounded-2xl w-full max-w-md p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-semibold text-ink">{t('lobby.createNewChannel')}</h3>
-                                <button onClick={() => setIsCreatingRoom(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                    <div className={WINDOW}>
+                        <div className={`${WINDOW_CARD} max-w-md`}>
+                            <div className="flex justify-between items-center gap-3 mb-6">
+                                <h3 className="min-w-0 text-xl font-semibold text-ink [overflow-wrap:anywhere]">{t('lobby.createNewChannel')}</h3>
+                                <button onClick={() => setIsCreatingRoom(false)} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
@@ -1208,6 +1216,7 @@ export function Lobby() {
                                         <p id="create-privacy-label" className="block text-sm font-medium text-ink-2 mb-1.5">{t('lobby.privacy')}</p>
                                         <SegmentedControl
                                             labelledBy="create-privacy-label"
+                                            wrap
                                             value={isPrivate ? 'private' : 'public'}
                                             onChange={(choice) => {
                                                 if (choice === 'public') {
@@ -1250,11 +1259,11 @@ export function Lobby() {
                                                         onClick={() => { setLanguageFlagOpen(true); setCreateFlagSearch(""); }}
                                                         className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink text-left flex items-center justify-between hover:border-ink/25 transition-colors duration-150"
                                                     >
-                                                        <span className="flex items-center gap-2">
+                                                        <span className="flex min-w-0 items-center gap-2">
                                                             <span className="text-lg">{getFlagEmoji(languageFlag)}</span>
-                                                            <span>{localizedCountries.find(l => l.code === languageFlag)?.label || 'International'}</span>
+                                                            <span className="min-w-0 [overflow-wrap:anywhere]">{localizedCountries.find(l => l.code === languageFlag)?.label || t('lobby.international')}</span>
                                                         </span>
-                                                        <svg className="w-4 h-4 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                                                        <svg className="w-4 h-4 shrink-0 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                                                     </button>
                                                 )}
                                                 {languageFlagOpen && (
@@ -1269,7 +1278,7 @@ export function Lobby() {
                                                                 className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 hover:bg-raised transition-colors duration-150 ${languageFlag === lang.code ? 'text-accent font-medium bg-accent/10' : 'text-ink'}`}
                                                             >
                                                                 <span className="text-base">{lang.emoji}</span>
-                                                                <span>{lang.label}</span>
+                                                                <span className="min-w-0 [overflow-wrap:anywhere]">{lang.label}</span>
                                                             </button>
                                                         ))}
                                                     </div>
@@ -1281,11 +1290,13 @@ export function Lobby() {
                                     {isPrivate && (
                                         <div className="animate-in fade-in slide-in-from-top-2 duration-200">
                                             <label className="block text-sm font-medium text-ink-2 mb-1.5">{t('lobby.passwordOptional')}</label>
+                                            {/* 72: the server refuses a longer one. */}
                                             <input
                                                 type="text"
                                                 value={createPassword}
                                                 onChange={(e) => setCreatePassword(e.target.value)}
                                                 placeholder={t('lobby.passwordPlaceholder')}
+                                                maxLength={72}
                                                 className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none focus:border-accent transition-colors duration-150"
                                             />
                                         </div>
@@ -1293,21 +1304,24 @@ export function Lobby() {
 
                                 </div>
 
-                                <div className="flex justify-end gap-3 pt-4 border-t border-line mt-6">
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsCreatingRoom(false)}
-                                        className="cv-btn cv-btn-ghost"
-                                    >
-                                        {t('lobby.cancel')}
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={!newRoomName.trim()}
-                                        className="cv-btn cv-btn-accent px-5 font-semibold"
-                                    >
-                                        {t('lobby.createChannel')}
-                                    </button>
+                                <div className="pt-4 border-t border-line mt-6">
+                                    {createError && <p role="alert" className="mb-3 text-sm text-red-400">{t(createError)}</p>}
+                                    <div className="flex flex-wrap justify-end gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsCreatingRoom(false)}
+                                            className="cv-btn cv-btn-ghost h-auto min-h-10 py-2"
+                                        >
+                                            {t('lobby.cancel')}
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={creating || !newRoomName.trim()}
+                                            className="cv-btn cv-btn-accent h-auto min-h-10 px-5 py-2 font-semibold"
+                                        >
+                                            <BusyLabel busy={creating}>{t('lobby.createChannel')}</BusyLabel>
+                                        </button>
+                                    </div>
                                 </div>
                             </form>
                         </div>
@@ -1317,13 +1331,13 @@ export function Lobby() {
 
             {
                 showPasswordModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                        <div className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-semibold text-ink flex items-center gap-2">
-                                    <Lock size={18} className="text-ink-2" /> Private Channel
+                    <div className={WINDOW}>
+                        <div className={`${WINDOW_CARD} max-w-sm`}>
+                            <div className="flex justify-between items-center gap-3 mb-6">
+                                <h3 className="min-w-0 text-xl font-semibold text-ink flex items-center gap-2 [overflow-wrap:anywhere]">
+                                    <Lock size={18} className="shrink-0 text-ink-2" /> {t('app.privateChannel')}
                                 </h3>
-                                <button onClick={() => setShowPasswordModal(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                                <button onClick={() => setShowPasswordModal(false)} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
@@ -1348,7 +1362,7 @@ export function Lobby() {
 
                                 <button
                                     type="submit"
-                                    className="cv-btn cv-btn-accent mt-2 h-11 w-full font-semibold"
+                                    className="cv-btn cv-btn-accent mt-2 h-auto min-h-11 w-full py-2 font-semibold"
                                 >
                                     {t('lobby.unlockJoin')}
                                 </button>
@@ -1362,11 +1376,11 @@ export function Lobby() {
             {
                 showProfileModal && (
                     <div
-                        className="fixed inset-0 z-[50] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+                        className={WINDOW}
                         onClick={() => setShowProfileModal(false)}
                     >
                         <div
-                            className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
+                            className={`${WINDOW_CARD} max-w-sm`}
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="flex flex-col items-center mb-6">
@@ -1384,7 +1398,7 @@ export function Lobby() {
                                             handleLogout();
                                             setShowProfileModal(false);
                                         }}
-                                        className="cv-btn cv-btn-quiet h-11 w-full"
+                                        className="cv-btn cv-btn-quiet h-auto min-h-11 w-full py-2"
                                     >
                                         <LogOut size={18} /> {t('lobby.signOut')}
                                     </button>
@@ -1399,47 +1413,7 @@ export function Lobby() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="text-center animate-in fade-in slide-in-from-bottom-2">
-                                    <h4 className="text-lg font-bold text-red-500 mb-2">{t('lobby.deleteAccountConfirm')}</h4>
-                                    <p className="text-sm text-ink-2 mb-4 leading-relaxed" dangerouslySetInnerHTML={dangerousHtml(t('lobby.deleteAccountWarning'))} />
-
-                                    <div className="mb-6">
-                                        <label className="block text-xs text-ink-2 mb-2 font-medium">
-                                            {t('lobby.deleteAccountType')} <span className="text-ink font-semibold select-none">{t('lobby.deleteAccountPhrase')}</span> {t('lobby.deleteAccountToConfirm')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={deleteConfirmationText}
-                                            onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                                            className="w-full bg-page border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-red-500/50 transition-colors duration-150 placeholder:text-ink-3"
-                                            placeholder={t('lobby.deleteAccountType') + "..."}
-                                            autoFocus
-                                        />
-                                    </div>
-
-                                    <div className="flex gap-3">
-                                        <button
-                                            onClick={() => {
-                                                setShowDeleteConfirm(false);
-                                                setDeleteConfirmationText("");
-                                            }}
-                                            className="cv-btn cv-btn-quiet flex-1"
-                                        >
-                                            {t('lobby.cancel')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                handleDeleteAccount();
-                                                // Modal will close via useEffect on success
-                                                setDeleteConfirmationText("");
-                                            }}
-                                            disabled={deleteConfirmationText !== t('lobby.deleteAccountPhrase')}
-                                            className="flex-1 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
-                                        >
-                                            {t('lobby.delete')}
-                                        </button>
-                                    </div>
-                                </div>
+                                <DeleteAccountForm onCancel={() => setShowDeleteConfirm(false)} />
                             )}
                         </div>
                     </div>

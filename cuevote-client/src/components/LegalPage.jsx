@@ -62,8 +62,12 @@ export function LegalPage() {
         year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
     }).format(new Date(`${content.dates[activeTab]}T00:00:00Z`));
 
+    // In most languages only the frame is translated and the texts are English:
+    // each part names its own language, for screen readers.
+    const langOf = (part) => (content[part] === legalContent.en[part] ? 'en' : currentLang);
+
     return (
-        <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
+        <div lang={currentLang} className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
             {/* Ambient Background */}
             <div className="fixed inset-0 pointer-events-none overflow-hidden">
                 <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-orange-500/10 rounded-full blur-[120px]" />
@@ -104,7 +108,7 @@ export function LegalPage() {
 
                 <div className="flex flex-col lg:flex-row gap-12">
                     {/* Sidebar */}
-                    <div className="lg:w-1/4 lg:sticky lg:top-36 h-fit space-y-4">
+                    <div lang={langOf('tabs')} className="lg:w-1/4 lg:sticky lg:top-36 h-fit space-y-4">
                         {tabs.map(tab => (
                             <button
                                 key={tab.id}
@@ -142,18 +146,18 @@ export function LegalPage() {
 
                             {/* Header */}
                             <div className="flex flex-col md:flex-row md:items-baseline justify-between gap-2 border-b border-white/5 pb-6 mb-8">
-                                <h2 className="text-2xl font-bold text-white">
+                                <h2 lang={langOf('tabs')} className="text-2xl font-bold text-white">
                                     {tabs.find(t => t.id === activeTab)?.label}
                                 </h2>
                                 <span className="text-xs text-neutral-500 font-mono">{content.lastUpdated}: {LastUpdated}</span>
                             </div>
 
-                            <article className="prose prose-invert prose-neutral max-w-none prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
+                            <article lang={langOf(activeTab)} className="prose prose-invert prose-neutral max-w-none prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
 
                                 {/* Which language is binding, on every tab: a link straight to
                                     the privacy tab (the stores' account-deletion link) shows it
                                     too. */}
-                                <div className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-8 italic">
+                                <div lang={currentLang} className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-8 italic">
                                     {content.disclaimer}
                                 </div>
 
@@ -191,7 +195,7 @@ export function LegalPage() {
                                                 {/* Such a link lands below the note on which language
                                                     is binding: the section it lands on repeats it. */}
                                                 {section.id && section.id === hashTarget && currentLang !== 'en' && (
-                                                    <div className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-6 italic">
+                                                    <div lang={currentLang} className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-6 italic">
                                                         {content.disclaimer}
                                                     </div>
                                                 )}
@@ -268,13 +272,13 @@ export function LegalPage() {
                                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                                     {legalProfile.kvk && (
                                                         <div>
-                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">KVK (Chamber of Commerce)</span>
+                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">{currentLang === 'nl' ? 'KVK-nummer' : 'KVK (Chamber of Commerce)'}</span>
                                                             <span className="font-mono text-neutral-300">{legalProfile.kvk}</span>
                                                         </div>
                                                     )}
                                                     {legalProfile.vat && (
                                                         <div>
-                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">BTW (VAT ID)</span>
+                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">{currentLang === 'nl' ? 'Btw-id' : 'BTW (VAT ID)'}</span>
                                                             <span className="font-mono text-neutral-300">{legalProfile.vat}</span>
                                                         </div>
                                                     )}

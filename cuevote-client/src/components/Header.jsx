@@ -10,7 +10,7 @@ import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, Chev
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
-import { dangerousHtml } from '../utils/sanitizeHtml';
+import { DeleteAccountForm } from './DeleteAccountForm';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
@@ -27,7 +27,6 @@ export function Header({
   isOwner,
   showQRCode,
   onShowQRCode,
-  onDeleteAccount,
   showSettings,
   onToggleSettings,
   onCloseSettings,
@@ -78,14 +77,12 @@ export function Header({
   const pillsRef = useRef(null);
   const dragRef = useRef({ startX: 0, startScrollLeft: 0, isDragging: false });
   const [isPillDragging, setIsPillDragging] = React.useState(false);
-  const [deleteConfirmationText, setDeleteConfirmationText] = React.useState("");
   // The profile, with the deletion in it, is the account's. It closes once that
   // is signed out, also because it was deleted on another device (as in the lobby).
   useEffect(() => {
     if (isSignedIn(user)) return;
     setShowProfileModal(false);
     setShowDeleteConfirm(false);
-    setDeleteConfirmationText("");
   }, [user]);
   const { t } = Language.useLanguage();
   const isTouchDevice = deviceDetection.isMobile() || deviceDetection.isTablet();
@@ -645,51 +642,7 @@ export function Header({
                   </div>
                 </div>
               ) : (
-                <div className="text-center animate-in fade-in slide-in-from-bottom-2">
-                  <h4 className="text-lg font-bold text-red-500 mb-2">{t('lobby.deleteAccountConfirm')}</h4>
-                  <p className="text-sm text-ink-2 mb-4 leading-relaxed" dangerouslySetInnerHTML={dangerousHtml(t('lobby.deleteAccountWarning'))} />
-
-                  <div className="mb-6">
-                    <label className="block text-xs text-ink-2 mb-2 font-medium">
-                      {t('lobby.deleteAccountType')} <span className="text-ink font-semibold select-none">{t('lobby.deleteAccountPhrase')}</span> {t('lobby.deleteAccountToConfirm')}
-                    </label>
-                    <input
-                      type="text"
-                      value={deleteConfirmationText}
-                      onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                      className="w-full bg-page border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-red-500/50 transition-colors duration-150 placeholder:text-ink-3"
-                      placeholder={t('header.deleteChannelType')}
-                      autoFocus
-                    />
-                  </div>
-
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => {
-                        setShowDeleteConfirm(false);
-                        setDeleteConfirmationText("");
-                      }}
-                      className="cv-btn cv-btn-quiet flex-1"
-                    >
-                      {t('lobby.cancel')}
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (import.meta.env.DEV) {
-                          console.log("Delete button clicked in Header");
-                        }
-                        onDeleteAccount();
-                        setShowProfileModal(false);
-                        setShowDeleteConfirm(false);
-                        setDeleteConfirmationText("");
-                      }}
-                      disabled={deleteConfirmationText !== t('lobby.deleteAccountPhrase')}
-                      className="flex-1 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
-                    >
-                      {t('lobby.delete')}
-                    </button>
-                  </div>
-                </div>
+                <DeleteAccountForm onCancel={() => setShowDeleteConfirm(false)} />
               )}
             </div>
           </div>,
@@ -709,7 +662,6 @@ Header.propTypes = {
   isOwner: PropTypes.bool,
   showQRCode: PropTypes.bool,
   onShowQRCode: PropTypes.func,
-  onDeleteAccount: PropTypes.func,
   showSettings: PropTypes.bool,
   onToggleSettings: PropTypes.func,
   onCloseSettings: PropTypes.func,

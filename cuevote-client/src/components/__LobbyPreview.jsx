@@ -4,7 +4,8 @@
 // main.jsx, not bundled in production). Renders the real Lobby without a
 // backend: a mock socket answers LIST_ROOMS with YouTube and Apple Music
 // channels, and the create dialog's Apple Music check is answered locally.
-// A channel created here is added to the mock list instead of opening a room.
+// A channel created here is added to the mock list instead of opening a room:
+// after a moment, as the real server answers, the lobby starts anew with it.
 // Arrow keys and Enter drive the same focus a TV remote does.
 //
 // Query parameters:
@@ -23,6 +24,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Lobby } from './Lobby';
 import { WebSocketContext } from '../contexts/WebSocketContext';
+import { SafetyProvider } from '../contexts/SafetyProvider';
 import { ConsentContext } from '../contexts/ConsentContextValue';
 import { Consent } from '../contexts/ConsentContext';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
@@ -115,6 +117,7 @@ export default function LobbyPreview() {
 	const [listType, setListType] = useState(null);
 	const [lastMessage, setLastMessage] = useState(null);
 	const [connected, setConnected] = useState(!connection);
+	const [created, setCreated] = useState(0);
 
 	useEffect(() => {
 		if (listType) setLastMessage({ type: 'ROOM_LIST', payload: listFor(channels, listType) });
@@ -125,19 +128,23 @@ export default function LobbyPreview() {
 			setListType(message.payload?.type || 'public');
 		} else if (message.type === 'CREATE_ROOM') {
 			const p = message.payload;
-			setChannels((current) => [
-				channel(`new-${current.length}`, p.name, {
-					provider: p.provider,
-					listeners: 1,
-					flag: p.languageFlag,
-					isPublic: !p.isPrivate,
-					password: Boolean(p.isPrivate && p.password),
-					mine: true,
-				}),
-				...current,
-			]);
+			setTimeout(() => {
+				setChannels((current) => [
+					channel(`new-${current.length}`, p.name, {
+						provider: p.provider,
+						listeners: 1,
+						flag: p.languageFlag,
+						isPublic: !p.isPrivate,
+						password: Boolean(p.isPrivate && p.password),
+						mine: true,
+					}),
+					...current,
+				]);
+				setCreated((n) => n + 1);
+			}, 900);
 		}
-	}, []);
+		return connected;
+	}, [connected]);
 
 	const socket = useMemo(() => ({
 		state: null,
@@ -198,7 +205,9 @@ export default function LobbyPreview() {
 	return (
 		<ConsentContext.Provider value={consent}>
 			<WebSocketContext.Provider value={socket}>
-				<Lobby />
+				<SafetyProvider>
+					<Lobby key={created} />
+				</SafetyProvider>
 				<DataToggle many="200 channels" />
 			</WebSocketContext.Provider>
 		</ConsentContext.Provider>

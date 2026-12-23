@@ -55,7 +55,7 @@ export function Track({
   suggestions,        // <--- New Prop
   isFetchingSuggestions, // <--- New Prop
   queueVideoIds,      // <--- New Prop
-  // An entry of this channel's live lists (not the library): it can be
+  // An entry of this channel's lists (not a search result): it can be
   // reported, and the person behind it blocked or, by the owner, removed.
   safetyActions = false,
   isOwner = false,
@@ -399,7 +399,7 @@ export function Track({
                   }}
                   className="animate-fadeIn rounded-xl border border-line bg-page p-3"
                 >
-                  <p id={confirmTextId} className="mb-3 text-sm leading-relaxed text-ink-2">
+                  <p id={confirmTextId} dir="auto" className="cv-bidi mb-3 text-sm leading-relaxed text-ink-2">
                     <TextWithName
                       text={t(confirming === "block" ? "safety.blockConfirm" : "safety.removeConfirm")}
                       name={suggester || t("safety.thisPerson")}
