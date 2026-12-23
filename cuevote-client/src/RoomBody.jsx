@@ -918,6 +918,12 @@ function RoomBody() {
   const [closedRequests, setClosedRequests] = useState(null);
   if (closedRequests && pendingSuggestions.some((track) => !closedRequests.has(track.id))) setClosedRequests(null);
   const [showBannedPage, setShowBannedPage] = useState(false); // Added this
+  // Both lists go to the owner alone. When the sign-in ends while one is open,
+  // the page closes: empty, it would say that nothing waits.
+  if (!isOwner && (showPendingPage || showBannedPage)) {
+    setShowPendingPage(false);
+    setShowBannedPage(false);
+  }
   // On mobile, the OS volume slider is the only loudness control that matters
   // (per-tab volume is rarely exposed); start at 100% so the OS can do its job
   // without our app slider artificially capping it.
