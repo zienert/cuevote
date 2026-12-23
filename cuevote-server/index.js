@@ -258,8 +258,8 @@ moderation.init({ rooms, clients });
 // A socket that was a guest and has just signed in: hand its votes and songs
 // to the account. Guest ids never appear in `users`, so nothing else would ever
 // reconcile them, and the queue would show the person's own votes as somebody
-// else's while letting them vote again. To an account that is banned, or
-// removed from this channel, they go only to leave with the rest of it.
+// else's while letting them vote again. When the account is banned, or removed
+// from this channel, they leave instead, and nobody here reads its name.
 function adoptGuestIdentity(ws, previousIdentity) {
     if (!guest.isGuestUser(previousIdentity)) return;
     if (!ws.user || ws.user.id === previousIdentity.id) return;
@@ -267,8 +267,8 @@ function adoptGuestIdentity(ws, previousIdentity) {
     if (!ws.roomId || !rooms.has(ws.roomId)) return;
     try {
         const room = rooms.get(ws.roomId);
-        room.mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
-        if (room.isShutOut(ws.user.id)) room.purgeParticipant(ws.user.id);
+        if (room.isShutOut(ws.user.id)) room.purgeParticipant(previousIdentity.id);
+        else room.mergeIdentity(previousIdentity.id, ws.user.id, publicName(ws.user));
     } catch (e) {
         logger.error({ err: e }, '[Identity] Failed to merge a guest identity into an account');
     }
@@ -521,14 +521,12 @@ wss.on("connection", (ws, req) => {
                         // Atomic: upsert user + create session in one transaction
                         logger.info("[LOGIN TRACE] Creating user and session...");
                         const previousIdentity = ws.user;
-                        let bannedAgain = false;
                         let keptAgainst = { blockers: [], rooms: [] };
                         try {
                             const user = db.loginUser(userData, sessionToken, expiresAt);
                             // A ban the identity carried before deleting an
                             // earlier account applies to this one too.
-                            bannedAgain = db.applyBanMarker('google', payload.sub, user.id);
-                            if (bannedAgain) moderation.refresh();
+                            if (db.applyBanMarker('google', payload.sub, user.id)) moderation.refresh();
                             // So do blocks and channel removals others set
                             // against it.
                             keptAgainst = db.applyIdentityMarkers('google', payload.sub, user.id);
@@ -549,14 +547,12 @@ wss.on("connection", (ws, req) => {
                             type: "LOGIN_SUCCESS",
                             payload: { user: ownAccountView(ws.user), sessionToken }
                         }));
+                        // Before the account's name can reach the channel.
+                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         // Carry the guest's votes over to the account, so signing
                         // in mid-party neither loses them nor lets the same person
                         // vote a second time on a track they already voted on.
                         adoptGuestIdentity(ws, previousIdentity);
-                        // Banned again by a marker: what the guest suggested is
-                        // the account's now, and leaves like any banned entry.
-                        if (bannedAgain) moderation.clearBannedEntries(ws.user.id);
-                        moderation.blockAgain(ws.user.id, keptAgainst.blockers);
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         rememberInside(ws);

@@ -43,8 +43,8 @@ describe('signing in with Google', () => {
     assert.equal(reply.type, 'LOGIN_SUCCESS', `session of ${id}`);
     return { ws: socket, user: reply.payload.user };
   };
-  const account = (id) => {
-    db.upsertUser({ id, email: `${id}@example.test`, name: `Person ${id}`, picture: '' });
+  const account = (id, name = `Person ${id}`) => {
+    db.upsertUser({ id, email: `${id}@example.test`, name, picture: '' });
     db.createSession(session(id), id, Math.floor(Date.now() / 1000) + 3600);
   };
   const entry = (id, by, extra = {}) => ({
@@ -55,10 +55,32 @@ describe('signing in with Google', () => {
     db.createRoom({ id, name: `Room ${id}`, description: '', owner_id: HOST, color: 'x', is_public: 1, password: null });
     db.saveRoomState(id, { queue, currentTrack: queue[0], pendingSuggestions, progress: 0, isPlaying: false });
   };
+  // Somebody without an account in a new channel, with a song in the queue, one
+  // that waits for approval, and a vote.
+  const enterAsGuest = async (roomId) => {
+    const token = guest.issueToken();
+    const visitor = guest.userFromId(guest.verifyToken(token));
+    const byGuest = { suggestedByUsername: visitor.name, suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag };
+    openRoom(roomId, {
+      queue: [entry('playing', HOST), entry('voted', HOST, { voters: { [visitor.id]: 'up' }, score: 1 }), entry('theirs', visitor.id, byGuest)],
+      pendingSuggestions: [entry('waits', visitor.id, { ...byGuest, suggestedAt: Date.now() })],
+    });
+    const ws = await open();
+    await request(ws, { type: 'GUEST_SESSION', payload: { token } }, (m) => m.type === 'GUEST_SESSION_OK');
+    assert.equal((await joinRoom(ws, roomId)).type, 'state');
+    return ws;
+  };
   // What the host of a channel sees.
   const seenByHost = async (roomId) => {
     const { ws } = await resume(HOST);
     return (await joinRoom(ws, roomId)).payload;
+  };
+  const songs = (reply) => reply.payload.queue.map((t) => t.id);
+  // Everything a page is sent from now on.
+  const listen = (ws) => {
+    const heard = [];
+    ws.on('message', (data) => heard.push(String(data)));
+    return heard;
   };
 
   before(async () => {
@@ -87,49 +109,63 @@ describe('signing in with Google', () => {
   });
 
   describe('as somebody who was a guest in the channel until now', () => {
-    // A guest with a song in the queue, one that waits for approval, and a
-    // vote signs in there. What is theirs goes with them.
-    const signsInAs = async (id, how) => {
-      const token = guest.issueToken();
-      const visitor = guest.userFromId(guest.verifyToken(token));
-      const byGuest = { suggestedByUsername: visitor.name, suggestedByIsGuest: true, suggestedByGuestTag: visitor.guestTag };
+    const signsInAs = async (id, how, name = `Person ${id}`) => {
       const roomId = `guest-of-${id}`;
-      openRoom(roomId, {
-        queue: [entry('playing', HOST), entry('voted', HOST, { voters: { [visitor.id]: 'up' }, score: 1 }), entry('theirs', visitor.id, byGuest)],
-        pendingSuggestions: [entry('waits', visitor.id, { ...byGuest, suggestedAt: Date.now() })],
-      });
-      if (id.startsWith('removed')) db.addRoomRemoval(roomId, id, `Person ${id}`);
-      const ws = await open();
-      await request(ws, { type: 'GUEST_SESSION', payload: { token } }, (m) => m.type === 'GUEST_SESSION_OK');
-      assert.equal((await joinRoom(ws, roomId)).type, 'state');
-      await (how === 'LOGIN' ? signIn(profile(id), ws) : resume(id, ws));
+      const ws = await enterAsGuest(roomId);
+      if (id.startsWith('removed')) db.addRoomRemoval(roomId, id, name);
+      const { ws: page } = await resume(HOST);
+      await joinRoom(page, roomId);
+      const heard = listen(page);
+      await (how === 'LOGIN' ? signIn(profile(id, { name }), ws) : resume(id, ws));
       const { queue, pendingSuggestions } = await seenByHost(roomId);
+      await request(page, { type: 'LIST_BLOCKS' }, (m) => m.type === 'BLOCK_LIST'); // what was on its way has arrived
       return {
+        ws,
+        named: heard.join('').includes(name),
         queue: queue.map((t) => [t.id, t.score, t.suggestedByUsername]),
         waiting: pendingSuggestions.map((t) => [t.id, t.suggestedByUsername]),
       };
     };
 
     for (const how of WAYS) {
-      it(`hands the guest's songs and votes to the account (${how})`, async () => {
-        const id = `welcome-${how}`;
-        account(id);
-        assert.deepEqual(await signsInAs(id, how), {
-          queue: [['playing', 0, `Person ${HOST}`], ['voted', 1, `Person ${HOST}`], ['theirs', 0, `Person ${id}`]],
-          waiting: [['waits', `Person ${id}`]],
-        });
+      it(`hands the guest's songs and votes to the account, under the name it shows (${how})`, async () => {
+        for (const [id, name, shown] of [[`welcome-${how}`, 'Ada', 'Ada'], [`rude-${how}`, 'Cunt Face', null]]) {
+          account(id, name);
+          const { queue, waiting, named } = await signsInAs(id, how, name);
+          assert.deepEqual(queue, [['playing', 0, `Person ${HOST}`], ['voted', 1, `Person ${HOST}`], ['theirs', 0, shown]]);
+          assert.deepEqual(waiting, [['waits', shown]]);
+          assert.equal(named, !!shown);
+        }
       });
 
       for (const why of ['banned', 'removed']) {
-        it(`takes them out when the account is ${why} (${how})`, async () => {
+        it(`takes them out when the account is ${why}, before the host reads its name (${how})`, async () => {
           const id = `${why}-${how}`;
           if (why === 'removed') account(id);
-          assert.deepEqual(await signsInAs(id, how), {
-            queue: [['playing', 0, `Person ${HOST}`], ['voted', 0, `Person ${HOST}`]],
-            waiting: [],
-          });
+          const { ws, queue, waiting, named } = await signsInAs(id, how);
+          assert.equal(named, false);
+          assert.deepEqual(queue, [['playing', 0, `Person ${HOST}`], ['voted', 0, `Person ${HOST}`]]);
+          assert.deepEqual(waiting, []);
+          const vote = await request(ws, { type: 'VOTE', payload: { trackId: 'voted', voteType: 'up' } }, (m) => m.type === 'error', 5000);
+          if (why === 'banned') assert.equal(vote.code, 'BANNED');
+          else assert.match(vote.message, /^Not connected to a channel/, 'they are out as well');
         });
       }
+    }
+  });
+
+  describe('and out again', () => {
+    for (const how of WAYS) {
+      it(`hides whom the account blocks until then (${how})`, async () => {
+        const id = `blocks-${how}`;
+        account(id);
+        db.addBlock(id, 'noisy', 'Person noisy');
+        openRoom(id, { queue: [entry('playing', HOST), entry('theirs', 'noisy')] });
+        const { ws, sessionToken = session(id) } = await (how === 'LOGIN' ? signIn(profile(id)) : resume(id));
+        assert.deepEqual(songs(await joinRoom(ws, id)), ['playing']);
+        const after = await request(ws, { type: 'LOGOUT', payload: { token: sessionToken } }, (m) => m.type === 'state');
+        assert.deepEqual(songs(after), ['playing', 'theirs']);
+      });
     }
   });
 
@@ -162,6 +198,21 @@ describe('signing in with Google', () => {
         assert.equal((await createRoom(ws)).code, sub === 'evader' ? 'BANNED' : 'TERMS_REQUIRED');
         assert.equal((await joinRoom(ws, 'left-for-good')).code, sub === 'leaver' ? 'REMOVED_FROM_ROOM' : undefined);
       }
+    });
+
+    it('is hidden at once from whoever blocked them then, who never reads the new name', async () => {
+      for (const id of ['blocker', 'was-blocked']) account(id);
+      db.addBlock('blocker', 'was-blocked', 'Person was-blocked');
+      db.deleteUser('was-blocked');
+      const ws = await enterAsGuest('blocked-again');
+      const { ws: page } = await resume('blocker');
+      assert.deepEqual(songs(await joinRoom(page, 'blocked-again')), ['playing', 'voted', 'theirs'], 'a guest like any other');
+      const heard = listen(page);
+      await signIn(profile('was-blocked', { name: 'New Name' }), ws);
+      const { payload } = await request(page, { type: 'LIST_BLOCKS' }, (m) => m.type === 'BLOCK_LIST');
+      assert.deepEqual(payload.items.map((item) => [item.name, item.nameNotKept]), [[null, true]]);
+      assert.deepEqual(songs(await joinRoom(page, 'blocked-again')), ['playing', 'voted']);
+      assert.ok(!heard.join('').includes('New Name'));
     });
   });
 

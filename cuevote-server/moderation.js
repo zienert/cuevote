@@ -744,7 +744,6 @@ module.exports = {
     isHiddenFromLobby,
     banUser,
     hasBan,
-    clearBannedEntries,
     unbanUser,
     personBehind,
     nameFields,
