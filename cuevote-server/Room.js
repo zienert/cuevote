@@ -693,8 +693,12 @@ class Room {
         }
     }
 
+    // A socket leaves this channel, whatever comes next: a join that fails, a
+    // new connection of the same page. Its messages no longer reach the room,
+    // which could not take it out any more if its owner removes the person.
     removeClient(ws) {
         this.clients.delete(ws);
+        if (ws.roomId === this.id) ws.roomId = null;
         this.missed.delete(ws);
         this.playingOn.sockets.delete(ws);
         this.playingOn.by.delete(ws);
@@ -3051,7 +3055,6 @@ class Room {
                 client.send(JSON.stringify({ type: "error", code: "REMOVED_FROM_ROOM", message: "The host removed you from this channel." }));
             }
             this.removeClient(client);
-            client.roomId = null;
         }
     }
 

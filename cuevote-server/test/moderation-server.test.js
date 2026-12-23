@@ -23,12 +23,13 @@ function freePort() {
   });
 }
 
-const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher', 'outdated', 'leaver', 'twice', 'thrice'];
+const PEOPLE = ['owner', 'alice', 'bob', 'carol', 'mallory', 'newbie', 'legacy', 'switcher', 'outdated', 'leaver', 'twice', 'thrice', 'wanderer'];
 const MINT_SECRET = 'm'.repeat(32);
 const ADMIN_TOKEN = 'a'.repeat(32);
 const token = (id) => id.padEnd(64, '0').slice(0, 64);
 const ROOM = 'e2e-room';
 const LOCKED = 'e2e-locked';
+const WANDER = 'e2e-wander';
 const PASSWORD = 'party-4711';
 
 describe('user-content safety over the wire', () => {
@@ -111,6 +112,8 @@ describe('user-content safety over the wire', () => {
     db.createRoom({ id: 'old-host', name: 'Old Host', description: 'Hosted by Cunt Face', owner_id: 'alice', color: 'x', is_public: 1, password: null });
     const entry = (id, by) => ({ id, videoId: `vid${id.padStart(8, '0')}`, title: `Song ${id}`, artist: 'Artist', thumbnail: '', duration: 200, score: 0, voters: {}, suggestedBy: by, suggestedByUsername: `Person ${by}` });
     db.saveRoomState(ROOM, { queue: [entry('1', 'owner'), entry('2', 'bob'), entry('3', 'alice'), entry('4', 'leaver')], currentTrack: entry('1', 'owner'), progress: 0, isPlaying: false });
+    db.createRoom({ id: WANDER, name: 'Wander', description: '', owner_id: 'owner', color: 'x', is_public: 1, password: null });
+    db.saveRoomState(WANDER, { queue: [entry('w1', 'owner'), entry('w2', 'wanderer'), entry('w3', 'owner')], currentTrack: entry('w1', 'owner'), progress: 0, isPlaying: false });
     adminPort = await freePort();
     server = await startServer({ cwd: dir, env: { MCP_SESSION_SECRET: MINT_SECRET, ADMIN_TOKEN, ADMIN_PORT: String(adminPort) } });
   });
@@ -285,6 +288,17 @@ describe('user-content safety over the wire', () => {
 
       const again = await request(late, { type: 'JOIN_ROOM', payload: { roomId: ROOM } }, (m) => m.type === 'state' || m.type === 'error');
       assert.equal(again.code, 'REMOVED_FROM_ROOM');
+    });
+
+    it('takes no vote of somebody removed after they left for a channel that did not let them in', async () => {
+      const [owner, wanderer] = [await signIn('owner'), await signIn('wanderer')];
+      for (const ws of [owner, wanderer]) assert.equal((await joinRoom(ws, WANDER)).type, 'state');
+      assert.equal((await joinRoom(wanderer, LOCKED)).code, 'PASSWORD_REQUIRED');
+      await request(owner, { type: 'REMOVE_PARTICIPANT', payload: { trackId: 'w2' } }, (m) => m.type === 'PARTICIPANT_REMOVED');
+      const vote = { type: 'VOTE', payload: { trackId: 'w3', voteType: 'up' } };
+      assert.match((await request(wanderer, vote, (m) => m.type === 'error', 5000)).message, /^Not connected to a channel/);
+      const { payload } = await joinRoom(owner, WANDER);
+      assert.deepEqual(payload.queue.map((t) => [t.id, t.score]), [['w1', 0], ['w3', 0]]);
     });
 
     it('keeps out a removed account that signs in while its password is checked', async () => {
