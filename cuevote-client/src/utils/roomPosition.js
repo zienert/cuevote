@@ -17,7 +17,7 @@ export function roomPositionNow(progressRef, progressAtRef, running) {
 }
 
 // How far from the room a device may play before it jumps there, in seconds.
-const AWAY_S = 3;
+export const AWAY_S = 3;
 // No jump counts as slower than this: a lost connection is no slow device.
 const SLOWEST_S = 10;
 
