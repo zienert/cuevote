@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Le ricerche su YouTube per oggi sono esaurite. Puoi ancora aggiungere brani con un link di YouTube.",
 		"searchTooFast": "Stai cercando troppo in fretta. Riprova tra poco.",
 		"passwordLimit": "Troppe password errate. Riprova tra un minuto.",
-		"passwordBusy": "Molte persone stanno inserendo password in questo momento. Riprova tra poco."
+		"passwordBusy": "Molte persone stanno inserendo password in questo momento. Riprova tra poco.",
+		"notSent": "Non inviato. Controlla la connessione e riprova.",
+		"failed": "Qualcosa è andato storto. Riprova."
 	},
 	"connectAi": {
 		"willSendTo": "L'autorizzazione verrà inviata a",

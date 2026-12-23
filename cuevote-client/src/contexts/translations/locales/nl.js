@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "De zoeklimiet van YouTube is voor vandaag bereikt. Je kunt nog wel nummers toevoegen met een YouTube-link.",
 		"searchTooFast": "Je zoekt te snel. Probeer het zo meteen opnieuw.",
 		"passwordLimit": "Te veel onjuiste wachtwoorden. Probeer het over een minuut opnieuw.",
-		"passwordBusy": "Er voeren nu veel mensen een wachtwoord in. Probeer het zo meteen opnieuw."
+		"passwordBusy": "Er voeren nu veel mensen een wachtwoord in. Probeer het zo meteen opnieuw.",
+		"notSent": "Niet verstuurd. Controleer je verbinding en probeer het opnieuw.",
+		"failed": "Er ging iets mis. Probeer het opnieuw."
 	},
 	"connectAi": {
 		"willSendTo": "Goedkeuring wordt gestuurd naar",

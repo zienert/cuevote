@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Die YouTube-Suche ist für heute aufgebraucht. Mit einem YouTube-Link kannst du weiter Songs hinzufügen.",
 		"searchTooFast": "Du suchst zu schnell. Bitte versuche es gleich noch einmal.",
 		"passwordLimit": "Zu viele falsche Passwörter. Bitte versuche es in einer Minute noch einmal.",
-		"passwordBusy": "Gerade geben viele Leute Passwörter ein. Bitte versuche es gleich noch einmal."
+		"passwordBusy": "Gerade geben viele Leute Passwörter ein. Bitte versuche es gleich noch einmal.",
+		"notSent": "Nicht gesendet. Prüfe deine Verbindung und versuche es noch einmal.",
+		"failed": "Etwas ist schiefgelaufen. Bitte versuche es noch einmal."
 	},
 	"connectAi": {
 		"willSendTo": "Bestätigung geht an",

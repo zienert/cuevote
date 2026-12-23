@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "La limite de recherches YouTube est atteinte pour aujourd'hui. Vous pouvez encore ajouter des titres avec un lien YouTube.",
 		"searchTooFast": "Vous faites des recherches trop vite. Réessayez dans un instant.",
 		"passwordLimit": "Trop de mots de passe incorrects. Réessayez dans une minute.",
-		"passwordBusy": "Beaucoup de personnes saisissent un mot de passe en ce moment. Réessayez dans un instant."
+		"passwordBusy": "Beaucoup de personnes saisissent un mot de passe en ce moment. Réessayez dans un instant.",
+		"notSent": "Non envoyé. Vérifiez votre connexion et réessayez.",
+		"failed": "Une erreur s'est produite. Réessayez."
 	},
 	"connectAi": {
 		"willSendTo": "L'autorisation sera envoyée à",

@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Dagens YouTube-sökningar är slut. Du kan fortfarande lägga till låtar med en YouTube-länk.",
 		"searchTooFast": "Du söker för snabbt. Försök igen om en liten stund.",
 		"passwordLimit": "För många felaktiga lösenord. Försök igen om en minut.",
-		"passwordBusy": "Många anger lösenord just nu. Försök igen om en liten stund."
+		"passwordBusy": "Många anger lösenord just nu. Försök igen om en liten stund.",
+		"notSent": "Inte skickat. Kontrollera din anslutning och försök igen.",
+		"failed": "Något gick fel. Försök igen."
 	},
 	"connectAi": {
 		"willSendTo": "Godkännandet skickas till",

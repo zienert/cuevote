@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "YouTube search is used up for today. You can still add songs with a YouTube link.",
 		"searchTooFast": "You are searching too fast. Please try again in a moment.",
 		"passwordLimit": "Too many wrong passwords. Please try again in a minute.",
-		"passwordBusy": "Many people are entering passwords right now. Please try again in a moment."
+		"passwordBusy": "Many people are entering passwords right now. Please try again in a moment.",
+		"notSent": "Not sent. Check your connection and try again.",
+		"failed": "Something went wrong. Please try again."
 	},
 	"connectAi": {
 		"willSendTo": "Approval will be sent to",

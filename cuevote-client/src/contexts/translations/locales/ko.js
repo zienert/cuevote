@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "오늘의 YouTube 검색 한도를 모두 사용했습니다. YouTube 링크로는 계속 곡을 추가할 수 있습니다.",
 		"searchTooFast": "검색 속도가 너무 빠릅니다. 잠시 후 다시 시도하세요.",
 		"passwordLimit": "틀린 비밀번호를 너무 많이 입력했습니다. 1분 후 다시 시도하세요.",
-		"passwordBusy": "지금 많은 사람이 비밀번호를 입력하고 있습니다. 잠시 후 다시 시도하세요."
+		"passwordBusy": "지금 많은 사람이 비밀번호를 입력하고 있습니다. 잠시 후 다시 시도하세요.",
+		"notSent": "보내지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+		"failed": "문제가 발생했습니다. 다시 시도하세요."
 	},
 	"connectAi": {
 		"willSendTo": "승인이 전송될 주소",

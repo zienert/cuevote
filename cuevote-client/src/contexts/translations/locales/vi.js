@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Hôm nay đã hết lượt tìm kiếm trên YouTube. Bạn vẫn có thể thêm bài hát bằng link YouTube.",
 		"searchTooFast": "Bạn đang tìm kiếm quá nhanh. Vui lòng thử lại sau giây lát.",
 		"passwordLimit": "Nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau một phút.",
-		"passwordBusy": "Hiện có nhiều người đang nhập mật khẩu. Vui lòng thử lại sau giây lát."
+		"passwordBusy": "Hiện có nhiều người đang nhập mật khẩu. Vui lòng thử lại sau giây lát.",
+		"notSent": "Chưa gửi được. Hãy kiểm tra kết nối rồi thử lại.",
+		"failed": "Đã xảy ra lỗi. Vui lòng thử lại."
 	},
 	"connectAi": {
 		"willSendTo": "Phê duyệt sẽ được gửi tới",

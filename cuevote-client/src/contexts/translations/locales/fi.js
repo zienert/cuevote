@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Tämän päivän YouTube-haut on käytetty. Voit yhä lisätä kappaleita YouTube-linkillä.",
 		"searchTooFast": "Haet liian nopeasti. Yritä hetken päästä uudelleen.",
 		"passwordLimit": "Liian monta väärää salasanaa. Yritä uudelleen minuutin päästä.",
-		"passwordBusy": "Moni syöttää salasanaa juuri nyt. Yritä hetken päästä uudelleen."
+		"passwordBusy": "Moni syöttää salasanaa juuri nyt. Yritä hetken päästä uudelleen.",
+		"notSent": "Ei lähetetty. Tarkista yhteytesi ja yritä uudelleen.",
+		"failed": "Jokin meni pieleen. Yritä uudelleen."
 	},
 	"connectAi": {
 		"willSendTo": "Hyväksyntä lähetetään osoitteeseen",

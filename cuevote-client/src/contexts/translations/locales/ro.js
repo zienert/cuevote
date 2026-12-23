@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Limita de căutări pe YouTube a fost atinsă pentru astăzi. Poți adăuga în continuare melodii cu un link YouTube.",
 		"searchTooFast": "Cauți prea repede. Încearcă din nou în câteva momente.",
 		"passwordLimit": "Prea multe parole greșite. Încearcă din nou peste un minut.",
-		"passwordBusy": "Multe persoane introduc parole chiar acum. Încearcă din nou în câteva momente."
+		"passwordBusy": "Multe persoane introduc parole chiar acum. Încearcă din nou în câteva momente.",
+		"notSent": "Nu s-a trimis. Verifică conexiunea și încearcă din nou.",
+		"failed": "Ceva nu a mers bine. Încearcă din nou."
 	},
 	"connectAi": {
 		"willSendTo": "Aprobarea va fi trimisă către",

@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Bugünlük YouTube arama sınırına ulaşıldı. YouTube bağlantısıyla şarkı eklemeye devam edebilirsiniz.",
 		"searchTooFast": "Çok hızlı arama yapıyorsunuz. Lütfen birazdan tekrar deneyin.",
 		"passwordLimit": "Çok fazla yanlış şifre girildi. Lütfen bir dakika sonra tekrar deneyin.",
-		"passwordBusy": "Şu anda çok sayıda kişi şifre giriyor. Lütfen birazdan tekrar deneyin."
+		"passwordBusy": "Şu anda çok sayıda kişi şifre giriyor. Lütfen birazdan tekrar deneyin.",
+		"notSent": "Gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+		"failed": "Bir şeyler ters gitti. Lütfen tekrar deneyin."
 	},
 	"connectAi": {
 		"willSendTo": "Onay şu adrese gönderilecek",

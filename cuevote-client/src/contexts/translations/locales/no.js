@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Dagens YouTube-søk er brukt opp. Du kan fortsatt legge til sanger med en YouTube-lenke.",
 		"searchTooFast": "Du søker for fort. Prøv igjen om litt.",
 		"passwordLimit": "For mange feil passord. Prøv igjen om et minutt.",
-		"passwordBusy": "Mange skriver inn passord akkurat nå. Prøv igjen om litt."
+		"passwordBusy": "Mange skriver inn passord akkurat nå. Prøv igjen om litt.",
+		"notSent": "Ikke sendt. Sjekk tilkoblingen og prøv igjen.",
+		"failed": "Noe gikk galt. Prøv igjen."
 	},
 	"connectAi": {
 		"willSendTo": "Godkjenningen sendes til",

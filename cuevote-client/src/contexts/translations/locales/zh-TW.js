@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "今天的 YouTube 搜尋次數已用完。你仍可使用 YouTube 連結新增歌曲。",
 		"searchTooFast": "搜尋過於頻繁，請稍後再試。",
 		"passwordLimit": "密碼錯誤次數過多，請在一分鐘後再試。",
-		"passwordBusy": "目前輸入密碼的人數過多，請稍後再試。"
+		"passwordBusy": "目前輸入密碼的人數過多，請稍後再試。",
+		"notSent": "未能送出。請檢查網路連線，然後再試一次。",
+		"failed": "發生錯誤，請重試。"
 	},
 	"connectAi": {
 		"willSendTo": "授權將傳送至",

@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "今天的 YouTube 搜索次数已用完。你仍可使用 YouTube 链接添加歌曲。",
 		"searchTooFast": "搜索过于频繁，请稍后重试。",
 		"passwordLimit": "密码错误次数过多，请在一分钟后重试。",
-		"passwordBusy": "当前输入密码的人数过多，请稍后重试。"
+		"passwordBusy": "当前输入密码的人数过多，请稍后重试。",
+		"notSent": "未能发送。请检查网络连接，然后重试。",
+		"failed": "出错了，请重试。"
 	},
 	"connectAi": {
 		"willSendTo": "授权将发送至",

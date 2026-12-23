@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Današnji limit za pretraživanje YouTubea je potrošen. Pjesme i dalje možete dodavati YouTube poveznicom.",
 		"searchTooFast": "Pretražujete prebrzo. Pokušajte ponovno za koji trenutak.",
 		"passwordLimit": "Previše pogrešnih lozinki. Pokušajte ponovno za minutu.",
-		"passwordBusy": "Mnogo ljudi upravo upisuje lozinke. Pokušajte ponovno za koji trenutak."
+		"passwordBusy": "Mnogo ljudi upravo upisuje lozinke. Pokušajte ponovno za koji trenutak.",
+		"notSent": "Nije poslano. Provjerite vezu i pokušajte ponovno.",
+		"failed": "Nešto je pošlo po zlu. Pokušajte ponovno."
 	},
 	"connectAi": {
 		"willSendTo": "Odobrenje će biti poslano na",

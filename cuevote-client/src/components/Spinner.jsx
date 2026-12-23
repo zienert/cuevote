@@ -36,3 +36,25 @@ export function SpinnerScreen() {
 		</div>
 	);
 }
+
+/**
+ * The label of a button that can be waiting for an answer: then a ring in the
+ * label's colour takes its place, and the button keeps its size and its name.
+ */
+export function BusyLabel({ busy, children }) {
+	return (
+		<span className="relative" aria-busy={busy || undefined}>
+			<span className={busy ? "opacity-0" : undefined}>{children}</span>
+			{busy && (
+				<span aria-hidden="true" className="absolute inset-0 flex items-center justify-center">
+					<span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+				</span>
+			)}
+		</span>
+	);
+}
+
+BusyLabel.propTypes = {
+	busy: PropTypes.bool,
+	children: PropTypes.node,
+};

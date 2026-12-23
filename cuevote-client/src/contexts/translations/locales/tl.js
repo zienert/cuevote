@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Naabot na ang limit sa paghahanap sa YouTube para sa araw na ito. Puwede ka pa ring magdagdag ng kanta gamit ang link sa YouTube.",
 		"searchTooFast": "Masyadong mabilis ang paghahanap mo. Pakisubukang muli maya-maya.",
 		"passwordLimit": "Masyadong maraming maling password. Pakisubukang muli pagkalipas ng isang minuto.",
-		"passwordBusy": "Maraming tao ang naglalagay ng password ngayon. Pakisubukang muli maya-maya."
+		"passwordBusy": "Maraming tao ang naglalagay ng password ngayon. Pakisubukang muli maya-maya.",
+		"notSent": "Hindi naipadala. Suriin ang koneksyon mo at subukang muli.",
+		"failed": "May nangyaring mali. Pakisubukang muli."
 	},
 	"connectAi": {
 		"willSendTo": "Ipapadala ang pag-apruba sa",

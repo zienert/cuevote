@@ -31,6 +31,8 @@ let syncQueued = false;
 // The sheets of the entry that a traversal we started lands on, while it runs.
 let ownLanding = null;
 let ownLandingTimer = null;
+// A change to another page that waits for such a traversal (leaveSheets).
+let leaving = null;
 
 const readTokens = () => {
 	const list = window.history.state?.[KEY];
@@ -55,8 +57,27 @@ function goBack(steps, landing) {
 	// tried again: at worst one Back later shows no change.
 	ownLandingTimer = setTimeout(() => {
 		ownLanding = null;
+		leave();
 	}, 1000);
 	window.history.go(-steps);
+}
+
+function leave() {
+	if (ownLanding || syncQueued) return;
+	const go = leaving;
+	leaving = null;
+	go?.(readTokens().length > 0);
+}
+
+/**
+ * Opens another page from a sheet or dialog. `go` runs once no way back of
+ * ours is under way: it would arrive after the new page and leave it again.
+ * It hears whether the current entry is an open sheet's; the new page then
+ * takes that entry over (replace) instead of leaving it dead below.
+ */
+export function leaveSheets(go) {
+	leaving = go;
+	leave();
 }
 
 function write(method, tokens) {
@@ -106,7 +127,10 @@ function sync() {
 function queueSync() {
 	if (syncQueued) return;
 	syncQueued = true;
-	queueMicrotask(sync);
+	queueMicrotask(() => {
+		sync();
+		leave();
+	});
 }
 
 function onPopState(event) {
@@ -117,6 +141,7 @@ function onPopState(event) {
 		clearTimeout(ownLandingTimer);
 		if (ours) {
 			sync();
+			leave();
 			return;
 		}
 	}
@@ -134,6 +159,7 @@ function onPopState(event) {
 		if (!owner || !owner.reopen()) dead = true;
 	}
 	if (dead) window.history.back();
+	else leave();
 }
 
 // Whether any sheet is open, for what sits above the page outside React: the

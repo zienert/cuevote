@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Limit vyhledávání na YouTube je pro dnešek vyčerpaný. Skladby můžete dál přidávat pomocí odkazu na YouTube.",
 		"searchTooFast": "Vyhledáváte příliš rychle. Zkuste to za chvíli znovu.",
 		"passwordLimit": "Příliš mnoho nesprávných hesel. Zkuste to znovu za minutu.",
-		"passwordBusy": "Právě teď zadává heslo mnoho lidí. Zkuste to za chvíli znovu."
+		"passwordBusy": "Právě teď zadává heslo mnoho lidí. Zkuste to za chvíli znovu.",
+		"notSent": "Neodesláno. Zkontrolujte připojení a zkuste to znovu.",
+		"failed": "Něco se pokazilo. Zkuste to znovu."
 	},
 	"connectAi": {
 		"willSendTo": "Souhlas bude odeslán na",

@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "O limite de pesquisas no YouTube foi atingido por hoje. Você ainda pode adicionar músicas com um link do YouTube.",
 		"searchTooFast": "Você está pesquisando rápido demais. Tente novamente em instantes.",
 		"passwordLimit": "Muitas senhas incorretas. Tente novamente em um minuto.",
-		"passwordBusy": "Muitas pessoas estão digitando senhas agora. Tente novamente em instantes."
+		"passwordBusy": "Muitas pessoas estão digitando senhas agora. Tente novamente em instantes.",
+		"notSent": "Não enviado. Verifique sua conexão e tente novamente.",
+		"failed": "Algo deu errado. Tente novamente."
 	},
 	"connectAi": {
 		"willSendTo": "A autorização será enviada para",

@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "A mai YouTube-keresések elfogytak. YouTube-linkkel továbbra is hozzáadhatsz dalokat.",
 		"searchTooFast": "Túl gyorsan keresel. Próbáld újra egy pillanat múlva.",
 		"passwordLimit": "Túl sok hibás jelszó. Próbáld újra egy perc múlva.",
-		"passwordBusy": "Most sokan írnak be jelszót. Próbáld újra egy pillanat múlva."
+		"passwordBusy": "Most sokan írnak be jelszót. Próbáld újra egy pillanat múlva.",
+		"notSent": "Nem sikerült elküldeni. Ellenőrizd a kapcsolatot, és próbáld újra.",
+		"failed": "Valami hiba történt. Próbáld újra."
 	},
 	"connectAi": {
 		"willSendTo": "A jóváhagyás ide megy",

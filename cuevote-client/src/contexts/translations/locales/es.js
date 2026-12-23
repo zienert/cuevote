@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "El límite de búsquedas en YouTube se ha agotado por hoy. Todavía puedes añadir canciones con un enlace de YouTube.",
 		"searchTooFast": "Estás buscando demasiado rápido. Inténtalo de nuevo en un momento.",
 		"passwordLimit": "Demasiadas contraseñas incorrectas. Inténtalo de nuevo en un minuto.",
-		"passwordBusy": "Muchas personas están introduciendo contraseñas ahora mismo. Inténtalo de nuevo en un momento."
+		"passwordBusy": "Muchas personas están introduciendo contraseñas ahora mismo. Inténtalo de nuevo en un momento.",
+		"notSent": "No se ha enviado. Comprueba tu conexión e inténtalo de nuevo.",
+		"failed": "Algo salió mal. Inténtalo de nuevo."
 	},
 	"connectAi": {
 		"willSendTo": "La autorización se enviará a",

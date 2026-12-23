@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Had carian YouTube untuk hari ini telah dicapai. Anda masih boleh menambah lagu dengan pautan YouTube.",
 		"searchTooFast": "Anda mencari terlalu pantas. Sila cuba sebentar lagi.",
 		"passwordLimit": "Terlalu banyak kata laluan yang salah. Sila cuba lagi selepas satu minit.",
-		"passwordBusy": "Ramai orang sedang memasukkan kata laluan. Sila cuba sebentar lagi."
+		"passwordBusy": "Ramai orang sedang memasukkan kata laluan. Sila cuba sebentar lagi.",
+		"notSent": "Tidak dihantar. Semak sambungan anda dan cuba lagi.",
+		"failed": "Sesuatu tidak kena. Sila cuba lagi."
 	},
 	"connectAi": {
 		"willSendTo": "Kebenaran akan dihantar ke",

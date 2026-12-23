@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Kuota pencarian YouTube untuk hari ini sudah habis. Anda tetap dapat menambahkan lagu dengan link YouTube.",
 		"searchTooFast": "Anda mencari terlalu cepat. Silakan coba beberapa saat lagi.",
 		"passwordLimit": "Terlalu banyak password yang salah. Silakan coba lagi setelah satu menit.",
-		"passwordBusy": "Banyak orang sedang memasukkan password. Silakan coba beberapa saat lagi."
+		"passwordBusy": "Banyak orang sedang memasukkan password. Silakan coba beberapa saat lagi.",
+		"notSent": "Tidak terkirim. Periksa koneksi Anda dan coba lagi.",
+		"failed": "Terjadi kesalahan. Silakan coba lagi."
 	},
 	"connectAi": {
 		"willSendTo": "Persetujuan akan dikirim ke",

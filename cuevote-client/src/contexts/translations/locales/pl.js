@@ -28,7 +28,9 @@ export default {
 		"searchPaused": "Limit wyszukiwania w YouTube na dziś został wykorzystany. Nadal możesz dodawać utwory za pomocą linku do YouTube.",
 		"searchTooFast": "Wyszukujesz zbyt szybko. Spróbuj ponownie za chwilę.",
 		"passwordLimit": "Zbyt wiele nieprawidłowych haseł. Spróbuj ponownie za minutę.",
-		"passwordBusy": "Wiele osób wpisuje teraz hasła. Spróbuj ponownie za chwilę."
+		"passwordBusy": "Wiele osób wpisuje teraz hasła. Spróbuj ponownie za chwilę.",
+		"notSent": "Nie wysłano. Sprawdź połączenie i spróbuj ponownie.",
+		"failed": "Coś poszło nie tak. Spróbuj ponownie."
 	},
 	"connectAi": {
 		"willSendTo": "Zgoda zostanie wysłana do",
