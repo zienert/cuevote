@@ -55,7 +55,8 @@ export function participationErrorKey(code) {
 }
 
 // Answers the server sends without a code, known by their words. One that is
-// worded anew there shows in English until it is changed here, too.
+// worded anew there would show in English: page-words.test.js, in the server's
+// tests, fails until it is changed here, too.
 const UNCODED = [
 	[/^Login failed/, 'appleMusic.signInFailed'],
 	[/^This channel has been deleted/, 'app.channelNotFound'],
