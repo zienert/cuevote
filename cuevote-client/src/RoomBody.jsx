@@ -1200,20 +1200,19 @@ function RoomBody() {
   // would start the same load again.
   const songId = previewTrack ? previewTrack.id ?? previewTrack.videoId : currentTrack?.id; // A search result has no id.
   const givenSongRef = useRef(null);
-  // The video the player was last given: { videoId, answered }, answered once
-  // it has said anything about it. An error that comes before is mostly the one
-  // before's (onError); `doubt` is the wait for what the player does next.
+  // The video the player was last given, how, and how often the page may still
+  // ask for it again (onStateChange). `answered` once the player has said
+  // anything about it: an error that comes before is mostly the one before's
+  // (onError); `doubt` is the wait for what the player does next.
   const givenRef = useRef(null);
-  const giveVideo = useCallback((method, video, start) => {
+  const giveVideo = useCallback((method, video, start, tries = 2) => {
     clearTimeout(givenRef.current?.doubt);
-    givenRef.current = { videoId: video.videoId ?? video, answered: false };
+    givenRef.current = { method, video, start, tries, videoId: video.videoId ?? video, answered: false };
+    if (method === 'loadVideoById') loadRef.current = { since: Date.now(), failed: false };
     callPlayer(method, video, start);
   }, [callPlayer]);
   const cueVideo = useCallback((video) => giveVideo('cueVideoById', video), [giveVideo]);
-  const loadVideo = useCallback((video, start) => {
-    loadRef.current = { since: Date.now(), failed: false };
-    giveVideo('loadVideoById', video, start);
-  }, [giveVideo]);
+  const loadVideo = useCallback((video, start) => giveVideo('loadVideoById', video, start), [giveVideo]);
   // The player holds a block's entry, with its end point, or OVER. What comes
   // after it loads anew, also when it is the same video.
   const holdEntry = useCallback((entry) => {
@@ -1479,7 +1478,8 @@ function RoomBody() {
             const state = event.data;
             forgetViewerDid();
             const given = givenRef.current;
-            if (given && event.target.getVideoData?.()?.video_id === given.videoId) given.answered = true;
+            const itsVideo = !!given && event.target.getVideoData?.()?.video_id === given.videoId;
+            if (itsVideo) given.answered = true;
             if ([YouTubeState.BUFFERING, YouTubeState.PLAYING, YouTubeState.CUED].includes(state)) clearTimeout(given?.doubt);
             if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
             else loadRef.current ??= { since: Date.now(), failed: false };
@@ -1488,6 +1488,24 @@ function RoomBody() {
             if (loadedEntryRef.current === OVER) {
               if (state === YouTubeState.PLAYING) callPlayer('pauseVideo');
               return;
+            }
+            // While the player cues a video it drops a Play or a load, and a
+            // second cue can end up under the first (measured, 23.12.2026). So
+            // the page asks once more for what it wants. Not on and on: where
+            // the browser lets nothing start, a load ends like this too.
+            if (state === YouTubeState.CUED && given?.tries > 0) {
+              const starts = wantsPlayRef.current && !hasFullscreenOverlayRef.current;
+              const loads = given.method === 'loadVideoById';
+              if (loads || !itsVideo) {
+                giveVideo(given.method, given.video, given.start, given.tries - 1);
+                if (loads && !starts) pausePlayer();
+                return;
+              }
+              if (starts) {
+                given.tries -= 1;
+                callPlayer('playVideo');
+                return;
+              }
             }
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
@@ -1592,7 +1610,7 @@ function RoomBody() {
       probe.onerror = () => { probe.remove(); failed(); };
       document.head.appendChild(probe);
     }, failed);
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, forgetVideo, viewerPlays, switchOnByTap]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, giveVideo, pausePlayer, jumpTo, forgetVideo, viewerPlays, switchOnByTap]);
 
   const [playerNumber, setPlayerNumber] = useState(1); // A new number builds a new player.
   const [awaitsPlayer, setAwaitsPlayer] = useState(false); // One is being built, or is there.
