@@ -45,7 +45,8 @@ export function BannedVideosPage({ bannedVideos, onUnban, onClose, showYouTubeAt
 								</div>
 
 								<div className="min-w-0 flex-1">
-									<h3 dir="auto" className="cv-bidi line-clamp-2 break-words text-[15px] font-medium leading-5 text-ink" title={track.title}>{track.title}</h3>
+									{/* No title: cleared after 28 days, and the video has gone since. */}
+									<h3 dir="auto" className="cv-bidi line-clamp-2 break-words text-[15px] font-medium leading-5 text-ink" title={track.title || track.videoId}>{track.title || track.videoId}</h3>
 									<p dir="auto" className="cv-bidi truncate text-[13px] leading-5 text-ink-2">{track.artist}</p>
 									<p className="text-xs leading-5 text-ink-3">
 										{t('banned.bannedOn', { date: new Date(track.bannedAt).toLocaleDateString(dateLocale) })}

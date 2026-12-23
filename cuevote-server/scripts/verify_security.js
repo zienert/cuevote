@@ -13,6 +13,7 @@ const path = require('path');
 
 const dbPath = path.join(__dirname, '..', 'cuevote.db');
 const db = new Database(dbPath);
+db.pragma('secure_delete = ON'); // see db.js
 
 const TEST_USER_ID = 'test-security-user';
 const TEST_TOKEN = 'test-security-token';

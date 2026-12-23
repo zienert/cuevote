@@ -4,10 +4,12 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
+const { unknownFields } = require('./helpers/room-fields');
 const { HOLD_BACK_BYTES, CUT_OFF_BYTES, WAITING_ANSWER_BYTES, readsNothing } = require('../unread');
 
 let Room;
 let db;
+const newFields = new Set(); // sent to a client in any of these tests, but on no list
 
 function mockWs(user = null) {
   const messages = [];
@@ -15,7 +17,11 @@ function mockWs(user = null) {
     id: 'mock-' + Math.random().toString(36).slice(2),
     readyState: 1,
     user,
-    send(data) { messages.push(JSON.parse(data)); },
+    send(data) {
+      const message = JSON.parse(data);
+      for (const field of unknownFields(message)) newFields.add(field);
+      messages.push(message);
+    },
     close() { this.readyState = 3; },
     _messages: messages,
   };
@@ -1674,6 +1680,44 @@ describe('Room', () => {
       closed.destroy();
     });
 
+    it('keeps no vote and no guest id once a track has played', () => {
+      const ends = {
+        'to its end': (room) => { room.state.currentTrack.startedAt -= 1000 * 1000; room.tick(); },
+        'until it was skipped': (room) => room.handleNextTrack({ auto: false }),
+        'until it was removed': (room) => room.handleDeleteSong({ trackId: 'track-1' }),
+      };
+      for (const [how, end] of Object.entries(ends)) {
+        for (const guest of [true, false]) {
+          const id = guest ? 'guest:abc123' : 'account-1';
+          const track = {
+            id: 'track-1', videoId: 'v1', title: 'T1', duration: 200, startedAt: Date.now(), score: 1, voters: { [id]: 'up', other: 'up' },
+            suggestedBy: id, suggestedByUsername: 'Someone', suggestedByIsGuest: guest,
+          };
+          const room = new Room(`played-${how}-${guest}`, 'Played', null, { owner_id: 'owner-1' });
+          Object.assign(room.state, { queue: [track], currentTrack: track, isPlaying: true, autoRefill: false });
+          end(room);
+          assert.equal(room.state.currentTrack, null, how);
+          const [{ playedAt, ...played }, ...more] = room.state.history;
+          const { voters, suggestedBy, ...left } = track;
+          assert.deepEqual([played, more], [guest ? left : { ...left, suggestedBy }, []], `${how}, ${id}`);
+          assert.ok(Math.abs(Date.now() - playedAt) < 5000);
+          room.destroy();
+        }
+      }
+    });
+
+    it('names no guest on a song that the Auto-DJ picks', async () => {
+      const room = new Room('dj-guest', 'DJ', null, { owner_id: 'owner-1' });
+      room.state.history = [{
+        id: 'old', videoId: 'v1', title: 'T1', duration: 200, score: 0, playedAt: 1,
+        suggestedByUsername: 'Guest AB12', suggestedByIsGuest: true, suggestedByGuestTag: 'AB12',
+      }];
+      await room.populateQueueFromHistory();
+      const { suggestedByUsername, suggestedByIsGuest, suggestedByGuestTag } = room.state.queue[0];
+      assert.deepEqual([suggestedByUsername, suggestedByIsGuest, suggestedByGuestTag], ['Channel Mix', undefined, undefined]);
+      room.destroy();
+    });
+
     it('carries a guest\'s vote onto the account when they sign in', () => {
       const room = new Room('merge-room', 'Merge', null, { owner_id: 'owner-1' });
       room.state.queue = [
@@ -1847,15 +1891,17 @@ describe('Room', () => {
     // client, and JOIN_ROOM does not even require a login.
     it('never sends voters or suggestedBy to a client', () => {
       const room = roomWithVotes('project-room');
-      const ws = mockWs(null);
-      room.addClient(ws);
-
-      const state = ws._messages[0].payload;
-      for (const track of [state.currentTrack, ...state.queue, ...state.history, ...state.pendingSuggestions]) {
-        assert.equal(track.voters, undefined);
-        assert.equal(track.suggestedBy, undefined);
+      const owner = mockWs({ id: 'owner-1', name: 'Room Owner' });
+      for (const ws of [mockWs(null), owner]) {
+        room.addClient(ws);
+        const state = ws._messages[0].payload;
+        // What waits for approval goes to the owner alone.
+        const waiting = ws === owner ? state.pendingSuggestions : [];
+        for (const track of [state.currentTrack, ...state.queue, ...state.history, ...waiting]) {
+          assert.equal(track.voters, undefined);
+          assert.equal(track.suggestedBy, undefined);
+        }
       }
-      room.removeClient(ws);
       room.destroy();
     });
 
@@ -2423,7 +2469,9 @@ describe('Room', () => {
       useCatalog({ items: [video(1, 'Still There')] });
       const room = appleRoom();
       const result = await room.checkVideoAvailability(['am:video:1', 'am:video:2']);
-      assert.deepEqual(result.get('am:video:1'), { title: 'Still There', artist: 'Dua Lipa', thumbnail: 'https://example.com/a.jpg', duration: 221 });
+      const { fetched_at, ...meta } = result.get('am:video:1');
+      assert.deepEqual(meta, { title: 'Still There', artist: 'Dua Lipa', thumbnail: 'https://example.com/a.jpg', duration: 221 });
+      assert.ok(Math.abs(Date.now() / 1000 - fetched_at) < 60, 'told just now');
       assert.equal(result.has('am:video:2'), false, 'confirmed gone in this storefront');
       assert.equal(db.getVideo('am:video:1').title, 'Still There');
 
@@ -2948,5 +2996,11 @@ describe('Room', () => {
       assert.equal(room.state.currentTrack && room.state.currentTrack.videoId, 'am:video:1');
       room.destroy();
     });
+  });
+
+  // Last, after everything above: also a field that no new room has, but that
+  // comes with an update.
+  it('sends no field that nobody has decided about', () => {
+    assert.deepEqual([...newFields], [], 'decide who may see it: test/helpers/room-fields.js');
   });
 });
