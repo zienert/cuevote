@@ -527,6 +527,11 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 									maxLength={PROGRAMME_LIMITS.title}
 									disabled={!editor.editable}
 									onChange={(event) => editor.setTitle(event.target.value)}
+									onKeyDown={(event) => {
+										// Enter leaves the field, but not the one that ends an
+										// input method's word (Safari says so by its code 229).
+										if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur();
+									}}
 									placeholder={t('programme.namePlaceholder')}
 									// "Name" is the block's, not the host's: nothing to fill in for the browser.
 									autoComplete="off"
