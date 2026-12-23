@@ -110,6 +110,11 @@ const ASKED_MS = 5 * 1000;
 // the previous track. The server ignores such seeks as well (Room.js).
 const SEEK_AFTER_CHANGE_MS = 2000;
 
+// The server tells every few seconds where the room is. After this long without
+// a word the connection is down or this device was asleep: nobody knows then
+// whether the song still plays.
+const NO_NEWS_MS = 10 * 1000;
+
 // A computer's list stands in a column beside the video when the window is
 // wide enough for both and the video loses nothing by it: beside the column it
 // is at least as wide as above the list, where it is 16 to 9 on 60 % of the
@@ -1633,7 +1638,12 @@ function RoomBody() {
       const song = `${songId} ${targetTrack.videoId}`;
       if (song !== givenSongRef.current) {
         givenSongRef.current = song;
-        const startTime = previewTrack ? 0 : progressRef.current;
+        // Loaded again in its middle, a song starts where the room is by now.
+        // A new one starts at its beginning, also when it comes a moment late.
+        const counts = isPlayingRef.current && Date.now() - progressAtRef.current <= NO_NEWS_MS;
+        const now = roomPositionNow(progressRef, progressAtRef, counts);
+        const roomTime = now > AWAY_S ? now : progressRef.current;
+        const startTime = previewTrack ? 0 : roomTime;
         loadedEntryRef.current = null;
         placeInRoomRef.current = sentTo(placeInRoomRef.current, startTime, false);
         stallRetriesRef.current = 0; // A new song starts with all its tries.
@@ -1643,7 +1653,7 @@ function RoomBody() {
       forgetVideo();
       callPlayer('stopVideo');
     }
-  }, [isPlayerReady, currentTrack, previewTrack, songId, progressRef, loadVideo, callPlayer, forgetVideo]);
+  }, [isPlayerReady, currentTrack, previewTrack, songId, progressRef, progressAtRef, isPlayingRef, loadVideo, callPlayer, forgetVideo]);
 
   // Tells the server that the owner's player plays the current track, as every
   // start does (onStateChange), for the cases in which nothing starts anew.
@@ -1710,9 +1720,8 @@ function RoomBody() {
       // Cued at the very start of the video, it is at 0.
       if (!localProgress && state !== YouTubeState.CUED) return;
     } else {
-      // After ten seconds without news the connection is down or this device
-      // was asleep: a song stays where it is then. A block goes by its clock.
-      if (!localProgress || Date.now() - progressAtRef.current > 10000) return;
+      // Without news a song stays where it is. A block goes by its clock.
+      if (!localProgress || Date.now() - progressAtRef.current > NO_NEWS_MS) return;
       // The song has ended here, and the host went back in it: it starts anew.
       if (state === YouTubeState.ENDED && wantsPlayRef.current && !hasFullscreenOverlayRef.current) {
         const room = roomPositionNow(progressRef, progressAtRef, true);
