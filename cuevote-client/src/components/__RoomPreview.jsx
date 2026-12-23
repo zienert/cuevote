@@ -518,6 +518,7 @@ export default function RoomPreview() {
 		user: isOwner ? OWNER : GUEST,
 		handleLoginSuccess: () => {},
 		handleLogout: () => {},
+		signInExpired: false,
 		clearMessage: () => setLastMessage(null),
 		reconnectAttempt: connected ? 0 : (CONNECTION.endsWith('problem') ? 5 : 1),
 		forceReconnect: () => { setTimeout(() => setConnected(true), 1200); },

@@ -90,6 +90,8 @@ export function WebSocketProvider({ children }) {
   const errorClearTimer = useRef(null);
   const [lastMessage, setLastMessage] = useState(null);
   const [user, setUser] = useState(null);
+  // The account's session ran out, and nobody has signed in or out since.
+  const [signInExpired, setSignInExpired] = useState(false);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   // Counts the room changes the server answered, so that what reads
   // waitingRoomChange renders again: the programme editor says a change is
@@ -301,6 +303,7 @@ export function WebSocketProvider({ children }) {
       endedTokenRef.current = token;
     }
     setUser(null);
+    setSignInExpired(false);
     userRef.current = null;
     // What another account of this tab left, signed out by its expired
     // session, stays for it.
@@ -575,6 +578,7 @@ export function WebSocketProvider({ children }) {
             // room's state.
             if (!inRoomRef.current && stateAccountRef.current && stateAccountRef.current !== account) setState(null);
             setUser(message.payload.user);
+            setSignInExpired(false);
             userRef.current = message.payload.user;
             accountRef.current = account;
             keepProgrammesOf(account);
@@ -598,6 +602,7 @@ export function WebSocketProvider({ children }) {
             if (sessionTokenRef.current && localStorage.getItem(SESSION_KEY) === sessionTokenRef.current) localStorage.setItem(SESSION_KEY, "");
             sessionTokenRef.current = null;
             setUser(null);
+            setSignInExpired(accountRef.current !== null);
             userRef.current = null;
             for (const change of roomChanges.current) change.held = true;
             // A page that shows the room keeps it, and with it its player.
@@ -786,7 +791,7 @@ export function WebSocketProvider({ children }) {
   const roomTookSave = useCallback((id) => !!id && (shownBlocks.current.ids.includes(id) || replacedSaves.current.includes(id)), []);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, joins, playsTold, showRoom, forgetJoin, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomChangeWaits, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, joins, playsTold, showRoom, forgetJoin, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomChangeWaits, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, signInExpired, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

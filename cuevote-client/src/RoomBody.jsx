@@ -187,6 +187,7 @@ function RoomBody() {
     lastErrorTimestamp,
     lastMessage,
     user,
+    signInExpired,
     handleLogout,
     handleLoginSuccess,
     reconnectAttempt,
@@ -311,6 +312,16 @@ function RoomBody() {
     : !!ownerId && user.id === ownerId);
   // The state is this channel's, not still the last one's.
   const inThisRoom = roomKey(serverRoomId) === roomKey(activeRoomId);
+  // The owner's session ran out while their channel was on this page, which goes
+  // on as a guest's. A line under the header asks for the next sign-in. In
+  // party mode the music may come from this device: it keeps its player, also
+  // from that sign-in until the server's state names the owner again.
+  const [owned, setOwned] = useState(null);
+  if (isOwner && inThisRoom && !(owned?.room === activeRoomId && owned.account === user.id)) {
+    setOwned({ room: activeRoomId, account: user.id });
+  }
+  const ownerSignedOut = signInExpired && owned?.room === activeRoomId;
+  const keepsPlayer = isOwner || ownerSignedOut || (owned?.room === activeRoomId && owned.account === user?.id);
   // Whether the programme page covers the room, the player included.
   const programmeOpen = showProgrammePage && isOwner && programmeAvailable && inThisRoom;
   // The page also closes when the owner's session runs out or they leave the
@@ -365,7 +376,7 @@ function RoomBody() {
   // regardless of room settings. Distinct from the owner-configured
   // playlistViewMode below (e.g. desktop, where playback works fine).
   const isForcedVenueMode = deviceDetection.isMobileWebBrowser();
-  const isVenueMode = (playlistViewMode && !isOwner && !deviceDetection.isTV()) || isForcedVenueMode
+  const isVenueMode = (playlistViewMode && !keepsPlayer && !deviceDetection.isTV()) || isForcedVenueMode
     || (isAppleRoom && !isOwner);
   // Prelisten streams audio through the YT player. Disable it ONLY in forced
   // Venue Mode (mobile browser + app not running) — unreliable there and outside
@@ -782,26 +793,28 @@ function RoomBody() {
   const closeToast = useCallback(() => setToast(null), []);
 
   // The owner's session ran out: a change of the programme that has not gone
-  // in waits for the next sign-in, and the programme page is gone. A line under
-  // the header says so until then, or until the owner closes it. With nothing
-  // left to save the page stays closed: back with the sign-in, it would stop
-  // the music that plays here by then.
+  // in waits for the next sign-in. The line under the header says so too, until
+  // then or until the owner closes it.
   const signedOut = !isSignedIn(user);
   const waitsForSignIn = signedOut && ((leftIs && leftIs !== 'saved') || roomChangeWaits());
+  const asksForSignIn = waitsForSignIn || ownerSignedOut;
   const [signInBarClosed, setSignInBarClosed] = useState(false);
-  if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
+  if (signInBarClosed && !asksForSignIn) setSignInBarClosed(false);
+  // The owner's pages close with their sign-in. They cover the player: back
+  // with the next one, they would stop the music that plays here by then. Only
+  // the programme page comes back, with a change that is not saved.
   useEffect(() => {
-    if (!signedOut) {
-      setToast(shown => (shown?.signedOut ? null : shown));
-      return;
-    }
-    if (waitsForSignIn || !showProgrammePage || showPasswordModal) return;
+    if (!signedOut) return;
+    setShowPendingPage(false);
+    setShowBannedPage(false);
+    setShowSettings(false);
+  }, [signedOut]);
+  useEffect(() => {
+    if (!signedOut || waitsForSignIn || !showProgrammePage) return;
     // What the editor held is there only since it closed, after this render.
     const left = becameOf(unsavedProgramme.current);
-    if (left && left !== 'saved') return;
-    setToast({ message: t('programme.signedOut'), type: "error", duration: 10000, signedOut: true });
-    setShowProgrammePage(false);
-  }, [signedOut, waitsForSignIn, showPasswordModal, showProgrammePage, becameOf, unsavedProgramme, t]);
+    if (!left || left === 'saved') setShowProgrammePage(false);
+  }, [signedOut, waitsForSignIn, showProgrammePage, becameOf, unsavedProgramme]);
 
   // A refusal the server sent, in this viewer's language where it has a code.
   // "Suggestions open at 20:21" takes its time from the programme, through a
@@ -2547,12 +2560,11 @@ function RoomBody() {
   } else if (passwordError === "retrying" && !showPasswordModal) {
     connectionBar = <StatusBar busy>{t('app.retrying')}</StatusBar>;
   }
-  // The owner's word about a change that waits for them. It may stand for
-  // hours, so it lies over nothing: cinema mode, without a header, does not
-  // show it.
-  const signInBar = waitsForSignIn && !signInBarClosed && !connectionBar ? (
+  // The word to the owner whose sign-in ran out. It may stand for hours, so it
+  // lies over nothing: cinema mode, without a header, does not show it.
+  const signInBar = asksForSignIn && !signInBarClosed && !connectionBar ? (
     <StatusBar icon={CircleAlert} onClose={() => setSignInBarClosed(true)}>
-      <span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span>
+      <span dir={textDirection(language)}>{t(waitsForSignIn ? 'programme.signedOutUnsaved' : 'app.signInExpired')}</span>
     </StatusBar>
   ) : null;
 
@@ -2691,7 +2703,7 @@ function RoomBody() {
             suggestionsEnabled={suggestionsEnabled}
             suggestLock={queueLock}
             ownerBypass={ownerBypass}
-            playlistViewMode={playlistViewMode}
+            playlistViewMode={playlistViewMode && !keepsPlayer}
             onFullscreenOverlay={setHeaderOverlay}
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
