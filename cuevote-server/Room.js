@@ -604,9 +604,18 @@ class Room {
         return { ok: true };
     }
 
+    /**
+     * The playing track, if the lobby may show it. Apple Music artwork and
+     * titles may only appear next to playback. A programme's videos are for the
+     * people in its private channel, and may be unlisted ones.
+     */
+    lobbyTrack() {
+        const track = this.state.currentTrack;
+        return track && !track.programmeId && this.metadata.provider !== 'apple' ? track : null;
+    }
+
     getSummary() {
-        // No lobby preview for Apple rooms, see persistLobbyPreview().
-        const track = this.metadata.provider === 'apple' ? null : this.state.currentTrack;
+        const track = this.lobbyTrack();
         return {
             id: this.id,
             name: this.name,
@@ -1147,9 +1156,7 @@ class Room {
     }
 
     persistLobbyPreview() {
-        // Apple Music artwork and titles may only appear next to playback, so an
-        // Apple room's lobby card never shows what is playing.
-        const track = this.metadata.provider === 'apple' ? null : this.state.currentTrack;
+        const track = this.lobbyTrack();
         const newKey = track ? `${track.thumbnail}\0${track.title}\0${track.artist}\0${track.fetched_at}` : '';
         if (newKey === this._lastLobbyPreviewKey) return;
         this._lastLobbyPreviewKey = newKey;

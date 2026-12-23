@@ -448,6 +448,27 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  it('shows the lobby nothing of a block, neither live nor in the stored preview', async () => {
+    const room = makeRoom();
+    const stored = () => JSON.parse(db.getRoom(room.id).lobby_preview);
+    const queued = queueTrack(room);
+    room.persistLobbyPreview();
+    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
+    assert.equal(stored().title, queued.title);
+
+    mock.timers.tick(30 * MIN + 1000);
+    room.tick();
+    assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa');
+    assert.equal(room.getSummary().currentTrack, null);
+    assert.equal(stored(), null);
+
+    mock.timers.tick(4 * MIN);
+    room.tick();
+    assert.equal(room.getSummary().currentTrack.title, queued.title, 'the queue shows again');
+    assert.equal(stored().title, queued.title);
+    room.destroy();
+  });
+
   it('starts a block a late viewer joins at the right spot', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
