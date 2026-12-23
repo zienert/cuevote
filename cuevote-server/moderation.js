@@ -209,7 +209,7 @@ function unbanUser(userId) {
 
 /**
  * The person who suggested a track, or null: the Auto-DJ, a deleted account,
- * or a guest whose track has played (forLibrary in Room.js).
+ * or a guest whose track played before the last one (libraryAfter in Room.js).
  */
 function personBehind(track) {
     if (!track || typeof track !== 'object') return null;
@@ -283,7 +283,7 @@ function viewerId(ws) {
 // A socket's block set, and a short signature of it: Room caches one copy of
 // the state per viewer, and two sockets of one viewer only share it when they
 // hide the same people. The tags hide guests on what has played, where their
-// ids are gone (forLibrary in Room.js).
+// ids are gone (libraryAfter in Room.js).
 function setSocketBlocks(ws, ids) {
     ws.blocks = new Set(ids);
     ws.blockedTags = new Set([...ws.blocks].filter(isGuestId).map(guest.tagOf));
