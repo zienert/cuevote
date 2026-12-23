@@ -2950,7 +2950,7 @@ function RoomBody() {
                   isCinemaMode={isCinemaMode}
                 />
               )
-            ) : previewTrack && (
+            ) : previewTrack && !showPendingPage && ( // The requests' page shows the preview itself.
               <PrelistenOverlay
                 hasConsent={hasConsent}
                 playbackError={playbackError}
