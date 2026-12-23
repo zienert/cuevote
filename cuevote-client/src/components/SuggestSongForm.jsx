@@ -5,7 +5,7 @@ import PropTypes from "prop-types";
 import { CheckCircle, Send, Clock } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
 import { useLatestRef } from '../hooks/useLatestRef';
-import { serverText } from '../utils/participation';
+import { isAnnouncement, serverText } from '../utils/participation';
 
 // `docked`: the form as the room's bar at the bottom of a phone. It is always
 // there, one row with a round send button, and under it it shows only the
@@ -118,7 +118,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
       setIsSubmittingSuggestion(false); // Stop spinning/disabled
     }
 
-    if (serverMessage && serverMessage.type === "info") {
+    if (serverMessage && serverMessage.type === "info" && !isAnnouncement(serverMessage)) {
       // It's a non-error message (e.g. "Suggestion submitted for review")
       setInfoMessage(serverText(serverMessage, t));
       setSubmissionSuccess(true); // Treat as success state strictly for UI green check

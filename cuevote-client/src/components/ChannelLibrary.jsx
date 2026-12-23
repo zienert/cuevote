@@ -157,15 +157,16 @@ export function ChannelLibrary({
 				<div className="mx-auto max-w-3xl space-y-1">
 					{visibleVideos.length > 0 ? (
 						<>
-							{visibleVideos.map((track, i) => (
+							{visibleVideos.map((track) => (
 								<Track
-									key={`lib-${track.videoId}-${i}`}
+									// Not by its place: a song that ends moves all the others.
+									key={track.videoId}
 									track={track}
 									isActive={false}
-									isExpanded={expandedTrackId === `lib-${track.videoId}-${i}`}
+									isExpanded={expandedTrackId === track.videoId}
 									readOnly={true}
 									votesEnabled={false}
-									onToggleExpand={() => handleToggleExpand(`lib-${track.videoId}-${i}`)}
+									onToggleExpand={() => handleToggleExpand(track.videoId)}
 									// Pass onAdd directly, Track ensures ID is passed
 									onAdd={onAdd}
 									onDelete={onDelete ? () => onDelete(track.videoId) : undefined}

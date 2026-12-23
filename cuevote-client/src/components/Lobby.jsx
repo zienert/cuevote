@@ -1217,7 +1217,7 @@ export function Lobby() {
                                                         <span className="text-lg">{getFlagEmoji(languageFlag)}</span>
                                                         <input
                                                             type="text"
-                                                            className="flex-1 bg-transparent text-ink text-sm focus:outline-none placeholder:text-ink-3"
+                                                            className="min-w-0 flex-1 bg-transparent text-ink text-sm focus:outline-none placeholder:text-ink-3"
                                                             placeholder={t('lobby.searchCountries')}
                                                             value={createFlagSearch}
                                                             onChange={(e) => setCreateFlagSearch(e.target.value)}

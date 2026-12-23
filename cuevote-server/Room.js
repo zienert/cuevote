@@ -2347,7 +2347,8 @@ class Room {
     // or deleted it. Of the guests in there, only the one behind the song that
     // ended last can still be reported, blocked or removed: somebody may be
     // writing a report just then, and a host's first step with a bad song is to
-    // take it off. When the next one ends, only the guest's tag is left.
+    // take it off. When the next one ends, only the guest's tag is left. One
+    // that could not play does not count: nobody heard it.
     libraryAfter(track) {
         if (!track) return this.state.history;
         const played = forLibrary(track);
@@ -3142,12 +3143,15 @@ class Room {
 
         for (const key of TRACK_COLLECTIONS) {
             const collection = this.state[key];
-            // What has played stays the guest's (libraryAfter).
-            if (key === 'history' || !Array.isArray(collection)) continue;
+            if (!Array.isArray(collection)) continue;
 
             let collectionChanged = false;
             const next = collection.map((track) => {
-                const updated = rekey(track);
+                // What has played does not move to the account, as the privacy
+                // notice says. It lets go of the guest: a removal or a block
+                // through that song would no longer reach the person.
+                const updated = key !== 'history' ? rekey(track)
+                    : track?.suggestedBy === fromId ? withoutGuest(track) : track;
                 if (updated !== track) collectionChanged = true;
                 return updated;
             });

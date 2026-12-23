@@ -3,8 +3,9 @@
 //
 // cv_suggest says when a suggestion waits for the owner's approval: to the
 // owner with how many do, to anybody else without, as the server sends the
-// list of them to the owner alone. Runs against the compiled build (npm test
-// builds first) and a stand-in for the server.
+// list of them to the owner alone. cv_join_room leaves the last channel, also
+// when the next one refuses. Runs against the compiled build (npm test builds
+// first) and a stand-in for the server.
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -18,8 +19,9 @@ const cuevote = new WebSocketServer({ host: "127.0.0.1", port: 0 });
 cuevote.on("connection", (ws) => {
   const send = (message) => ws.send(JSON.stringify(message));
   ws.on("message", (data) => {
-    const { type, msgId } = JSON.parse(data);
+    const { type, msgId, payload } = JSON.parse(data);
     if (type === "RESUME_SESSION") send({ type: "LOGIN_SUCCESS", payload: { user: { id: "u-1", name: "Someone" } } });
+    else if (type === "JOIN_ROOM" && payload.roomId === "locked") send({ type: "error", code: "PASSWORD_REQUIRED", message: "Password required" });
     else if (type === "JOIN_ROOM") send({ type: "state", payload: { roomId: "room-1", queue: [] } });
     else if (type === "SUGGEST_SONG") for (const answer of answers) send({ msgId, ...answer });
   });
@@ -37,15 +39,16 @@ const ACK = { type: "ACK" };
 const SUBMITTED = { type: "info", message: "Submitted" };
 const waiting = (n) => ({ type: "state_delta", payload: { pendingSuggestions: Array.from({ length: n }, (_, i) => ({ id: `s-${i}` })) } });
 
-describe("cv_suggest", () => {
-  const bridge = new CueVoteBridge("session-token");
-  const tools = {};
-  registerDjTools({ registerTool: (name, _definition, handler) => { tools[name] = handler; } }, bridge);
+const bridge = new CueVoteBridge("session-token");
+const tools = {};
+registerDjTools({ registerTool: (name, _definition, handler) => { tools[name] = handler; } }, bridge);
 
-  after(() => {
-    bridge.close();
-    cuevote.close();
-  });
+after(() => {
+  bridge.close();
+  cuevote.close();
+});
+
+describe("cv_suggest", () => {
 
   // What the tool says about approval when the server answers with `replies`.
   const suggest = async (...replies) => {
@@ -66,5 +69,20 @@ describe("cv_suggest", () => {
 
   it("says nothing of it when the song went into the queue", async () => {
     assert.deepEqual(await suggest({ type: "success", message: "Added" }, ACK), []);
+  });
+});
+
+describe("cv_join_room", () => {
+  it("is in no channel after one refused", async () => {
+    await tools.cv_join_room({ roomId: "room-1" });
+    const refused = await tools.cv_join_room({ roomId: "locked" });
+    assert.match(refused.content[0].text, /Password required/);
+    for (const [name, args] of [["cv_get_queue", {}], ["cv_skip", {}], ["cv_vote", { trackId: "t-1", vote: "up" }]]) {
+      const { content, isError } = await tools[name](args);
+      assert.equal(isError, true, name);
+      assert.match(content[0].text, /Not in a room/, name);
+    }
+    await tools.cv_join_room({ roomId: "room-1" });
+    assert.equal((await tools.cv_get_queue({})).isError, undefined, "and gets into the next one");
   });
 });
