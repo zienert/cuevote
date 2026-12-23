@@ -24,7 +24,7 @@ export function useMessagePlace(text) {
 			changed();
 		};
 	}, [self, text]);
-	return useSyncExternalStore(watch, () => messages.at(-1) === self);
+	return useSyncExternalStore(watch, () => messages[messages.length - 1] === self);
 }
 
 /** Whether any message shows, so that a video can make room for it. */
