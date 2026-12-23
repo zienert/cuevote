@@ -1816,13 +1816,32 @@ describe('Room', () => {
       room.destroy();
     });
 
-    it('leaves a song that has played to the guest', (t) => {
+    it('keeps the guest behind the last song that played while others cannot play', (t) => {
+      const song = (n) => ({ id: `t${n}`, videoId: `v${n}`, title: `T${n}`, duration: 200, score: 0, voters: {}, suggestedBy: 'guest:abc123', suggestedByIsGuest: true, suggestedByGuestTag: '4F2A' });
+      const room = new Room('played-then-failed', 'Played', null, { owner_id: 'owner-1' });
+      t.after(() => room.destroy());
+      const queue = [1, 2, 3, 4].map(song);
+      Object.assign(room.state, { queue, currentTrack: { ...queue[0], startedAt: Date.now() }, isPlaying: true, autoRefill: false });
+      const guests = () => room.state.history.map((track) => [track.id, track.suggestedBy]);
+      room.handleNextTrack();
+      room.handleNextTrack({ saveToHistory: false }); // t2 could not play
+      room.failedTrackMove = { trackId: 't3' }; // nor could t3, and the host takes it off
+      room.handleDeleteSong({ trackId: 't3' });
+      assert.deepEqual(guests(), [['t1', 'guest:abc123']]);
+      room.handleNextTrack();
+      assert.deepEqual(guests(), [['t1', undefined], ['t4', 'guest:abc123']]);
+    });
+
+    it('does not move a song that has played to the account, and takes the guest off it', (t) => {
       const room = new Room('merge-played', 'Merge Played', null, { owner_id: 'owner-1' });
       t.after(() => room.destroy());
       const played = { id: 'last', videoId: 'v1', title: 'T1', suggestedBy: 'guest:abc123', suggestedByIsGuest: true, suggestedByGuestTag: '4F2A', playedAt: 1 };
-      room.state.history = [played];
-      assert.equal(room.mergeIdentity('guest:abc123', 'guest-1', 'Second User'), false);
-      assert.deepEqual(room.state.history, [played]);
+      const others = { ...played, id: 'other', suggestedBy: 'guest:def456', suggestedByGuestTag: '77E1' };
+      room.state.history = [others, played];
+      assert.equal(room.mergeIdentity('guest:abc123', 'guest-1', 'Second User'), true);
+      const { suggestedBy, ...left } = played;
+      assert.deepEqual(room.state.history, [others, left]);
+      assert.equal(room.mergeIdentity('guest:abc123', 'guest-1', 'Second User'), false, 'nothing is left to change');
     });
 
     it('shows the account name on a suggestion made as a guest', () => {
