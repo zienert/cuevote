@@ -53,6 +53,10 @@ export function parseVideoLink(input) {
 	return id && VIDEO_ID.test(id) ? id : null;
 }
 
+// What a chat or a page leaves around a link, or in it, without anyone seeing
+// it: marks of the reading direction, and spaces and joints without a width.
+const INVISIBLE = /[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
 /**
  * One line of what the host pasted, piece by piece: `{ text, id }`, where `id`
  * is the video of a link, or null. A bare video id counts only as the whole
@@ -62,7 +66,7 @@ export function parseVideoLink(input) {
  * bracket after a link is not part of it.
  */
 export function linePieces(line) {
-	const text = String(line ?? '').trim();
+	const text = String(line ?? '').replace(INVISIBLE, '').trim();
 	if (!text) return [];
 	if (VIDEO_ID.test(text)) return [{ text, id: text }];
 	return text.split(/\s+|(?=https?:\/\/)/i).filter(Boolean)
