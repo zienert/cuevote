@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Bu kanal giriş yapılmış bir hesap gerektirir.",
+		"signInUnavailable": "Şu anda giriş yapılamıyor. Lütfen birazdan tekrar deneyin.",
 		"accountRequired": "Bunu yapmak için lütfen giriş yapın.",
 		"sessionNotReady": "Oturumunuz henüz hazır değil. Lütfen sayfayı yenileyin.",
 		"guestLimit": "Bu ağda çok fazla yeni misafir var. Devam etmek için giriş yapın.",

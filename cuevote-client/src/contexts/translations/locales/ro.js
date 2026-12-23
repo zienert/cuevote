@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Acest canal necesită un cont autentificat.",
+		"signInUnavailable": "Autentificarea nu este disponibilă acum. Încearcă din nou în câteva momente.",
 		"accountRequired": "Autentifică-te pentru a face asta.",
 		"sessionNotReady": "Sesiunea ta nu este încă gata. Reîncarcă pagina.",
 		"guestLimit": "Prea mulți invitați noi în această rețea. Autentifică-te pentru a continua.",

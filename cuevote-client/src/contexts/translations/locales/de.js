@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Dieser Kanal erfordert ein angemeldetes Konto.",
+		"signInUnavailable": "Die Anmeldung geht gerade nicht. Bitte versuche es gleich noch einmal.",
 		"accountRequired": "Bitte melde dich an, um das zu tun.",
 		"sessionNotReady": "Deine Sitzung ist noch nicht bereit. Bitte lade die Seite neu.",
 		"guestLimit": "Zu viele neue Gäste in diesem Netzwerk. Bitte melde dich an.",

@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "This channel requires a signed-in account.",
+		"signInUnavailable": "Sign-in is not available right now. Please try again in a moment.",
 		"accountRequired": "Please sign in to do that.",
 		"sessionNotReady": "Your session is not ready yet. Please reload the page.",
 		"guestLimit": "Too many new guests on this network. Please sign in to continue.",

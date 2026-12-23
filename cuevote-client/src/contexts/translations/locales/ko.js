@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "이 채널은 로그인한 계정이 필요합니다.",
+		"signInUnavailable": "지금은 로그인할 수 없습니다. 잠시 후 다시 시도하세요.",
 		"accountRequired": "이 작업을 하려면 로그인하세요.",
 		"sessionNotReady": "세션이 아직 준비되지 않았습니다. 페이지를 새로고침하세요.",
 		"guestLimit": "이 네트워크의 새 게스트가 너무 많습니다. 로그인 후 계속하세요.",

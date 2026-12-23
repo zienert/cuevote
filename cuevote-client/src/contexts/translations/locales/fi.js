@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Tämä kanava vaatii kirjautuneen tilin.",
+		"signInUnavailable": "Kirjautuminen ei onnistu juuri nyt. Yritä hetken päästä uudelleen.",
 		"accountRequired": "Kirjaudu sisään tehdäksesi tämän.",
 		"sessionNotReady": "Istuntosi ei ole vielä valmis. Lataa sivu uudelleen.",
 		"guestLimit": "Liian monta uutta vierasta tässä verkossa. Kirjaudu sisään jatkaaksesi.",

@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Cette chaîne nécessite un compte connecté.",
+		"signInUnavailable": "Impossible de vous connecter à votre compte pour le moment. Réessayez dans un instant.",
 		"accountRequired": "Connectez-vous pour faire cela.",
 		"sessionNotReady": "Votre session n'est pas encore prête. Rechargez la page.",
 		"guestLimit": "Trop de nouveaux invités sur ce réseau. Connectez-vous pour continuer.",

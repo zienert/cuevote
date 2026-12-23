@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Kanal ini memerlukan akun yang sudah masuk.",
+		"signInUnavailable": "Proses masuk sedang tidak tersedia. Silakan coba beberapa saat lagi.",
 		"accountRequired": "Silakan masuk untuk melakukannya.",
 		"sessionNotReady": "Sesi Anda belum siap. Silakan muat ulang halaman.",
 		"guestLimit": "Terlalu banyak tamu baru di jaringan ini. Silakan masuk untuk melanjutkan.",

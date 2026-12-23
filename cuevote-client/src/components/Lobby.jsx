@@ -23,6 +23,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
+import { setAndroidQrButton } from '../utils/nativeBridge';
 
 function useLocalizedCountries(uiLanguage) {
     return useMemo(() => {
@@ -96,10 +97,8 @@ export function Lobby() {
             if (window.webkit?.messageHandlers?.toggleQRButton) {
                 window.webkit.messageHandlers.toggleQRButton.postMessage(showQR);
             }
-            // Android Bridge
-            if (window.CueVoteAndroid?.toggleQRButton) {
-                window.CueVoteAndroid.toggleQRButton(showQR);
-            }
+            // Android Bridge (both app generations, see nativeBridge.js)
+            setAndroidQrButton(showQR);
         };
 
         // Send immediately
@@ -113,7 +112,7 @@ export function Lobby() {
         return () => {
             // Cleanup: Hide button when leaving Lobby
             if (window.webkit?.messageHandlers?.toggleQRButton) window.webkit.messageHandlers.toggleQRButton.postMessage(false);
-            if (window.CueVoteAndroid?.toggleQRButton) window.CueVoteAndroid.toggleQRButton(false);
+            setAndroidQrButton(false);
 
             clearTimeout(t1);
             clearTimeout(t2);

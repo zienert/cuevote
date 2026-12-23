@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "此频道需要已登录的账号。",
+		"signInUnavailable": "暂时无法登录，请稍后重试。",
 		"accountRequired": "请登录后再操作。",
 		"sessionNotReady": "你的会话尚未就绪，请刷新页面。",
 		"guestLimit": "此网络上的新访客过多，请登录后继续。",

@@ -26,6 +26,8 @@ const guest = require('./guest');
 const roomPassword = require('./room-password');
 const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
+const { createIdTokenVerifier } = require('./google-id-token');
+const { createNonceStore } = require('./login-nonce');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
 
@@ -112,6 +114,28 @@ const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
+// The Android app signs in with Credential Manager, which returns an ID token
+// issued for the web client ID (see google-id-token.js). Each token an app
+// brings must name a nonce issued here (GET_LOGIN_NONCE), once. The web
+// client's own ID tokens need one from GOOGLE_WEB_NONCE_REQUIRED_FROM on (a
+// date; unset: now), so pages loaded before a change keep working until then.
+const googleLoginNonces = createNonceStore();
+const verifyGoogleIdToken = createIdTokenVerifier({
+    audience: GOOGLE_CLIENT_ID,
+    nonces: googleLoginNonces,
+    webClientId: GOOGLE_CLIENT_ID,
+    webNonceRequiredFrom: webNonceDate(process.env.GOOGLE_WEB_NONCE_REQUIRED_FROM),
+});
+
+function webNonceDate(value) {
+    if (!value) return null;
+    const at = Date.parse(value);
+    if (Number.isNaN(at)) {
+        logger.warn('[Login] GOOGLE_WEB_NONCE_REQUIRED_FROM is not a date; web ID tokens need a nonce from now on.');
+        return null;
+    }
+    return at;
+}
 
 async function verifyGoogleToken(token) {
     try {
@@ -445,10 +469,12 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     sendAck();
-                    const { token } = loginResult.data;
+                    const credential = loginResult.data;
                         logger.info("[LOGIN TRACE] Processing login request...");
                         try {
-                            const payload = await verifyGoogleToken(token);
+                            const payload = credential.idToken
+                                ? await verifyGoogleIdToken(credential.idToken)
+                                : await verifyGoogleToken(credential.token);
                             logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
 
                         const userData = {
@@ -491,6 +517,14 @@ wss.on("connection", (ws, req) => {
                         logger.error("[LOGIN FAILURE] Error Details:", e);
                         ws.send(JSON.stringify({ type: "error", message: "Login failed. Please try again." }));
                     }
+                    return;
+                }
+                case "GET_LOGIN_NONCE": {
+                    // A one-time nonce for an app's Google sign-in (see
+                    // login-nonce.js). The sign-in never goes ahead without
+                    // one: when no answer comes, the page asks the person to
+                    // try again.
+                    ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: googleLoginNonces.issue() }));
                     return;
                 }
                 case "GUEST_SESSION": {

@@ -5,6 +5,7 @@
 export default {
 	"errors": {
 		"loginRequired": "Tento kanál vyžaduje prihlásený účet.",
+		"signInUnavailable": "Prihlásenie teraz nie je dostupné. Skúste to o chvíľu znova.",
 		"accountRequired": "Na túto akciu sa prosím prihláste.",
 		"sessionNotReady": "Vaša relácia ešte nie je pripravená. Načítajte stránku znova.",
 		"guestLimit": "Príliš veľa nových hostí v tejto sieti. Pokračujte po prihlásení.",
