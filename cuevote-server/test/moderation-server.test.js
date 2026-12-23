@@ -373,10 +373,38 @@ describe('user-content safety over the wire', () => {
   });
 
   describe('reports', () => {
-    it('answers a report, and a repeat as a repeat', async () => {
+    it('answers a report, and a repeat of it the same', async () => {
       const alice = await signIn('alice');
-      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: false, reviewed: false });
-      assert.deepEqual((await reportRoom(alice, ROOM)).payload, { duplicate: true, reviewed: false });
+      for (let i = 0; i < 2; i++) assert.deepEqual((await reportRoom(alice, ROOM)).payload, { reviewed: false });
+    });
+
+    // Neither the answers nor the limit may tell it: with it, a guest could
+    // watch how a flood of reports against a channel is going.
+    it('does not tell a reporter that a target has so many reports that theirs was not stored', async () => {
+      const Database = require('better-sqlite3');
+      const raw = new Database(path.join(dir, 'cuevote.db'));
+      const insert = raw.prepare("INSERT INTO reports (kind, reason, target_key, reporter, reporter_is_guest) VALUES ('room', 'hateful', 'room:old-host', ?, 1)");
+      const onTarget = () => raw.prepare("SELECT COUNT(*) FROM reports WHERE target_key = 'room:old-host'").pluck().get();
+      const answers = async () => {
+        const ws = await open();
+        await request(ws, { type: 'GUEST_SESSION', payload: {} }, (m) => m.type === 'GUEST_SESSION_OK');
+        const heard = [];
+        for (let i = 0; i < 7; i++) {
+          const { type, code, payload } = await reportRoom(ws, 'old-host');
+          heard.push([type, code, payload]);
+        }
+        return heard;
+      };
+      try {
+        const stored = await answers();
+        assert.equal(onTarget(), 1);
+        for (let i = 1; i < 50; i++) insert.run(`crowd-${i}`); // REPORT_CAPS.perTargetAndReason
+        assert.deepEqual(await answers(), stored);
+        assert.equal(onTarget(), 50, 'thanked, not stored');
+      } finally {
+        raw.prepare("DELETE FROM reports WHERE target_key = 'room:old-host'").run();
+        raw.close();
+      }
     });
 
     it('turns away a malformed report', async () => {
@@ -446,7 +474,7 @@ describe('user-content safety over the wire', () => {
       assert.equal(decided.reports.filter((r) => r.room_id === ROOM).length, 3);
       // A reporter who raises it again for the same reason hears that it was
       // looked at.
-      assert.deepEqual((await reportRoom(await signIn('alice'), ROOM)).payload, { duplicate: true, reviewed: true });
+      assert.deepEqual((await reportRoom(await signIn('alice'), ROOM)).payload, { reviewed: true });
     });
 
     it('bans the person a report is about and closes the reports on them', async () => {

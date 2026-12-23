@@ -222,7 +222,7 @@ describe('moderation', () => {
       assert.equal(lastReport().target_key, 'person:bob');
     });
 
-    it('limits reports per reporter, and a repeat costs nothing', () => {
+    it('limits reports per reporter', () => {
       const queue = [track('r0', 'owner')];
       for (let i = 1; i <= 7; i++) queue.push(track(`r${i}`, 'owner'));
       openRoom('budget', 'grace', queue);
@@ -231,9 +231,6 @@ describe('moderation', () => {
         assert.equal(moderation.fileReport(ws, { kind: 'track', trackId: `r${i}`, reason: 'spam' }).ok, true, `report ${i}`);
       }
       assert.equal(moderation.fileReport(ws, { kind: 'track', trackId: 'r6', reason: 'spam' }).code, 'REPORT_LIMIT');
-      const fresh = socket(account('grace'), { roomId: 'budget' });
-      assert.equal(moderation.fileReport(fresh, { kind: 'track', trackId: 'r1', reason: 'spam' }).ok, true);
-      assert.equal(moderation.fileReport(fresh, { kind: 'track', trackId: 'r1', reason: 'spam' }).duplicate, true);
     });
 
     it('caps the open reports of guests and new accounts on one target for one reason, and always hears an older account', () => {

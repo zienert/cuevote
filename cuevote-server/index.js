@@ -1101,7 +1101,10 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", code: filed.code, message: filed.message }));
                         return;
                     }
-                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { duplicate: filed.duplicate, reviewed: filed.reviewed } }));
+                    // Not whether it was a repeat: only a stored report has
+                    // one, so that would tell when a target has so many that
+                    // no more are stored.
+                    ws.send(JSON.stringify({ type: "REPORT_RECEIVED", payload: { reviewed: filed.reviewed } }));
                     return;
                 }
                 case "BLOCK_USER": {

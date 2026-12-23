@@ -459,12 +459,14 @@ function isEstablishedAccount(user) {
 }
 
 /**
- * Files a report. A repeat of an open report by the same person counts once
- * and costs nothing from their budget. Returns { ok, duplicate, reviewed } or
- * a refusal; reviewed says the operator already looked at this person's
- * report about the same target for the same reason and took no action. A
- * report one of the REPORT_CAPS keeps out is never dropped without a trace:
- * the reporter hears it, or the log says what was already reported often enough.
+ * Files a report. A repeat of an open report by the same person counts once.
+ * It costs as much from their budget as a new one: if it were free, the limit
+ * would tell them whether the first was stored. Returns { ok, duplicate,
+ * reviewed } or a refusal; reviewed says the operator already looked at this
+ * person's report about the same target for the same reason and took no
+ * action. A report one of the REPORT_CAPS keeps out is never dropped without a
+ * trace: the reporter hears it, or the log says what was already reported often
+ * enough.
  */
 function fileReport(ws, data) {
     if (!ws.user) return fail('NO_IDENTITY', 'Your session is not ready yet. Please reload the page.');
@@ -489,8 +491,10 @@ function fileReport(ws, data) {
     // raised again for the same reason: counted nowhere. The reporter learns
     // the second case, so that they report something else under its reason.
     if (result.duplicate) {
-        reportBudget.refund(reporterId);
-        if (result.quiet) logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
+        if (result.quiet) {
+            reportBudget.refund(reporterId);
+            logger.info(`[Report] ${target.row.kind}/${data.reason} raised again after a dismissal; not counted.`);
+        }
         return { ok: true, duplicate: true, reviewed: result.quiet };
     }
     if (result.full === 'target') {
