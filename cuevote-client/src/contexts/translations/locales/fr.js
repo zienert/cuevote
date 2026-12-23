@@ -166,7 +166,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Garde votre chaîne en direct — joue automatiquement des pistes mélangées de votre bibliothèque quand la file est vide.",
 		"venueMode": "Mode fête",
-		"venueModeTooltip": "Mode Fête : les invités voient seulement la playlist (Pas de Vidéo)",
+		"venueModeTooltip": "Mode fête : les invités voient seulement la playlist (pas de vidéo)",
 		"allowPrelisten": "Pré-écoute",
 		"allowVoting": "Votes",
 		"ownerTools": "Outils propriétaire",

@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Jaga kanal Anda tetap live — otomatis memutar acak dari pustaka saat antrean kosong.",
 		"venueMode": "Mode Pesta",
-		"venueModeTooltip": "Mode Pesta: Tamu hanya lihat playlist (Tanpa Video)",
+		"venueModeTooltip": "Mode pesta: tamu hanya lihat playlist (tanpa video)",
 		"allowPrelisten": "Izinkan Pradengar",
 		"allowVoting": "Izinkan Voting",
 		"ownerBypassRules": "Pemilik Abaikan Aturan",

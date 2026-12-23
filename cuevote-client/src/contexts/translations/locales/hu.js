@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Élőben tartja a csatornádat — automatikusan lejátssza a könyvtárad kevert számait, ha a sor üres.",
 		"venueMode": "Buli mód",
-		"venueModeTooltip": "Buli Mód: A vendégek csak a listát látják (Nincs Videó)",
+		"venueModeTooltip": "Buli mód: a vendégek csak a listát látják (nincs videó)",
 		"allowPrelisten": "Előhallgatás engedélyezése",
 		"allowVoting": "Szavazás engedélyezése",
 		"ownerBypassRules": "A tulajdonos megkerüli a szabályokat",

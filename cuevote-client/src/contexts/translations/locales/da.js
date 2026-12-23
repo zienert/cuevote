@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Holder din kanal live — spiller automatisk blandede numre fra dit bibliotek, når køen er tom.",
 		"venueMode": "Festtilstand",
-		"venueModeTooltip": "Festtilstand: Gæster ser kun spillelisten (Ingen video)",
+		"venueModeTooltip": "Festtilstand: gæster ser kun spillelisten (ingen video)",
 		"allowPrelisten": "Tillad forhåndslytning",
 		"allowVoting": "Tillad afstemning",
 		"ownerBypassRules": "Ejeren omgår regler",

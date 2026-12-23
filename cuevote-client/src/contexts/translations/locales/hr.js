@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Drži kanal uživo — automatski pušta nasumične pjesme iz vaše knjižnice kada je red prazan.",
 		"venueMode": "Party način",
-		"venueModeTooltip": "Party Način: Gosti vide samo popis (Bez Videa)",
+		"venueModeTooltip": "Party način: gosti vide samo popis (bez videa)",
 		"allowPrelisten": "Dopusti preslušavanje",
 		"allowVoting": "Dopusti glasanje",
 		"ownerBypassRules": "Vlasnik zaobilazi pravila",

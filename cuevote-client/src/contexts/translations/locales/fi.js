@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Pitää kanavasi livenä — soittaa automaattisesti sekoitettuja kappaleita kirjastostasi jonon tyhjentyessä.",
 		"venueMode": "Juhlatila",
-		"venueModeTooltip": "Juhlatila: Vieraat näkevät vain soittolistan (Ei videota)",
+		"venueModeTooltip": "Juhlatila: vieraat näkevät vain soittolistan (ei videota)",
 		"allowPrelisten": "Salli esikuuntelu",
 		"allowVoting": "Salli äänestys",
 		"ownerBypassRules": "Omistaja ohittaa säännöt",

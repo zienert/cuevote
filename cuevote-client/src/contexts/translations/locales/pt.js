@@ -166,7 +166,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Mantém o seu canal ao vivo — reproduz automaticamente faixas misturadas da sua biblioteca quando a fila está vazia.",
 		"venueMode": "Modo festa",
-		"venueModeTooltip": "Modo Festa: Convidados veem só a playlist (Sem Vídeo)",
+		"venueModeTooltip": "Modo festa: convidados veem só a playlist (sem vídeo)",
 		"allowPrelisten": "Pré-escuta",
 		"allowVoting": "Votação",
 		"ownerTools": "Ferramentas do dono",

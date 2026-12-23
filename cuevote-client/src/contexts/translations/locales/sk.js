@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Udržuje kanál živý — automaticky prehráva náhodné skladby z knižnice, keď je fronta prázdna.",
 		"venueMode": "Párty režim",
-		"venueModeTooltip": "Párty Režim: Hostia vidia iba zoznam skladieb (Žiadne video)",
+		"venueModeTooltip": "Párty režim: hostia vidia iba zoznam skladieb (žiadne video)",
 		"allowPrelisten": "Povoliť predposluch",
 		"allowVoting": "Povoliť hlasovanie",
 		"ownerBypassRules": "Majiteľ obchádza pravidlá",

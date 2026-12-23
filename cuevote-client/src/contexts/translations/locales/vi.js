@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Giữ kênh của bạn phát trực tiếp — tự động phát ngẫu nhiên từ thư viện khi hàng đợi trống.",
 		"venueMode": "Chế độ tiệc",
-		"venueModeTooltip": "Chế độ Tiệc: Khách chỉ thấy danh sách phát (Không Video)",
+		"venueModeTooltip": "Chế độ tiệc: khách chỉ thấy danh sách phát (không video)",
 		"allowPrelisten": "Cho phép nghe thử",
 		"allowVoting": "Cho phép bình chọn",
 		"ownerBypassRules": "Chủ kênh bỏ qua luật",

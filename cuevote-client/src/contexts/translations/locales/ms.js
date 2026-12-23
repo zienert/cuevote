@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Pastikan saluran anda kekal live — main secara rawak dari pustaka apabila barisan kosong.",
 		"venueMode": "Mod Parti",
-		"venueModeTooltip": "Mod Parti: Tetamu hanya lihat senarai (Tiada Video)",
+		"venueModeTooltip": "Mod parti: tetamu hanya lihat senarai (tiada video)",
 		"allowPrelisten": "Benarkan Pradengar",
 		"allowVoting": "Benarkan Undi",
 		"ownerBypassRules": "Pemilik Abai Peraturan",

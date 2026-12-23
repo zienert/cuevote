@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Håller din kanal live — spelar automatiskt slumpade låtar från ditt bibliotek när kön är tom.",
 		"venueMode": "Partyläge",
-		"venueModeTooltip": "Partyläge: Gäster ser endast spellistan (Ingen video)",
+		"venueModeTooltip": "Partyläge: gäster ser endast spellistan (ingen video)",
 		"allowPrelisten": "Tillåt förhandslyssning",
 		"allowVoting": "Tillåt röstning",
 		"ownerBypassRules": "Ägare kringgår regler",

@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Menține canalul live — redă automat piese amestecate din biblioteca ta când coada este goală.",
 		"venueMode": "Mod petrecere",
-		"venueModeTooltip": "Mod Petrecere: Invitații văd doar lista de redare (Fără Video)",
+		"venueModeTooltip": "Mod petrecere: invitații văd doar lista de redare (fără video)",
 		"allowPrelisten": "Permite pre-ascultare",
 		"allowVoting": "Permite votare",
 		"ownerBypassRules": "Proprietarul ignoră regulile",

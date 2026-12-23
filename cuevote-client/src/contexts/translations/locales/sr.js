@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Drži kanal uživo — automatski pušta nasumične pesme iz vaše biblioteke kada je red prazan.",
 		"venueMode": "Režim žurke",
-		"venueModeTooltip": "Režim Žurke: Gosti vide samo plejlistu (Bez Videa)",
+		"venueModeTooltip": "Režim žurke: gosti vide samo plejlistu (bez videa)",
 		"allowPrelisten": "Dozvoli preslušavanje",
 		"allowVoting": "Dozvoli glasanje",
 		"ownerBypassRules": "Vlasnik zaobilazi pravila",

@@ -166,7 +166,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Mantiene il tuo canale live — riproduce automaticamente tracce mescolate dalla tua libreria quando la coda è vuota.",
 		"venueMode": "Modalità festa",
-		"venueModeTooltip": "Modalità Festa: gli ospiti vedono solo la playlist (niente video)",
+		"venueModeTooltip": "Modalità festa: gli ospiti vedono solo la playlist (niente video)",
 		"allowPrelisten": "Pre-ascolto",
 		"allowVoting": "Voto",
 		"ownerTools": "Strumenti proprietario",
