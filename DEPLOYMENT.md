@@ -816,7 +816,7 @@ earlier version leaves:
   has to stay longer, free the addresses in `cuevote-server/`:
 
   ```bash
-  sqlite3 cuevote.db "UPDATE users SET email = 'apple-' || lower(hex(randomblob(16))) || '@no-email.cuevote.invalid' WHERE id LIKE 'apple:%' AND email NOT LIKE '%@no-email.cuevote.invalid';"
+  node -e "console.log(require('better-sqlite3')('cuevote.db').prepare(\"UPDATE users SET email = 'apple-' || lower(hex(randomblob(16))) || '@no-email.cuevote.invalid' WHERE id LIKE 'apple:%' AND email NOT LIKE '%@no-email.cuevote.invalid'\").run().changes, 'addresses freed')"
   ```
 
   The Apple accounts keep the keyed hash of their address, so
