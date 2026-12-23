@@ -368,6 +368,7 @@ class Room {
         // changed, or the whole state. The timer sends them at the window's end.
         this.pendingBroadcast = null;
         this.pendingTold = new Set(); // The sockets that were told all of it ahead (sendPendingTo)
+        this.heldChanges = null; // The keys that changed so far, for one message (asOneBroadcast)
         this.broadcastTimer = null;
         this.broadcastWaitsForLists = false; // The timer runs for the longer window of the lists
         this.lastBroadcastAt = 0;
@@ -1050,7 +1051,20 @@ class Room {
     }
 
     broadcastDelta(delta) {
-        this.queueBroadcast(Object.keys(delta));
+        const keys = Object.keys(delta);
+        if (this.heldChanges) keys.forEach((key) => this.heldChanges.add(key));
+        else this.queueBroadcast(keys);
+    }
+
+    // What `change` updates goes out in one message.
+    asOneBroadcast(change) {
+        const held = this.heldChanges = new Set();
+        try {
+            change();
+        } finally {
+            this.heldChanges = null;
+            if (held.size > 0) this.queueBroadcast([...held]);
+        }
     }
 
     // How long the lists wait: longer the more sockets are told.
@@ -3613,10 +3627,13 @@ class Room {
             this.failedTrackMove = null;
         }
         if (playing) this.failedTrackStreak = 0;
-        this.updateState({ isPlaying: playing });
         // A block went on during the pause: the room joins it with the play,
-        // not up to a second later.
-        if (playing && this.isProgrammePlaying()) this.tickProgramme();
+        // not up to a second later. Told where it stood before that, a device
+        // that plays on its own where the block is by now would jump back.
+        this.asOneBroadcast(() => {
+            this.updateState({ isPlaying: playing });
+            if (playing && this.isProgrammePlaying()) this.tickProgramme();
+        });
     }
 
     handleUpdateSettings(settings) {

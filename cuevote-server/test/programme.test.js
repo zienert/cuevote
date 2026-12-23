@@ -539,7 +539,7 @@ describe('Room with a programme', () => {
 
   it('holds still while the owner pauses, and joins the plan again on play', async () => {
     const room = makeRoom();
-    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
+    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb'), item('ccccccccccc')]));
     mock.timers.tick(30 * MIN + 10 * 1000);
     room.tick();
     await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: false });
@@ -560,7 +560,17 @@ describe('Room with a programme', () => {
     mock.timers.tick(40 * 1000);
     await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: true });
     assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
-    assert.equal(visitor._messages.filter(m => m.type === 'state_delta').at(-1).payload.progress, 110);
+    const told = () => visitor._messages.filter(m => m.type === 'state_delta').map(m => m.payload);
+    mock.timers.tick(200);
+    assert.deepEqual(told().filter(news => news.isPlaying).map(news => news.progress), [110], 'in one message');
+
+    // With another entry by then, that one is the first thing told.
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: false });
+    mock.timers.tick(5 * MIN);
+    await room.handleMessage(owner(), { type: 'PLAY_PAUSE', payload: true });
+    mock.timers.tick(200);
+    const last = told().filter(news => news.isPlaying).slice(1);
+    assert.deepEqual(last.map(news => [news.currentTrack?.videoId, news.progress]), [['ccccccccccc', 165]]);
     room.destroy();
   });
 
