@@ -1141,6 +1141,7 @@ function RoomBody() {
     endedPauseRef.current = { entryId: currentTrack?.id, position: progressRef.current };
     if (isConnected) sendMessage({ type: "PLAY_PAUSE", payload: true });
   };
+  const endPauseRef = useLatestRef(endPause);
   useEffect(() => {
     if (isPlaying || !isLocallyPlaying) endedPauseRef.current = null;
   }, [isPlaying, isLocallyPlaying]);
@@ -1412,7 +1413,7 @@ function RoomBody() {
                 setIsMuted(false);
                 event.target.unMute?.();
                 event.target.setVolume?.(volumeRef.current);
-                if (isOwnerRef.current && !roomPlayed && !isPlayingRef.current) sendMessage({ type: "PLAY_PAUSE", payload: true });
+                if (!roomPlayed) endPauseRef.current();
               }
               // An entry goes on where the block is now, not where it stood.
               // It stays there if the owner paused the room after the tap: the
@@ -1504,7 +1505,7 @@ function RoomBody() {
       probe.onerror = () => { probe.remove(); failed(); };
       document.head.appendChild(probe);
     }, failed);
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, holdEntry, viewerPlays]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, holdEntry, viewerPlays, endPauseRef]);
 
   const [playerNumber, setPlayerNumber] = useState(1); // A new number builds a new player.
   const [awaitsPlayer, setAwaitsPlayer] = useState(false); // One is being built, or is there.
