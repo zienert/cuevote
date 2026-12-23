@@ -25,6 +25,7 @@ import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
 import { programmeErrorKey } from '../utils/programme';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
+import { forgetChannelPassword, keepChannelPassword } from '../utils/channelPassword';
 import { deviceDetection } from '../utils/deviceDetection';
 
 function useLocalizedCountries(uiLanguage) {
@@ -54,6 +55,9 @@ export function Lobby() {
     const localizedCountries = useLocalizedCountries(language);
     const [rooms, setRooms] = useState([]);
     const [failedThumbnails, setFailedThumbnails] = useState(new Set());
+
+    // The channel this tab was in is left.
+    useEffect(() => forgetChannelPassword(), []);
 
     const [isOnline, setIsOnline] = useState(navigator.onLine);
     useEffect(() => {
@@ -267,10 +271,9 @@ export function Lobby() {
     useEffect(() => {
         if (state && passwordRoomId && state.roomId === passwordRoomId && showPasswordModal) {
             setShowPasswordModal(false);
-            // Carry the verified password along: RoomBody re-sends JOIN_ROOM on
-            // mount and on reconnects, and the server re-checks it every time —
-            // navigating without it bounced the user straight back to the modal.
-            navigate(`/room/${passwordRoomId}`, { state: { alreadyJoined: true, password: sentPasswordRef.current } });
+            // The channel's page joins again, and the server asks again.
+            keepChannelPassword(passwordRoomId, sentPasswordRef.current);
+            navigate(`/room/${passwordRoomId}`);
         }
     }, [state, passwordRoomId, showPasswordModal, navigate]);
 
