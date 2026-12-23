@@ -751,6 +751,12 @@ function RoomBody() {
   const [closedRequests, setClosedRequests] = useState(null);
   if (closedRequests && pendingSuggestions.some((track) => !closedRequests.has(track.id))) setClosedRequests(null);
   const [showBannedPage, setShowBannedPage] = useState(false); // Added this
+  // Both lists go to the owner alone. When the sign-in ends while one is open,
+  // the page closes: empty, it would say that nothing waits.
+  if (!isOwner && (showPendingPage || showBannedPage)) {
+    setShowPendingPage(false);
+    setShowBannedPage(false);
+  }
   // Back closes the share dialog, the settings and the owner's lists before
   // it leaves the channel, as it does a sheet: the Android app answers its
   // back button with the page's history (useSheetHistory). The share dialog
