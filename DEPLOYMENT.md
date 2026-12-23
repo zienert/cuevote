@@ -811,8 +811,8 @@ earlier version leaves:
   address that an Apple account holds cannot be made. `users.email` is unique,
   and the old code has no placeholder for the second account. The person reads
   "Login failed. Please try again." on every try, and the log says
-  `UNIQUE constraint failed: users.email`. Google accounts from before the
-  rollback sign in as usual. The next forward deploy ends this. If the rollback
+  `[LOGIN CRITICAL] Login transaction failed:`, without a reason. Google
+  accounts from before the rollback sign in as usual. The next forward deploy ends this. If the rollback
   has to stay longer, free the addresses in `cuevote-server/`:
 
   ```bash
