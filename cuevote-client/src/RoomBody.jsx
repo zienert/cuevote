@@ -800,14 +800,11 @@ function RoomBody() {
   const asksForSignIn = waitsForSignIn || ownerSignedOut;
   const [signInBarClosed, setSignInBarClosed] = useState(false);
   if (signInBarClosed && !asksForSignIn) setSignInBarClosed(false);
-  // The owner's pages close with their sign-in. They cover the player: back
-  // with the next one, they would stop the music that plays here by then. Only
-  // the programme page comes back, with a change that is not saved.
+  // The settings and the programme page close with the owner's sign-in. They
+  // cover the player: back with the next one, they would stop the music that
+  // plays here by then. Only a change that is not saved brings its page back.
   useEffect(() => {
-    if (!signedOut) return;
-    setShowPendingPage(false);
-    setShowBannedPage(false);
-    setShowSettings(false);
+    if (signedOut) setShowSettings(false);
   }, [signedOut]);
   useEffect(() => {
     if (!signedOut || waitsForSignIn || !showProgrammePage) return;
