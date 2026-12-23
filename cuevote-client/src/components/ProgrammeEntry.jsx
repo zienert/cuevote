@@ -14,6 +14,11 @@ import { textDirection } from './programmeFormat';
 /** The width of the run sheet's column for the part that plays. */
 export const CUT_COLUMN = 'w-48 flex-none';
 
+/** The width of the column for a row's three buttons. A finger gets 12 px
+ *  between them: their areas of 44 px (cv-hit) must not overlap, or a press at
+ *  the edge of "down" would remove the video. */
+export const BUTTONS_COLUMN = 'w-24 flex-none [@media(pointer:coarse)]:w-[7.5rem]';
+
 // A still of the video, 16:9, as YouTube serves it for every video.
 const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 
@@ -375,7 +380,7 @@ export function ProgrammeEntry({
 					: <span className={`${CUT_COLUMN} text-[13px] leading-5 tabular-nums text-ink-2`}>{editable ? null : part}</span>}
 				{runs}
 				{editable && (
-					<div className="flex w-24 flex-none items-center justify-end">
+					<div className={`flex ${BUTTONS_COLUMN} items-center justify-between`}>
 						<RowButton label={t('programme.moveUp')} aria-describedby={titleId} disabled={index === 0} onClick={(event) => onMove(-1, event.currentTarget)}>
 							<ArrowUp size={16} aria-hidden="true" />
 						</RowButton>

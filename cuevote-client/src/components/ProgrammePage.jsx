@@ -5,7 +5,7 @@ import PropTypes from 'prop-types';
 import { CalendarClock, Check, ChevronDown, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
-import { CUT_COLUMN, ProgrammeEntry } from './ProgrammeEntry';
+import { BUTTONS_COLUMN, CUT_COLUMN, ProgrammeEntry } from './ProgrammeEntry';
 import { ReorderList } from './ReorderList';
 import { Skeleton } from './Skeleton';
 import { Spinner } from './Spinner';
@@ -676,7 +676,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 									<span className="min-w-0 flex-1">{t('programme.video')}</span>
 									<span className={`${CUT_COLUMN} ${editor.editable ? 'px-2 [@media(pointer:coarse)]:px-1' : ''}`}>{t('programme.cut')}</span>
 									<span className="w-[var(--len)] flex-none text-right text-[13px] leading-4"><span className="text-xs">{t('programme.length')}</span></span>
-									{editor.editable && <span className="w-24 flex-none" />}
+									{editor.editable && <span className={BUTTONS_COLUMN} />}
 								</div>
 							)}
 
@@ -725,7 +725,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 											</>
 										)}
 									</span>
-									{editor.editable && <span className={`flex-none ${compact ? 'w-4' : 'w-24'}`} aria-hidden="true" />}
+									{editor.editable && <span className={compact ? 'w-4 flex-none' : BUTTONS_COLUMN} aria-hidden="true" />}
 								</div>
 							)}
 						</section>
