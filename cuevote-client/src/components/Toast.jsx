@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { X, CheckCircle, AlertCircle, Info } from 'lucide-react';
 import PropTypes from 'prop-types';
 import { Language } from '../contexts/LanguageContext';
+import { useMessagePlace } from '../hooks/useMessagePlace';
 
 // What kind of message it is shows in the icon's shape and tone; the surface
 // stays the same quiet one.
@@ -15,28 +16,34 @@ const KINDS = {
 
 export function Toast({ message, type = 'info', onClose, duration = 3000 }) {
 	const { t } = Language.useLanguage();
+	const hasPlace = useMessagePlace(message);
 
 	useEffect(() => {
 		const timer = setTimeout(onClose, duration);
 		return () => clearTimeout(timer);
-	}, [duration, onClose]);
+	}, [message, duration, onClose]);
+
+	if (!hasPlace) return null;
 
 	const { Icon, tone } = KINDS[type] || KINDS.info;
 
 	return (
-		// Below the room's header, which is taller on phones (tabs under the bar).
-		// Above the consent banner (z-100), so that the banner never hides a
-		// message; below the dialogs (z-110 and up).
+		// Where it lies: .cv-message in index.css, never over a video. Above the
+		// consent banner (z-100), so that the banner never hides a message; below
+		// the dialogs (z-110 and up).
 		<div
 			role={type === 'error' ? 'alert' : 'status'}
-			className="fixed right-4 top-24 z-[105] flex max-w-sm items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 text-ink shadow-lg shadow-black/40 animate-in fade-in slide-in-from-right-5 duration-300 max-md:left-4 max-md:top-36"
+			className="cv-message z-[105] flex items-center gap-2.5 rounded-xl border border-line bg-raised py-0.5 pl-3 pr-1.5 text-ink shadow-lg shadow-black/40 animate-in fade-in slide-in-from-right-5 duration-300 max-md:py-1"
 		>
-			<Icon size={20} className={`flex-shrink-0 ${tone}`} aria-hidden="true" />
-			<span className="min-w-0 flex-1 break-words text-sm font-medium">{message}</span>
+			<Icon size={18} className={`flex-none ${tone}`} aria-hidden="true" />
+			{/* A text longer than its place scrolls. */}
+			<div className="flex min-w-0 flex-1 self-stretch overflow-y-auto">
+				<p className="my-auto min-w-0 break-words text-[0.8125rem] font-medium leading-[1.0625rem]">{message}</p>
+			</div>
 			<button
 				onClick={onClose}
 				aria-label={t('header.close')}
-				className="cv-hit -mr-1 flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-colors duration-150 hover:bg-page hover:text-ink"
+				className="cv-hit flex h-8 w-8 flex-none items-center justify-center rounded-lg text-ink-2 transition-colors duration-150 hover:bg-page hover:text-ink"
 			>
 				<X size={16} />
 			</button>

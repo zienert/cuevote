@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import React, { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
 import { Volume2, VolumeX, ArrowLeft, Flag, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
@@ -39,6 +39,8 @@ import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { leaveSheets, useSheetHistory } from "./hooks/useSheetHistory";
+import { useElementHeight } from "./hooks/useElementHeight";
+import { useMessageShown } from "./hooks/useMessagePlace";
 
 
 const YouTubeState = {
@@ -334,8 +336,15 @@ function RoomBody() {
   // room laid out for one hand: the suggest field sits at the bottom of the
   // screen, always there, and the playback controls sit right above it.
   const isPhoneLayout = useMediaQuery('(max-width: 767px)') && !isCinemaMode;
-  // A state, not a ref: the bar mounts only once the room has loaded.
+  // A state, not a ref: the bar mounts only once the room has loaded. So do
+  // the header, the box of the video and the connection line of cinema mode.
   const [bottomBar, setBottomBar] = useState(null);
+  const bottomBarHeight = useElementHeight(bottomBar);
+  const [headerBar, setHeaderBar] = useState(null);
+  const headerHeight = useElementHeight(headerBar);
+  const [cinemaLine, setCinemaLine] = useState(null);
+  const cinemaLineHeight = useElementHeight(cinemaLine);
+  const [videoBox, setVideoBox] = useState(null);
 
   // Floating buttons and pop-ups keep clear of that bar: its height is
   // published as --bottom-bar-h (0 without it).
@@ -842,7 +851,24 @@ function RoomBody() {
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Reactive constraints
   // If isCinemaMode, we only allow controls if window is tall enough (200px + bar height)
-  const canShowControls = !isCinemaMode || (windowHeight >= 200 + controlsHeight);
+  const canShowControls = !isCinemaMode || (windowHeight >= 200 + controlsHeight + cinemaLineHeight);
+
+  // YouTube allows nothing over its player. A message (Toast.jsx) lies over
+  // the header, or, where that does not show, over the bar at the lower edge:
+  // a small phone above its keyboard has the suggest field there. In cinema
+  // mode the video makes room for it, as it does for the playback controls.
+  const cinemaBarHeight = Math.min(controlsHeight, windowHeight - 200 - cinemaLineHeight);
+  const messageShown = useMessageShown();
+  useLayoutEffect(() => {
+    if (!videoBox) return undefined;
+    const root = document.documentElement;
+    root.dataset.message = headerHeight ? 'header' : 'footer';
+    root.style.setProperty('--message-room', `${headerHeight || (isCinemaMode ? cinemaBarHeight : bottomBarHeight)}px`);
+    return () => {
+      delete root.dataset.message;
+      root.style.removeProperty('--message-room');
+    };
+  }, [videoBox, headerHeight, isCinemaMode, cinemaBarHeight, bottomBarHeight]);
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -2103,12 +2129,13 @@ function RoomBody() {
       )}
 
       {/* The room is there, the connection is not: one line under the header.
-          Without a header (cinema mode) it lies over the top edge. */}
+          Without a header (cinema mode) it lies at the top edge, and the video
+          makes room for it. */}
       {connectionBar && isCinemaMode && (
-        <div className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
+        <div ref={setCinemaLine} className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
       )}
       {!isCinemaMode && (
-        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
+        <div ref={setHeaderBar} className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
           <Header
             showYouTubeAttribution={!isAppleRoom}
             onGoHome={() => navigate("/")}
@@ -2206,8 +2233,8 @@ function RoomBody() {
       })()}
 
       {showPendingPage && previewTrack && (
-        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-8 animate-fadeIn">
-          <div className="w-full max-w-5xl aspect-video min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
+        <div className={`fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center px-8 animate-fadeIn ${isCinemaMode ? "pb-20 pt-4" : "pb-24 pt-20"}`}>
+          <div className="w-full max-w-5xl aspect-video max-h-full min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
             <PlayerErrorBoundary>
               {hasConsent ? (
                 playbackError ? (
@@ -2252,9 +2279,10 @@ function RoomBody() {
             : `w-full relative group min-w-[200px] min-h-[200px] bg-black ${isQueueMinimized ? "flex-1 min-h-0" : "flex-shrink-0 aspect-video max-h-[60vh]"}`
           )
         }
-        style={{
-          bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
-        }}
+        ref={setVideoBox}
+        style={isCinemaMode
+          ? { top: `${cinemaLineHeight}px`, bottom: controlsVisible || messageShown ? `${cinemaBarHeight}px` : "0px" }
+          : { bottom: "0px" }}
       >
         <div
           // A preview is framed in the brand's orange; green belongs to the
