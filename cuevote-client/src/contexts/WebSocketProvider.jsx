@@ -22,6 +22,8 @@ const getWebSocketUrl = () => {
 };
 
 const WEBSOCKET_URL = getWebSocketUrl();
+// The browser's sign-in, for all its tabs. Signing out by hand removes it, and
+// every tab signs out with it. One that ran out is empty instead.
 const SESSION_KEY = "cuevote_session_token";
 // A guest identity is signed by the server and carries nothing personal, so it
 // lives in localStorage like the session token and survives a reload — that is
@@ -95,6 +97,8 @@ export function WebSocketProvider({ children }) {
   const [, setRoomChangesAnswered] = useState(0);
   const [connectionQuality, setConnectionQuality] = useState('good');
   const sessionTokenRef = useRef(localStorage.getItem(SESSION_KEY));
+  // The session this page signed out of last.
+  const endedTokenRef = useRef(null);
   const guestTokenRef = useRef(localStorage.getItem(GUEST_KEY));
   // A guest identity is claimed when a room is joined, not on page load: the
   // lobby needs none, and a visitor who only looks around should not get an id
@@ -283,12 +287,13 @@ export function WebSocketProvider({ children }) {
     sendMessage({ type: "LOGIN", payload: { token: tokenResponse.access_token } });
   }, [sendMessage]);
 
-  const handleLogout = useCallback(() => {
+  // The account signed out by hand, on this page or in another tab.
+  const signOut = useCallback(() => {
     const token = sessionTokenRef.current;
     if (token) {
       sendMessage({ type: "LOGOUT", payload: { token } });
       sessionTokenRef.current = null;
-      localStorage.removeItem(SESSION_KEY);
+      endedTokenRef.current = token;
     }
     setUser(null);
     userRef.current = null;
@@ -307,6 +312,30 @@ export function WebSocketProvider({ children }) {
       });
     }
   }, [sendMessage, forgetRoom]);
+
+  const handleLogout = useCallback(() => {
+    if (sessionTokenRef.current) localStorage.removeItem(SESSION_KEY);
+    signOut();
+  }, [signOut]);
+
+  // A page that slept hears nothing of another tab: it looks once it is awake.
+  const followSignOut = useCallback(() => {
+    if (sessionTokenRef.current && localStorage.getItem(SESSION_KEY) === null) signOut();
+  }, [signOut]);
+  useEffect(() => {
+    const handleStorage = (event) => {
+      const removed = event.newValue === null && (event.key === SESSION_KEY || event.key === null);
+      if (removed && sessionTokenRef.current) signOut();
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('pageshow', followSignOut);
+    document.addEventListener('visibilitychange', followSignOut);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('pageshow', followSignOut);
+      document.removeEventListener('visibilitychange', followSignOut);
+    };
+  }, [signOut, followSignOut]);
 
   useEffect(() => {
     let reconnectTimeout = null;
@@ -379,6 +408,7 @@ export function WebSocketProvider({ children }) {
         // A new socket is in no room until the server sends the room's state.
         inRoomRef.current = false;
         setIsConnected(true);
+        followSignOut();
         const token = sessionTokenRef.current;
         if (token) {
           socket.send(JSON.stringify({ type: "RESUME_SESSION", payload: { token } }));
@@ -523,6 +553,8 @@ export function WebSocketProvider({ children }) {
             if (import.meta.env.DEV) {
               console.log("Backend Login Success:", message.payload.user);
             }
+            // The late answer to a resume: the account has signed out since.
+            if (message.payload.sessionToken && message.payload.sessionToken === endedTokenRef.current) return;
             const account = message.payload.user?.id ?? null;
             // Someone else signs in on this page. A state from before a gap in
             // the connection is still the last account's view of the room,
@@ -549,8 +581,9 @@ export function WebSocketProvider({ children }) {
             userRef.current = message.payload.user;
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
+            // Another tab may have signed in anew since.
+            if (sessionTokenRef.current && localStorage.getItem(SESSION_KEY) === sessionTokenRef.current) localStorage.setItem(SESSION_KEY, "");
             sessionTokenRef.current = null;
-            localStorage.removeItem(SESSION_KEY);
             setUser(null);
             userRef.current = null;
             for (const change of roomChanges.current) change.held = true;
@@ -714,7 +747,7 @@ export function WebSocketProvider({ children }) {
         try { ws.current.close(); } catch { /* already closed */ }
       }
     };
-  }, [clientId, mayGoOut, forgetRoom]);
+  }, [clientId, mayGoOut, forgetRoom, followSignOut]);
 
   // The newest change of this type for this room that has no ACK yet: the
   // programme editor, opened again, goes on from a save still on its way.
