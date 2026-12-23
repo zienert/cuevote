@@ -95,7 +95,7 @@ function LanguageSwitcher({ minimized = false, compact = false, className = "", 
 				title={t('header.changeLanguage')}
 			>
 				<Globe size={18} />
-				{!minimized && <span className={`text-[13px] font-medium uppercase ${compact ? "max-sm:hidden" : ""}`}>{language}</span>}
+				{!minimized && <span className={`whitespace-nowrap text-[13px] font-medium uppercase ${compact ? "max-sm:hidden" : ""}`}>{language}</span>}
 			</button>
 
 			{isOpen && (

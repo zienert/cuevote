@@ -812,13 +812,13 @@ export function Lobby() {
         <div className="min-h-screen bg-page text-ink flex flex-col items-center px-4 sm:px-8 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pt-[calc(2rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
 
 
-            <header className={`relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4 ${signInNote ? 'flex-wrap gap-y-3' : ''}`}>
+            <header className={`relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4 flex-wrap gap-y-3 ${isSignedIn(user) ? 'sm:flex-nowrap' : ''}`}>
                 <div className="flex items-center gap-2 sm:gap-4">
                     <div className="flex flex-col">
                         <h1 className="text-[1.75rem] font-bold leading-8 tracking-tight text-accent">
                             CueVote
                         </h1>
-                        <YouTubeBrandSubtitle className="mt-0.5 whitespace-nowrap" />
+                        <YouTubeBrandSubtitle className="mt-0.5 sm:whitespace-nowrap" />
                     </div>
 
                     {/* Language Switcher */}
@@ -835,10 +835,11 @@ export function Lobby() {
                 </div>
 
                 {/* Mobile User Profile (Visible only on small screens). The
-                    sign-in button gives way when its words are long (Polish,
-                    Hungarian, Arabic): it shortens instead of pushing the page
-                    wider than the screen. */}
-                <div className={`sm:hidden ${isSignedIn(user) ? 'flex-none' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'min-w-0'}`}>
+                    sign-in button says "Sign in" beside Google's logo: the
+                    longer "Sign in with Google" does not fit on a phone in
+                    most languages. With very large text the button moves to a
+                    row of its own. */}
+                <div className={`sm:hidden ${isSignedIn(user) ? 'ms-auto flex-none' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`}>
                     {isSignedIn(user) ? (
                         <button
                             onClick={() => setShowProfileModal(true)}
@@ -863,10 +864,11 @@ export function Lobby() {
                                         performLogin();
                                     }}
                                     onClick={performLogin}
+                                    title={kind === 'google' ? t('lobby.signInGoogle') : undefined}
                                     className={`cv-hit flex h-9 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-raised px-2.5 text-xs font-medium text-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95 ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : 'hover:bg-[#2b2927]'} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                 >
                                     {kind === 'google' && <GoogleGIcon className="h-3.5 w-3.5 flex-none" />}
-                                    <span className="truncate">{kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}</span>
+                                    <span className="truncate">{t('auth.signIn')}</span>
                                 </button>
                             )}
                         />
@@ -874,7 +876,7 @@ export function Lobby() {
                 </div>
 
                 {/* Desktop User Profile */}
-                <div className={`hidden sm:block ${signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'min-w-0'}`} id="lobby-profile-section">
+                <div className={`hidden sm:block ${isSignedIn(user) ? 'min-w-0' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`} id="lobby-profile-section">
                     {isSignedIn(user) ? (
                         <button
                             id="lobby-auth-button"
