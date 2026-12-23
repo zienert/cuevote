@@ -139,6 +139,8 @@ export function PlaylistView({
                             suggestions={suggestions}
                             isFetchingSuggestions={isFetchingSuggestions}
                             queueVideoIds={queueVideoIds}
+                            isOwner={isOwner}
+                            onConfirmingChange={noteConfirming}
                         />
                 </div>
             ) : (

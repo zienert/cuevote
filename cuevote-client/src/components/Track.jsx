@@ -55,7 +55,7 @@ export function Track({
   suggestions,        // <--- New Prop
   isFetchingSuggestions, // <--- New Prop
   queueVideoIds,      // <--- New Prop
-  // An entry of this channel's live lists (not the library): it can be
+  // An entry of this channel's lists (not a search result): it can be
   // reported, and the person behind it blocked or, by the owner, removed.
   safetyActions = false,
   isOwner = false,
