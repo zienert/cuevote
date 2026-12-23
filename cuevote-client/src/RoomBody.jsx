@@ -17,6 +17,7 @@ import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
+import { remToPx } from "./utils/remToPx";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -872,6 +873,10 @@ function RoomBody() {
     : isQueueMinimized
       ? { marginBottom: `calc(6.5rem + ${requestsHeight - belowVideo}px)` }
       : { maxHeight: `min(60vh, calc(100dvh - 6.5rem - var(--bottom-bar-h, 0px) - ${headerHeight + requestsHeight}px))` };
+  // Where that leaves the card less than one whole request (6.5rem below it, as
+  // above, and 8.75rem for it), the settings button says how many wait instead.
+  const requestsWait = isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests;
+  const requestsFit = isAnyPlaylistView || (requestsWait && windowHeight - headerHeight - 200 - bottomBarHeight >= remToPx(15.25));
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -2196,6 +2201,7 @@ function RoomBody() {
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
             onMore={() => safety.openRoomMenu({ roomId: activeRoomId, name: activeChannel, isOwner })}
+            waitingRequests={requestsWait && !requestsFit ? pendingSuggestions.length : 0}
           />
           {connectionBar}
           {showSuggest && !isPhoneLayout && (
@@ -2207,7 +2213,7 @@ function RoomBody() {
       )}
 
       {/* Not in cinema mode: the video fills the window there. */}
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && !isCinemaMode && !(isPhoneLayout && keyboardUp) && (() => {
+      {requestsWait && requestsFit && !isCinemaMode && !keyboardUp && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests

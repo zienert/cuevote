@@ -48,6 +48,9 @@ export function Header({
   hasPlayerView = false,
   // The channel's "More": report it, blocked people, rules and contact.
   onMore,
+  // How many requests wait that the room has no space to show; the settings
+  // lead to them.
+  waitingRequests = 0,
 }) {
   const headerRef = React.useRef(null);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
@@ -74,6 +77,7 @@ export function Header({
     return () => onFullscreenOverlay?.(false);
   }, [showExitConfirm, showProfileModal, onFullscreenOverlay]);
   const pillsRef = useRef(null);
+  const settingsPillRef = useRef(null);
   const dragRef = useRef({ startX: 0, startScrollLeft: 0, isDragging: false });
   const [isPillDragging, setIsPillDragging] = React.useState(false);
   // The profile, with the deletion in it, is the account's. It closes once that
@@ -156,10 +160,14 @@ export function Header({
     return () => window.removeEventListener('keydown', handleEscape);
   }, [showProfileModal, showDeleteConfirm, onShowSuggest, onShowQRCode]);
 
+  // With large text the row is wider than its place: from its start again when
+  // its buttons change, unless a count on the settings has to be seen.
+  const requestsUnseen = waitingRequests > 0;
   useLayoutEffect(() => {
     const el = pillsRef.current;
     if (el) el.scrollLeft = 0;
-  }, [mode, isOwner]);
+    if (requestsUnseen) settingsPillRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [mode, isOwner, requestsUnseen]);
 
   useEffect(() => {
     const el = pillsRef.current;
@@ -219,6 +227,18 @@ export function Header({
 
   const isPlaylistMode = mode === "playlist" || mode === "library";
 
+  const settingsLabel = requestsUnseen
+    ? `${t('header.settings')}: ${t('header.reviewRequests')} (${waitingRequests})`
+    : t('header.settings');
+  const settingsIcon = (size) => (
+    <span className="relative flex">
+      <Settings size={size} />
+      {requestsUnseen && (
+        <span className="absolute -top-2 start-2 min-w-4 rounded-full bg-accent px-1 text-center text-[0.6875rem] font-semibold leading-4 tabular-nums text-accent-ink">{waitingRequests}</span>
+      )}
+    </span>
+  );
+
   const renderPills = ({ includeSuggest = !isTouchDevice } = {}) => {
     if (isPlaylistMode) {
       return (
@@ -251,8 +271,8 @@ export function Header({
           <QrCode size={16} /><span>{t('header.share')}</span>
         </button>
         {isOwner && (
-          <button onClick={onToggleSettings} className={pillClass(showSettings)}>
-            <Settings size={16} /><span>{t('header.settings')}</span>
+          <button ref={settingsPillRef} onClick={onToggleSettings} aria-label={settingsLabel} className={pillClass(showSettings)}>
+            {settingsIcon(16)}<span className={requestsUnseen ? "ms-2.5" : ""}>{t('header.settings')}</span>
           </button>
         )}
         {includeSuggest && (
@@ -428,11 +448,11 @@ export function Header({
             {isOwner && (
               <button
                 onClick={onToggleSettings}
-                title={t('header.settings')}
-                aria-label={t('header.settings')}
+                title={settingsLabel}
+                aria-label={settingsLabel}
                 className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
               >
-                <Settings size={18} />
+                {settingsIcon(18)}
               </button>
             )}
             {userIdentity}
@@ -648,4 +668,5 @@ Header.propTypes = {
   channelName: PropTypes.string,
   hasPlayerView: PropTypes.bool,
   onMore: PropTypes.func,
+  waitingRequests: PropTypes.number,
 };
