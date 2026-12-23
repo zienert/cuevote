@@ -1134,6 +1134,8 @@ function RoomBody() {
   const callPlayer = useCallback((method, ...args) => {
     calledAtRef.current = Date.now();
     forgetViewerDid();
+    // A cued video that starts from here on was started by the page.
+    if (method !== 'pauseVideo') tappedInPauseRef.current = undefined;
     playerRef.current?.[method]?.(...args);
   }, [forgetViewerDid]);
   // How far this device may be from the room (placeInRoom), and its jumps to
@@ -1205,7 +1207,6 @@ function RoomBody() {
   const giveVideo = useCallback((method, video, start) => {
     clearTimeout(givenRef.current?.doubt);
     givenRef.current = { videoId: video.videoId ?? video, answered: false };
-    tappedInPauseRef.current = undefined;
     callPlayer(method, video, start);
   }, [callPlayer]);
   const cueVideo = useCallback((video) => giveVideo('cueVideoById', video), [giveVideo]);
@@ -1527,7 +1528,10 @@ function RoomBody() {
               return;
             }
             const plays = state !== YouTubeState.PAUSED;
-            if (plays === wantsPlayRef.current) return; // As the page asked.
+            if (plays === wantsPlayRef.current) { // As the page asked.
+              if (plays) tappedInPauseRef.current = undefined;
+              return;
+            }
             // At its end, the page stops an entry itself (below).
             const entry = currentTrackRef.current;
             if (!plays && entryLoaded(entry) && event.target.getCurrentTime() > entry.end - 0.5) return;
