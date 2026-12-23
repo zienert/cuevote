@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Julian Zienert
 import React from "react";
 import PropTypes from "prop-types";
+import { X } from "lucide-react";
+import { Language } from "../contexts/LanguageContext";
 import { Spinner } from "./Spinner";
 
 // What the app shows in place of what belongs there: a player that cannot
@@ -100,18 +102,29 @@ StatusLine.propTypes = {
 /**
  * A slim bar under the header or above the playlist: one line everyone in the
  * room should know. `busy` shows the ring in place of the symbol; `action` is
- * a small button at the end of the line.
+ * a small button at the end of the line; `onClose` adds a cross.
  */
-export function StatusBar({ icon: Icon, busy = false, action, children }) {
+export function StatusBar({ icon: Icon, busy = false, action, onClose, children }) {
+	const { t } = Language.useLanguage();
 	return (
 		<div role="status" className="flex-none border-b border-neutral-800 bg-neutral-900/80 px-4 py-2">
-			<div className="mx-auto flex max-w-3xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs leading-snug text-neutral-300">
+			<div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs leading-snug text-neutral-300">
 				{/* Text of two lines keeps its symbol beside the first one. */}
 				<span className="flex min-w-0 items-start gap-2">
 					{busy
 						? <Spinner className="mt-px h-3.5 w-3.5 flex-none" />
 						: Icon && <Icon size={14} className="mt-px flex-none text-orange-400" aria-hidden="true" />}
 					<span className="min-w-0">{children}</span>
+					{onClose && (
+						<button
+							type="button"
+							onClick={onClose}
+							aria-label={t('header.close')}
+							className="cv-hit -my-0.5 flex h-5 w-5 flex-none items-center justify-center rounded text-neutral-400 transition-colors duration-150 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+						>
+							<X size={14} aria-hidden="true" />
+						</button>
+					)}
 				</span>
 				{action}
 			</div>
@@ -123,6 +136,7 @@ StatusBar.propTypes = {
 	icon: PropTypes.elementType,
 	busy: PropTypes.bool,
 	action: PropTypes.node,
+	onClose: PropTypes.func,
 	children: PropTypes.node,
 };
 

@@ -782,11 +782,13 @@ function RoomBody() {
   );
   // The owner's session ran out: a change of the programme that has not gone
   // in waits for the next sign-in, and the programme page is gone. A line under
-  // the header says so until then. With nothing left to save the page stays
-  // closed: back with the sign-in, it would stop the music that plays here by
-  // then.
+  // the header says so until then, or until the owner closes it. With nothing
+  // left to save the page stays closed: back with the sign-in, it would stop
+  // the music that plays here by then.
   const signedOut = !isSignedIn(user);
   const waitsForSignIn = signedOut && ((leftIs && leftIs !== 'saved') || programmeUnanswered());
+  const [signInBarClosed, setSignInBarClosed] = useState(false);
+  if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
   useEffect(() => {
     if (!signedOut) {
       setToast(shown => (shown?.signedOut ? null : shown));
@@ -2511,9 +2513,11 @@ function RoomBody() {
   // The owner's word about a change that waits for them. It may stand for
   // hours, so it lies over nothing: cinema mode, without a header, does not
   // show it.
-  const signInBar = waitsForSignIn && !connectionBar
-    ? <StatusBar icon={CircleAlert}><span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span></StatusBar>
-    : null;
+  const signInBar = waitsForSignIn && !signInBarClosed && !connectionBar ? (
+    <StatusBar icon={CircleAlert} onClose={() => setSignInBarClosed(true)}>
+      <span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span>
+    </StatusBar>
+  ) : null;
 
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
