@@ -239,7 +239,7 @@ module.exports = {
   //   email: the address the provider reports, if any
   //   emailVerified: the provider vouches for the address. Without that it
   //     could be somebody else's: it is not stored, not looked up, and an
-  //     account that still holds it from before loses it (Google)
+  //     account that still holds it from before loses it
   //   name, picture: shown in channels; Apple sends a name only once
   //   newUserId: the id of an account created for this identity
   // Returns the user row and how it was found: 'identity', 'legacy' (a Google
@@ -251,7 +251,7 @@ module.exports = {
       const name = typeof identity.name === 'string' && identity.name.trim() ? identity.name.trim().slice(0, 100) : null;
       const picture = typeof identity.picture === 'string' ? identity.picture : null;
       const reported = typeof identity.email === 'string' && identity.email.trim() ? identity.email.trim() : null;
-      const email = provider === 'google' && !identity.emailVerified ? null : reported;
+      const email = identity.emailVerified ? reported : null;
       const link = (userId) => db.prepare('INSERT INTO user_identities (provider, subject, user_id) VALUES (?, ?, ?)').run(provider, subject, userId);
 
       let how = 'identity';

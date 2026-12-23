@@ -10,9 +10,9 @@ CREATE TABLE user_identities (
   -- Apple only: the refresh token Apple gave for the sign-in, encrypted
   -- (apple-sign-in.js), so deleting the account can revoke it at Apple.
   refresh_token TEXT,
-  -- A keyed hash (db.emailHash) of the address this identity's provider
-  -- reported at its last sign-in, so the operator can find every account of
-  -- an address (db.findAccountsByEmail), also when the account itself holds a
+  -- A keyed hash (db.emailHash) of the confirmed address this identity's
+  -- provider reported last, so the operator can find every account of an
+  -- address (db.findAccountsByEmail), also when the account itself holds a
   -- placeholder because another account had the address first.
   email_hash TEXT,
   -- Apple only: whether Apple forwards mail to the private relay address the

@@ -167,7 +167,7 @@ describe('finding the accounts of an address', () => {
     assert.equal(db.fillIdentityEmailHashes(), 0);
   });
 
-  for (const identity of [google]) {
+  for (const identity of [google, apple]) {
     const { provider } = identity('any', null);
 
     it(`keeps nothing of an address ${provider} does not call verified`, () => {
@@ -179,7 +179,7 @@ describe('finding the accounts of an address', () => {
       assert.equal(signIn(identity('v-2', `claimed-${provider}@example.test`)).user.email, `claimed-${provider}@example.test`);
     });
 
-    it(`takes it from a ${provider} account that holds it from before, and only that one`, () => {
+    it(`takes it from an account that holds it from before, and only that one (${provider})`, () => {
       const { user } = signIn(identity('v-3', `held-${provider}@example.test`));
       const held = () => [db.getUser(user.id).email, hashOf(provider, 'v-3')];
       const before = [`held-${provider}@example.test`, db.emailHash(`held-${provider}@example.test`)];

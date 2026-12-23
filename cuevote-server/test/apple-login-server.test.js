@@ -37,9 +37,9 @@ let jose;
 let appleKey;
 let jwks;
 
-async function identityToken(sub, email, nonce) {
+async function identityToken(sub, email, nonce, claims = {}) {
   const now = Math.floor(Date.now() / 1000);
-  return new jose.SignJWT({ iss: 'https://appleid.apple.com', aud: BUNDLE_ID, sub, email, email_verified: 'true', is_private_email: 'false', nonce: sha256Hex(nonce), iat: now, exp: now + 600 })
+  return new jose.SignJWT({ iss: 'https://appleid.apple.com', aud: BUNDLE_ID, sub, email, email_verified: 'true', is_private_email: 'false', nonce: sha256Hex(nonce), iat: now, exp: now + 600, ...claims })
     .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
     .sign(appleKey);
 }
@@ -164,6 +164,21 @@ describe('Sign in with Apple over the wire', () => {
     assert.equal(accepted.type, 'TERMS_ACCEPTED');
     assert.equal(accepted.payload.user.id, 'apple:003.apple');
     assert.equal(accepted.payload.user.email, null);
+  });
+
+  it('signs in without an address that Apple does not call verified', async () => {
+    const ws = await open(server.port);
+    sockets.push(ws);
+    for (const [sub, value] of [['007.apple', 'false'], ['008.apple', false], ['009.apple', undefined]]) {
+      const nonce = sub.padEnd(43, 'v');
+      const token = await identityToken(sub, 'unproven@example.test', nonce, { email_verified: value });
+      const reply = await request(ws, { type: 'LOGIN', payload: { apple: { identityToken: token, nonce } } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+      assert.equal(reply.type, 'LOGIN_SUCCESS');
+      assert.deepEqual([reply.payload.user.id, reply.payload.user.email], [`apple:${sub}`, null]);
+    }
+    const found = await admin('POST', '/admin/accounts/find-by-email', { email: 'unproven@example.test' });
+    assert.deepEqual((await found.json()).accounts, []);
+    assert.ok(!['cuevote.db', 'cuevote.db-wal'].some((file) => fs.readFileSync(path.join(dir, file)).includes('unproven@')), 'it is nowhere in the database');
   });
 
   it('opens an account of its own, not the one with the same verified address', async () => {
