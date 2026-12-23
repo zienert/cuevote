@@ -1490,9 +1490,10 @@ function RoomBody() {
             }
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
-            // YouTube's own start button on a block's entry nobody switched on:
-            // the video is on its way before it plays, and may never play.
+            // Someone tapped on it: the video is on its way before it plays,
+            // and may never play.
             const comes = tappedInPauseRef.current != null && (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED);
+            // On a block's entry nobody switched on.
             const tapped = (comes || state === YouTubeState.PLAYING)
               && programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current;
             if (state === YouTubeState.PLAYING) {
@@ -1522,7 +1523,7 @@ function RoomBody() {
                 const audible = !isMutedRef.current && volumeRef.current > 0;
                 sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
               }
-            } else if (state !== YouTubeState.PAUSED && !tapped) {
+            } else if (state !== YouTubeState.PAUSED && !comes) {
               return;
             }
             const plays = state !== YouTubeState.PAUSED;
