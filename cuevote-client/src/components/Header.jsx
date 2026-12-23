@@ -234,6 +234,12 @@ export function Header({
     </button>
   );
 
+  const settingsPill = isOwner && (
+    <button data-room-settings onClick={onToggleSettings} className={pillClass(showSettings)}>
+      <Settings size={16} /><span>{t('header.settings')}</span>
+    </button>
+  );
+
   const renderPills = ({ includeSuggest = !isTouchDevice && !suggestLock } = {}) => {
     if (isPlaylistMode) {
       return (
@@ -244,6 +250,9 @@ export function Header({
           <button onClick={onLibrary} className={pillClass(mode === "library")}>
             <Library size={16} /><span>{t('header.library')}</span>
           </button>
+          {/* Without a player view (a tablet's browser) there is no other row
+              of buttons to go back to. */}
+          {!hasPlayerView && settingsPill}
           {/* Desktop guests in the playlist view (venue mode, every Apple
               room) suggest from here; touch devices have their own button. */}
           {includeSuggest && (
@@ -267,11 +276,7 @@ export function Header({
         <button onClick={onShare} title={suggestLock ? t('header.share') : undefined} aria-label={t('header.share')} className={pillClass(false)}>
           <QrCode size={16} /><span className={suggestLock ? "max-lg:hidden" : undefined}>{t('header.share')}</span>
         </button>
-        {isOwner && (
-          <button data-room-settings onClick={onToggleSettings} className={pillClass(showSettings)}>
-            <Settings size={16} /><span>{t('header.settings')}</span>
-          </button>
-        )}
+        {settingsPill}
         {includeSuggest && (
           <button {...suggestFocus} onClick={onSuggest} disabled={suggestDisabled} className={`${pillClass(showSuggest, true)} ${suggestDisabled ? "opacity-40" : ""}`}>
             <Send size={16} /><span>{t('header.suggest')}</span>
