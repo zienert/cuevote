@@ -2259,7 +2259,13 @@ function RoomBody() {
         // User wants to PLAY
         setIsLocallyPaused(false);
         setIsLocallyPlaying(!isPlaying);
-        callPlayer('playVideo');
+        // Alone in a paused room, a block's entry has played to its end here:
+        // Play would start its video from the top, before the host's part.
+        const player = playerRef.current;
+        const isOver = programmeEntry
+          && (player?.getPlayerState?.() === YouTubeState.ENDED || player?.getCurrentTime?.() >= currentTrack.end);
+        if (isOver) loadEntry(currentTrack);
+        else callPlayer('playVideo');
       }
     }
   };
