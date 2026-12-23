@@ -182,6 +182,7 @@ function RoomBody() {
     subscribe,
     waitingRoomChange,
     unsentRoomChange,
+    roomChangeWaits,
     roomTookSave,
     lastError,
     lastErrorCode,
@@ -668,6 +669,18 @@ function RoomBody() {
     if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
   }), [subscribe, handleJoinRefusalRef]);
 
+  // Whoever signs in at the prompt may be the channel's owner, who needs no
+  // password.
+  const signedInAs = isSignedIn(user) ? user.id : null;
+  const joinFromPromptRef = useLatestRef(() => {
+    if (!showPasswordModal || !isConnected) return;
+    joinRetry.reset();
+    sendMessage({ type: "JOIN_ROOM", payload: { roomId: activeRoomId, password: lastPasswordAttemptRef.current || undefined } });
+  });
+  useEffect(() => {
+    if (signedInAs) joinFromPromptRef.current();
+  }, [signedInAs, joinFromPromptRef]);
+
   const [showQRModal, setShowQRModal] = useState(false);
   const [headerOverlay, setHeaderOverlay] = useState(false);
   const [settingsOverlay, setSettingsOverlay] = useState(false);
@@ -786,17 +799,13 @@ function RoomBody() {
   const [toast, setToast] = useState(null);
   const closeToast = useCallback(() => setToast(null), []);
 
-  const programmeUnanswered = useCallback(
-    () => ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"].some(type => waitingRoomChange(type)),
-    [waitingRoomChange]
-  );
   // The owner's session ran out: a change of the programme that has not gone
   // in waits for the next sign-in, and the programme page is gone. A line under
   // the header says so until then, or until the owner closes it. With nothing
   // left to save the page stays closed: back with the sign-in, it would stop
   // the music that plays here by then.
   const signedOut = !isSignedIn(user);
-  const waitsForSignIn = signedOut && ((leftIs && leftIs !== 'saved') || programmeUnanswered());
+  const waitsForSignIn = signedOut && ((leftIs && leftIs !== 'saved') || roomChangeWaits());
   const [signInBarClosed, setSignInBarClosed] = useState(false);
   if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
   useEffect(() => {
@@ -2297,12 +2306,14 @@ function RoomBody() {
     storefront: appleStorefront,
   });
 
-  // Watch for Room Not Found Error
+  // Watch for Room Not Found Error: this room's, not the late answer for
+  // another one.
   useEffect(() => {
-    if (lastMessage && lastMessage.type === "error" && lastMessage.code === "ROOM_NOT_FOUND") {
+    if (lastMessage && lastMessage.type === "error" && lastMessage.code === "ROOM_NOT_FOUND"
+      && (!lastMessage.roomId || roomKey(lastMessage.roomId) === roomKey(activeRoomId))) {
       setRoomNotFound(true);
     }
-  }, [lastMessage]);
+  }, [lastMessage, activeRoomId]);
 
   // Reset error when changing rooms
   useEffect(() => {
@@ -2751,7 +2762,7 @@ function RoomBody() {
           // A save the room took and replaced since went in: the editor goes
           // on from the newer plan the room shows (useProgrammeDraft).
           replaced={(save) => save.id !== programme?.id && roomTookSave(save.id)}
-          unanswered={programmeUnanswered}
+          unanswered={roomChangeWaits}
           // A stop or delete names its block: one that waits out a dead
           // connection must not hit a block planned meanwhile.
           onStop={() => sendMessage({ type: "PROGRAMME_STOP", payload: programmeSaves.target("PROGRAMME_STOP") })}

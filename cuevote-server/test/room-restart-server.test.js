@@ -180,13 +180,17 @@ describe('a room over a restart of the server', () => {
     sockets.push(ws);
     await request(ws, { type: 'RESUME_SESSION', payload: { token: OWNER.token } }, (m) => m.type === 'LOGIN_SUCCESS');
     for (const unread of ['room', 'history', 'state', 'programme']) {
-      const { code, retryAfter } = await joinRoom(ws, roomId);
-      assert.deepEqual([code, retryAfter], ['SERVER_BUSY', 1], unread);
+      const { code, roomId: asked, retryAfter } = await joinRoom(ws, roomId);
+      assert.deepEqual([code, asked, retryAfter], ['SERVER_BUSY', roomId, 1], unread);
     }
     const { payload } = await joinRoom(ws, roomId);
     assert.equal(payload.suggestionMode, 'manual');
     assert.deepEqual(payload.pendingSuggestions.map((t) => t.videoId), [WAITING]);
     assert.equal(payload.programme.id, 'planned-block');
+
+    // A room that is gone is another answer, for good. Both name the room.
+    const gone = await joinRoom(ws, 'no-such-room');
+    assert.deepEqual([gone.code, gone.roomId], ['ROOM_NOT_FOUND', 'no-such-room']);
   });
 
   it('gets the titles of its bans back on the first join after 28 days; what waited that long has ended', TIME_LIMIT, async () => {

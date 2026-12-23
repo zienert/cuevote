@@ -246,7 +246,6 @@ export function WebSocketProvider({ children }) {
       }
     } else if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
-      if (message.type === "JOIN_ROOM") ws.current.joinSent = true;
     } else if (QUEUEABLE_TYPES.includes(message.type)) {
       if (messageQueue.current.length < 50) {
         messageQueue.current.push(message);
@@ -380,7 +379,6 @@ export function WebSocketProvider({ children }) {
         while (messageQueue.current.length > 0) {
           const queued = messageQueue.current.shift();
           socket.send(JSON.stringify(queued));
-          if (queued.type === "JOIN_ROOM") socket.joinSent = true;
         }
         // Only reset the backoff after the socket survives 10s. Without this, a server
         // that closes immediately after opening (e.g. rate limit at server/index.js:169)
@@ -417,18 +415,19 @@ export function WebSocketProvider({ children }) {
         console.error("WebSocket error:", error);
       };
 
-      // A page that shows no room (its join would have gone out by now) and was
-      // in one until a gap in the connection, as after its host went to the
-      // start page: a change that waits for that room would go out only once
-      // they open it again. So the page joins it once more.
+      // A page that shows no room and was in one until a gap in the
+      // connection, as after its host went to the start page: a change that
+      // waits for that room would go out only once they open it again. So the
+      // page joins it once more. joinedForChange is that room until its answer.
+      let joinedForChange = null;
       let busyJoins = 0;
       const joinForChange = () => {
-        if (ws.current !== socket || socket.readyState !== WebSocket.OPEN || inRoomRef.current || socket.joinSent) return;
+        if (ws.current !== socket || socket.readyState !== WebSocket.OPEN || inRoomRef.current || roomShownRef.current) return;
         const waiting = roomChanges.current.find(mayGoOut);
         if (!waiting) return;
-        socket.joinedForChange = true;
+        joinedForChange = waiting.roomId;
         wantsRoomRef.current = true;
-        socket.send(JSON.stringify({ type: "JOIN_ROOM", payload: { roomId: waiting.roomId } }));
+        socket.send(JSON.stringify({ type: "JOIN_ROOM", payload: { roomId: joinedForChange } }));
       };
 
       const handleMessage = (event) => {
@@ -457,6 +456,7 @@ export function WebSocketProvider({ children }) {
           }
 
           if (message.type === "state") {
+            joinedForChange = null;
             if (wantsRoomRef.current) setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
             stateAccountRef.current = userRef.current?.id === accountRef.current ? accountRef.current : null;
@@ -550,10 +550,11 @@ export function WebSocketProvider({ children }) {
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
               socket.send(guestSessionMessage(guestTokenRef.current));
             }
-          } else if (message.type === "error" && ["ROOM_NOT_FOUND", "SERVER_BUSY"].includes(message.code) && socket.joinedForChange && !socket.joinSent) {
+          } else if (message.type === "error" && ["ROOM_NOT_FOUND", "SERVER_BUSY"].includes(message.code) && sameRoom(message.roomId, joinedForChange)) {
             // The answer to joinForChange, which nobody asked for: the room is
             // gone, or the server cannot give it right now.
-            if (message.code === "ROOM_NOT_FOUND") roomChanges.current = [];
+            joinedForChange = null;
+            if (message.code === "ROOM_NOT_FOUND") roomChanges.current = roomChanges.current.filter(change => !sameRoom(change.roomId, message.roomId));
             else setTimeout(joinForChange, (Math.min(++busyJoins, 30) + Math.random()) * 1000);
           } else {
             // Listeners hear every message as it arrives: none is lost when
@@ -718,6 +719,9 @@ export function WebSocketProvider({ children }) {
     return waiting.length > 0 ? waiting[waiting.length - 1].message : null;
   }, []);
 
+  // Whether any change for this room has no ACK yet.
+  const roomChangeWaits = useCallback(() => roomChanges.current.some(change => sameRoom(change.roomId, roomIdRef.current)), []);
+
   // Whether the room took this save of the page, as far as the page knows: it
   // showed it, or answered it as replaced. A room woken after an unload or a
   // restart of the server is another instance and took none of the saves the
@@ -725,7 +729,7 @@ export function WebSocketProvider({ children }) {
   const roomTookSave = useCallback((id) => !!id && (shownBlocks.current.ids.includes(id) || replacedSaves.current.includes(id)), []);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, joins, showRoom, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, joins, showRoom, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomChangeWaits, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

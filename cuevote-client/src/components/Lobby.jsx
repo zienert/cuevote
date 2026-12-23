@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from "react-router-dom";
-import { Users, Sparkles, UserRound, AlertCircle, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
@@ -19,6 +19,8 @@ import { formatCount } from '../utils/numbers';
 import { Avatar } from './Avatar';
 
 import { LoadingScreen } from './LoadingScreen';
+import { StatusBar } from './PlayerStatus';
+import { textDirection } from './programmeFormat';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
 import { programmeErrorKey } from '../utils/programme';
@@ -46,7 +48,7 @@ function useLocalizedCountries(uiLanguage) {
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect, roomChangeWaits } = useWebSocketContext();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language);
@@ -86,6 +88,12 @@ export function Lobby() {
         const timer = setTimeout(() => setHasList(true), 4000);
         return () => clearTimeout(timer);
     }, [isConnected, hasList]);
+
+    // The host's session ran out, and a change of the programme waits for
+    // their next sign-in, as in the channel (RoomBody.jsx).
+    const waitsForSignIn = !isSignedIn(user) && roomChangeWaits();
+    const [signInBarClosed, setSignInBarClosed] = useState(false);
+    if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
 
     // Native Bridge: Sync QR Button State (LOBBY ONLY)
     useEffect(() => {
@@ -792,6 +800,14 @@ export function Lobby() {
                     )}
                 </div>
             </header>
+
+            {waitsForSignIn && !signInBarClosed && (
+                <div className="-mx-4 -mt-4 mb-6 self-stretch sm:-mx-8 sm:mb-8">
+                    <StatusBar icon={CircleAlert} onClose={() => setSignInBarClosed(true)}>
+                        <span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span>
+                    </StatusBar>
+                </div>
+            )}
 
             {/* The connection may send a dropped programme change again
                 while the page shows the lobby (WebSocketProvider). A refusal

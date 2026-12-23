@@ -311,6 +311,7 @@ function roomUnread(ws, roomId, err) {
     ws.send(JSON.stringify({
         type: "error",
         code: "SERVER_BUSY",
+        roomId,
         retryAfter: 1,
         message: "The channel could not be loaded. Please try again in a moment."
     }));
@@ -735,7 +736,7 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     if (!target) {
-                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
+                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", roomId, message: "Room not found" }));
                         return;
                     }
 
@@ -785,7 +786,7 @@ wss.on("connection", (ws, req) => {
                         return;
                     }
                     if (!room) {
-                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
+                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", roomId, message: "Room not found" }));
                         return;
                     }
                     logger.info(`Client ${ws.id} joining room: ${room.id}`);
