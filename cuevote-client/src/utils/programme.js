@@ -119,6 +119,25 @@ export function fromDateTimeInputs(dateValue, timeValue) {
 	return Number.isNaN(date.getTime()) ? null : date.getTime();
 }
 
+const HALF_A_DAY_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * The start a time names while the date is still the one the editor
+ * `proposed` (ms): today, or tomorrow late in the evening. "23:50" is tonight,
+ * whichever of the two the editor proposed, and "0:30" the night that comes.
+ * A time that has passed today is tomorrow's if the editor proposed tomorrow;
+ * else it stays in the past, and the page says so: a host who wants to begin
+ * now and is a minute late must not get tomorrow. Null for no time.
+ */
+export function startAtTime(proposed, timeValue, now = Date.now()) {
+	const today = fromDateTimeInputs(toDateInput(now), timeValue);
+	if (today == null || today >= now - PROGRAMME_LIMITS.pastSlackMs) return today;
+	if (toDateInput(proposed) <= toDateInput(now) && now - today <= HALF_A_DAY_MS) return today;
+	const next = new Date(now);
+	next.setDate(next.getDate() + 1);
+	return fromDateTimeInputs(toDateInput(next.getTime()), timeValue);
+}
+
 /**
  * How many seconds an entry runs, the same rule as the server's entryLength:
  * from its start to its end or to the end of the video, 0 when it cannot play.

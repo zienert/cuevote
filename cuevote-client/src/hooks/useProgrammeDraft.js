@@ -8,8 +8,12 @@ let nextKey = 0;
 const newKey = () => `entry-${++nextKey}`;
 
 // The start the editor proposes for a new block. `proposed`: no plan has gone
-// out with it, and it moves on with the clock (movedOn).
-const proposal = () => ({ startsAt: firstStart(), proposed: true });
+// out with it, and it moves on with the clock (movedOn). `day`: the host has
+// not chosen the date (startAtTime).
+function proposal(now = Date.now()) {
+	const startsAt = firstStart(now);
+	return { startsAt, proposed: true, day: startsAt };
+}
 
 // The draft with a proposed start that is far enough ahead again: an editor
 // may stand open for an hour before the first link goes in.
@@ -33,7 +37,7 @@ function draftFrom(programme, rows = []) {
 	const over = !!programme && (programme.phase === 'ended' || !!programme.over);
 	return {
 		title: programme?.title || '',
-		...(!programme || over ? proposal() : { startsAt: programme.startsAt, proposed: false }),
+		...(!programme || over ? proposal() : { startsAt: programme.startsAt, proposed: false, day: null }),
 		over,
 		entries: (programme?.items || []).map(item => ({ key: keyOf(item), videoId: item.videoId, start: item.start, end: item.end })),
 	};
@@ -429,7 +433,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		editable,
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),
-		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt, proposed: false, over: false }), startsAt),
+		// `day`: kept while the host sets only the time, null with a date of theirs.
+		setStartsAt: (startsAt, day = null) => change(d => ({ ...d, startsAt, day, proposed: false, over: false }), startsAt),
 		addVideos: (videoIds) => change(d => ({
 			...d,
 			entries: [

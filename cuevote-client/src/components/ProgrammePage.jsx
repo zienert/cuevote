@@ -12,7 +12,7 @@ import { Spinner } from './Spinner';
 import { useProgrammeDraft } from '../hooks/useProgrammeDraft';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
-	PROGRAMME_LIMITS, formatTime, fromDateTimeInputs, linePieces, programmeErrorKey, toDateInput, toTimeInput,
+	PROGRAMME_LIMITS, formatTime, fromDateTimeInputs, linePieces, programmeErrorKey, startAtTime, toDateInput, toTimeInput,
 } from '../utils/programme';
 import { isSameDay, programmeClock, programmeLongDay, programmeMoment, textDirection } from './programmeFormat';
 
@@ -364,9 +364,13 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 		}
 	};
 
-	const setStart = (dateValue, timeValue) => {
-		const ms = fromDateTimeInputs(dateValue, timeValue);
+	const setDate = (value) => {
+		const ms = fromDateTimeInputs(value, timeValue);
 		if (ms) editor.setStartsAt(ms);
+	};
+	const setTime = (value) => {
+		const ms = draft.day ? startAtTime(draft.day, value) : fromDateTimeInputs(dateValue, value);
+		if (ms) editor.setStartsAt(ms, draft.day);
 	};
 	// What the date and time fields show while someone types in them. A year
 	// typed digit by digit is no date yet ("0002"), an hour cleared to type a
@@ -547,7 +551,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 									disabled={!editor.editable}
 									onChange={(event) => {
 										setTypedDate(event.target.value);
-										setStart(event.target.value, timeValue);
+										setDate(event.target.value);
 									}}
 									onBlur={() => setTypedDate(null)}
 									className={`${FIELD} tabular-nums`}
@@ -561,7 +565,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 									disabled={!editor.editable}
 									onChange={(event) => {
 										setTypedTime(event.target.value);
-										setStart(dateValue, event.target.value);
+										setTime(event.target.value);
 									}}
 									onBlur={() => setTypedTime(null)}
 									className={`${FIELD} tabular-nums`}
