@@ -68,6 +68,9 @@ const tidyTime = (text) => (text ? formatTime(secondsOf(text)) : '');
 // A pause this long in a field ends one change and begins the next.
 const TYPING_PAUSE_MS = 3000;
 
+// How long a press may take, from the finger down to the click.
+const PRESS_MS = 300;
+
 // The two fields of an entry's part. What is typed goes to the plan as soon
 // as it makes a part (onCut); what does not stays in the fields (onHold, and
 // `entry.typed` from then on), and says why once the host has left them, not
@@ -81,6 +84,7 @@ function useCut(entry, duration, onCut, onHold) {
 	// field, or after a pause in it. And when they last typed.
 	const before = useRef(null);
 	const typedAt = useRef(-Infinity);
+	const leaving = useRef(0);
 
 	const type = (field, raw) => {
 		const at = performance.now();
@@ -96,11 +100,16 @@ function useCut(entry, duration, onCut, onHold) {
 		else onCut(typed);
 	};
 	const enter = useCallback(() => {
+		clearTimeout(leaving.current);
 		typedAt.current = -Infinity;
 		setInside(true);
 	}, []);
+	// The press that takes the host out of the fields becomes a click only then.
+	// The reason comes after it: its lines move whatever stands below, and the
+	// click would miss what was pressed.
 	const leave = useCallback(() => {
-		setInside(false);
+		clearTimeout(leaving.current);
+		leaving.current = setTimeout(() => setInside(false), PRESS_MS);
 		setFrom(tidyTime);
 		setTo(tidyTime);
 	}, []);
