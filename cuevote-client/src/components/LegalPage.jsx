@@ -272,13 +272,13 @@ export function LegalPage() {
                                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                                     {legalProfile.kvk && (
                                                         <div>
-                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">KVK (Chamber of Commerce)</span>
+                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">{currentLang === 'nl' ? 'KVK-nummer' : 'KVK (Chamber of Commerce)'}</span>
                                                             <span className="font-mono text-neutral-300">{legalProfile.kvk}</span>
                                                         </div>
                                                     )}
                                                     {legalProfile.vat && (
                                                         <div>
-                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">BTW (VAT ID)</span>
+                                                            <span className="block text-neutral-500 text-xs uppercase tracking-wider mb-1">{currentLang === 'nl' ? 'Btw-id' : 'BTW (VAT ID)'}</span>
                                                             <span className="font-mono text-neutral-300">{legalProfile.vat}</span>
                                                         </div>
                                                     )}

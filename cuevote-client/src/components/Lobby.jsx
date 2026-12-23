@@ -21,20 +21,20 @@ import { Avatar } from './Avatar';
 import { LoadingScreen } from './LoadingScreen';
 import { BusyLabel } from './Spinner';
 import { SegmentedControl } from './SegmentedControl';
-import { displayName, isSignedIn, participationErrorKey } from '../utils/participation';
+import { displayName, isSignedIn, participationErrorKey, serverText } from '../utils/participation';
 import { useSafety } from '../hooks/useSafety';
 import { TextWithName } from './TextWithName';
 import { leaveSheets, useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
 
-function useLocalizedCountries(uiLanguage) {
+function useLocalizedCountries(uiLanguage, international) {
     return useMemo(() => {
         const displayNames = new Intl.DisplayNames([uiLanguage, 'en'], { type: 'region' });
         const enDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
         return channelLanguages.map(lang => {
             if (lang.code === 'international') {
-                return { ...lang, label: 'International', search: 'international' };
+                return { ...lang, label: international, search: `${international}\tinternational`.toLowerCase() };
             }
             const localized = displayNames.of(lang.code) || lang.code;
             const english = enDisplayNames.of(lang.code) || lang.code;
@@ -44,7 +44,7 @@ function useLocalizedCountries(uiLanguage) {
                 search: `${localized}\t${english}`.toLowerCase(),
             };
         });
-    }, [uiLanguage]);
+    }, [uiLanguage, international]);
 }
 
 // The windows over the lobby. One that is taller than the screen, as on a phone
@@ -57,7 +57,7 @@ export function Lobby() {
     const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
-    const localizedCountries = useLocalizedCountries(language);
+    const localizedCountries = useLocalizedCountries(language, t('lobby.international'));
     const [rooms, setRooms] = useState([]);
     const [failedThumbnails, setFailedThumbnails] = useState(new Set());
 
@@ -673,9 +673,8 @@ export function Lobby() {
     const handleJoinRefusalRef = useLatestRef((refusal) => {
         if (!showPasswordModal || sentPasswordRef.current === undefined) return;
         const again = refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin);
-        const errorKey = participationErrorKey(refusal.code);
         if (again) setPasswordError("retrying");
-        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : errorKey ? t(errorKey) : refusal.message || "");
+        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : serverText(refusal, t));
     });
     useEffect(() => subscribe((message) => {
         // Somebody the owner removed is told so here, too.
@@ -889,7 +888,7 @@ export function Lobby() {
                 <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
                     <div className="animate-fadeIn flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#2a1311] px-4 py-3 text-ink shadow-2xl">
                         <AlertCircle size={18} className="flex-none text-red-400" />
-                        <span className="text-sm font-medium">{participationErrorKey(lastErrorCode) ? t(participationErrorKey(lastErrorCode)) : lastError}</span>
+                        <span className="text-sm font-medium">{serverText({ code: lastErrorCode, message: lastError }, t)}</span>
                     </div>
                 </div>
             )}
@@ -1085,7 +1084,7 @@ export function Lobby() {
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     {channel.is_protected && <Lock size={14} className="text-ink-2" />}
-                                                    <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || 'International'}>
+                                                    <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || t('lobby.international')}>
                                                         {/* The globe also for a country the lobby has no flag for. */}
                                                         {hasFlag(channel.language_flag)
                                                             ? getFlagEmoji(channel.language_flag)
@@ -1115,7 +1114,7 @@ export function Lobby() {
                             </button>
 
                             <div className="text-sm font-medium tabular-nums text-ink-2">
-                                Page <span className="text-ink">{currentPage}</span> of <span className="text-ink">{totalPages}</span>
+                                <span className="text-ink">{currentPage}</span> / <span className="text-ink">{totalPages}</span>
                             </div>
 
                             <button
@@ -1237,7 +1236,7 @@ export function Lobby() {
                                                     >
                                                         <span className="flex min-w-0 items-center gap-2">
                                                             <span className="text-lg">{getFlagEmoji(languageFlag)}</span>
-                                                            <span className="min-w-0 [overflow-wrap:anywhere]">{localizedCountries.find(l => l.code === languageFlag)?.label || 'International'}</span>
+                                                            <span className="min-w-0 [overflow-wrap:anywhere]">{localizedCountries.find(l => l.code === languageFlag)?.label || t('lobby.international')}</span>
                                                         </span>
                                                         <svg className="w-4 h-4 shrink-0 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                                                     </button>
@@ -1311,7 +1310,7 @@ export function Lobby() {
                         <div className={`${WINDOW_CARD} max-w-sm`}>
                             <div className="flex justify-between items-center gap-3 mb-6">
                                 <h3 className="min-w-0 text-xl font-semibold text-ink flex items-center gap-2 [overflow-wrap:anywhere]">
-                                    <Lock size={18} className="shrink-0 text-ink-2" /> Private Channel
+                                    <Lock size={18} className="shrink-0 text-ink-2" /> {t('app.privateChannel')}
                                 </h3>
                                 <button onClick={() => setShowPasswordModal(false)} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />

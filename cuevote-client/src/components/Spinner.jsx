@@ -31,7 +31,7 @@ Spinner.propTypes = {
  */
 export function SpinnerScreen() {
 	return (
-		<div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#050505]" role="status" aria-label="Loading">
+		<div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#050505]" role="status" aria-busy="true">
 			<Spinner className="h-10 w-10" />
 		</div>
 	);

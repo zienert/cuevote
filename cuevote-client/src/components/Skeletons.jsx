@@ -26,7 +26,7 @@ Bone.propTypes = {
 };
 
 /** The lobby's place for its channels while the list is on its way. */
-export function LobbySkeleton({ label = "Loading" }) {
+export function LobbySkeleton({ label }) {
 	return (
 		<div role="status" aria-label={label} className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
 			{[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
@@ -48,7 +48,7 @@ export function LobbySkeleton({ label = "Loading" }) {
 }
 
 LobbySkeleton.propTypes = {
-	label: PropTypes.string,
+	label: PropTypes.string.isRequired,
 };
 
 /**
@@ -56,7 +56,7 @@ LobbySkeleton.propTypes = {
  * wordmark where it will be, then the playlist on a phone or the player on a
  * computer, and the bar at the bottom.
  */
-export function RoomSkeleton({ label = "Loading" }) {
+export function RoomSkeleton({ label }) {
 	return (
 		<div role="status" aria-label={label} className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-page text-ink">
 			<div className="flex-none border-b border-line bg-page">
@@ -126,5 +126,5 @@ export function RoomSkeleton({ label = "Loading" }) {
 }
 
 RoomSkeleton.propTypes = {
-	label: PropTypes.string,
+	label: PropTypes.string.isRequired,
 };

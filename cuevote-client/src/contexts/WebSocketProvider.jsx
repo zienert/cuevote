@@ -371,6 +371,7 @@ export function WebSocketProvider({ children }) {
           console.error("Failed to parse WebSocket message:", error);
           if (errorClearTimer.current) clearTimeout(errorClearTimer.current);
           setLastError("JSON PARSE ERROR: " + error.message);
+          setLastErrorCode("UNREADABLE");
           setLastErrorTimestamp(Date.now());
           errorClearTimer.current = setTimeout(() => {
             setLastError(null);

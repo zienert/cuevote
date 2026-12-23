@@ -25,7 +25,7 @@ import { PlaylistView } from "./components/PlaylistView";
 import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
-import { canParticipate, participationErrorKey } from "./utils/participation";
+import { canParticipate, serverText } from "./utils/participation";
 import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -36,6 +36,7 @@ import { useWebSocketContext } from "./hooks/useWebSocketContext";
 import { useSafety } from "./hooks/useSafety";
 
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
+import { Spinner } from "./components/Spinner";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { leaveSheets, useSheetHistory } from "./hooks/useSheetHistory";
@@ -531,8 +532,8 @@ function RoomBody() {
     lastPasswordAttemptRef.current = null;
     setShowPasswordModal(true);
     if (refusal.code !== "PASSWORD_REQUIRED") {
-      // The server's own words: the toast is hidden behind the prompt.
-      setPasswordError(refusal.message || "");
+      // Said here: the toast is hidden behind the prompt.
+      setPasswordError(serverText(refusal, t));
     } else if (attempt) {
       // Wrong: never sent again on its own, also when it got in before.
       if (attempt === knownPasswordRef.current) knownPasswordRef.current = null;
@@ -663,35 +664,17 @@ function RoomBody() {
 
     // The page for removed people says that one itself.
     if (lastError && lastErrorCode !== "REMOVED_FROM_ROOM") {
-      // The server answers in English. Where it also sends a code, show the
-      // translated string instead — this room has 35 languages and its refusals
-      // should not be the one place that ignores them.
-      const key = participationErrorKey(lastErrorCode);
-      const errorMessage = key
-        ? t(key)
-        : (typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
-      setToast({ message: errorMessage, type: "error" });
+      setToast({ message: serverText({ code: lastErrorCode, message: lastError }, t), type: "error" });
     }
   }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, t]);
 
-  useEffect(() => {
-    // If Suggest Bar is open, suppress global toasts
-    if (showSuggestRef.current) return;
-
-    if (lastMessage) {
-      if (lastMessage.type === 'info') setToast({ message: lastMessage.message, type: "info" });
-      else if (lastMessage.type === 'success') {
-        if (lastMessage.message === "Added") return; // Suppress redundant "Success" popup for video additions
-        setToast({ message: lastMessage.payload || "Success", type: "success" });
-      }
-      // A coded error was already shown translated by the effect above; showing
-      // the server's English text here would overwrite it in the same render.
-      // A busy join goes again by itself (handleJoinRefusalRef).
-      else if (lastMessage.type === 'error' && lastMessage.code !== 'SERVER_BUSY' && !participationErrorKey(lastMessage.code)) {
-        setToast({ message: lastMessage.message, type: "error" });
-      }
+  // A suggestion that waits for the host. One that was added needs no word: it
+  // is in the queue.
+  useEffect(() => subscribe((message) => {
+    if (message.type === "info" && message.message === "Submitted" && !showSuggestRef.current) {
+      setToast({ message: serverText(message, t), type: "info" });
     }
-  }, [lastMessage, showSuggestRef]);
+  }), [subscribe, showSuggestRef, t]);
 
   // Handle VIDEO_STATUS from server (playback error diagnosis)
   useEffect(() => {
@@ -725,7 +708,7 @@ function RoomBody() {
       // The server names the skipped track; the current one may be the next.
       const title = lastMessage.payload?.title
         || (currentTrack?.videoId === videoId ? currentTrack.title : null)
-        || 'Track';
+        || t('pending.unknown');
       setToast({
         message: t('playlist.skippedRestricted', { title }),
         type: "error"
@@ -2061,7 +2044,7 @@ function RoomBody() {
     <SuggestSongForm
       onSongSuggested={handleSongSuggested}
       onShowSuggest={setShowSuggest}
-      serverError={participationErrorKey(lastErrorCode) ? t(participationErrorKey(lastErrorCode)) : lastError}
+      serverError={lastError && serverText({ code: lastErrorCode, message: lastError }, t)}
       serverMessage={lastMessage}
       isOwner={isOwner && ownerBypass}
       suggestionsEnabled={suggestionsEnabled}
@@ -2254,7 +2237,7 @@ function RoomBody() {
                     playerContainerRef={playerContainerRef}
                   />
                 )
-              ) : (CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black text-neutral-500">Loading…</div>)}
+              ) : (CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black"><Spinner /></div>)}
             </PlayerErrorBoundary>
           </div>
         </div>
@@ -2375,7 +2358,7 @@ function RoomBody() {
             {!showPendingPage && !showBannedPage && !isAppleRoom && (
               <div className="absolute inset-0">
                 {!playerConsent ? (
-                  CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black text-neutral-500">Loading…</div>
+                  CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black"><Spinner /></div>
                 ) : (
                   <>
                     <div style={{ display: (currentTrack || previewTrack) ? 'block' : 'none', width: '100%', height: '100%' }}>
