@@ -12,7 +12,7 @@ import { Spinner } from './Spinner';
 import { useProgrammeDraft } from '../hooks/useProgrammeDraft';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
-	PROGRAMME_LIMITS, firstStart, formatTime, fromDateTimeInputs, linePieces, programmeErrorKey, toDateInput, toTimeInput,
+	PROGRAMME_LIMITS, formatTime, fromDateTimeInputs, linePieces, programmeErrorKey, toDateInput, toTimeInput,
 } from '../utils/programme';
 import { isSameDay, programmeClock, programmeLongDay, programmeMoment, textDirection } from './programmeFormat';
 
@@ -429,10 +429,6 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 		});
 	};
 
-	// The block that is over, planned again as it stands here. A start that
-	// has passed meanwhile moves to the next full hour.
-	const planAgain = () => (draft.startsAt > Date.now() ? editor.save() : editor.setStartsAt(firstStart()));
-
 	const startLine = isSameDay(draft.startsAt)
 		? t('programme.startsToday', { time: clock(draft.startsAt) })
 		: t('programme.startsOn', { date: programmeLongDay(draft.startsAt, language), time: clock(draft.startsAt) });
@@ -505,7 +501,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 							lit
 							title={t('programme.endedTitle')}
 							actions={(
-								<button type="button" onClick={planAgain} className="cv-btn cv-btn-accent h-11 px-5 font-semibold sm:h-10">
+								<button type="button" onClick={editor.save} className="cv-btn cv-btn-accent h-11 px-5 font-semibold sm:h-10">
 									{t('programme.planBlock')}
 								</button>
 							)}
@@ -575,13 +571,14 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 						<div>
 							<div className="flex flex-col gap-1 md:flex-row md:items-start md:justify-between md:gap-4">
 								{/* The start in words, with its weekday, and what is wrong
-								    with it right where it is set. */}
+								    with it right where it is set. A list that nobody has
+								    planned again has no start: the notice above says so. */}
 								{!running && (editor.problem ? (
 									<p role="alert" className="flex items-start gap-1.5 text-[13px] leading-5 text-red-400">
 										<CircleAlert size={14} className="mt-[3px] flex-none" aria-hidden="true" />
 										<span dir={textDirection(language)}>{t(`programme.problems.${editor.problem}`)}</span>
 									</p>
-								) : (
+								) : !draft.over && (
 									<p className="text-[13px] leading-5 tabular-nums text-ink-2">{startLine}</p>
 								))}
 								{/* The help: at the end of the same line, as in the library;

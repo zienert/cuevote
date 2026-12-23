@@ -207,7 +207,7 @@ function project({ plan, checks, waiting, mode }) {
 		id: plan.id,
 		title: plan.title,
 		startsAt: plan.startsAt,
-		endsAt: planned.endsAt,
+		endsAt: plan.over ? plan.startsAt - 1 : planned.endsAt,
 		phase: mode,
 		current,
 		checking: waiting.length > 0,
@@ -430,7 +430,7 @@ function Scene({ state, data, lang, owner, listOpen, onToggleList }) {
 					thumbnail: still(pasted.current + 4),
 				}];
 			})];
-			return { ...current, plan: { id, title: plan.title, startsAt: plan.startsAt, items: plan.items }, mode: 'upcoming', waiting };
+			return { ...current, plan: { ...plan, id }, mode: plan.over ? 'ended' : 'upcoming', waiting };
 		});
 		later(() => setScene(current => ({ ...current, checks: new Map([...current.checks, ...current.waiting]), waiting: [] })), 900);
 	};

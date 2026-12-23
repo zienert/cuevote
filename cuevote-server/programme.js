@@ -186,11 +186,21 @@ function entryTrack(programme, entry, check) {
 }
 
 /**
- * Why a plan cannot be saved at `now`, as an error code, or null. The shape
- * itself is checked by schemas.ProgrammeSavePayload.
+ * Whether this is a list without a block: the one of a block that is over,
+ * changed since and not planned again (Room.handleProgrammeSave). It counts as
+ * over before its start, which is only what the editor proposed.
  */
-function planProblem({ startsAt, items }, now) {
-    if (startsAt < now - LIMITS.pastSlackMs) return 'PROGRAMME_IN_PAST';
+function isUnplanned(programme) {
+    return programme.endedAt != null && programme.endedAt < programme.startsAt;
+}
+
+/**
+ * Why a plan cannot be saved at `now`, as an error code, or null. The shape
+ * itself is checked by schemas.ProgrammeSavePayload. `over`: a list without a
+ * block (isUnplanned), whose start may have passed on the way.
+ */
+function planProblem({ startsAt, items, over = false }, now) {
+    if (!over && startsAt < now - LIMITS.pastSlackMs) return 'PROGRAMME_IN_PAST';
     if (startsAt > now + LIMITS.leadMs) return 'PROGRAMME_TOO_FAR';
     if (items.some(item => item.end != null && item.end <= item.start)) return 'PROGRAMME_BAD_CUT';
     return null;
@@ -313,6 +323,7 @@ module.exports = {
     programmeAt,
     queueOpensAt,
     entryTrack,
+    isUnplanned,
     planProblem,
     projectProgramme,
     guestProgramme,

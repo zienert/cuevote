@@ -7,32 +7,55 @@ import { useLatestRef } from './useLatestRef';
 let nextKey = 0;
 const newKey = () => `entry-${++nextKey}`;
 
+// The start the editor proposes for a new block. `proposed`: no plan has gone
+// out with it, and it moves on with the clock (movedOn).
+const proposal = () => ({ startsAt: firstStart(), proposed: true });
+
+// The draft with a proposed start that is far enough ahead again: an editor
+// may stand open for an hour before the first link goes in.
+function movedOn(draft) {
+	return draft.proposed && draft.startsAt !== firstStart() ? { ...draft, ...proposal() } : draft;
+}
+
 // The room's plan as a draft. `rows` are the rows the editor shows until now:
 // one the plan holds unchanged keeps its key, so it stays open, with the
 // focus in it, and moves to its place instead of being drawn anew.
+// A block that is over is the start of the next one: same list, new time.
+// `over`: nobody has planned that one yet. A change to the list goes to the
+// room without a start then, which leaves the block over; the host plans the
+// next one by setting its start, or with the button ("Plan this block").
 function draftFrom(programme, rows = []) {
 	const left = rows.filter(row => !row.typed);
 	const keyOf = ({ videoId, start, end }) => {
 		const at = left.findIndex(row => row.videoId === videoId && row.start === start && (row.end ?? null) === (end ?? null));
 		return at < 0 ? newKey() : left.splice(at, 1)[0].key;
 	};
+	const over = !!programme && (programme.phase === 'ended' || !!programme.over);
 	return {
 		title: programme?.title || '',
-		// A block that is over is the start of the next one: same list, new time.
-		startsAt: !programme || programme.phase === 'ended' ? firstStart() : programme.startsAt,
+		...(!programme || over ? proposal() : { startsAt: programme.startsAt, proposed: false }),
+		over,
 		entries: (programme?.items || []).map(item => ({ key: keyOf(item), videoId: item.videoId, start: item.start, end: item.end })),
 	};
 }
 
 // A plan as text, to tell whether the server's programme is a plan this
 // editor sent: the server keeps the title trimmed and a missing end as null.
-function planKey({ title, startsAt, items }) {
+// The start of a list nobody has planned means nothing.
+function planKey({ title, startsAt, over, items }) {
 	return JSON.stringify([
 		String(title || '').trim(),
-		startsAt,
+		over ? null : startsAt,
 		(items || []).map(({ videoId, start, end }) => [videoId, start, end ?? null]),
 	]);
 }
+
+// Whether the room holds only a list, of a block that is over, changed since
+// and not planned again. It ended before its start (cuevote-server/programme.js).
+const isUnplanned = (programme) => programme.phase === 'ended' && programme.endsAt < programme.startsAt;
+
+// The programme the room shows, as a plan's text.
+const roomKey = (programme) => (programme ? planKey({ ...programme, over: isUnplanned(programme) }) : null);
 
 const withEntry = (draft, key, values) => ({
 	...draft,
@@ -44,6 +67,7 @@ function planOf(draft) {
 	return {
 		title: draft.title.trim().slice(0, PROGRAMME_LIMITS.title),
 		startsAt: draft.startsAt,
+		...(draft.over && { over: true }),
 		items: draft.entries.map(({ videoId, start, end }) => ({ videoId, start, end })),
 	};
 }
@@ -69,7 +93,8 @@ const BEGAN = 'began';
 /** Why the draft cannot be saved now, as a translation key's last part, or null. */
 function draftProblem(draft, now) {
 	if (!Number.isFinite(draft.startsAt)) return 'noStart';
-	if (draft.startsAt < now - PROGRAMME_LIMITS.pastSlackMs) return 'startInPast';
+	// A proposed start that has passed moves on by itself.
+	if (!draft.proposed && draft.startsAt < now - PROGRAMME_LIMITS.pastSlackMs) return 'startInPast';
 	// The date field ends at the last day, but a time later in that day is
 	// still too far: the server would refuse it.
 	if (draft.startsAt > now + PROGRAMME_LIMITS.leadMs) return 'tooFar';
@@ -131,7 +156,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			draft: draftFrom(plan || programme),
 			sent: plan,
 			sentKey: key,
-			answered: !plan || key === (programme ? planKey(programme) : null),
+			answered: !plan || key === roomKey(programme),
 			stuck: null,
 			seen: { id: programme?.id ?? null, phase: programme?.phase },
 		};
@@ -161,13 +186,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const sentKeyRef = useRef(opening.sentKey);
 	const answeredRef = useRef(opening.answered);
 
-	// The clock the "in the past" check and the begin times go by.
-	useEffect(() => {
-		const id = setInterval(() => setNow(Date.now()), 15 * 1000);
-		return () => clearInterval(id);
-	}, []);
-
-	const serverKey = useMemo(() => (programme ? planKey(programme) : null), [programme]);
+	const serverKey = useMemo(() => roomKey(programme), [programme]);
 	const programmeId = programme?.id ?? null;
 	const phase = programme?.phase;
 	const draftKey = useMemo(() => planKey(planOf(draft)), [draft]);
@@ -204,11 +223,25 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		});
 	}, []);
 
+	// The clock the "in the past" check, the begin times and a proposed start
+	// go by.
+	useEffect(() => {
+		const id = setInterval(() => {
+			setNow(Date.now());
+			edit(movedOn);
+		}, 15 * 1000);
+		return () => clearInterval(id);
+	}, [edit]);
+
 	// The start the room will begin at: it does so without waiting for anyone.
 	const roomStart = phase === 'upcoming' ? programme.startsAt : null;
-	const change = useCallback((update, startsAt = latestRef.current.startsAt) => {
+	const change = useCallback((update, startsAt = movedOn(latestRef.current).startsAt) => {
 		if (!editable) return;
-		edit(update);
+		edit((previous) => {
+			const next = update(movedOn(previous));
+			// The first change to a new block plans it for the start proposed.
+			return next.proposed && !next.over ? { ...next, proposed: false } : next;
+		});
 		stuckRef.current = null;
 		setStuck(null);
 		setPending(true);
@@ -232,18 +265,23 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		};
 	}, [flush]);
 
-	// Sends the plan as it stands, changed or not: a block that is over,
-	// planned again with its start still ahead. The same plan still on its
-	// way to the server goes out once: the connection sends it again until
-	// the server answers (WebSocketProvider), and another click would add a
-	// save the server takes as well, which a stop or a delete has to name.
-	// One the room took and replaced since brings nothing more: the click
-	// sends the plan again.
+	// Plans the list of a block that is over as it stands, changed or not, for
+	// the start the page shows; a proposed one that has passed meanwhile (the
+	// device slept) moves on first. The same plan still on its way to the
+	// server goes out once: the connection sends it again until the server
+	// answers (WebSocketProvider), and another click would add a save the
+	// server takes as well, which a stop or a delete has to name. One the room
+	// took and replaced since brings nothing more: the click sends the plan
+	// again.
 	const saveNow = useCallback(() => {
 		if (!editable) return;
+		const shown = latestRef.current;
+		const next = { ...(shown.startsAt > Date.now() ? shown : movedOn(shown)), proposed: false, over: false };
 		const waiting = !timerRef.current && onItsWayRef.current ? onItsWayRef.current() : null;
-		if (waiting && planKey(waiting) === planKey(planOf(latestRef.current))
+		if (waiting && planKey(waiting) === planKey(planOf(next))
 			&& !(replacedRef.current && replacedRef.current(waiting))) return;
+		latestRef.current = next;
+		setDraft(next);
 		send();
 	}, [editable, send, onItsWayRef, replacedRef]);
 	// The block the room showed here last.
@@ -271,7 +309,9 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		const seen = seenRef.current;
 		seenRef.current = { id: programmeId, phase };
 		const other = programmeId !== seen.id;
-		const over = phase === 'ended' && (other || seen.phase !== 'ended');
+		// Not over once more: the list of the block that is over was changed,
+		// here or on another device.
+		const over = phase === 'ended' && (seen.phase !== 'ended' || (other && !isUnplanned(programme)));
 		if (!other && !over && phase !== 'running') return;
 		if (other && serverKey != null && serverKey === sentKeyRef.current) {
 			answeredRef.current = true;
@@ -286,10 +326,10 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			return;
 		}
 		// The block is over without the last change made here (BEGAN): the same
-		// list goes on with a new time, as in an editor that opens now. A change
+		// list goes on without a start, as in an editor that opens now. A change
 		// to a plan that began a moment ago would begin the block again.
 		if (seen.phase === 'running' && stuckRef.current === BEGAN && latestRef.current.startsAt <= Date.now()) {
-			latestRef.current = { ...latestRef.current, startsAt: firstStart() };
+			latestRef.current = { ...latestRef.current, ...proposal(), over: true };
 			setDraft(latestRef.current);
 		}
 		// A block this editor saw run: the room refused what went out from here
@@ -338,6 +378,11 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			sentKeyRef.current = null;
 			setSentKey(null);
 			answeredRef.current = true;
+			// The list of a block that was over is one for a new block now.
+			if (latestRef.current.over) {
+				latestRef.current = { ...latestRef.current, over: false };
+				setDraft(latestRef.current);
+			}
 			return;
 		}
 		// A change here that could not go out (a start in the past, say) stays
@@ -384,7 +429,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		editable,
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),
-		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt }), startsAt),
+		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt, proposed: false, over: false }), startsAt),
 		addVideos: (videoIds) => change(d => ({
 			...d,
 			entries: [

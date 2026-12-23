@@ -16,7 +16,8 @@ CREATE TABLE room_programmes (
     starts_at INTEGER NOT NULL,   -- ms since the epoch
     items_json TEXT NOT NULL,     -- [{ "videoId", "start", "end" }], seconds
     lengths_json TEXT,            -- [seconds] once the block has started
-    ended_at INTEGER,             -- ms since the epoch: the host stopped it
+    ended_at INTEGER,             -- ms since the epoch: the host stopped it;
+                                  -- before starts_at: a list not planned yet
     region TEXT,                  -- two-letter country the check uses
     updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
     FOREIGN KEY(room_id) REFERENCES rooms(id) ON DELETE CASCADE

@@ -144,7 +144,9 @@ const ApplePlayAsSongPayload = z.object({
 
 // The owner's whole programme, sent again after every change in the editor
 // (programme.js). Points within a video are whole seconds; `end` null plays
-// the video to its end. Times are ms since the epoch.
+// the video to its end. Times are ms since the epoch. `over`: the list of a
+// block that is over, whose host has not set the next start: the block stays
+// over (Room.js handleProgrammeSave).
 const ProgrammeSeconds = z.number().int().min(0).max(12 * 60 * 60);
 // A programme's id. The editor picks a new one for each save, so that a stop
 // or a delete can name the tab's own saves (Room.js isProgrammeTarget).
@@ -154,6 +156,7 @@ const ProgrammeSavePayload = z.object({
   id: ProgrammeId.optional(),
   title: z.string().max(60),
   startsAt: z.number().int().positive(),
+  over: z.boolean().optional(),
   items: z.array(z.object({
     videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
     start: ProgrammeSeconds,

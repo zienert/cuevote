@@ -636,6 +636,122 @@ describe('Room with a programme', () => {
     room.destroy();
   });
 
+  // A room whose block has played out.
+  async function roomWithBlockOver(host) {
+    const room = makeRoom();
+    await save(room, host, plan([item('aaaaaaaaaaa')]));
+    mock.timers.tick(30 * MIN);
+    room.tick();
+    assert.equal(room.isProgrammePlaying(), true);
+    mock.timers.tick(5 * MIN);
+    room.tick();
+    assert.equal(room.state.programme.phase, 'ended');
+    return room;
+  }
+
+  it('keeps a changed list of a block that is over, and plans it only when its host does', async () => {
+    const host = owner();
+    const room = await roomWithBlockOver(host);
+    let again = null;
+    try {
+      const list = [item('bbbbbbbbbbb'), item('ccccccccccc', 60, 120)];
+      await save(room, host, plan(list, { startsAt: T0 + 60 * MIN, over: true, id: 'list-save-0001' }));
+      const shown = room.state.programme;
+      assert.equal(shown.id, 'list-save-0001');
+      assert.equal(shown.phase, 'ended', 'the list has changed, nothing is planned');
+      assert.ok(shown.endsAt < shown.startsAt, 'the editor tells it from a block that has run');
+      assert.deepEqual(shown.items.map(i => i.title), ['Torn', 'Macarena'], 'YouTube was asked about the new videos');
+      assert.equal(room.queueClosedUntil(), null);
+
+      // The start the editor proposed comes and goes.
+      await run(room, 55 * 60 + 30);
+      assert.equal(room.isProgrammePlaying(), false);
+      assert.equal(room.state.programme.phase, 'ended');
+      assert.equal(db.getRoomProgramme(room.id).lengths_json, null, 'it never began');
+
+      again = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+      for (let i = 0; i < 5; i++) await settle();
+      again.tick();
+      assert.equal(again.isProgrammePlaying(), false, 'nor does it after a restart');
+      assert.equal(again.state.programme.phase, 'ended');
+      assert.deepEqual(again.state.programme.items.map(i => i.title), ['Torn', 'Macarena']);
+
+      await save(again, host, plan(list, { startsAt: Date.now() + MIN }));
+      assert.equal(again.state.programme.phase, 'upcoming');
+      await run(again, 61);
+      assert.equal(again.state.currentTrack.videoId, 'bbbbbbbbbbb');
+    } finally {
+      room.destroy();
+      again?.destroy();
+    }
+  });
+
+  it('leaves a block planned meanwhile, and a deleted one, to the device that did it last', async () => {
+    const phone = owner();
+    const laptop = owner();
+    const room = await roomWithBlockOver(phone);
+    const change = async (msgId) => {
+      await room.handleMessage(phone, {
+        type: 'PROGRAMME_SAVE', msgId, payload: plan([item('ccccccccccc')], { startsAt: Date.now() + 60 * MIN, over: true, id: `list-save-${msgId}` }),
+      });
+      for (let i = 0; i < 5; i++) await settle();
+      return phone._messages.find(m => m.type === 'ACK' && m.msgId === msgId);
+    };
+    try {
+      await save(room, laptop, plan([item('bbbbbbbbbbb')], { startsAt: Date.now() + MIN, id: 'laptop-save-0001' }));
+      assert.equal((await change('0001')).replaced, true, 'the editor goes on from the plan the room shows');
+      assert.equal(room.programme.id, 'laptop-save-0001');
+      assert.equal(room.state.programme.phase, 'upcoming');
+      await run(room, 61);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.equal((await change('0002')).replaced, true);
+      assert.equal(room.isProgrammePlaying(), true);
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: 'laptop-save-0001' } });
+      assert.equal((await change('0003')).replaced, true);
+      assert.equal(room.state.programme, null);
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error'), []);
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('takes a changed list also when the start proposed for it has passed on the way, but no part that ends before it starts', async () => {
+    const host = owner();
+    const room = await roomWithBlockOver(host);
+    try {
+      await save(room, host, plan([item('bbbbbbbbbbb')], { startsAt: Date.now() - 10 * MIN, over: true, id: 'list-save-late' }));
+      assert.equal(room.programme.id, 'list-save-late');
+      assert.equal(room.state.programme.phase, 'ended');
+      assert.ok(room.state.programme.endsAt < room.state.programme.startsAt);
+      assert.deepEqual(host._messages.filter(m => m.type === 'error'), []);
+      await save(room, host, plan([item('bbbbbbbbbbb', 60, 30)], { startsAt: Date.now() + 60 * MIN, over: true, id: 'list-save-cut' }));
+      assert.equal(room.programme.id, 'list-save-late');
+      assert.equal(host._messages.find(m => m.type === 'error').code, 'PROGRAMME_BAD_CUT');
+    } finally {
+      room.destroy();
+    }
+  });
+
+  it('asks YouTube about a changed list of a block that is over as soon as a call is left', async () => {
+    const host = owner();
+    const room = await roomWithBlockOver(host);
+    const list = known('laterList', 23);
+    try {
+      const asked = apiCalls.length;
+      for (let i = 1; i <= list.length; i++) {
+        await save(room, host, plan(list.slice(0, i), { startsAt: Date.now() + 60 * MIN, over: true }));
+      }
+      assert.equal(apiCalls.length, asked + 20, 'no more at once');
+      assert.equal(room.state.programme.checking, true);
+      await run(room, 31);
+      assert.equal(room.state.programme.checking, false);
+      assert.ok(room.state.programme.items.every(i => i.status === 'ok'));
+      assert.equal(room.state.programme.phase, 'ended');
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('stops or deletes only the block a tab meant, also when the tab saved just before', async () => {
     const room = makeRoom();
     const phone = owner();

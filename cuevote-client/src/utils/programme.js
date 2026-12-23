@@ -86,7 +86,7 @@ export function nextFullHour(now = Date.now()) {
 	return date.getTime();
 }
 
-/** The start a new block gets: the first full hour at least 30 minutes ahead. */
+/** The start proposed for a new block: the first full hour at least 30 minutes ahead. */
 export function firstStart(now = Date.now()) {
 	return nextFullHour(now + FIRST_START_LEAD_MS);
 }

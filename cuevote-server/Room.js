@@ -1975,10 +1975,12 @@ class Room {
             || this.programmeCheckDue(now));
     }
 
-    // Whether a check of a block still to come waits for its turn
-    // (PROGRAMME_CHECK_CALLS), and whether its turn has come.
+    // Whether a check of a block still to come, or of a list its host has yet
+    // to plan, waits for its turn (PROGRAMME_CHECK_CALLS), and whether its
+    // turn has come.
     programmeCheckHeld() {
-        return this.programmeHeld > 0 && !!this.programme && !this.programme.lengths && this.programme.endedAt == null;
+        return this.programmeHeld > 0 && !!this.programme && !this.programme.lengths
+            && (this.programme.endedAt == null || programmes.isUnplanned(this.programme));
     }
 
     programmeCheckDue(now) {
@@ -2390,7 +2392,9 @@ class Room {
     // database with the rest of the programme (persistProgramme), or
     // 'replaced' for one the room took before and runs no more. Else it
     // stays unanswered, and the tab sends it again (handleMessage).
-    handleProgrammeSave(ws, { id, title, startsAt, items }) {
+    // `over`: the host changed the list of a block that is over and has not
+    // set the next start. The room keeps the list and stays without a block.
+    handleProgrammeSave(ws, { id, title, startsAt, items, over = false }) {
         const fail = (code, message) => {
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", code, message }));
         };
@@ -2422,11 +2426,17 @@ class Room {
             return true;
         }
         const now = Date.now();
-        if (this.programme && programmes.programmeAt(this.programme, this.programmeChecks, this.programmeShownAt(now)).phase === 'running') {
+        const phase = this.programme
+            ? programmes.programmeAt(this.programme, this.programmeChecks, this.programmeShownAt(now)).phase
+            : null;
+        // Another device of the owner planned the next block meanwhile, or
+        // deleted the list: that counts, not a change to the old list.
+        if (over && phase !== 'ended') return 'replaced';
+        if (phase === 'running') {
             fail("PROGRAMME_RUNNING", "Stop the programme before you change it.");
             return true;
         }
-        const problem = programmes.planProblem({ startsAt, items }, now);
+        const problem = programmes.planProblem({ startsAt, items, over }, now);
         if (problem) {
             fail(problem, {
                 PROGRAMME_IN_PAST: "The start lies in the past.",
@@ -2446,7 +2456,7 @@ class Room {
             startsAt,
             items: items.map(({ videoId, start, end }) => ({ videoId, start, end: end != null ? end : null })),
             lengths: null,
-            endedAt: null,
+            endedAt: over ? Math.min(now, startsAt - 1) : null, // programmes.isUnplanned
             region,
         };
         // The same start saved again, while the block still comes, is no new one.
