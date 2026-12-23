@@ -504,11 +504,12 @@ export default function RoomPreview() {
 		showRoom: () => () => {},
 		sendMessage,
 		subscribe,
-		// The room below answers every change of the programme at once.
+		playsTold: 1,
+		// The room below takes no change of the programme and answers none.
 		waitingRoomChange: () => null,
 		unsentRoomChange: () => null,
 		roomChangeWaits: () => false,
-		roomTookSave: () => true,
+		roomTookSave: () => false,
 		lastError: lastError?.message || null,
 		lastErrorCode: lastError?.code || null,
 		lastErrorTimestamp: lastError?.at || 0,
