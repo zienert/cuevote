@@ -2605,7 +2605,8 @@ function RoomBody() {
   ) : null;
 
   // YouTube plays nothing on this network. In a block that is a line as well:
-  // its next entry starts by script, so no page may lie over the player then.
+  // its next entry starts by script, so nothing may lie over the player then.
+  // Without a header (cinema mode) the player begins below the line.
   const networkBar = ipBlockDetected && programmeEntry && !throttleDismissed && !connectionBar ? (
     <StatusBar
       icon={WifiOff}
@@ -2861,7 +2862,7 @@ function RoomBody() {
       <div
         ref={setPlayerArea}
         className={isCinemaMode
-          ? "fixed inset-0 z-40 bg-black"
+          ? "fixed inset-0 z-40 flex flex-col bg-black"
           : (isAnyPlaylistView
             ? "flex-1 w-full relative group min-h-0"
             : `relative group min-w-[200px] min-h-[200px] bg-black ${isBeside ? "flex-1" : `w-full ${isQueueMinimized ? "flex-1 min-h-0" : "h-[min(56.25vw,60vh)] flex-[1_0_auto]"}`}`
@@ -2871,6 +2872,7 @@ function RoomBody() {
           bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
         }}
       >
+        {isCinemaMode && networkBar}
         <div
           // A preview is framed in the brand's orange; green belongs to the
           // title that plays in the channel.
@@ -2963,7 +2965,7 @@ function RoomBody() {
           /* Standard Mode (an Apple room's owner gets the player mounted above) */
           <>
             {!showPendingPage && !showBannedPage && !isAppleRoom && (
-              <div className="absolute inset-0">
+              <div className={isCinemaMode && networkBar ? "relative min-h-0 flex-1" : "absolute inset-0"}>
                 {!playerConsent ? (
                   CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black text-neutral-500">Loading…</div>
                 ) : (
