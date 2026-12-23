@@ -2,8 +2,11 @@
 // Copyright (c) 2026 Julian Zienert
 import React from "react";
 import { AlertTriangle } from "lucide-react";
+import { LanguageContext } from "../contexts/LanguageContextValue";
 
 class PlayerErrorBoundary extends React.Component {
+	static contextType = LanguageContext;
+
 	constructor(props) {
 		super(props);
 		this.state = { hasError: false };
@@ -19,15 +22,16 @@ class PlayerErrorBoundary extends React.Component {
 
 	render() {
 		if (this.state.hasError) {
+			const { t } = this.context;
 			return (
 				<div className="flex h-full w-full flex-col items-center justify-center bg-neutral-900 text-neutral-400 gap-2 p-4 text-center">
 					<AlertTriangle size={32} className="text-orange-500" />
-					<p className="font-medium">Player failed to load</p>
+					<p dir="auto" className="font-medium">{t('player.errorGeneric')}</p>
 					<button
 						onClick={() => this.setState({ hasError: false })}
 						className="text-xs text-orange-500 hover:text-orange-400 underline"
 					>
-						Retry
+						{t('app.retryPlayback')}
 					</button>
 				</div>
 			);

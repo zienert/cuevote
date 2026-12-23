@@ -17,6 +17,8 @@ export function ChannelLibrary({
 	suggestions,
 	isFetchingSuggestions,
 	queueVideoIds,
+	isOwner = false,
+	onConfirmingChange,
 }) {
 	const [searchQuery, setSearchQuery] = useState("");
 	const [expandedTrackId, setExpandedTrackId] = useState(null);
@@ -36,10 +38,10 @@ export function ChannelLibrary({
 	// Only valid if videoId is present
 	const uniqueVideos = useMemo(() => {
 		const map = new Map();
+		// The last time it played stands for the song: who added it then can be
+		// blocked or removed. The song keeps its place in the list.
 		history.forEach(track => {
-			if (track.videoId && !map.has(track.videoId)) {
-				map.set(track.videoId, track);
-			}
+			if (track.videoId) map.set(track.videoId, track);
 		});
 		return Array.from(map.values()).reverse();
 	}, [history]);
@@ -173,6 +175,9 @@ export function ChannelLibrary({
 									suggestions={suggestions}
 									isFetchingSuggestions={isFetchingSuggestions}
 									queueVideoIds={queueVideoIds}
+									safetyActions
+									isOwner={isOwner}
+									onConfirmingChange={onConfirmingChange}
 								/>
 							))}
 							{/* Sentinel for Infinite Scroll */}
@@ -199,5 +204,7 @@ ChannelLibrary.propTypes = {
 	activeSuggestionId: PropTypes.string,
 	suggestions: PropTypes.array,
 	isFetchingSuggestions: PropTypes.bool,
-	queueVideoIds: PropTypes.array,
+	queueVideoIds: PropTypes.oneOfType([PropTypes.array, PropTypes.instanceOf(Set)]),
+	isOwner: PropTypes.bool,
+	onConfirmingChange: PropTypes.func,
 };

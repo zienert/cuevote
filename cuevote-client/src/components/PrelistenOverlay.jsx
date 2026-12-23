@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AlertTriangle, Maximize2 } from 'lucide-react';
 import { Player } from './Player';
 import PlayerErrorBoundary from './PlayerErrorBoundary';
+import { Spinner } from './Spinner';
 
 export function PrelistenOverlay({ hasConsent, playbackError, playerContainerRef, playerNumber, t, isCinemaMode }) {
 	const containerRef = useRef(null);
@@ -67,7 +68,7 @@ export function PrelistenOverlay({ hasConsent, playbackError, playerContainerRef
 									playerContainerRef={playerContainerRef}
 								/>
 							)
-						) : (CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="absolute inset-0 flex items-center justify-center bg-black text-ink-3">Loading…</div>)}
+						) : (CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="absolute inset-0 flex items-center justify-center bg-black"><Spinner /></div>)}
 					</PlayerErrorBoundary>
 				)}
 			</div>

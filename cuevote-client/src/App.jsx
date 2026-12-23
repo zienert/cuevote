@@ -3,6 +3,7 @@
 import React, { lazy, Suspense, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Consent } from './contexts/ConsentContext';
+import { Language } from './contexts/LanguageContext';
 import { useWebSocketContext } from './hooks/useWebSocketContext';
 import { JoinWelcome } from './components/JoinWelcome';
 import { RoomSkeleton } from './components/Skeletons';
@@ -44,6 +45,7 @@ function useRoomProvider(roomId, needed) {
 function App() {
   const { roomId } = useParams();
   const { hasConsent, giveConsent } = Consent.useConsent();
+  const { t } = Language.useLanguage();
   // With the YouTube consent the room opens at once, as before. An Apple Music
   // channel opens without a consent screen: a guest loads nothing from Apple
   // until they turn its cover art and previews on inside the channel.
@@ -55,7 +57,7 @@ function App() {
   }
 
   return (
-    <Suspense fallback={<RoomSkeleton />}>
+    <Suspense fallback={<RoomSkeleton label={t('app.connecting')} />}>
       <RoomBody />
     </Suspense>
   );
