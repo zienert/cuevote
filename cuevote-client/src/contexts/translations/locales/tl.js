@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Panatilihing live ang iyong channel — awtomatikong nagpe-play ng mga shuffled track mula sa library kapag walang laman ang pila.",
 		"venueMode": "Party Mode",
-		"venueModeTooltip": "Party mode: nakikita lang ng mga bisita ang playlist (walang video)",
+		"venueModeTooltip": "Party Mode: Nakikita lang ng mga bisita ang playlist (Walang Video)",
 		"allowPrelisten": "Payagan ang Pre-listen",
 		"allowVoting": "Payagan ang Pagboto",
 		"ownerBypassRules": "Owner Bypass Rules",

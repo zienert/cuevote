@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Kanalınızı canlı tutar — kuyruk boşaldığında kütüphanenizden karışık parçaları otomatik çalar.",
 		"venueMode": "Parti Modu",
-		"venueModeTooltip": "Parti modu: misafirler sadece listeyi görür (video yok)",
+		"venueModeTooltip": "Parti Modu: Misafirler sadece listeyi görür (Video Yok)",
 		"allowPrelisten": "Ön Dinlemeye İzin Ver",
 		"allowVoting": "Oylamaya İzin Ver",
 		"ownerBypassRules": "Sahip Kuralları Atlar",
