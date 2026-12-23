@@ -74,7 +74,9 @@ describe('what a room tells whom', () => {
     return ws;
   }
 
-  const joinAll = (room) => ({ owner: join(room, OWNER), member: join(room, MEMBER), guest: join(room, GUEST), visitor: join(room, null) });
+  // The owner joins between the others: whoever is told nothing must not keep
+  // those after them from hearing of it.
+  const joinAll = (room) => ({ guest: join(room, GUEST), owner: join(room, OWNER), member: join(room, MEMBER), visitor: join(room, null) });
   const newsOf = (people) => Object.fromEntries(Object.entries(people).map(([who, ws]) => [who, ws.news()]));
 
   for (const provider of ['youtube', 'apple']) {
