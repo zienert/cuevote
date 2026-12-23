@@ -19,6 +19,8 @@ const PAGE = path.join(SERVER, '..', 'cuevote-client', 'src');
 // the page of a channel is gone before its deletion could be read there.
 const OWN_PAGE = /^(AI connection|Authorization expired|Could not complete the AI|Processing deletion)/;
 const OWN_PAGE_CODES = ['NOT_LOGGED_IN'];
+// To the operator's tools only (admin.js).
+const OPERATOR_CODES = ['UNKNOWN_PERSON'];
 
 const source = (file) => fs.readFileSync(path.join(SERVER, file), 'utf8');
 const load = (file) => import(pathToFileURL(path.join(PAGE, file)).href);
@@ -35,9 +37,9 @@ describe("the page's words for the server's answers", () => {
 
   it('has a text for every code', () => {
     const codes = new Set(['index.js', 'Room.js', 'moderation.js']
-      .flatMap((file) => [...source(file).matchAll(/\bcode: ?["']([A-Z][A-Z_]+)["']/g)])
+      .flatMap((file) => [...source(file).matchAll(/(?:\bcode: ?|\bfail\()["']([A-Z][A-Z_]+)["']/g)])
       .map(([, code]) => code)
-      .filter((code) => !OWN_PAGE_CODES.includes(code)));
+      .filter((code) => ![...OWN_PAGE_CODES, ...OPERATOR_CODES].includes(code)));
     assert.ok(codes.size > 15, `only ${codes.size} codes found`);
     const without = [...codes].filter((code) => !english(page.participationErrorKey(code) || ''));
     assert.deepEqual(without, []);
