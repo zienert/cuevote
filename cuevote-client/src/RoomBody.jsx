@@ -1546,6 +1546,10 @@ function RoomBody() {
               if (tapped && !isEntry) return;
               viewerDidRef.current = { plays, at, roomPlayed };
               if (!plays) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
+              // As the bar's Play, a tap asks for the entry, in view or not by
+              // now. It counts once.
+              else if (isEntry && entryStageRef.current === 'shown') entryStageRef.current = 'asked';
+              tappedInPauseRef.current = undefined;
               // Where nothing plays yet, the stall check takes over from here.
               if (tapped) switchOnByTap(roomPlayed);
               else viewerPlays(plays, roomPlayed);
