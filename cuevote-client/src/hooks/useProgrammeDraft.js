@@ -56,9 +56,11 @@ function planOf(draft) {
 }
 
 // A start this close begins the block for the whole channel as soon as it is
-// saved. It waits longer than other changes: the hour set first on a phone's
-// wheel may name the minute that runs now, with the minutes still to come. Not
-// so long that the start has passed by then.
+// saved. It waits longer than other changes, and so does what is added to the
+// plan until it has gone out: the hour set first on a phone's wheel may name
+// the minute that runs now, with the minutes still to come, and a block set to
+// begin now gets its videos one by one. Not so long that the start has passed
+// by then.
 const SOON_MS = 60 * 1000;
 const SOON_DELAY_MS = 5 * 1000;
 
@@ -66,6 +68,10 @@ function startDelay(startsAt, delay, now = Date.now()) {
 	if (!(startsAt < now + SOON_MS)) return delay;
 	return Math.max(delay, Math.min(SOON_DELAY_MS, startsAt + PROGRAMME_LIMITS.pastSlackMs - 1000 - now));
 }
+
+// Why a change could not go out: its block began before the change got there.
+// The room refuses it from then on. Nothing is wrong with the plan itself.
+const BEGAN = 'began';
 
 /** Why the draft cannot be saved now, as a translation key's last part, or null. */
 function draftProblem(draft, now) {
@@ -150,8 +156,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// editor goes on from another plan of the room.
 	const [sent, setSent] = useState(opening.sent);
 	const sentRef = useRef(sent);
-	// Why the last change made here could not go out (`draftProblem`), or
-	// null. It stays until the host changes something again, also when time
+	// Why the last change made here could not go out (`draftProblem`, BEGAN),
+	// or null. It stays until the host changes something again, also when time
 	// alone would let the plan go out: a start just past the last day.
 	const [stuck, setStuck] = useState(opening.stuck);
 	const stuckRef = useRef(stuck);
@@ -175,7 +181,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// A start that passed by itself is no mistake in the plan the room holds:
 	// without a connection the device does not see the block begin.
 	const inRoom = phase === 'upcoming' && serverKey === draftKey;
-	const problem = stuck ?? (inRoom ? null : draftProblem(draft, now));
+	const problem = stuck && stuck !== BEGAN ? stuck : (inRoom ? null : draftProblem(draft, now));
 
 	const send = useCallback(() => {
 		clearTimeout(timerRef.current);
@@ -205,15 +211,17 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		});
 	}, []);
 
-	const change = useCallback((update, wait = delay) => {
+	// The start the room will begin at: it does so without waiting for anyone.
+	const roomStart = phase === 'upcoming' ? programme.startsAt : null;
+	const change = useCallback((update, startsAt = latestRef.current.startsAt) => {
 		if (!editable) return;
 		edit(update);
 		stuckRef.current = null;
 		setStuck(null);
 		setPending(true);
 		clearTimeout(timerRef.current);
-		timerRef.current = setTimeout(send, wait);
-	}, [delay, edit, editable, send]);
+		timerRef.current = setTimeout(send, startsAt === roomStart ? delay : startDelay(startsAt, delay));
+	}, [delay, edit, editable, roomStart, send]);
 
 	// Closing the editor sends what is still waiting. So does leaving the
 	// page: a closed tab or a locked phone may not come back to send it, and a
@@ -271,10 +279,25 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		seenRef.current = { id: programmeId, phase };
 		const other = programmeId !== seen.id;
 		const over = phase === 'ended' && (other || seen.phase !== 'ended');
-		if (!other && !over) return;
+		if (!other && !over && phase !== 'running') return;
 		if (other && serverKey != null && serverKey === sentKeyRef.current) {
 			answeredRef.current = true;
-			if (!over) return;
+			if (stuckRef.current === BEGAN) {
+				stuckRef.current = null;
+				setStuck(null);
+			}
+			if (!over && phase !== 'running') return;
+		}
+		if (phase === 'running') {
+			tooLate();
+			return;
+		}
+		// The block is over without the last change made here (BEGAN): the same
+		// list goes on with a new time, as in an editor that opens now. A change
+		// to a plan that began a moment ago would begin the block again.
+		if (seen.phase === 'running' && stuckRef.current === BEGAN && latestRef.current.startsAt <= Date.now()) {
+			latestRef.current = { ...latestRef.current, startsAt: firstStart() };
+			setDraft(latestRef.current);
 		}
 		// A block this editor saw run: the room refused what went out from here
 		// meanwhile, so nothing is on its way any more.
@@ -297,15 +320,31 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		if (!timerRef.current) goOn(phase === 'ended');
 	}, [following]); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// The block runs, and the room refuses what has not gone in. That stays
+	// with the editor, which has it again once the block is over.
+	function tooLate() {
+		if (!timerRef.current && answeredRef.current) return;
+		clearTimeout(timerRef.current);
+		timerRef.current = null;
+		setPending(false);
+		if (planKey(planOf(latestRef.current)) === serverKey) {
+			answeredRef.current = true;
+			return;
+		}
+		stuckRef.current = BEGAN;
+		setStuck(BEGAN);
+	}
+
 	// Goes on from what the room shows now. `over`: its block is over.
 	function goOn(over) {
 		if (phase === 'running') return;
 		sentRef.current = null;
 		setSent(null);
 		if (!programme) {
-			// Deleted: nothing of this editor is on the server.
+			// Deleted: nothing of this editor is on the server, or on its way.
 			sentKeyRef.current = null;
 			setSentKey(null);
+			answeredRef.current = true;
 			return;
 		}
 		// A change here that could not go out (a start in the past, say) stays
@@ -352,7 +391,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		editable,
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),
-		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt }), startDelay(startsAt, delay)),
+		setStartsAt: (startsAt) => change(d => ({ ...d, startsAt }), startsAt),
 		addVideos: (videoIds) => change(d => ({
 			...d,
 			entries: [

@@ -262,7 +262,9 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	useEffect(() => {
 		if (editor.confirmed && refusal) setRefusal(null);
 	}, [editor.confirmed, editor.sentKey, refusal]);
-	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed;
+	// "The block runs" says nothing more once it is over.
+	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed
+		&& (running || refusal.code !== 'PROGRAMME_RUNNING');
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
 	// delete (WebSocketProvider). Also one kept here while the room went on to
@@ -310,7 +312,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	// A video without an answer is being checked while the plan it is in is on
 	// its way to the room, and while the room asks YouTube about it. One in a
 	// plan that cannot go out is not checked yet, however long it stands there.
-	const onWay = !running && ((editor.pending && !editor.problem)
+	const onWay = !running && !editor.stuck && ((editor.pending && !editor.problem)
 		|| (!!editor.sentKey && !editor.confirmed && !refused && !lost));
 	const asked = useMemo(() => new Set((programme?.checking ? programme.items : [])
 		.filter(item => item.status == null).map(item => item.videoId)), [programme]);
