@@ -193,7 +193,7 @@ const BlocksSyncPayload = z.object({
   items: z.array(z.object({
     token: z.string().min(1).max(SEALED_TOKEN_MAX),
     name: z.string().max(200).nullish(),
-  })).max(500),
+  })).max(300),
 });
 
 // An owner lifts a removal by the id of its row in their own list.

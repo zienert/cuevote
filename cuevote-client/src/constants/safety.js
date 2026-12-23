@@ -12,7 +12,7 @@ export const REPORT_REASONS = ['hateful', 'sexual', 'violent', 'harassment', 'sp
 export const REPORT_NOTE_MAX = 300;
 
 // The server's cap on a block list.
-export const MAX_BLOCKS = 500;
+export const MAX_BLOCKS = 300;
 
 // This device: whether a guest accepted the terms here (never an account: a
 // party tablet is shared), and the people a guest blocked (sealed tokens the

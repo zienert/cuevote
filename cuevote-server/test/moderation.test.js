@@ -537,6 +537,24 @@ describe('moderation', () => {
       }
     });
 
+    it('hands out tokens of one length, whoever they are for', () => {
+      const ids = ['109876543210987654321', guest.userFromId('A'.repeat(22)).id, 'apple:001234.0a1b2c3d4e5f60718293a4b5c6d7e8f9.0123', 'bob'];
+      const tokens = ids.map(moderation.sealId);
+      assert.equal(new Set(tokens.map((token) => token.length)).size, 1, JSON.stringify(tokens.map((token) => token.length)));
+      assert.deepEqual(tokens.map(moderation.openSealed), ids);
+    });
+
+    it('takes a full list from a device in one message', () => {
+      const { BlocksSyncPayload } = require('../schemas');
+      const name = 'A long name with more than forty letters';
+      const items = Array.from({ length: 300 }, (_, n) => ({ token: moderation.sealId(`person-${n}`), name }));
+      assert.ok(BlocksSyncPayload.safeParse({ items }).success);
+      assert.ok(Buffer.byteLength(JSON.stringify({ type: 'BLOCKS_SYNC', payload: { items } })) < 64 * 1024, 'index.js: maxPayload');
+      const ws = socket(guest.userFromId('blocks-many'));
+      moderation.syncBlocks(ws, items);
+      assert.equal(ws.blocks.size, 300);
+    });
+
     it('keeps a guest\'s blocks off the server and takes them from its device', () => {
       const room = blockRoom('blk-guest');
       const visitor = socket(guest.userFromId('blocker'), { roomId: 'blk-guest' });

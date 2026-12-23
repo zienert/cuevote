@@ -55,8 +55,9 @@ const REPORT_CAPS = Object.freeze({
 });
 
 // A block list is a short list of people. The cap keeps a script from filling
-// the table through one account.
-const MAX_BLOCKS = 500;
+// the table through one account, and a guest's list small enough for one
+// message (index.js takes 64 KB).
+const MAX_BLOCKS = 300;
 
 const REFRESH_MS = 60 * 60 * 1000;
 const WEBHOOK_TIMEOUT_MS = 5000;
@@ -237,6 +238,10 @@ function findTarget(ws, trackId) {
 
 let sealKey = null;
 const SEAL_AAD = Buffer.from('cuevote-person');
+// Every id is filled up to one length first. A Google id has 21 characters, a
+// guest's 28 and an Apple id about 50, so otherwise the length of the token
+// would tell the blocker how the person signs in.
+const SEALED_ID_LENGTH = 64;
 
 function getSealKey() {
     if (sealKey) return sealKey;
@@ -248,7 +253,7 @@ function sealId(id) {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', getSealKey(), iv);
     cipher.setAAD(SEAL_AAD);
-    const body = Buffer.concat([cipher.update(String(id), 'utf8'), cipher.final()]);
+    const body = Buffer.concat([cipher.update(String(id).padEnd(SEALED_ID_LENGTH), 'utf8'), cipher.final()]);
     return Buffer.concat([iv, body, cipher.getAuthTag()]).toString('base64url');
 }
 
@@ -260,7 +265,7 @@ function openSealed(token) {
         const decipher = crypto.createDecipheriv('aes-256-gcm', getSealKey(), raw.subarray(0, 12));
         decipher.setAAD(SEAL_AAD);
         decipher.setAuthTag(raw.subarray(raw.length - 16));
-        return Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]).toString('utf8');
+        return Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]).toString('utf8').trimEnd();
     } catch {
         return null;
     }
