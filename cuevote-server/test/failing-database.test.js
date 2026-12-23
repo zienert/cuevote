@@ -30,6 +30,7 @@ describe('a database that fails for a moment', () => {
     db = require('../db');
     process.chdir(cwd);
     db.upsertUser(OWNER);
+    db.setConfig('guest_token_secret', 'the-key-of-the-guests-so-far');
     db.createRoom({
       id: ROOM, name: ROOM, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 0, password: null,
     });

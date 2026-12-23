@@ -37,6 +37,11 @@ function getSecret() {
         logger.warn('[Guest] GUEST_TOKEN_SECRET is shorter than 32 characters and was ignored. Falling back to the stored secret.');
     }
 
+    // Read before anything is written: while the database takes no writes, the
+    // secret it holds still lets every guest in.
+    cachedSecret = db.getConfig(CONFIG_KEY);
+    if (cachedSecret) return cachedSecret;
+
     const generated = crypto.randomBytes(32).toString('base64url');
     cachedSecret = db.setConfigIfAbsent(CONFIG_KEY, generated);
     if (cachedSecret === generated) {
