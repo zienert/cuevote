@@ -1093,10 +1093,11 @@ function RoomBody() {
   // 'asked' to start; or 'played'. One that never played starts by script, also
   // when it was stopped while it loaded and the room plays again.
   const entryStageRef = useRef('shown');
-  // Whether the room was paused when someone tapped YouTube's own start button
-  // on a cued entry here (null: nobody has yet). A slow device plays seconds
-  // later, and a pause may be newer than the tap by then.
-  const tappedInPauseRef = useRef(null);
+  // YouTube's own start button on a video that stands here cued: null until
+  // someone taps on it, then whether the room was paused at that moment. A slow
+  // device plays seconds later, and a pause may be newer than the tap by then.
+  // Undefined while no video stands here cued.
+  const tappedInPauseRef = useRef();
   // The load that is going on: since when, and whether the player failed at
   // it. Null while nothing loads.
   const loadRef = useRef(null);
@@ -1165,6 +1166,17 @@ function RoomBody() {
     if (isConnected) sendMessage({ type: "PLAY_PAUSE", payload: true });
   };
   const endPauseRef = useLatestRef(endPause);
+  // A tap on YouTube's own start button, on a block's entry nobody switched on
+  // here: it switches this device on, as the Play button does.
+  const switchOnByTap = useCallback((roomPlayed) => {
+    tappedInPauseRef.current = undefined;
+    viewerPlays(true, roomPlayed);
+    setSwitchedOn(true);
+    setIsMuted(false);
+    playerRef.current?.unMute?.();
+    playerRef.current?.setVolume?.(volumeRef.current);
+    if (!roomPlayed) endPauseRef.current();
+  }, [viewerPlays, volumeRef, endPauseRef]);
   useEffect(() => {
     if (isPlaying || !isLocallyPlaying) endedPauseRef.current = null;
   }, [isPlaying, isLocallyPlaying]);
@@ -1188,6 +1200,7 @@ function RoomBody() {
   const giveVideo = useCallback((method, video, start) => {
     clearTimeout(givenRef.current?.doubt);
     givenRef.current = { videoId: video.videoId ?? video, answered: false };
+    tappedInPauseRef.current = undefined;
     callPlayer(method, video, start);
   }, [callPlayer]);
   const cueVideo = useCallback((video) => giveVideo('cueVideoById', video), [giveVideo]);
@@ -1388,11 +1401,14 @@ function RoomBody() {
         const entry = currentTrackRef.current;
         if (isProgrammeEntry(entry) && loadedEntryRef.current !== entry.id) return;
         if ([100, 101, 150, 153].includes(errorCode)) {
+          // Refused only when someone tapped on its start button here.
+          const tapped = isProgrammeEntry(entry) && !switchedOnRef.current && tappedInPauseRef.current != null;
+          if (tapped) switchOnByTap(tappedInPauseRef.current === false);
           if (isOwnerRef.current) {
             // A block plays where the owner switched it on. A device that
             // only shows its entry, still, says nothing about it: the
             // block would go on early for everyone who hears it.
-            if (isProgrammeEntry(entry) && !switchedOnRef.current) return;
+            if (isProgrammeEntry(entry) && !switchedOnRef.current && !tapped) return;
             if (import.meta.env.DEV) {
               console.warn("[Player] Video error. Sending to server for verification...", currentTrackRef.current?.title);
             }
@@ -1403,7 +1419,7 @@ function RoomBody() {
                 // The server drops a late report for an earlier track:
                 // a block may play the same video right after.
                 trackId: currentTrackRef.current?.id,
-                audible: !isMutedRef.current && volumeRef.current > 0,
+                audible: (tapped || !isMutedRef.current) && volumeRef.current > 0,
                 errorCode
               }
             });
@@ -1469,6 +1485,11 @@ function RoomBody() {
             }
             if (state === YouTubeState.CUED) tappedInPauseRef.current = null;
             if (state === YouTubeState.BUFFERING && tappedInPauseRef.current === null) tappedInPauseRef.current = !isPlayingRef.current;
+            // YouTube's own start button on a block's entry nobody switched on:
+            // the video is on its way before it plays, and may never play.
+            const comes = tappedInPauseRef.current != null && (state === YouTubeState.BUFFERING || state === YouTubeState.UNSTARTED);
+            const tapped = (comes || state === YouTubeState.PLAYING)
+              && programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current;
             if (state === YouTubeState.PLAYING) {
               if (entryLoaded(currentTrackRef.current)) entryStageRef.current = 'played';
               if (tellsRoomTrack()) askedRef.current = null;
@@ -1496,16 +1517,14 @@ function RoomBody() {
                 const audible = !isMutedRef.current && volumeRef.current > 0;
                 sendMessage({ type: "UPDATE_DURATION", payload: trackId ? { duration, trackId, audible } : duration });
               }
-            } else if (state !== YouTubeState.PAUSED) {
+            } else if (state !== YouTubeState.PAUSED && !tapped) {
               return;
             }
-            const plays = state === YouTubeState.PLAYING;
+            const plays = state !== YouTubeState.PAUSED;
             if (plays === wantsPlayRef.current) return; // As the page asked.
             // At its end, the page stops an entry itself (below).
             const entry = currentTrackRef.current;
             if (!plays && entryLoaded(entry) && event.target.getCurrentTime() > entry.end - 0.5) return;
-            // YouTube's own start button on a block's entry nobody switched on.
-            const tapped = plays && programmeEntryRef.current && !switchedOnRef.current && !previewTrackRef.current;
             const roomPlayed = tapped ? tappedInPauseRef.current === false : isPlayingRef.current;
             const at = Date.now();
             viewerDidRef.current.timer = setTimeout(() => {
@@ -1517,16 +1536,10 @@ function RoomBody() {
               if (tapped && !isEntry) return;
               viewerDidRef.current = { plays, at, roomPlayed };
               if (!plays) placeInRoomRef.current = { ...placeInRoomRef.current, from: null };
-              viewerPlays(plays, roomPlayed);
+              // Where nothing plays yet, the stall check takes over from here.
+              if (tapped) switchOnByTap(roomPlayed);
+              else viewerPlays(plays, roomPlayed);
               setViewerActs((acts) => acts + 1);
-              // The tap switched this device on, as the Play button does.
-              if (tapped) {
-                setSwitchedOn(true);
-                setIsMuted(false);
-                event.target.unMute?.();
-                event.target.setVolume?.(volumeRef.current);
-                if (!roomPlayed) endPauseRef.current();
-              }
               // An entry goes on where the block is now, not where it stood.
               // It stays there if the owner paused the room after the tap: the
               // device is on now, and plays with the room.
@@ -1534,7 +1547,7 @@ function RoomBody() {
                 const now = entrySeekPosition(currentTrackRef.current, livePositionRef.current());
                 if (tapped || Math.abs(event.target.getCurrentTime() - now) > AWAY_S) jumpTo(now);
               }
-            }, Math.max(ANSWER_MS - (Date.now() - calledAtRef.current), AFTERMATH_MS));
+            }, comes ? ANSWER_MS : Math.max(ANSWER_MS - (Date.now() - calledAtRef.current), AFTERMATH_MS));
           },
           onError: (event) => {
             if (import.meta.env.DEV) {
@@ -1565,7 +1578,7 @@ function RoomBody() {
       probe.onerror = () => { probe.remove(); failed(); };
       document.head.appendChild(probe);
     }, failed);
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, forgetVideo, viewerPlays, endPauseRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, forgetVideo, viewerPlays, switchOnByTap]);
 
   const [playerNumber, setPlayerNumber] = useState(1); // A new number builds a new player.
   const [awaitsPlayer, setAwaitsPlayer] = useState(false); // One is being built, or is there.
