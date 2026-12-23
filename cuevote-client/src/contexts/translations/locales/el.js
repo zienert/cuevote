@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Πληκτρολογήστε",
 		"deleteAccountPhrase": "Διαγραφή αυτού του λογαριασμού και όλων των καναλιών μου για πάντα",
 		"deleteAccountToConfirm": "για επιβεβαίωση",
+		"accountDeleted": "Ο λογαριασμός σας διαγράφηκε.",
 		"delete": "Διαγραφή",
 		"terms": "Όροι & Νομικά",
 		"videoLanguage": "Γλώσσα βίντεο",

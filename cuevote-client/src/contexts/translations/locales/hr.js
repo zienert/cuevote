@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Upišite",
 		"deleteAccountPhrase": "Izbriši ovaj račun i sve moje kanale zauvijek",
 		"deleteAccountToConfirm": "za potvrdu",
+		"accountDeleted": "Vaš račun je izbrisan.",
 		"delete": "Izbriši",
 		"terms": "Uvjeti i pravne informacije",
 		"videoLanguage": "Jezik videa",

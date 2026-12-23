@@ -38,7 +38,7 @@ import { useSafety } from "./hooks/useSafety";
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
-import { useSheetHistory } from "./hooks/useSheetHistory";
+import { leaveSheets, useSheetHistory } from "./hooks/useSheetHistory";
 
 
 const YouTubeState = {
@@ -179,26 +179,17 @@ function RoomBody() {
     return () => clearTimeout(timer);
   }, [isConnected]);
 
-  // Handle Delete Account Success (Moved up to avoid conditional hook call error)
-  useEffect(() => {
-    if (lastMessage && lastMessage.type === "DELETE_ACCOUNT_SUCCESS") {
-      if (import.meta.env.DEV) {
-        console.log("Account deleted successfully");
-      }
-      handleLogout();
-      navigate('/');
-    }
-    if (lastMessage && (lastMessage.type === "ROOM_DELETED" || (lastMessage.type === "error" && lastMessage.code === "ROOM_DELETED"))) {
-      if (import.meta.env.DEV) {
-        console.log("Room deleted, navigating to lobby");
-      }
-      navigate('/');
-    }
-  }, [lastMessage, handleLogout, navigate]);
-
-  const handleDeleteAccount = () => {
-    sendMessage({ type: "DELETE_ACCOUNT", payload: {} });
-  };
+  // To the lobby, once: the channel is deleted, or the account, and whoever
+  // deletes theirs in a channel of their own hears of both. The page takes the
+  // place of an open window's step in the history (useSheetHistory).
+  const leavingRef = useRef(false);
+  useEffect(() => subscribe((message) => {
+    const deleted = message.type === "DELETE_ACCOUNT_SUCCESS" || message.type === "ROOM_DELETED"
+      || (message.type === "error" && message.code === "ROOM_DELETED");
+    if (!deleted || leavingRef.current) return;
+    leavingRef.current = true;
+    leaveSheets((onSheet) => navigate('/', { replace: onSheet }));
+  }), [subscribe, navigate]);
 
   const handleDeleteChannel = () => {
     if (import.meta.env.DEV) {
@@ -2125,7 +2116,6 @@ function RoomBody() {
             user={user}
             onLoginSuccess={handleLoginSuccess}
             onLogout={handleLogout}
-            onDeleteAccount={handleDeleteAccount}
             isOwner={isOwner}
             showQRCode={showQRModal}
             onShowQRCode={setShowQRModal}

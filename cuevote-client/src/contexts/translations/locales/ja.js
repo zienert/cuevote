@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "確認のため",
 		"deleteAccountPhrase": "このアカウントと全チャンネルを永久に削除",
 		"deleteAccountToConfirm": "と入力してください",
+		"accountDeleted": "アカウントを削除しました。",
 		"delete": "削除",
 		"terms": "利用規約",
 		"videoLanguage": "動画の言語",

@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Nhập",
 		"deleteAccountPhrase": "Xóa tài khoản này và tất cả kênh vĩnh viễn",
 		"deleteAccountToConfirm": "để xác nhận",
+		"accountDeleted": "Tài khoản của bạn đã được xóa.",
 		"delete": "Xóa",
 		"terms": "Điều khoản & Pháp lý",
 		"videoLanguage": "Ngôn ngữ video",

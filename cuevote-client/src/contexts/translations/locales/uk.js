@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Введіть",
 		"deleteAccountPhrase": "Видалити цей обліковий запис і всі мої канали назавжди",
 		"deleteAccountToConfirm": "для підтвердження",
+		"accountDeleted": "Ваш обліковий запис видалено.",
 		"delete": "Видалити",
 		"terms": "Умови та юр. інфо",
 		"videoLanguage": "Мова відео",

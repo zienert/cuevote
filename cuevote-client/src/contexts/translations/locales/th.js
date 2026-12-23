@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "พิมพ์",
 		"deleteAccountPhrase": "ลบบัญชีนี้และช่องทั้งหมดของฉันตลอดไป",
 		"deleteAccountToConfirm": "เพื่อยืนยัน",
+		"accountDeleted": "ลบบัญชีของคุณแล้ว",
 		"delete": "ลบ",
 		"terms": "เงื่อนไขและกฎหมาย",
 		"videoLanguage": "ภาษาวิดีโอ",

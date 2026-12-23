@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Skriv",
 		"deleteAccountPhrase": "Slet denne konto og alle mine kanaler for altid",
 		"deleteAccountToConfirm": "for at bekræfte",
+		"accountDeleted": "Din konto er slettet.",
 		"delete": "Slet",
 		"terms": "Vilkår & Juridisk",
 		"videoLanguage": "Videosprog",

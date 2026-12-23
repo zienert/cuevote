@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "輸入",
 		"deleteAccountPhrase": "永久刪除此帳號及所有頻道",
 		"deleteAccountToConfirm": "以確認",
+		"accountDeleted": "你的帳號已刪除。",
 		"delete": "刪除",
 		"terms": "條款與法律",
 		"videoLanguage": "影片語言",

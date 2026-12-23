@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Scrie",
 		"deleteAccountPhrase": "Șterge acest cont și toate canalele mele pentru totdeauna",
 		"deleteAccountToConfirm": "pentru a confirma",
+		"accountDeleted": "Contul tău a fost șters.",
 		"delete": "Șterge",
 		"terms": "Termeni și Informații Legale",
 		"videoLanguage": "Limba video",

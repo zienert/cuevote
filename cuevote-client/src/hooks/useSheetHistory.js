@@ -33,6 +33,11 @@ let ownLanding = null;
 let ownLandingTimer = null;
 // A change to another page that waits for such a traversal (leaveSheets).
 let leaving = null;
+// A traversal has landed and onPopState has not read its entry yet. React
+// Router hears of it first, and the page it takes away closes its sheets
+// then: they must not take a step of their own.
+let landed = false;
+window.addEventListener("popstate", () => { landed = true; });
 
 const readTokens = () => {
 	const list = window.history.state?.[KEY];
@@ -63,7 +68,7 @@ function goBack(steps, landing) {
 }
 
 function leave() {
-	if (ownLanding || syncQueued) return;
+	if (ownLanding || landed || syncQueued) return;
 	const go = leaving;
 	leaving = null;
 	go?.(readTokens().length > 0);
@@ -93,7 +98,7 @@ function write(method, tokens) {
 // has committed: one entry per open sheet, in the order they opened.
 function sync() {
 	syncQueued = false;
-	if (ownLanding) return;
+	if (ownLanding || landed) return;
 	const current = readTokens();
 	const desired = [...sheets]
 		.filter((sheet) => sheet.open)
@@ -134,6 +139,7 @@ function queueSync() {
 }
 
 function onPopState(event) {
+	landed = false;
 	const tokens = readTokens();
 	if (ownLanding) {
 		const ours = sameList(ownLanding, tokens);
@@ -158,7 +164,7 @@ function onPopState(event) {
 		if (owner?.open) continue;
 		if (!owner || !owner.reopen()) dead = true;
 	}
-	if (dead) window.history.back();
+	if (dead) goBack(1, tokens.slice(0, -1));
 	else leave();
 }
 
@@ -182,6 +188,7 @@ export function useAnySheetOpen() {
 function start() {
 	if (started) return;
 	started = true;
+	landed = false;
 	window.addEventListener("popstate", onPopState);
 	// After a reload the entries of sheets that were open are still there,
 	// and nothing here can show them: step back to the page itself.

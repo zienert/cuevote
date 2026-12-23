@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Escribe",
 		"deleteAccountPhrase": "Eliminar esta cuenta y todos mis canales para siempre",
 		"deleteAccountToConfirm": "para confirmar",
+		"accountDeleted": "Tu cuenta se ha eliminado.",
 		"delete": "Eliminar",
 		"startWithCaptions": "Iniciar con Subtítulos",
 		"terms": "Términos y Legal",

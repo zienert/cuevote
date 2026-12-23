@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Tapez",
 		"deleteAccountPhrase": "Supprimer ce compte et toutes mes chaînes pour toujours",
 		"deleteAccountToConfirm": "pour confirmer",
+		"accountDeleted": "Votre compte est supprimé.",
 		"delete": "Supprimer",
 		"startWithCaptions": "Démarrer avec sous-titres",
 		"terms": "Conditions & Légal",

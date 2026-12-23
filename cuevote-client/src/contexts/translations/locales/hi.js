@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "पुष्टि करने के लिए",
 		"deleteAccountPhrase": "इस खाते और मेरे सभी चैनलों को हमेशा के लिए हटाएं",
 		"deleteAccountToConfirm": "टाइप करें",
+		"accountDeleted": "आपका खाता हटा दिया गया है।",
 		"delete": "हटाएं",
 		"terms": "शर्तें और कानूनी जानकारी",
 		"videoLanguage": "वीडियो भाषा",

@@ -8,7 +8,7 @@ import { useLatestRef } from "../hooks/useLatestRef";
 import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
-import { dangerousHtml } from '../utils/sanitizeHtml';
+import { DeleteAccountForm } from './DeleteAccountForm';
 import { LanguageSwitcherExports } from './LanguageSwitcher';
 const { LanguageSwitcher, languages } = LanguageSwitcherExports;
 import { GoogleAuthButton } from './GoogleAuthButton';
@@ -190,7 +190,6 @@ export function Lobby() {
     // Profile Modal State (GDPR)
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-    const [deleteConfirmationText, setDeleteConfirmationText] = useState("");
 
     // View State
     const [channelType, setChannelType] = useState('public'); // 'public' | 'private'
@@ -258,7 +257,6 @@ export function Lobby() {
         setChannelType((type) => (type === 'my_channels' ? 'public' : type));
         setShowProfileModal(false);
         setShowDeleteConfirm(false);
-        setDeleteConfirmationText("");
     }, [user]);
 
     // Handle Messages
@@ -276,16 +274,6 @@ export function Lobby() {
             }
         }
     }, [lastMessage]);
-
-    // Handle Delete Account Success (GDPR)
-    useEffect(() => {
-        if (lastMessage && lastMessage.type === "DELETE_ACCOUNT_SUCCESS") {
-            handleLogout();
-            setShowProfileModal(false);
-            setShowDeleteConfirm(false);
-            // navigate('/'); // Already in lobby or will be redirected
-        }
-    }, [lastMessage, handleLogout]);
 
     // Dismiss password modal if room no longer exists
     useEffect(() => {
@@ -766,10 +754,6 @@ export function Lobby() {
         // Attempt to join directly from Lobby
         sentPasswordRef.current = passwordInput;
         sendPasswordJoin();
-    };
-
-    const handleDeleteAccount = () => {
-        sendMessage({ type: "DELETE_ACCOUNT", payload: {} });
     };
 
     // Marked by the arrow keys (see keyboardFocus).
@@ -1397,47 +1381,7 @@ export function Lobby() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="text-center animate-in fade-in slide-in-from-bottom-2">
-                                    <h4 className="text-lg font-bold text-red-500 mb-2">{t('lobby.deleteAccountConfirm')}</h4>
-                                    <p className="text-sm text-ink-2 mb-4 leading-relaxed" dangerouslySetInnerHTML={dangerousHtml(t('lobby.deleteAccountWarning'))} />
-
-                                    <div className="mb-6">
-                                        <label className="block text-xs text-ink-2 mb-2 font-medium">
-                                            {t('lobby.deleteAccountType')} <span className="text-ink font-semibold select-none">{t('lobby.deleteAccountPhrase')}</span> {t('lobby.deleteAccountToConfirm')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={deleteConfirmationText}
-                                            onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                                            className="w-full bg-page border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-red-500/50 transition-colors duration-150 placeholder:text-ink-3"
-                                            placeholder={t('lobby.deleteAccountType') + "..."}
-                                            autoFocus
-                                        />
-                                    </div>
-
-                                    <div className="flex gap-3">
-                                        <button
-                                            onClick={() => {
-                                                setShowDeleteConfirm(false);
-                                                setDeleteConfirmationText("");
-                                            }}
-                                            className="cv-btn cv-btn-quiet flex-1"
-                                        >
-                                            {t('lobby.cancel')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                handleDeleteAccount();
-                                                // Modal will close via useEffect on success
-                                                setDeleteConfirmationText("");
-                                            }}
-                                            disabled={deleteConfirmationText !== t('lobby.deleteAccountPhrase')}
-                                            className="flex-1 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
-                                        >
-                                            {t('lobby.delete')}
-                                        </button>
-                                    </div>
-                                </div>
+                                <DeleteAccountForm onCancel={() => setShowDeleteConfirm(false)} />
                             )}
                         </div>
                     </div>

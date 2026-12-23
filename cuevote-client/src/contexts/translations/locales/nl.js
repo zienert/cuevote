@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Typ",
 		"deleteAccountPhrase": "Verwijder dit account en al mijn kanalen voor altijd",
 		"deleteAccountToConfirm": "om te bevestigen",
+		"accountDeleted": "Je account is verwijderd.",
 		"delete": "Verwijderen",
 		"startWithCaptions": "Start met Ondertiteling",
 		"terms": "Voorwaarden & Juridisch",

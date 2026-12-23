@@ -328,6 +328,9 @@ export function WebSocketProvider({ children }) {
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
               socket.send(guestSessionMessage(guestTokenRef.current));
             }
+          } else if (message.type === "DELETE_ACCOUNT_SUCCESS") {
+            // The account is gone, and with it what this device has of it.
+            handleLogout();
           } else {
             setLastMessage(message);
             // A join the server is too busy for goes again by itself, and the
@@ -443,7 +446,7 @@ export function WebSocketProvider({ children }) {
         try { ws.current.close(); } catch { /* already closed */ }
       }
     };
-  }, [clientId]);
+  }, [clientId, handleLogout]);
 
   return (
     <WebSocketContext.Provider value={{ state, isConnected, sendMessage, subscribe, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>

@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Digita",
 		"deleteAccountPhrase": "Elimina questo account e tutti i miei canali per sempre",
 		"deleteAccountToConfirm": "per confermare",
+		"accountDeleted": "Il tuo account è stato eliminato.",
 		"delete": "Elimina",
 		"terms": "Termini e informazioni legali",
 		"videoLanguage": "Lingua video",

@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Напишете",
 		"deleteAccountPhrase": "Изтрий този акаунт и всичките ми канали завинаги",
 		"deleteAccountToConfirm": "за потвърждение",
+		"accountDeleted": "Акаунтът ви е изтрит.",
 		"delete": "Изтрий",
 		"terms": "Условия и правна информация",
 		"videoLanguage": "Език на видеото",

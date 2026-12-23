@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "اكتب",
 		"deleteAccountPhrase": "حذف هذا الحساب وجميع قنواتي للأبد",
 		"deleteAccountToConfirm": "للتأكيد",
+		"accountDeleted": "تم حذف حسابك.",
 		"delete": "حذف",
 		"terms": "الشروط والمعلومات القانونية",
 		"videoLanguage": "لغة الفيديو",

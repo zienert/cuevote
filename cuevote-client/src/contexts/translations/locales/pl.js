@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Wpisz",
 		"deleteAccountPhrase": "Usuń to konto i wszystkie moje kanały na zawsze",
 		"deleteAccountToConfirm": "aby potwierdzić",
+		"accountDeleted": "Twoje konto zostało usunięte.",
 		"delete": "Usuń",
 		"terms": "Warunki i informacje prawne",
 		"videoLanguage": "Język wideo",

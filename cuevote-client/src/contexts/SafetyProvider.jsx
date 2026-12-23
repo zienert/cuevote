@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Reports, blocks, an owner's removals and the one-time terms, for the lobby
-// and the room alike. The server decides everything (moderation.js); this
-// keeps the sheets, the answers, and what a device has to remember itself:
-// a guest's block list and that a guest accepted the terms here.
+// Reports, blocks, an owner's removals, the one-time terms and the word that an
+// account is deleted, for the lobby and the room alike. The server decides
+// everything (moderation.js); this keeps the sheets, the answers, and what a
+// device has to remember itself: a guest's block list and that a guest accepted
+// the terms here.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { SafetyContext } from "./SafetyContext";
@@ -168,6 +169,10 @@ export function SafetyProvider({ children }) {
 				setToast(payload.reviewed
 					? { type: "info", message: t("safety.reportAlreadyReviewed"), duration: 8000 }
 					: { type: "success", message: t("safety.reportSent") });
+				break;
+			case "DELETE_ACCOUNT_SUCCESS":
+				// Longer than the others: the page changes under it.
+				setToast({ type: "success", message: t("lobby.accountDeleted"), duration: 8000 });
 				break;
 			case "BLOCKED": {
 				if (pendingRef.current === "block") pendingRef.current = null;

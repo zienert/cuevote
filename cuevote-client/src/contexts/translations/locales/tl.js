@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "I-type",
 		"deleteAccountPhrase": "Tanggalin ang account na ito at lahat ng channel magpakailanman",
 		"deleteAccountToConfirm": "upang kumpirmahin",
+		"accountDeleted": "Natanggal na ang account mo.",
 		"delete": "Tanggalin",
 		"terms": "Mga Tuntunin at Legal",
 		"videoLanguage": "Wika ng Video",

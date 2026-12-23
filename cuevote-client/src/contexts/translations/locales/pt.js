@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Digite",
 		"deleteAccountPhrase": "Excluir esta conta e todos os meus canais para sempre",
 		"deleteAccountToConfirm": "para confirmar",
+		"accountDeleted": "Sua conta foi excluída.",
 		"delete": "Excluir",
 		"terms": "Termos e Informações Legais",
 		"videoLanguage": "Idioma do vídeo",

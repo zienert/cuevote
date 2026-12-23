@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Írd be",
 		"deleteAccountPhrase": "Törlöm ezt a fiókot és minden csatornámat örökre",
 		"deleteAccountToConfirm": "a megerősítéshez",
+		"accountDeleted": "A fiókod törölve van.",
 		"delete": "Törlés",
 		"terms": "Feltételek és jogi információk",
 		"videoLanguage": "Videó nyelve",

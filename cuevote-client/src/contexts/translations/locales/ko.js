@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "확인하려면",
 		"deleteAccountPhrase": "이 계정과 모든 채널을 영구 삭제",
 		"deleteAccountToConfirm": "라고 입력하세요",
+		"accountDeleted": "계정이 삭제되었습니다.",
 		"delete": "삭제",
 		"terms": "이용약관",
 		"videoLanguage": "영상 언어",

@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "输入",
 		"deleteAccountPhrase": "永久删除此账号及所有频道",
 		"deleteAccountToConfirm": "以确认",
+		"accountDeleted": "你的账号已删除。",
 		"delete": "删除",
 		"terms": "条款与法律",
 		"videoLanguage": "视频语言",

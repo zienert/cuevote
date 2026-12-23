@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Taip",
 		"deleteAccountPhrase": "Padam akaun ini dan semua saluran saya selamanya",
 		"deleteAccountToConfirm": "untuk sahkan",
+		"accountDeleted": "Akaun anda telah dipadam.",
 		"delete": "Padam",
 		"terms": "Terma & Undang-undang",
 		"videoLanguage": "Bahasa Video",

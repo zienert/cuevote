@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Napište",
 		"deleteAccountPhrase": "Smazat tento účet a všechny mé kanály navždy",
 		"deleteAccountToConfirm": "pro potvrzení",
+		"accountDeleted": "Váš účet je smazán.",
 		"delete": "Smazat",
 		"terms": "Podmínky a právní informace",
 		"videoLanguage": "Jazyk videa",

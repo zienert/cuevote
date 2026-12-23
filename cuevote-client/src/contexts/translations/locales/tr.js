@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Onaylamak için",
 		"deleteAccountPhrase": "Bu hesabı ve tüm kanallarımı sonsuza kadar sil",
 		"deleteAccountToConfirm": "yazın",
+		"accountDeleted": "Hesabınız silindi.",
 		"delete": "Sil",
 		"terms": "Şartlar ve Yasal Bilgiler",
 		"videoLanguage": "Video Dili",

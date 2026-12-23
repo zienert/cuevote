@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Kirjoita",
 		"deleteAccountPhrase": "Poista tili ja kaikki kanavani pysyvästi",
 		"deleteAccountToConfirm": "vahvistaaksesi",
+		"accountDeleted": "Tilisi on poistettu.",
 		"delete": "Poista",
 		"terms": "Ehdot ja oikeudelliset tiedot",
 		"videoLanguage": "Videon kieli",

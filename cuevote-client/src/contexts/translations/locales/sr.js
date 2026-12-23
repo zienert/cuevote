@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Upišite",
 		"deleteAccountPhrase": "Obriši ovaj nalog i sve moje kanale zauvek",
 		"deleteAccountToConfirm": "za potvrdu",
+		"accountDeleted": "Vaš nalog je obrisan.",
 		"delete": "Obriši",
 		"terms": "Uslovi i pravne informacije",
 		"videoLanguage": "Jezik videa",

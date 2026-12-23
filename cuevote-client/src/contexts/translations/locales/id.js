@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "Ketik",
 		"deleteAccountPhrase": "Hapus akun ini dan semua kanal saya selamanya",
 		"deleteAccountToConfirm": "untuk konfirmasi",
+		"accountDeleted": "Akun Anda sudah dihapus.",
 		"delete": "Hapus",
 		"terms": "Syarat & Hukum",
 		"videoLanguage": "Bahasa Video",

@@ -83,6 +83,7 @@ export default {
 		"deleteAccountType": "הקלד",
 		"deleteAccountPhrase": "מחק את החשבון הזה ואת כל הערוצים שלי לנצח",
 		"deleteAccountToConfirm": "כדי לאשר",
+		"accountDeleted": "החשבון שלך נמחק.",
 		"delete": "מחק",
 		"terms": "תנאים ומידע משפטי",
 		"videoLanguage": "שפת הסרטון",
