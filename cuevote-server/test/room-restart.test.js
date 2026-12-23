@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // What a room keeps (room_state) when it is unloaded or the server restarts,
-// and what may not stay in there: whoever deleted their account, what came
-// from YouTube more than 28 days ago, and a suggestion that waited that long.
+// and what may not stay in there: whoever deleted their account, and a
+// suggestion that waited for 28 days. For the titles see title-age.test.js.
 
 const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
+const logger = require('../logger');
 const schemas = require('../schemas');
-const { MAX_WAITING } = require('../review-list');
+const { cleanRoomStates } = require('../cleanup-helpers');
 const { makeWorkDir } = require('./helpers/server');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -25,6 +26,7 @@ const NOW = Date.now();
 const suggestion = (n, by = OTHER) => ({
   id: `s-${n}`, videoId: videoId(n), title: `Song ${n}`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}.jpg`,
   duration: 200, score: 0, voters: {}, suggestedBy: by.id, suggestedByUsername: by.name, suggestedByIsGuest: false,
+  fetched_at: Math.floor(NOW / 1000), // when YouTube gave the title
 });
 
 // The same while it waits for approval, made `days` ago.
@@ -32,7 +34,8 @@ const waiting = (n, by, days = 0) => ({ ...suggestion(n, by), suggestedAt: NOW -
 
 // A banned video as Room.handleBanSuggestion notes it.
 const ban = (n, bannedAt = Date.now()) => ({
-  videoId: videoId(n), title: `Song ${n}`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}.jpg`, bannedAt,
+  videoId: videoId(n), title: `Song ${n}`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}.jpg`,
+  fetched_at: Math.floor(bannedAt / 1000), bannedAt,
 });
 
 // Every setting an owner can change, away from its default.
@@ -55,6 +58,7 @@ const byLink = (n) => ({ query: `https://youtu.be/${videoId(n)}` });
 describe('what a room keeps', () => {
   let dir;
   let db;
+  let dbAsync;
   let raw; // a second connection: db.js exposes no SQL
   let Room;
   let moderation;
@@ -69,6 +73,7 @@ describe('what a room keeps', () => {
     db = require('../db');
     raw = new Database('cuevote.db');
     process.chdir(cwd);
+    dbAsync = require('../db-async');
     Room = require('../Room');
     moderation = require('../moderation');
     gdpr = require('../gdpr');
@@ -138,18 +143,80 @@ describe('what a room keeps', () => {
     return { ...ctx, join };
   }
 
-  it('is in the table as soon as the room saves it, every 30 s while it holds a track', (t) => {
+  it('is saved every 30 s, with music or without, but only what has changed', (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
-    for (const held of [{ queue: [suggestion(1)] }, { currentTrack: suggestion(1) }, { pendingSuggestions: [waiting(1)] }]) {
-      const room = load();
-      Object.assign(room.state, held);
+    const room = load();
+    for (const change of [
+      { queue: [suggestion(1)] }, { currentTrack: suggestion(1) }, { queue: [], currentTrack: null },
+      { bannedVideos: [ban(1)] }, { pendingSuggestions: [waiting(1)] }, { votesEnabled: false },
+    ]) {
+      Object.assign(room.state, change);
       t.mock.timers.tick(30_000);
       const saved = JSON.parse(savedJson(room.id));
-      for (const key of Object.keys(held)) assert.deepEqual(saved[key], held[key], key);
+      for (const key of Object.keys(change)) assert.deepEqual(saved[key], change[key], key);
     }
-    const idle = load();
+    putState(room.id, JSON.parse(savedJson(room.id)), 3);
+    const { saved_at: before } = raw.prepare('SELECT saved_at FROM room_state WHERE room_id = ?').get(room.id);
     t.mock.timers.tick(30_000);
-    assert.equal(savedJson(idle.id), undefined);
+    assert.equal(raw.prepare('SELECT saved_at FROM room_state WHERE room_id = ?').get(room.id).saved_at, before);
+  });
+
+  it('is in use while anything changes or songs are queued, also paused', (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const room = load();
+    room.saveState();
+    const isInUse = () => {
+      raw.prepare('UPDATE rooms SET last_active_at = 1 WHERE id = ?').run(room.id);
+      t.mock.timers.tick(30_000);
+      return db.getRoom(room.id).last_active_at > 1;
+    };
+    assert.equal(isInUse(), false);
+    room.state.votesEnabled = false;
+    assert.deepEqual([isInUse(), isInUse()], [true, false], 'once per change');
+    room.state.queue = [suggestion(1)];
+    assert.deepEqual([isInUse(), isInUse()], [true, true]);
+  });
+
+  describe('leaves the table as soon as it leaves the room', () => {
+    // Whoever suggested the song that goes. The name stands nowhere else.
+    const LEAVING = { id: 'leaving-sub', name: 'Leaving Suggester' };
+    const [theirs, other] = [suggestion(1, LEAVING), suggestion(2)];
+    const playing = { currentTrack: { ...theirs, startedAt: 1 }, isPlaying: true };
+    for (const [how, state, act] of [
+      ['a suggestion that was declined', { pendingSuggestions: [waiting(1, LEAVING)] }, (room) => room.handleRejectSuggestion({ trackId: 's-1' })],
+      ['a song taken out of the queue', { queue: [other, theirs] }, (room) => room.handleDeleteSong({ trackId: 's-1' })],
+      ['the last song, once it has played', { queue: [theirs], ...playing }, (room) => room.tick()],
+      ['the last song, skipped', { queue: [theirs], ...playing }, (room) => room.handleNextTrack()],
+      ['a song that made way for another in a full queue', { queue: [other, theirs] },
+        (room) => room.queueSuggestion(socket(OTHER), suggestion(3), { trackToReplaceId: 's-1' })],
+    ]) {
+      it(how, (t) => {
+        t.mock.method(dbAsync, 'addToRoomHistory', () => {}); // a worker of its own (db-worker.js)
+        const room = load();
+        Object.assign(room.state, { autoRefill: false }, state);
+        room.saveState();
+        const traces = () => [LEAVING.id, LEAVING.name].filter((text) => savedJson(room.id).includes(text));
+        assert.equal(traces().length, 2);
+        act(room);
+        assert.deepEqual(traces(), []);
+      });
+    }
+
+    it('a suggestion that was approved, which waits no more after a crash', () => {
+      const room = load();
+      room.state.pendingSuggestions = [waiting(1), waiting(2)];
+      room.handleApproveSuggestion({ trackId: 's-1' });
+      const { state, knownVideos } = load(room.id);
+      assert.deepEqual([state.pendingSuggestions, state.queue.map((s) => s.id), [...knownVideos]], [[waiting(2)], ['s-1'], [videoId(1)]]);
+    });
+
+    it('an approval that was taken back', () => {
+      const room = load();
+      for (const n of [1, 2]) room.knownVideos.add(videoId(n));
+      room.saveState();
+      room.handleRemoveFromLibrary({ videoId: videoId(1) });
+      assert.deepEqual([...load(room.id).knownVideos], [videoId(2)]);
+    });
   });
 
   // Removals, blocks, reports and accepted rules have tables of their own, and
@@ -190,12 +257,15 @@ describe('what a room keeps', () => {
     assert.equal(save.mock.callCount(), 0);
   });
 
-  it('does not stop the server when the database refuses it', (t) => {
+  it('does not stop the server when the database refuses it, and the log says why', (t) => {
     t.mock.timers.enable({ apis: ['setInterval'] });
     const room = load();
     room.state.queue = [suggestion(1)];
     t.mock.method(db, 'saveRoomStateAndActivity', () => { throw new Error('database is locked'); });
+    const log = t.mock.method(logger, 'error', () => {});
     t.mock.timers.tick(30_000); // throws what the save throws
+    // The whole text in one argument: pino drops an error that comes as a second.
+    assert.deepEqual(log.mock.calls.map((call) => call.arguments), [[`[Room ${room.id}] Failed to save the state: database is locked`]]);
   });
 
   describe('of its settings', () => {
@@ -251,7 +321,7 @@ describe('what a room keeps', () => {
       room.state.pendingSuggestions = [waiting(1), waiting(2)];
       room.handleBanSuggestion({ trackId: 's-1' });
       const [entry] = room.state.bannedVideos;
-      assert.deepEqual(entry, ban(1, entry.bannedAt));
+      assert.deepEqual(entry, { ...ban(1, entry.bannedAt), fetched_at: suggestion(1).fetched_at });
 
       const after = load(room.id); // what is in the table now, as after a crash
       assert.deepEqual(after.state.bannedVideos, [entry]);
@@ -275,13 +345,6 @@ describe('what a room keeps', () => {
       const list = [waiting(1), { ...waiting(2), voters: { [OWNER.id]: 'up' }, score: 1 }];
       room.state.pendingSuggestions = list;
       assert.deepEqual(reload(room).state.pendingSuggestions, list);
-    });
-
-    it('no more than it takes, the newest', () => {
-      const room = load();
-      const all = Array.from({ length: MAX_WAITING + 3 }, (_, n) => waiting(n));
-      room.state.pendingSuggestions = all;
-      assert.deepEqual(reload(room).state.pendingSuggestions, all.slice(3));
     });
   });
 
@@ -458,7 +521,7 @@ describe('what a room keeps', () => {
 
     it('a waiting suggestion has ended in the saved state, however recently that was saved', () => {
       const [mixed, fresh, none] = [newRoomId(), newRoomId(), newRoomId()];
-      const state = { queue: [suggestion(4)], bannedVideos: [ban(5, 1234)] };
+      const state = { queue: [suggestion(4)], bannedVideos: [ban(5)] };
       putState(mixed, { ...state, pendingSuggestions: [over, soon, undated] });
       putState(fresh, { ...state, pendingSuggestions: [soon] });
       putState(none, state);
@@ -466,7 +529,34 @@ describe('what a room keeps', () => {
       db.runDailyCleanup();
       assert.deepEqual(JSON.parse(savedJson(mixed)), { ...state, pendingSuggestions: [soon] });
       assert.deepEqual([fresh, none].map(savedJson), others);
-      assert.equal(db.cleanupOldSuggestions(), 0, 'a state without any is not written again');
+      assert.equal(db.cleanupRoomStates(), 0, 'a state without any is not written again');
+    });
+
+    it('the clean-up goes room by room: the others can save meanwhile, and what they save stays', () => {
+      const ids = Array.from({ length: 4 }, newRoomId);
+      for (const id of ids) putState(id, { queue: [{ ...suggestion(1), fetched_at: 1234 }] });
+      // The first state is not readable. The second room saves while its state
+      // is in work, and another one is deleted.
+      const read = [];
+      const watched = {
+        prepare(sql) {
+          const statement = raw.prepare(sql);
+          return !sql.startsWith('SELECT state_json') ? statement : { get(id) {
+            const row = statement.get(id);
+            const turn = ids.includes(id) && read.push(id);
+            if (turn === 1) return { ...row, state_json: '{' };
+            if (turn === 2) {
+              db.saveRoomState(id, { queue: [suggestion(2)] });
+              db.deleteRoom(ids.find((other) => !read.includes(other)));
+            }
+            return row;
+          } };
+        },
+      };
+      cleanRoomStates(watched);
+      assert.throws(() => raw.transaction(() => cleanRoomStates(raw))(), /one by one/, 'else all would wait for the last room');
+      const titles = read.map(savedJson).map((json) => json && JSON.parse(json).queue[0].title);
+      assert.deepEqual(titles.sort(), ['Song 1', 'Song 2', null, undefined]);
     });
 
     it('it does not come back when the room is loaded before the clean-up', () => {
@@ -506,26 +596,6 @@ describe('what a room keeps', () => {
       assert.deepEqual(room.state.queue, [{ ...suggestion(1), startedAt: NOW }, suggestion(2)]);
     });
 
-    it('what came from YouTube goes from the banned videos of a sleeping room', () => {
-      const [old, recent] = [newRoomId(), newRoomId()];
-      const state = { queue: [], currentTrack: null, bannedVideos: [ban(2, 1234)] };
-      putState(old, state, 29);
-      putState(recent, state, 27);
-      db.cleanupStaleRoomStateMetadata();
-      const nothing = { title: null, artist: null, thumbnail: null };
-      assert.deepEqual(JSON.parse(savedJson(old)), { ...state, bannedVideos: [{ videoId: videoId(2), ...nothing, bannedAt: 1234 }] });
-      assert.deepEqual(JSON.parse(savedJson(recent)), state);
-    });
-
-    it('a ban is saved without what came from YouTube, also in a room that is in use', () => {
-      const [old, recent] = [ban(1, NOW - 29 * DAY_MS), ban(2, NOW - 27 * DAY_MS)];
-      const room = load();
-      room.state.bannedVideos = [old, recent];
-      room.saveState();
-      assert.deepEqual(JSON.parse(savedJson(room.id)).bannedVideos, [{ videoId: videoId(1), bannedAt: old.bannedAt }, recent]);
-      assert.deepEqual(room.state.bannedVideos, [old, recent], 'the room itself still has it');
-    });
-
     // A room as it wakes after that, and what YouTube is asked: `answers` maps
     // an id to its data, to null (could not be checked), or has none (gone).
     const nameless = (track) => ({ ...track, title: null, artist: null, thumbnail: null });
@@ -540,7 +610,12 @@ describe('what a room keeps', () => {
       };
       return { room, asked };
     }
-    const fresh = (n) => ({ title: `Song ${n}, now`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}-now.jpg`, duration: 201 });
+    const fresh = (n) => ({
+      title: `Song ${n}, now`, artist: `Artist ${n}`, thumbnail: `https://i.ytimg.com/${n}-now.jpg`, duration: 201,
+      fetched_at: Math.floor(NOW / 1000),
+    });
+    // What a client is sent of it.
+    const shown = ({ fetched_at, voters, suggestedBy, ...rest }) => rest;
 
     it('the next join fills the titles in again, and the owner sees it', async () => {
       const { room, asked } = wake({ bannedVideos: [nameless(ban(3, 1234)), ban(4, 5678)] }, { [videoId(3)]: fresh(3) });
@@ -548,14 +623,68 @@ describe('what a room keeps', () => {
       for (const ws of [owner, guest]) room.clients.add(ws);
       await room.rehydrateVisibleMetadata();
 
-      const { title, artist, thumbnail } = fresh(3);
-      const bannedVideos = [{ videoId: videoId(3), title, artist, thumbnail, bannedAt: 1234 }, ban(4, 5678)];
+      const bannedVideos = [{ ...fresh(3), videoId: videoId(3), bannedAt: 1234 }, ban(4, 5678)];
       assert.deepEqual(room.state.bannedVideos, bannedVideos);
-      assert.deepEqual(owner.sent, [{ type: 'state_delta', payload: { bannedVideos } }]);
+      assert.deepEqual(owner.sent, [{ type: 'state_delta', payload: { bannedVideos: bannedVideos.map(shown) } }]);
       assert.deepEqual(guest.sent, []);
 
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(asked, [[videoId(3)]], 'asked once');
+    });
+
+    it('YouTube is not asked for a title that the videos table has and that is no older', async () => {
+      const store = raw.prepare('INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      const daysAgo = (days) => Math.floor(NOW / 1000 - days * 24 * 60 * 60);
+      const [known, old, nothing] = [21, 22, 23].map(videoId);
+      store.run(known, 'Known', 'Artist', 'https://i.ytimg.com/known.jpg', 180, '10', daysAgo(27.9));
+      store.run(old, 'Old', 'Artist', '', 180, '10', daysAgo(28.1));
+      store.run(nothing, null, null, null, null, null, daysAgo(1));
+
+      const { room, asked } = wake({ bannedVideos: [21, 22, 23, 24].map((n) => nameless(ban(n, 1234))) }, {
+        [old]: fresh(22), [nothing]: fresh(23), [videoId(24)]: fresh(24),
+      });
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(asked, [[old, nothing, videoId(24)]]);
+      const inTable = { title: 'Known', artist: 'Artist', thumbnail: 'https://i.ytimg.com/known.jpg', duration: 180, fetched_at: daysAgo(27.9) };
+      const metadata = [inTable, fresh(22), fresh(23), fresh(24)];
+      assert.deepEqual(room.state.bannedVideos, metadata.map((data, i) => ({ ...ban(21 + i, 1234), ...data })));
+    });
+
+    it('so it does for a suggestion that waits; one of a video that is gone ends', async () => {
+      const pendingSuggestions = [1, 2, 3].map((n) => nameless(waiting(n)));
+      const { room } = wake({ pendingSuggestions }, { [videoId(1)]: fresh(1), [videoId(3)]: null });
+      const [owner, guest] = [socket(OWNER), socket(null)];
+      for (const ws of [owner, guest]) room.clients.add(ws);
+      await room.rehydrateVisibleMetadata();
+      const left = [{ ...waiting(1), ...fresh(1) }, pendingSuggestions[2]]; // the last one could not be checked
+      assert.deepEqual(room.state.pendingSuggestions, left);
+      const toOwner = left.map((track) => ({ ...shown(track), byPerson: true })); // OTHER's
+      assert.deepEqual(owner.sent, [{ type: 'state_delta', payload: { pendingSuggestions: toOwner } }]);
+      assert.deepEqual(guest.sent, []);
+    });
+
+    it('one that is gone ends as well when it is the last, and nothing else changes', async () => {
+      const { room } = wake({ pendingSuggestions: [waiting(1), nameless(waiting(2))] }, {});
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(room.state.pendingSuggestions, [waiting(1)]);
+    });
+
+    it('and for the songs the library shows; one that is gone leaves it for good', async () => {
+      const played = (n, days) => nameless({ videoId: videoId(n), playedAt: NOW - days * DAY_MS });
+      const [unseen, last, gone, moved] = [played(1, 28.1), played(2, 27.9), played(3, 5), played(4, 1)];
+      const { room, asked } = wake({}, { [last.videoId]: fresh(2), [moved.videoId]: { ...fresh(4), videoId: 'am:song:4' } });
+      const guest = socket(null);
+      room.clients.add(guest);
+      room.state.history = [unseen, last, gone, moved];
+      for (const track of room.state.history) db.addToRoomHistory(room.id, track);
+      await room.rehydrateVisibleMetadata();
+
+      assert.deepEqual(asked, [[last, gone, moved].map((track) => track.videoId)], 'the library no longer shows the first one');
+      // The id stays the one room_history has, where Apple now knows another.
+      const history = [unseen, { ...last, ...fresh(2) }, { ...moved, ...fresh(4) }];
+      assert.deepEqual(room.state.history, history);
+      assert.deepEqual(guest.sent, [{ type: 'state_delta', payload: { history: history.map(shown) } }]);
+      assert.deepEqual(db.getRoomHistory(room.id).map((track) => track.videoId), [1, 2, 4].map(videoId));
     });
 
     it('a ban on a video that is gone stays, and is asked about once', async () => {
@@ -575,6 +704,23 @@ describe('what a room keeps', () => {
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(room.state.bannedVideos, [nameless(ban(2, 1234))]);
       assert.equal(asked.length, 2);
+    });
+
+    it('an answer without any of several videos deletes nothing', async (t) => {
+      const songs = Array.from({ length: 4 }, (_, n) => nameless({ videoId: videoId(n + 1), playedAt: NOW - DAY_MS }));
+      const left = async (count, answer) => {
+        const room = load(newRoomId());
+        room.apiKey = 'test-key';
+        room.state.history = songs.slice(0, count);
+        for (const song of room.state.history) db.addToRoomHistory(room.id, song);
+        t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => answer }));
+        await room.rehydrateVisibleMetadata();
+        assert.equal(db.getRoomHistory(room.id).length, room.state.history.length);
+        return room.state.history.length;
+      };
+      assert.equal(await left(4, { items: [] }), 4);
+      assert.equal(await left(3, { items: [] }), 0, 'so few may all be gone');
+      assert.equal(await left(1, {}), 1, 'an answer without a list says nothing');
     });
 
     it('a ban keeps its id where Apple knows the title under another one', async () => {

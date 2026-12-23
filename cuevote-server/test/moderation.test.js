@@ -618,6 +618,37 @@ describe('moderation', () => {
       assert.equal(item.guestTag, guest.userFromId('noisy').guestTag);
     });
 
+    it('hides a guest on what has played, where only its tag is left', (t) => {
+      t.mock.method(require('../db-async'), 'addToRoomHistory', () => {}); // a worker of its own (db-worker.js)
+      const [noisy, quiet] = ['noisy-played', 'quiet-played'].map((id) => guest.userFromId(id));
+      const room = openRoom('blk-played', 'owner', [noisy, quiet, noisy].map((user, n) => track(`pl${n}`, user.id, {
+        suggestedByUsername: user.name, suggestedByIsGuest: true, suggestedByGuestTag: user.guestTag,
+      })));
+      const [erin, lena, themselves] = [account('erin'), account('lena'), noisy].map((user) => socket(user, { roomId: 'blk-played' }));
+      for (const ws of [erin, lena, themselves]) room.addClient(ws);
+      const { item } = moderation.block(erin, 'pl0');
+      for (let n = 0; n < 2; n++) room.handleNextTrack();
+      assert.ok(!JSON.stringify(room.state.history).includes('guest:'), 'the library holds no id of a guest');
+
+      const played = (ws) => {
+        room.sendStateTo(ws);
+        return lastState(ws).history.map((entry) => ['hiddenSuggester', 'mine', 'suggestedByGuestTag'].map((field) => entry[field]).find(Boolean));
+      };
+      assert.deepEqual(played(erin), [true, quiet.guestTag]);
+      assert.ok(!JSON.stringify(lastState(erin)).includes(noisy.guestTag));
+      assert.deepEqual(played(lena), [noisy.guestTag, quiet.guestTag]);
+      assert.deepEqual(played(themselves), [true, quiet.guestTag], 'their own');
+      moderation.unblock(erin, item.token);
+      assert.deepEqual(played(erin), [noisy.guestTag, quiet.guestTag]);
+
+      // The song can still be reported, the guest from there no longer.
+      assert.equal(moderation.fileReport(lena, { kind: 'track', trackId: 'pl0', reason: 'spam' }).ok, true);
+      const { target_user, target_name, video_id } = lastReport();
+      assert.deepEqual([target_user, target_name, video_id], [null, null, 'vid-pl0']);
+      assert.equal(moderation.fileReport(lena, { kind: 'person', trackId: 'pl0', reason: 'spam' }).code, 'TARGET_GONE');
+      assert.ok(lastState(lena).history.every((entry) => !('byPerson' in entry)), 'so the page offers it nowhere');
+    });
+
     it('cannot block yourself, the Auto-DJ or an entry that is gone', () => {
       openRoom('blk-self', 'owner', [track('s0', 'frank'), track('s1', 'System')]);
       const ws = socket(account('frank'), { roomId: 'blk-self' });
@@ -666,8 +697,9 @@ describe('moderation', () => {
       assert.equal(JSON.stringify(list).includes('"bob"'), false, 'names only, no ids');
     });
 
-    // The server stops right after the removal, before the room's next save.
-    it('keeps their entries and votes out when the channel comes back from a state saved before', async () => {
+    // The removal is saved at once. That fails here, and the server stops
+    // before the room's next save.
+    it('keeps their entries and votes out when the channel comes back from a state saved before', async (t) => {
       const room = openRoom('rm-crash', 'owner', [
         track('rc0', 'bob'),
         track('rc1', 'bob'),
@@ -678,7 +710,11 @@ describe('moderation', () => {
       room.saveState();
       const owner = socket(account('owner'), { roomId: 'rm-crash' });
       room.addClient(owner);
+      const save = t.mock.method(db, 'saveRoomStateAndActivity', () => { throw new Error('database is locked'); });
+      t.mock.method(require('../logger'), 'error', () => {});
       await send(room, owner, 'REMOVE_PARTICIPANT', { trackId: 'rc3' });
+      assert.equal(save.mock.callCount(), 1);
+      save.mock.restore();
       assert.deepEqual(room.state.pendingSuggestions.map((t) => t.id), ['rc4']);
       assert.equal(db.loadRoomState('rm-crash').pendingSuggestions.length, 2, 'not saved since');
 

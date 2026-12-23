@@ -4,11 +4,10 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
 const {
-  stripStateMetadata, dropOldSuggestions, banToSave, scrubUserFromState, purgeParticipantsFromState,
+  tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState, purgeParticipantsFromState,
   forgetRoomInModeration, deleteRooms, deleteEmptyRooms, purgeModerationData, MODERATION_RETENTION_DAYS,
 } = require('./cleanup-helpers');
 const { keptSettings } = require('./room-settings');
-const { MAX_WAITING, stillWaits } = require('./review-list');
 const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
@@ -21,6 +20,11 @@ db.pragma('busy_timeout = 5000');
 
 // Enforce Foreign Key constraints for cascading deletions
 db.pragma('foreign_keys = ON');
+
+// Overwrite what is deleted. Otherwise a deleted name stays readable in unused
+// parts of the file, and in every backup made from it, until they are used
+// again. It goes by connection: each one that writes has to ask for it.
+db.pragma('secure_delete = ON');
 
 // Initialize Schema
 db.exec(`
@@ -334,7 +338,8 @@ module.exports = {
     db.prepare('INSERT INTO server_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
   },
 
-  // Video Caching
+  // Video Caching, with what YouTube or Apple has just told. A title that is
+  // older goes in with its date (storePlayedVideo).
   upsertVideo: (video) => {
     const stmt = db.prepare(`
       INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
@@ -533,15 +538,7 @@ module.exports = {
 
     const transaction = db.transaction(() => {
       // 1. Ensure the video exists in the videos table first
-      module.exports.upsertVideo({
-        id: track.videoId,
-        title: track.title,
-        artist: track.artist,
-        thumbnail: track.thumbnail,
-        duration: track.duration,
-        category_id: track.category_id || '10',
-        language: track.language || null
-      });
+      storePlayedVideo(db, track);
 
       // 2. Insert or update the history record
       const playedAt = track.playedAt ? Math.floor(track.playedAt / 1000) : Math.floor(Date.now() / 1000);
@@ -586,6 +583,7 @@ module.exports = {
   },
 
   // `knownVideos`: the ids of the videos approved in the room, newest last.
+  // Writes only what has changed since the last save, and returns whether it did.
   saveRoomState: (roomId, state, knownVideos = []) => {
     const minimal = {
       queue: state.queue || [],
@@ -593,26 +591,30 @@ module.exports = {
       progress: state.progress || 0,
       isPlaying: state.isPlaying || false,
       ...keptSettings(state),
-      // At most the newest of these two; the room itself holds more approved ones.
-      pendingSuggestions: (state.pendingSuggestions || []).filter(stillWaits).slice(-MAX_WAITING),
-      knownVideos: [...knownVideos].slice(-500),
-      bannedVideos: (state.bannedVideos || []).map(banToSave),
+      pendingSuggestions: state.pendingSuggestions || [],
+      knownVideos: [...knownVideos].slice(-500), // The room itself holds more.
+      bannedVideos: state.bannedVideos || [],
     };
-    const json = JSON.stringify(minimal);
-    db.prepare(`
+    const json = JSON.stringify(cleanState(minimal, Math.floor(Date.now() / 1000)));
+    const { changes } = db.prepare(`
       INSERT INTO room_state (room_id, state_json, saved_at)
       VALUES (?, ?, unixepoch())
       ON CONFLICT(room_id) DO UPDATE SET
         state_json = excluded.state_json,
         saved_at = unixepoch()
+      WHERE state_json <> excluded.state_json
     `).run(roomId, json);
+    return changes > 0;
   },
 
   loadRoomState: (roomId) => {
     const row = db.prepare('SELECT state_json, saved_at FROM room_state WHERE room_id = ?').get(roomId);
     if (!row) return null;
     try {
-      return JSON.parse(row.state_json);
+      const state = JSON.parse(row.state_json);
+      // The next save must not make a title younger than it is.
+      for (const track of tracksOf(state)) track.fetched_at = fetchedAt(track, row.saved_at);
+      return state;
     } catch (e) {
       return null;
     }
@@ -625,8 +627,9 @@ module.exports = {
   // Atomic room checkpoint: save state + update activity in one transaction
   saveRoomStateAndActivity: (roomId, state, knownVideos) => {
     const transaction = db.transaction(() => {
-      module.exports.saveRoomState(roomId, state, knownVideos);
-      module.exports.updateRoomActivity(roomId);
+      const changed = module.exports.saveRoomState(roomId, state, knownVideos);
+      // Paused with songs in the queue, a room is in use as well.
+      if (changed || state.queue?.length > 0) module.exports.updateRoomActivity(roomId);
     });
     transaction();
   },
@@ -652,44 +655,14 @@ module.exports = {
     return result.changes;
   },
 
-  // YouTube API TOS: the videos-table cleanup doesn't touch the persisted room
-  // state snapshot, which embeds title/artist/thumbnail. Strip those from states
-  // not saved in 28 days (dormant rooms), keeping video IDs + app data so the
-  // room rehydrates real metadata on the next join.
-  cleanupStaleRoomStateMetadata: () => {
-    const threshold = Math.floor(Date.now() / 1000) - (28 * 24 * 60 * 60);
-    const rows = db.prepare('SELECT room_id, state_json FROM room_state WHERE saved_at < ?').all(threshold);
-    const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
-    let cleared = 0;
-    for (const row of rows) {
-      const { json, changed } = stripStateMetadata(row.state_json);
-      if (changed) {
-        update.run(json, row.room_id);
-        cleared++;
-      }
+  // The saved states of the rooms: their titles (YouTube API TOS) and the
+  // suggestions that waited too long (GDPR). See cleanup-helpers.js.
+  cleanupRoomStates: () => {
+    const cleaned = cleanRoomStates(db);
+    if (cleaned > 0) {
+      logger.info(`[DB Cleanup] Cleaned up ${cleaned} room state(s).`);
     }
-    if (cleared > 0) {
-      logger.info(`[DB Cleanup] Stripped stale metadata from ${cleared} room state(s).`);
-    }
-    return cleared;
-  },
-
-  // GDPR: a suggestion that waits for approval holds who made it. Looks into
-  // every state: `saved_at` does not tell how long one has waited.
-  cleanupOldSuggestions: () => {
-    const update = db.prepare('UPDATE room_state SET state_json = ? WHERE room_id = ?');
-    let changedStates = 0;
-    for (const row of db.prepare('SELECT room_id, state_json FROM room_state').all()) {
-      const { json, changed } = dropOldSuggestions(row.state_json);
-      if (changed) {
-        update.run(json, row.room_id);
-        changedStates++;
-      }
-    }
-    if (changedStates > 0) {
-      logger.info(`[DB Cleanup] Ended old suggestions in ${changedStates} room state(s).`);
-    }
-    return changedStates;
+    return cleaned;
   },
 
   cleanupSearchCache: () => {
@@ -710,11 +683,13 @@ module.exports = {
   // thumbnail) for the lobby cards. LIST_ROOMS already stops *showing*
   // previews of rooms dormant for 28+ days — delete them too, so the cached
   // data doesn't outlive its display window in rooms that are never reloaded.
+  // The title may be older than that: a preview tells when it was fetched.
   cleanupStaleLobbyPreviews: () => {
     const threshold = Math.floor(Date.now() / 1000) - (28 * 24 * 60 * 60);
     const result = db.prepare(`
       UPDATE rooms SET lobby_preview = NULL
-      WHERE lobby_preview IS NOT NULL AND COALESCE(last_active_at, 0) < ?
+      WHERE lobby_preview IS NOT NULL
+        AND COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?
     `).run(threshold);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Cleared ${result.changes} stale lobby preview(s).`);
@@ -1149,13 +1124,12 @@ module.exports = {
     return removed;
   },
 
-  // Atomic daily cleanup: batch all cleanup operations in one transaction
+  // Atomic daily cleanup: batch the cleanup operations in one transaction. Not
+  // the room states, which take long (cleanup-helpers.js).
   runDailyCleanup: () => {
     const transaction = db.transaction(() => {
       module.exports.cleanupExpiredSessions();
       module.exports.cleanupStaleVideoMetadata();
-      module.exports.cleanupStaleRoomStateMetadata();
-      module.exports.cleanupOldSuggestions();
       module.exports.cleanupSearchCache();
       module.exports.cleanupRelatedVideosCache();
       module.exports.cleanupStaleLobbyPreviews();
@@ -1163,5 +1137,6 @@ module.exports = {
       module.exports.cleanupModerationData();
     });
     transaction();
+    module.exports.cleanupRoomStates();
   }
 };

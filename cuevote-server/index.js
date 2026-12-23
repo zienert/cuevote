@@ -1054,11 +1054,13 @@ wss.on("connection", (ws, req) => {
                         if (!activeIds.has(dbr.id)) {
                             let lobbyPreview = null;
                             if (dbr.lobby_preview) {
-                                const dormantSeconds = Math.floor(Date.now() / 1000) - (dbr.last_active_at || 0);
                                 const TWENTY_EIGHT_DAYS_S = 28 * 24 * 60 * 60;
-                                if (dormantSeconds <= TWENTY_EIGHT_DAYS_S) {
-                                    try { lobbyPreview = JSON.parse(dbr.lobby_preview); } catch (e) { /* ignore */ }
-                                }
+                                try {
+                                    // Not shown once its title is too old. One from before it carried
+                                    // that date counts from when the room was last in use.
+                                    const { fetched_at = dbr.last_active_at, ...preview } = JSON.parse(dbr.lobby_preview);
+                                    if (Date.now() / 1000 - fetched_at <= TWENTY_EIGHT_DAYS_S) lobbyPreview = preview;
+                                } catch (e) { /* ignore */ }
                             }
                             roomList.push({
                                 id: dbr.id,

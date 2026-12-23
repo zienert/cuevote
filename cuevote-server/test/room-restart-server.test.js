@@ -10,7 +10,6 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
-const path = require('node:path');
 const Database = require('better-sqlite3');
 const { makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
 
@@ -42,6 +41,7 @@ const TIME_LIMIT = { timeout: 90_000 };
 describe('a room over a restart of the server', () => {
   let dir;
   let db;
+  let raw; // a second connection: db.js exposes no SQL
   let server;
   let adminPort;
   let sockets = [];
@@ -51,6 +51,7 @@ describe('a room over a restart of the server', () => {
     const cwd = process.cwd();
     process.chdir(dir); // db.js opens ./cuevote.db
     db = require('../db');
+    raw = new Database('cuevote.db');
     process.chdir(cwd);
     for (const person of [OWNER, MEMBER, LEAVER]) signUp(person);
   });
@@ -67,6 +68,7 @@ describe('a room over a restart of the server', () => {
   });
 
   after(() => {
+    raw.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -165,20 +167,22 @@ describe('a room over a restart of the server', () => {
 
   it('gets the titles of its bans back on the first join after 28 days; what waited that long has ended', TIME_LIMIT, async () => {
     const [dormant, busy] = ['dormant-room', 'busy-room'];
-    for (const id of [dormant, busy]) createRoom(id);
     const old = { title: 'Old Title', artist: 'Old Artist', thumbnail: 'https://i.ytimg.com/old.jpg' };
     const long = waiting(WAITING, MEMBER, { suggestedAt: Date.now() - 28 * DAY_MS });
-    db.saveRoomState(dormant, { pendingSuggestions: [long], bannedVideos: [{ videoId: BANNED, ...old, bannedAt: Date.now() }] });
-    db.saveRoomState(busy, { pendingSuggestions: [long, waiting(NEW, MEMBER)] });
-    const raw = new Database(path.join(dir, 'cuevote.db'));
-    raw.prepare('UPDATE room_state SET saved_at = unixepoch() - ? WHERE room_id = ?').run(29 * 24 * 60 * 60, dormant);
-    raw.close();
+    // Straight into the table: saving a room would clean the state by itself.
+    const put = (id, days, state) => {
+      createRoom(id);
+      raw.prepare('INSERT INTO room_state (room_id, state_json, saved_at) VALUES (?, ?, unixepoch() - ?)').run(id, JSON.stringify(state), days * 24 * 60 * 60);
+    };
+    put(dormant, 29, { pendingSuggestions: [long], bannedVideos: [{ videoId: BANNED, ...old, bannedAt: Date.now() - 29 * DAY_MS }] });
+    put(busy, 0, { pendingSuggestions: [long, waiting(NEW, MEMBER)], bannedVideos: [] });
 
-    await start(); // runs the daily clean-up, all of it at once
+    await start(); // runs the daily clean-up, in the worker
     const lists = ({ pendingSuggestions, bannedVideos }) => [pendingSuggestions.map((t) => t.videoId), bannedVideos.map((b) => [b.videoId, b.title])];
-    await waitFor(() => !JSON.stringify(db.loadRoomState(dormant)).includes('Old'), { what: 'the clean-up' });
-    assert.deepEqual(lists(db.loadRoomState(dormant)), [[], [[BANNED, null]]]);
-    assert.deepEqual(lists(db.loadRoomState(busy)), [[NEW], []]);
+    const saved = (id) => raw.prepare('SELECT state_json FROM room_state WHERE room_id = ?').pluck().get(id);
+    await waitFor(() => !saved(dormant).includes('Old') && !saved(busy).includes(WAITING), { what: 'the clean-up' });
+    assert.deepEqual(lists(JSON.parse(saved(dormant))), [[], [[BANNED, null]]]);
+    assert.deepEqual(lists(JSON.parse(saved(busy))), [[NEW], []]);
 
     const owner = await enter(dormant, OWNER);
     await waitFor(() => owner.state.bannedVideos[0].title, { what: 'the title' });
