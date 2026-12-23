@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { WebSocketContext } from './WebSocketContext';
 import { isSignedIn } from '../utils/participation';
-import { forgetProgrammes, programmeShown } from '../utils/leftProgrammes';
+import { forgetProgrammes, keepProgrammesOf, programmeShown } from '../utils/leftProgrammes';
 
 const getWebSocketUrl = () => {
   const envUrl = import.meta.env.VITE_WS_URL;
@@ -289,8 +289,10 @@ export function WebSocketProvider({ children }) {
     }
     setUser(null);
     userRef.current = null;
+    // What another account of this tab left, signed out by its expired
+    // session, stays for it.
+    roomChanges.current = roomChanges.current.filter(change => change.account !== accountRef.current);
     accountRef.current = null;
-    roomChanges.current = [];
     forgetProgrammes();
     if (!roomShownRef.current) forgetRoom();
     // Signing out drops the account, not the ability to take part: pick the
@@ -517,18 +519,15 @@ export function WebSocketProvider({ children }) {
               console.log("Backend Login Success:", message.payload.user);
             }
             const account = message.payload.user?.id ?? null;
-            // Someone else signs in on this page: nothing of the account
-            // before stays here. A state from before a gap in the connection
-            // is still that account's view of the room, with what only the
-            // owner may see, until this socket has the room's state.
-            if (accountRef.current && accountRef.current !== account) {
-              roomChanges.current = [];
-              forgetProgrammes();
-            }
+            // Someone else signs in on this page. A state from before a gap in
+            // the connection is still the last account's view of the room,
+            // with what only the owner may see, until this socket has the
+            // room's state.
             if (!inRoomRef.current && stateAccountRef.current && stateAccountRef.current !== account) setState(null);
             setUser(message.payload.user);
             userRef.current = message.payload.user;
             accountRef.current = account;
+            keepProgrammesOf(account);
             if (message.payload.sessionToken) {
               sessionTokenRef.current = message.payload.sessionToken;
               localStorage.setItem(SESSION_KEY, message.payload.sessionToken);
