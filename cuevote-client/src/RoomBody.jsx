@@ -747,8 +747,10 @@ function RoomBody() {
   const [showBannedPage, setShowBannedPage] = useState(false); // Added this
   // Back closes the share dialog, the settings and the owner's lists before
   // it leaves the channel, as it does a sheet: the Android app answers its
-  // back button with the page's history (useSheetHistory).
-  useSheetHistory(showQRModal, () => setShowQRModal(false));
+  // back button with the page's history (useSheetHistory). The share dialog
+  // sits in the header, which a phone turned on its side does not show: there
+  // it waits, without an entry that Back would close unseen.
+  useSheetHistory(showQRModal && !isCinemaMode, () => setShowQRModal(false));
   useSheetHistory(showSettings, () => setShowSettings(false));
   useSheetHistory(showPendingPage, () => setShowPendingPage(false));
   useSheetHistory(showBannedPage, () => setShowBannedPage(false));

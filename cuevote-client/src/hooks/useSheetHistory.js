@@ -254,15 +254,18 @@ export function useSheetHistory(open, onClose, onReopen) {
 		noteOpenChange();
 	}, [open, sheet]);
 
-	// A sheet belongs to the page it opened on.
-	const location = useLocation();
+	// A sheet belongs to the page it opened on. The address says which page
+	// that is, not the entry's key: a channel replaces its own entry while its
+	// share window opens.
+	const { pathname, search } = useLocation();
+	const page = pathname + search;
 	const navigationType = useNavigationType();
-	const pageRef = useRef(location.key);
+	const pageRef = useRef(page);
 	useEffect(() => {
-		if (pageRef.current === location.key) return;
-		pageRef.current = location.key;
+		if (pageRef.current === page) return;
+		pageRef.current = page;
 		if (navigationType !== "POP" && sheet.open) onCloseRef.current();
-	}, [location.key, navigationType, sheet, onCloseRef]);
+	}, [page, navigationType, sheet, onCloseRef]);
 
 	return sheet.takeInstant;
 }
