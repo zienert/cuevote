@@ -10,6 +10,7 @@ const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
+const path = require('node:path');
 const Database = require('better-sqlite3');
 const { makeWorkDir, freePort, startServer, connect, request, joinRoom, waitFor } = require('./helpers/server');
 
@@ -74,10 +75,10 @@ describe('a room over a restart of the server', () => {
     id, name: id, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 1, password: null,
   });
 
-  async function start() {
+  async function start({ preload } = {}) {
     adminPort = await freePort();
     server = await startServer({
-      cwd: dir, env: { YOUTUBE_API_KEY: 'test-key', ADMIN_TOKEN, ADMIN_PORT: String(adminPort) },
+      cwd: dir, env: { YOUTUBE_API_KEY: 'test-key', ADMIN_TOKEN, ADMIN_PORT: String(adminPort) }, preload,
     });
   }
 
@@ -160,6 +161,32 @@ describe('a room over a restart of the server', () => {
     assert.equal(await suggest(await enter(roomId), BANNED), 'This video has been banned from this channel.');
     assert.equal(await suggest(await enter(roomId), APPROVED), 'Added', 'approved before');
     assert.equal(await suggest(await enter(roomId), NEW), 'Submitted');
+  });
+
+  it('stays asleep while the database cannot be read, and asks whoever joins to come again', TIME_LIMIT, async () => {
+    const roomId = 'unread-room';
+    db.createRoom({
+      id: roomId, name: roomId, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public: 0, password: null,
+    });
+    db.saveRoomState(roomId, { suggestionMode: 'manual', pendingSuggestions: [waiting(WAITING, MEMBER)] });
+    const items = [{ videoId: NEW, start: 0, end: null }];
+    db.saveRoomProgramme({
+      room_id: roomId, id: 'planned-block', title: 'Block', starts_at: Date.now() + DAY_MS, items_json: JSON.stringify(items),
+      lengths_json: null, ended_at: null, region: null,
+    });
+
+    await start({ preload: [path.join(__dirname, 'helpers', 'failing-wake.js')] });
+    const ws = await connect(server.port);
+    sockets.push(ws);
+    await request(ws, { type: 'RESUME_SESSION', payload: { token: OWNER.token } }, (m) => m.type === 'LOGIN_SUCCESS');
+    for (const unread of ['room', 'history', 'state', 'programme']) {
+      const { code, retryAfter } = await joinRoom(ws, roomId);
+      assert.deepEqual([code, retryAfter], ['SERVER_BUSY', 1], unread);
+    }
+    const { payload } = await joinRoom(ws, roomId);
+    assert.equal(payload.suggestionMode, 'manual');
+    assert.deepEqual(payload.pendingSuggestions.map((t) => t.videoId), [WAITING]);
+    assert.equal(payload.programme.id, 'planned-block');
   });
 
   it('gets the titles of its bans back on the first join after 28 days; what waited that long has ended', TIME_LIMIT, async () => {

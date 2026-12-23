@@ -1669,134 +1669,36 @@ describe('Room with a programme', () => {
     }
   });
 
-  it('takes no change of its programme while it cannot read it, and reads it again', async () => {
+  it('does not start while the database cannot be read, and keeps what it saved', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa')]));
     const planned = room.programme.id;
+    const queued = { id: 'queued-1', videoId: 'bbbbbbbbbbb', title: 'Queued', artist: 'Someone', duration: 200, score: 0, voters: {} };
+    room.updateState({ queue: [queued], suggestionMode: 'manual' });
     room.destroy();
-    // The room wakes, and the database cannot be read, twice.
-    const read = db.getRoomProgramme;
-    let failures = 2;
-    db.getRoomProgramme = (id) => {
-      if (failures > 0) {
-        failures -= 1;
-        throw new Error('SQLITE_BUSY: database is locked');
+    const wake = () => new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
+    const setTimer = globalThis.setInterval;
+    let timers = 0;
+    globalThis.setInterval = (...args) => { timers += 1; return setTimer(...args); };
+    try {
+      for (const name of ['getRoomHistory', 'loadRoomState', 'getRoomProgramme']) {
+        const read = db[name];
+        db[name] = () => { throw new Error('SQLITE_IOERR: disk I/O error'); };
+        try {
+          assert.throws(wake, /SQLITE_IOERR/, name);
+        } finally {
+          db[name] = read;
+        }
       }
-      return read(id);
-    };
-    const phone = owner();
-    let woken;
-    try {
-      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
-      assert.equal(woken.state.programme, undefined);
-      mock.timers.tick(20 * 1000);
-      await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
-      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [], 'no answer while the room cannot read its programme');
-      assert.ok(read(room.id), 'the block stays planned');
-      // The tab sends the delete again 20 s later, and now the read works.
-      mock.timers.tick(20 * 1000);
-      await woken.handleMessage(phone, { type: 'PROGRAMME_DELETE', msgId: '1', payload: { id: planned } });
-      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1']);
-      assert.equal(woken.state.programme, null);
-      assert.equal(read(room.id), undefined, 'the block is deleted');
     } finally {
-      db.getRoomProgramme = read;
-      if (woken) woken.destroy();
+      globalThis.setInterval = setTimer;
     }
-  });
-
-  it('lets the changes a tab sends together find the room as it was, also when the read works again between them', async () => {
-    const room = makeRoom();
-    await save(room, owner(), plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')]));
-    const running = room.programme.id;
-    mock.timers.tick(30 * MIN + 5 * 1000);
-    room.tick();
-    assert.ok(room.isProgrammePlaying(), 'the block runs');
-    room.destroy();
-    // The room wakes and cannot read its programme; the next read works.
-    const read = db.getRoomProgramme;
-    let failures = 2;
-    db.getRoomProgramme = (id) => {
-      if (failures > 0) {
-        failures -= 1;
-        throw new Error('SQLITE_IOERR: disk I/O error');
-      }
-      return read(id);
-    };
-    const phone = owner();
-    let woken;
+    assert.equal(timers, 0, 'nothing is left that could save an empty room');
+    const woken = wake();
     try {
-      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
-      const later = plan([item('ccccccccccc')], { id: 'phone-save-gap-001', title: 'Später', startsAt: T0 + 60 * MIN });
-      // The tab sends its stop, then a save made later, in this order.
-      const both = async () => {
-        await woken.handleMessage(phone, { type: 'PROGRAMME_STOP', msgId: '1', payload: { id: running } });
-        await woken.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: '2', payload: later });
-        for (let i = 0; i < 5; i++) await settle();
-      };
-      mock.timers.tick(20 * 1000);
-      await both();
-      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK'), [], 'the save waits with the stop');
-      assert.deepEqual(phone._messages.filter(m => m.type === 'error'), [], 'no refusal as a change of the running block');
-      mock.timers.tick(20 * 1000);
-      await both();
-      assert.deepEqual(phone._messages.filter(m => m.type === 'ACK').map(m => m.msgId), ['1', '2']);
-      assert.equal(woken.programme.id, 'phone-save-gap-001', 'the later block is planned');
-      assert.equal(read(room.id).id, 'phone-save-gap-001');
-    } finally {
-      db.getRoomProgramme = read;
-      if (woken) woken.destroy();
-    }
-  });
-
-  it('says nothing of its programme until it has read it, and "none" only then', async () => {
-    // To the owner's tabs "none" is a delete: a change that waits there for
-    // the sign-in would be void.
-    const room = makeRoom();
-    room.destroy();
-    const read = db.getRoomProgramme;
-    db.getRoomProgramme = () => { throw new Error('SQLITE_BUSY: database is locked'); };
-    const phone = owner();
-    const states = () => phone._messages.filter(m => m.type === 'state' || m.type === 'state_delta').map(m => m.payload);
-    const told = () => states().filter(p => 'programme' in p).map(p => p.programme);
-    let woken;
-    try {
-      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
-      woken.addClient(phone);
-      woken.sendStateTo(phone);
-      assert.ok(states().length > 0, 'the phone has the room');
-      assert.deepEqual(told(), []);
-      db.getRoomProgramme = read;
-      mock.timers.tick(30 * 1000);
-      woken.tick();
-      assert.deepEqual(told(), [null]);
-    } finally {
-      db.getRoomProgramme = read;
-      if (woken) woken.destroy();
-    }
-  });
-
-  it('plays a block it could not read when it woke', async () => {
-    const room = makeRoom();
-    await save(room, owner(), plan([item('aaaaaaaaaaa')]));
-    room.destroy();
-    const read = db.getRoomProgramme;
-    db.getRoomProgramme = () => { throw new Error('SQLITE_BUSY: database is locked'); };
-    let woken;
-    try {
-      woken = new Room(room.id, room.name, 'test-key', { owner_id: 'owner-1', is_public: 0, provider: 'youtube' });
-    } finally {
-      db.getRoomProgramme = read;
-    }
-    try {
-      assert.equal(woken.state.programme, undefined);
-      mock.timers.tick(30 * 1000);
-      woken.tick();
-      for (let i = 0; i < 5; i++) await settle();
-      assert.equal(woken.state.programme.phase, 'upcoming', 'the room reads again');
-      mock.timers.tick(30 * MIN);
-      woken.tick();
-      assert.ok(woken.isProgrammePlaying(), 'the block plays at its start');
+      assert.equal(woken.programme.id, planned);
+      assert.deepEqual(woken.state.queue.map(t => t.id), ['queued-1']);
+      assert.equal(woken.state.suggestionMode, 'manual');
     } finally {
       woken.destroy();
     }

@@ -199,25 +199,12 @@ function readRoom(roomId) {
     return row ? { id: row.id, ownerId: row.owner_id, passwordHash: row.password } : null;
 }
 
-function findRoom(roomId) {
-    try {
-        return readRoom(roomId);
-    } catch (e) {
-        logger.error({ err: e }, 'DB Lookup failed');
-        return null;
-    }
-}
-
 // Loads a sleeping room so it runs again: its timer starts and a queue saved
 // while playing plays on. Only for someone who is let in. Null if it is gone.
+// Throws when the database cannot answer: the room then stays asleep, with all
+// it saved.
 function wakeRoom(roomId) {
-    let row;
-    try {
-        row = db.getRoom(roomId);
-    } catch (e) {
-        logger.error({ err: e }, 'DB Lookup failed');
-        return null;
-    }
+    const row = db.getRoom(roomId);
     if (!row) return null;
     logger.info(`Waking up idle room: ${row.name} (${row.id})`);
     const room = new Room(row.id, row.name, YOUTUBE_API_KEY, row);
@@ -315,6 +302,18 @@ function passwordRefusal(check) {
         retryAfter: check.retryAfter,
         message: `Many people are entering passwords right now. Please try again in ${seconds}.`
     };
+}
+
+// Answers a join when the database could not give its room. That is no word of
+// a deleted room: the page sends the join again by itself (useJoinRetry).
+function roomUnread(ws, roomId, err) {
+    logger.error({ err, roomId }, '[JoinRoom] Reading the room failed');
+    ws.send(JSON.stringify({
+        type: "error",
+        code: "SERVER_BUSY",
+        retryAfter: 1,
+        message: "The channel could not be loaded. Please try again in a moment."
+    }));
 }
 
 // Cuts off a socket that asks on and on and reads none of its answers.
@@ -693,7 +692,13 @@ wss.on("connection", (ws, req) => {
                     // A sleeping room is only read here, not woken: waking it
                     // restarts its queue, which is for whoever gets in, not for
                     // anyone who knows the id.
-                    const target = findRoom(roomId);
+                    let target;
+                    try {
+                        target = readRoom(roomId);
+                    } catch (err) {
+                        roomUnread(ws, roomId, err);
+                        return;
+                    }
                     if (!target) {
                         ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
                         return;
@@ -737,7 +742,13 @@ wss.on("connection", (ws, req) => {
                         }
                     }
 
-                    const room = rooms.get(target.id) || wakeRoom(target.id);
+                    let room;
+                    try {
+                        room = rooms.get(target.id) || wakeRoom(target.id);
+                    } catch (err) {
+                        roomUnread(ws, target.id, err);
+                        return;
+                    }
                     if (!room) {
                         ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
                         return;
