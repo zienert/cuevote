@@ -389,6 +389,19 @@ export function WebSocketProvider({ children }) {
         console.error("WebSocket error:", error);
       };
 
+      // A page that shows no room (its join would have gone out by now) and was
+      // in one until a gap in the connection, as after its host went to the
+      // start page: a change that waits for that room would go out only once
+      // they open it again. So the page joins it once more.
+      let busyJoins = 0;
+      const joinForChange = () => {
+        if (ws.current !== socket || socket.readyState !== WebSocket.OPEN || inRoomRef.current || socket.joinSent) return;
+        const waiting = roomChanges.current.find(mayGoOut);
+        if (!waiting) return;
+        socket.joinedForChange = true;
+        socket.send(JSON.stringify({ type: "JOIN_ROOM", payload: { roomId: waiting.roomId } }));
+      };
+
       const handleMessage = (event) => {
         try {
           const message = JSON.parse(event.data);
@@ -484,17 +497,7 @@ export function WebSocketProvider({ children }) {
               sessionTokenRef.current = message.payload.sessionToken;
               localStorage.setItem(SESSION_KEY, message.payload.sessionToken);
             }
-            // The page shows no room (its join would have gone out by now) and
-            // was in one until a gap in the connection, as it still is after
-            // the host went to the start page: a change that waits for that
-            // room would go out only once they open it again.
-            if (!inRoomRef.current && !socket.joinSent) {
-              const waiting = roomChanges.current.find(mayGoOut);
-              if (waiting) {
-                socket.joinedForChange = true;
-                socket.send(JSON.stringify({ type: "JOIN_ROOM", payload: { roomId: waiting.roomId } }));
-              }
-            }
+            joinForChange();
           } else if (message.type === "GUEST_SESSION_OK") {
             // Same inline handling as LOGIN_SUCCESS, and for the same reason:
             // routing identity through `lastMessage` loses it to batching.
@@ -519,9 +522,11 @@ export function WebSocketProvider({ children }) {
             if (joinedRoomRef.current && socket.readyState === WebSocket.OPEN) {
               socket.send(guestSessionMessage(guestTokenRef.current));
             }
-          } else if (message.type === "error" && message.code === "ROOM_NOT_FOUND" && socket.joinedForChange && !socket.joinSent) {
-            // The room that a change waited for is gone, and nobody asked for it.
-            roomChanges.current = [];
+          } else if (message.type === "error" && ["ROOM_NOT_FOUND", "SERVER_BUSY"].includes(message.code) && socket.joinedForChange && !socket.joinSent) {
+            // The answer to joinForChange, which nobody asked for: the room is
+            // gone, or the server cannot give it right now.
+            if (message.code === "ROOM_NOT_FOUND") roomChanges.current = [];
+            else setTimeout(joinForChange, (Math.min(++busyJoins, 30) + Math.random()) * 1000);
           } else {
             // Listeners hear every message as it arrives: none is lost when
             // React batches two into one render, and none is replayed to a
