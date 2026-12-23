@@ -503,6 +503,9 @@ export function WebSocketProvider({ children }) {
             }
             setUser(message.payload.user);
             userRef.current = message.payload.user;
+            // The same without an account, on a page that shows no room. One
+            // that does keeps its player: its join is on the way (joinSent).
+            if (!inRoomRef.current && !socket.joinSent && stateAccountRef.current) setState(null);
           } else if (message.type === "SESSION_INVALID") {
             console.warn("Session Invalid/Expired");
             sessionTokenRef.current = null;
