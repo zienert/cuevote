@@ -524,17 +524,20 @@ wss.on("connection", (ws, req) => {
                         let bannedAgain = false;
                         let keptAgainst = { blockers: [], rooms: [] };
                         try {
-                            ws.user = db.loginUser(userData, sessionToken, expiresAt);
-                            // Rules accepted on this socket were a guest's; the
-                            // account counts with its own.
-                            moderation.forgetTerms(ws);
+                            const user = db.loginUser(userData, sessionToken, expiresAt);
                             // A ban the identity carried before deleting an
                             // earlier account applies to this one too.
-                            bannedAgain = db.applyBanMarker('google', payload.sub, ws.user.id);
+                            bannedAgain = db.applyBanMarker('google', payload.sub, user.id);
                             if (bannedAgain) moderation.refresh();
                             // So do blocks and channel removals others set
                             // against it.
-                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, ws.user.id);
+                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, user.id);
+                            // Last: a ban that could not be applied must not
+                            // leave the socket signed in without it.
+                            ws.user = user;
+                            // Rules accepted on this socket were a guest's; the
+                            // account counts with its own.
+                            moderation.forgetTerms(ws);
                             logger.info("[LOGIN TRACE] Login transaction successful.");
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);

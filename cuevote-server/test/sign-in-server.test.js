@@ -133,6 +133,38 @@ describe('signing in with Google', () => {
     }
   });
 
+  describe('as somebody who deleted an account before', () => {
+    const createRoom = (ws) => request(ws, { type: 'CREATE_ROOM', payload: { name: 'Evening' } }, (m) => m.type === 'error' || m.type === 'ROOM_CREATED');
+
+    // What the server could not write: every new row in `table` fails.
+    const whileFailing = async (table, run) => {
+      raw.exec(`CREATE TRIGGER test_fails BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'made to fail'); END`);
+      try {
+        await run();
+      } finally {
+        raw.exec('DROP TRIGGER test_fails');
+      }
+    };
+
+    it('is not signed in when the ban or a removal of then could not be applied', async () => {
+      db.addBanMarker('google', 'evader', 'test');
+      account('leaver');
+      openRoom('left-for-good', { queue: [entry('playing', HOST)] });
+      db.addRoomRemoval('left-for-good', 'leaver', 'Person leaver');
+      db.deleteUser('leaver');
+      for (const [sub, table] of [['evader', 'user_bans'], ['leaver', 'room_removals']]) {
+        const ws = await open();
+        await whileFailing(table, async () => {
+          assert.equal((await signInWithGoogle(ws, profile(sub))).message, 'Login failed. Please try again.');
+        });
+        assert.equal((await createRoom(ws)).code, 'ACCOUNT_REQUIRED', sub);
+        await signIn(profile(sub), ws);
+        assert.equal((await createRoom(ws)).code, sub === 'evader' ? 'BANNED' : 'TERMS_REQUIRED');
+        assert.equal((await joinRoom(ws, 'left-for-good')).code, sub === 'leaver' ? 'REMOVED_FROM_ROOM' : undefined);
+      }
+    });
+  });
+
   describe('an address Google does not call verified', () => {
     const storedEmail = (sub) => raw.prepare('SELECT email FROM users WHERE id = ?').pluck().get(sub);
     const inDatabase = (text) => ['cuevote.db', 'cuevote.db-wal'].some((file) => fs.readFileSync(path.join(dir, file)).includes(text));
