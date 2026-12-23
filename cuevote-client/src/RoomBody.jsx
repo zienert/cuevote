@@ -1180,17 +1180,32 @@ function RoomBody() {
   // would start the same load again.
   const songId = previewTrack ? previewTrack.id ?? previewTrack.videoId : currentTrack?.id; // A search result has no id.
   const givenSongRef = useRef(null);
-  const cueVideo = useCallback((video) => callPlayer('cueVideoById', video), [callPlayer]);
+  // The video the player was last given: { videoId, answered }, answered once
+  // it has said anything about it. An error that comes before is mostly the one
+  // before's (onError); `doubt` is the wait for what the player does next.
+  const givenRef = useRef(null);
+  const giveVideo = useCallback((method, video, start) => {
+    clearTimeout(givenRef.current?.doubt);
+    givenRef.current = { videoId: video.videoId ?? video, answered: false };
+    callPlayer(method, video, start);
+  }, [callPlayer]);
+  const cueVideo = useCallback((video) => giveVideo('cueVideoById', video), [giveVideo]);
   const loadVideo = useCallback((video, start) => {
     loadRef.current = { since: Date.now(), failed: false };
-    callPlayer('loadVideoById', video, start);
-  }, [callPlayer]);
+    giveVideo('loadVideoById', video, start);
+  }, [giveVideo]);
   // The player holds a block's entry, with its end point, or OVER. What comes
   // after it loads anew, also when it is the same video.
   const holdEntry = useCallback((entry) => {
     loadedEntryRef.current = entry;
     givenSongRef.current = null;
   }, []);
+  // The player holds nothing any more, or there is none.
+  const forgetVideo = useCallback(() => {
+    clearTimeout(givenRef.current?.doubt);
+    givenRef.current = null;
+    holdEntry(null);
+  }, [holdEntry]);
   // Whether the player's news are about the room's track. With two changes close
   // together, the first song can still start after the second was given. While
   // a block's entry waits to load (out of view), the one before may still play.
@@ -1343,7 +1358,66 @@ function RoomBody() {
         try { playerRef.current.destroy(); } catch { /* already gone */ }
         playerRef.current = null;
       }
-      holdEntry(null);
+      forgetVideo();
+      const videoFailed = (errorCode) => {
+        // The owner is the source of truth for genuine playback issues:
+        // forward the error to the server, which moves on to the next
+        // track either way; its API check only decides how. Guests just
+        // surface a local indicator — multi-error counting on the client
+        // is what produced the false-positive overlays we kept hitting,
+        // so the overlay is now driven purely by the stuck-deadline
+        // detector.
+        //
+        // Error 153 was added by YouTube in late 2025 and indicates the
+        // request didn't include a valid HTTP Referer / API Client
+        // identification. It surfaces in WebViews and any context where
+        // the referer is stripped. Treat it the same as 100/101/150 —
+        // the server's API check disambiguates "video unavailable" from
+        // "network can't authenticate the embed".
+        //
+        // Errors while a prelisten is loaded belong to the preview video,
+        // not the room's current track. Reporting them as PLAYBACK_ERROR
+        // would make the server move on from the (perfectly fine)
+        // current track. Surface them locally in the preview overlay
+        // instead.
+        if (previewTrackRef.current) {
+          setPlaybackError(errorCode);
+          return;
+        }
+        const entry = currentTrackRef.current;
+        if (isProgrammeEntry(entry) && loadedEntryRef.current !== entry.id) return;
+        if ([100, 101, 150, 153].includes(errorCode)) {
+          if (isOwnerRef.current) {
+            // A block plays where the owner switched it on. A device that
+            // only shows its entry, still, says nothing about it: the
+            // block would go on early for everyone who hears it.
+            if (isProgrammeEntry(entry) && !switchedOnRef.current) return;
+            if (import.meta.env.DEV) {
+              console.warn("[Player] Video error. Sending to server for verification...", currentTrackRef.current?.title);
+            }
+            sendMessage({
+              type: "PLAYBACK_ERROR",
+              payload: {
+                videoId: currentTrackRef.current?.videoId,
+                // The server drops a late report for an earlier track:
+                // a block may play the same video right after.
+                trackId: currentTrackRef.current?.id,
+                audible: !isMutedRef.current && volumeRef.current > 0,
+                errorCode
+              }
+            });
+          } else {
+            if (import.meta.env.DEV) {
+              console.warn("[Player] Playback Error shown to guest:", errorCode);
+            }
+            setPlaybackError(errorCode);
+          }
+        } else {
+          // The player failed, not the video: the stall check loads it
+          // again, the first time at its next look.
+          loadRef.current = { since: Date.now(), failed: true };
+        }
+      };
       playerRef.current = new YT.Player(container, {
         host: 'https://www.youtube.com',
         playerVars: {
@@ -1381,6 +1455,9 @@ function RoomBody() {
           onStateChange: (event) => {
             const state = event.data;
             forgetViewerDid();
+            const given = givenRef.current;
+            if (given && event.target.getVideoData?.()?.video_id === given.videoId) given.answered = true;
+            if (state === YouTubeState.BUFFERING || state === YouTubeState.PLAYING) clearTimeout(given?.doubt);
             if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
             else loadRef.current ??= { since: Date.now(), failed: false };
             // A video that is over for the room stays still, also when its
@@ -1462,68 +1539,16 @@ function RoomBody() {
             if (import.meta.env.DEV) {
               console.error("YouTube Player Error:", event.data);
             }
-            const errorCode = event.data;
-            // The owner is the source of truth for genuine playback issues:
-            // forward the error to the server, which moves on to the next
-            // track either way; its API check only decides how. Guests just
-            // surface a local indicator — multi-error counting on the client
-            // is what produced the false-positive overlays we kept hitting,
-            // so the overlay is now driven purely by the stuck-deadline
-            // detector.
-            //
-            // Error 153 was added by YouTube in late 2025 and indicates the
-            // request didn't include a valid HTTP Referer / API Client
-            // identification. It surfaces in WebViews and any context where
-            // the referer is stripped. Treat it the same as 100/101/150 —
-            // the server's API check disambiguates "video unavailable" from
-            // "network can't authenticate the embed".
-            //
-            // Errors while a prelisten is loaded belong to the preview video,
-            // not the room's current track. Reporting them as PLAYBACK_ERROR
-            // would make the server move on from the (perfectly fine)
-            // current track. Surface them locally in the preview overlay
-            // instead.
-            if (previewTrackRef.current) {
-              setPlaybackError(errorCode);
-              return;
-            }
-            // Nor does the news of one entry say anything about the next: it
-            // can come late, once that one is asked for.
-            const entry = currentTrackRef.current;
-            const refused = event.target.getVideoData?.()?.video_id;
-            if (isProgrammeEntry(entry) && (loadedEntryRef.current !== entry.id
-              || (refused && refused !== entry.videoId))) return;
-            if ([100, 101, 150, 153].includes(errorCode)) {
-              if (isOwnerRef.current) {
-                // A block plays where the owner switched it on. A device that
-                // only shows its entry, still, says nothing about it: the
-                // block would go on early for everyone who hears it.
-                if (isProgrammeEntry(entry) && !switchedOnRef.current) return;
-                if (import.meta.env.DEV) {
-                  console.warn("[Player] Video error. Sending to server for verification...", currentTrackRef.current?.title);
-                }
-                sendMessage({
-                  type: "PLAYBACK_ERROR",
-                  payload: {
-                    videoId: currentTrackRef.current?.videoId,
-                    // The server drops a late report for an earlier track:
-                    // a block may play the same video right after.
-                    trackId: currentTrackRef.current?.id,
-                    audible: !isMutedRef.current && volumeRef.current > 0,
-                    errorCode
-                  }
-                });
-              } else {
-                if (import.meta.env.DEV) {
-                  console.warn("[Player] Playback Error shown to guest:", errorCode);
-                }
-                setPlaybackError(errorCode);
-              }
-            } else {
-              // The player failed, not the video: the stall check loads it
-              // again, the first time at its next look.
-              loadRef.current = { since: Date.now(), failed: true };
-            }
+            // The error of one video says nothing about the next, and can come
+            // once that one is asked for. Then it is the first news since, and
+            // the player often names the new video already (measured,
+            // 23.12.2026). So it counts only if that one does not load on.
+            const given = givenRef.current;
+            const named = event.target.getVideoData?.()?.video_id;
+            if (given && named && named !== given.videoId) return;
+            clearTimeout(given?.doubt);
+            if (!given || given.answered) videoFailed(event.data);
+            else given.doubt = setTimeout(() => videoFailed(event.data), ANSWER_MS);
           },
         },
       });
@@ -1539,7 +1564,7 @@ function RoomBody() {
       probe.onerror = () => { probe.remove(); failed(); };
       document.head.appendChild(probe);
     }, failed);
-  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, holdEntry, viewerPlays, endPauseRef]);
+  }, [loadYouTubeAPI, sendMessage, hasConsent, captionsEnabled, volumeRef, isMutedRef, isPlayingRef, isOwnerRef, programmeEntryRef, switchedOnRef, entryLoaded, livePositionRef, hasFullscreenOverlayRef, wantsPlayRef, tellsRoomTrack, forgetViewerDid, callPlayer, jumpTo, forgetVideo, viewerPlays, endPauseRef]);
 
   const [playerNumber, setPlayerNumber] = useState(1); // A new number builds a new player.
   const [awaitsPlayer, setAwaitsPlayer] = useState(false); // One is being built, or is there.
@@ -1563,13 +1588,13 @@ function RoomBody() {
           }
         }
         playerRef.current = null;
-        holdEntry(null);
+        forgetVideo();
         forgetViewerDid();
         setIsPlayerReady(false);
         stallRetriesRef.current = 0;
       }
     }
-  }, [initializePlayer, hasConsent, isAppleRoom, forgetViewerDid, holdEntry]);
+  }, [initializePlayer, hasConsent, isAppleRoom, forgetViewerDid, forgetVideo]);
 
   useEffect(() => {
     if (!awaitsPlayer || isPlayerReady) return;
@@ -1601,10 +1626,10 @@ function RoomBody() {
         loadVideo(targetTrack.videoId, startTime);
       }
     } else if (isPlayerReady && playerRef.current && !targetTrack) {
-      holdEntry(null);
+      forgetVideo();
       callPlayer('stopVideo');
     }
-  }, [isPlayerReady, currentTrack, previewTrack, songId, progressRef, loadVideo, callPlayer, holdEntry]);
+  }, [isPlayerReady, currentTrack, previewTrack, songId, progressRef, loadVideo, callPlayer, forgetVideo]);
 
   // Tells the server that the owner's player plays the current track, as every
   // start does (onStateChange), for the cases in which nothing starts anew.
