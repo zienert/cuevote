@@ -668,12 +668,12 @@ function RoomBody() {
     }
   }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, t]);
 
-  // A suggestion that waits for the host. One that was added needs no word: it
-  // is in the queue.
+  // A suggestion that waits for the host, or a word from whoever runs the
+  // server (admin.js). One that was added needs none: it is in the queue. Nor
+  // does the owner's deletion of the channel: the page leaves with it.
   useEffect(() => subscribe((message) => {
-    if (message.type === "info" && message.message === "Submitted" && !showSuggestRef.current) {
-      setToast({ message: serverText(message, t), type: "info" });
-    }
+    if (message.type !== "info" || showSuggestRef.current || /^Processing deletion/.test(message.message)) return;
+    setToast({ message: serverText(message, t), type: "info" });
   }), [subscribe, showSuggestRef, t]);
 
   // Handle VIDEO_STATUS from server (playback error diagnosis)
