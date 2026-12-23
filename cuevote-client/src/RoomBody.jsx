@@ -1458,7 +1458,7 @@ function RoomBody() {
             forgetViewerDid();
             const given = givenRef.current;
             if (given && event.target.getVideoData?.()?.video_id === given.videoId) given.answered = true;
-            if (state === YouTubeState.BUFFERING || state === YouTubeState.PLAYING) clearTimeout(given?.doubt);
+            if ([YouTubeState.BUFFERING, YouTubeState.PLAYING, YouTubeState.CUED].includes(state)) clearTimeout(given?.doubt);
             if (state !== YouTubeState.UNSTARTED && state !== YouTubeState.BUFFERING) loadRef.current = null;
             else loadRef.current ??= { since: Date.now(), failed: false };
             // A video that is over for the room stays still, also when its
