@@ -91,13 +91,13 @@ export function ConnectAI() {
   }, [phase]);
 
   const Card = ({ children }) => (
-    <div className="min-h-screen bg-[#050505] text-neutral-100 flex items-center justify-center px-4 py-10">
+    <div className="min-h-screen bg-[#050505] text-neutral-100 flex items-center justify-center break-words px-4 py-10">
       <div className="w-full max-w-md">
         {/* CueVote brand wordmark — orange is the product's signature color. */}
         <h1 className="mb-5 text-center text-3xl font-bold tracking-tight text-orange-500">CueVote</h1>
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-7 shadow-2xl">
           <div className="mb-5 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10">
               <Sparkles className="h-5 w-5 text-orange-500" />
             </span>
             <h2 className="text-base font-semibold text-neutral-100">{t('connectAi.title')}</h2>
@@ -151,7 +151,7 @@ export function ConnectAI() {
               disabled={disabled}
               className={`flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 font-medium text-neutral-900 transition hover:bg-neutral-200 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
-              {kind === 'google' && <GoogleGIcon className="h-5 w-5" />}
+              {kind === 'google' && <GoogleGIcon className="h-5 w-5 flex-none" />}
               {kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}
             </button>
           )}
@@ -190,7 +190,7 @@ export function ConnectAI() {
       {phase === 'error' && (
         <p className="mb-4 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-300">{t('connectAi.error')}</p>
       )}
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <button
           onClick={() => setPhase('denied')}
           disabled={phase === 'submitting'}

@@ -1988,7 +1988,7 @@ function RoomBody() {
   const passwordModalContent = showPasswordModal ? (
     <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
       <div className="my-auto bg-neutral-900 border border-neutral-800 rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-        <div className="flex justify-between items-center gap-3 mb-6">
+        <div className="flex justify-between items-center gap-1 mb-6">
           <h3 className="min-w-0 text-xl font-bold text-white flex items-center gap-2 [overflow-wrap:anywhere]">
             <Lock size={20} className="shrink-0 text-orange-500" /> {t('app.privateChannel')}
           </h3>

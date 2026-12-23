@@ -16,9 +16,9 @@ export function JoinWelcome({ provider, onAccept }) {
 
 	return (
 		<div className="flex min-h-[100dvh] select-none flex-col items-center justify-center bg-page px-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(1.5rem+env(safe-area-inset-top))] text-ink">
-			<div className="w-full max-w-md space-y-8 text-center animate-in fade-in duration-200">
+			<div className="w-full max-w-md space-y-8 break-words text-center animate-in fade-in duration-200">
 				<div className="space-y-2">
-					<h1 className="hyphens-auto break-words text-4xl font-bold leading-tight tracking-tight md:text-5xl">
+					<h1 className="text-4xl font-bold leading-tight tracking-tight md:text-5xl">
 						{welcomeBefore}<span className="whitespace-nowrap text-accent">CueVote</span>{welcomeAfter}
 					</h1>
 					<p className="text-lg text-ink-2">{t('mobile.tagline')}</p>
