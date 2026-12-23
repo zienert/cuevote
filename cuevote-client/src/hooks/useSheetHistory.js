@@ -31,6 +31,13 @@ let syncQueued = false;
 // The sheets of the entry that a traversal we started lands on, while it runs.
 let ownLanding = null;
 let ownLandingTimer = null;
+// A change to another page that waits for such a traversal (leaveSheets).
+let leaving = null;
+// A traversal has landed and onPopState has not read its entry yet. React
+// Router hears of it first, and the page it takes away closes its sheets
+// then: they must not take a step of their own.
+let landed = false;
+window.addEventListener("popstate", () => { landed = true; });
 
 const readTokens = () => {
 	const list = window.history.state?.[KEY];
@@ -55,8 +62,27 @@ function goBack(steps, landing) {
 	// tried again: at worst one Back later shows no change.
 	ownLandingTimer = setTimeout(() => {
 		ownLanding = null;
+		leave();
 	}, 1000);
 	window.history.go(-steps);
+}
+
+function leave() {
+	if (ownLanding || landed || syncQueued) return;
+	const go = leaving;
+	leaving = null;
+	go?.(readTokens().length > 0);
+}
+
+/**
+ * Opens another page from a sheet or dialog. `go` runs once no way back of
+ * ours is under way: it would arrive after the new page and leave it again.
+ * It hears whether the current entry is an open sheet's; the new page then
+ * takes that entry over (replace) instead of leaving it dead below.
+ */
+export function leaveSheets(go) {
+	leaving = go;
+	leave();
 }
 
 function write(method, tokens) {
@@ -72,7 +98,7 @@ function write(method, tokens) {
 // has committed: one entry per open sheet, in the order they opened.
 function sync() {
 	syncQueued = false;
-	if (ownLanding) return;
+	if (ownLanding || landed) return;
 	const current = readTokens();
 	const desired = [...sheets]
 		.filter((sheet) => sheet.open)
@@ -106,10 +132,14 @@ function sync() {
 function queueSync() {
 	if (syncQueued) return;
 	syncQueued = true;
-	queueMicrotask(sync);
+	queueMicrotask(() => {
+		sync();
+		leave();
+	});
 }
 
 function onPopState(event) {
+	landed = false;
 	const tokens = readTokens();
 	if (ownLanding) {
 		const ours = sameList(ownLanding, tokens);
@@ -117,6 +147,7 @@ function onPopState(event) {
 		clearTimeout(ownLandingTimer);
 		if (ours) {
 			sync();
+			leave();
 			return;
 		}
 	}
@@ -133,7 +164,8 @@ function onPopState(event) {
 		if (owner?.open) continue;
 		if (!owner || !owner.reopen()) dead = true;
 	}
-	if (dead) window.history.back();
+	if (dead) goBack(1, tokens.slice(0, -1));
+	else leave();
 }
 
 // Whether any sheet is open, for what sits above the page outside React: the
@@ -156,6 +188,7 @@ export function useAnySheetOpen() {
 function start() {
 	if (started) return;
 	started = true;
+	landed = false;
 	window.addEventListener("popstate", onPopState);
 	// After a reload the entries of sheets that were open are still there,
 	// and nothing here can show them: step back to the page itself.
@@ -228,15 +261,18 @@ export function useSheetHistory(open, onClose, onReopen) {
 		noteOpenChange();
 	}, [open, sheet]);
 
-	// A sheet belongs to the page it opened on.
-	const location = useLocation();
+	// A sheet belongs to the page it opened on. The address says which page
+	// that is, not the entry's key: a channel replaces its own entry while its
+	// share window opens.
+	const { pathname, search } = useLocation();
+	const page = pathname + search;
 	const navigationType = useNavigationType();
-	const pageRef = useRef(location.key);
+	const pageRef = useRef(page);
 	useEffect(() => {
-		if (pageRef.current === location.key) return;
-		pageRef.current = location.key;
+		if (pageRef.current === page) return;
+		pageRef.current = page;
 		if (navigationType !== "POP" && sheet.open) onCloseRef.current();
-	}, [location.key, navigationType, sheet, onCloseRef]);
+	}, [page, navigationType, sheet, onCloseRef]);
 
 	return sheet.takeInstant;
 }

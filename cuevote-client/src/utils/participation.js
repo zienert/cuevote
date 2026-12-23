@@ -14,8 +14,7 @@ export function isSignedIn(user) {
 }
 
 /**
- * A translation key for a refusal the server sent, or null when we have none
- * and the server's own message should be shown.
+ * A translation key for the code of a refusal, or null when we have none.
  */
 export function participationErrorKey(code) {
 	switch (code) {
@@ -44,8 +43,53 @@ export function participationErrorKey(code) {
 		case 'SEARCH_RATE_LIMITED': return 'errors.searchTooFast';
 		case 'RATE_LIMITED': return 'errors.passwordLimit';
 		case 'SERVER_BUSY': return 'errors.passwordBusy';
+		case 'PASSWORD_REQUIRED': return 'lobby.enterPassword';
+		case 'ROOM_NOT_FOUND':
+		case 'ROOM_DELETED': return 'app.channelNotFound';
+		case 'SERVER_RESTARTING': return 'app.reconnecting';
+		case 'PASSWORD_CHECK_FAILED':
+		case 'IDENTITY_CHANGED':
+		case 'UNREADABLE': return 'errors.failed';
 		default: return null;
 	}
+}
+
+// Answers the server sends without a code, known by their words. One that is
+// worded anew there shows in English until it is changed here, too.
+const UNCODED = [
+	[/^Login failed/, 'appleMusic.signInFailed'],
+	[/^This channel has been deleted/, 'app.channelNotFound'],
+	[/^Not connected to a channel/, 'errors.sessionNotReady'],
+	[/^Submitted$/, 'suggest.submitted'],
+	[/^Suggestions are currently disabled/, 'suggest.disabledPlaceholder'],
+	[/^(No suggestions found|Suggestions unavailable)/, 'suggestions.empty'],
+	[/^(Could not find|Unknown) video/, 'playlist.errorNotFound'],
+	[/^Queue is full/, 'errors.queueFull'],
+	[/^(Please wait before suggesting|Rate limit exceeded)/, 'errors.tooFast'],
+	[/^You already have \d+ suggestions waiting/, 'errors.suggestionsWaiting'],
+	[/^This video was recently played/, 'errors.recentlyPlayed'],
+	[/^This video has been banned/, 'errors.videoBanned'],
+	[/^Video is too long\. Max duration is (?<minutes>\d+)/, 'errors.videoTooLong'],
+	[/^Only music videos/, 'errors.musicOnly'],
+	[/\(Not Embeddable\)/, 'errors.notEmbeddable'],
+	[/^Age-restricted videos/, 'errors.ageRestricted'],
+	[/^Livestreams/, 'errors.noLivestreams'],
+	[/^Voting is currently disabled/, 'errors.votingOff'],
+	[/^(Failed to|Invalid|Server could not|Database|Unauthorized)\b/, 'errors.failed'],
+];
+
+/**
+ * What an answer of the server says in the reader's language. One we have no
+ * words for shows as the server wrote it.
+ */
+export function serverText({ code, message }, t) {
+	const key = participationErrorKey(code);
+	if (key) return t(key);
+	for (const [words, uncodedKey] of UNCODED) {
+		const found = words.exec(message);
+		if (found) return t(uncodedKey, found.groups);
+	}
+	return message || t('errors.failed');
 }
 
 /**
