@@ -1120,10 +1120,10 @@ describe('moderation', () => {
       report(newAccount('fresh-2'));
       report(newAccount('fresh-3'));
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'guests and new accounts');
-      report(oldAccount('alice'));
-      report(oldAccount('bob'));
+      report(oldAccount('hide-1'));
+      report(oldAccount('hide-2'));
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false, 'two established accounts');
-      report(oldAccount('carol'));
+      report(oldAccount('hide-3'));
       assert.equal(moderation.isHiddenFromLobby('hide-me'), true, 'three established accounts');
     });
 
@@ -1150,12 +1150,12 @@ describe('moderation', () => {
     it('does not let the same people hide it again for the same reason right after a dismissal', () => {
       const report = (id, reason = 'hateful') => moderation.fileReport(socket(oldAccount(id)), { kind: 'room', roomId: 'hide-me', reason });
       // They hear that it was looked at, so they can name what else is wrong.
-      for (const id of ['alice', 'bob', 'carol']) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
+      for (const id of ['hide-1', 'hide-2', 'hide-3']) assert.deepEqual(report(id), { ok: true, duplicate: true, reviewed: true }, id);
       assert.equal(moderation.isHiddenFromLobby('hide-me'), false);
       assert.equal(db.openReportCount('room:hide-me').reports, 0, 'nothing was stored');
       // Others still can, and so can they for another reason.
       for (const id of ['dina', 'emil']) assert.deepEqual(report(id), { ok: true, duplicate: false, reviewed: false }, id);
-      assert.deepEqual(report('alice', 'spam'), { ok: true, duplicate: false, reviewed: false });
+      assert.deepEqual(report('hide-1', 'spam'), { ok: true, duplicate: false, reviewed: false });
       assert.deepEqual(db.openReportCount('room:hide-me'), { reports: 3, reporters: 3 });
     });
 
