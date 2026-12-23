@@ -1855,10 +1855,14 @@ function RoomBody() {
       const entry = currentTrackRef.current;
       if (loadRef.current || !entryLoaded(entry)) return;
       const player = playerRef.current;
-      if (player.getPlayerState?.() === YouTubeState.PLAYING && player.getCurrentTime?.() >= entry.end) pausePlayer();
+      if (player.getPlayerState?.() !== YouTubeState.PLAYING || !(player.getCurrentTime?.() >= entry.end)) return;
+      // Someone jumped there in the player itself, by one of its keys: the
+      // block is not that far, and the device goes back to it.
+      if (isPlayingRef.current && livePosition() < entry.end - AWAY_S) followRoom();
+      else pausePlayer();
     }, 250);
     return () => clearInterval(interval);
-  }, [isPlayerReady, programmeEntry, previewTrack, entryLoaded, pausePlayer]);
+  }, [isPlayerReady, programmeEntry, previewTrack, entryLoaded, pausePlayer, isPlayingRef, livePosition, followRoom]);
 
   // A block's entry paused on this device alone: back to where the block is.
   const resumeLive = useCallback(() => {
