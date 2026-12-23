@@ -56,4 +56,14 @@ describe("the page's words for the server's answers", () => {
     });
     assert.deepEqual(without, []);
   });
+
+  it('knows its own messages from an announcement of the operator', () => {
+    const own = ['index.js', 'Room.js']
+      .flatMap((file) => [...source(file).matchAll(/type: ?["']info["'],\s*message: ?["']([^"']+)["']/g)])
+      .map(([, sentence]) => sentence);
+    assert.ok(own.includes('Submitted'));
+    assert.deepEqual(own.filter((message) => page.isAnnouncement({ type: 'info', message })), []);
+    assert.equal(page.isAnnouncement({ type: 'info', message: 'Database maintenance at 23:00.' }), true);
+    assert.equal(page.isAnnouncement({ type: 'error', message: 'Database error' }), false);
+  });
 });

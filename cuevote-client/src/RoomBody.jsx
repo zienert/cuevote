@@ -25,7 +25,7 @@ import { PlaylistView } from "./components/PlaylistView";
 import { PrelistenOverlay } from "./components/PrelistenOverlay";
 import { AppPromoFooter } from "./components/AppPromoFooter";
 import { SettingsView } from "./components/SettingsView";
-import { canParticipate, serverText } from "./utils/participation";
+import { canParticipate, isAnnouncement, serverText } from "./utils/participation";
 import { useJoinRetry, JOIN_REFUSALS } from "./hooks/useJoinRetry";
 import { useLatestRef } from "./hooks/useLatestRef";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -675,12 +675,14 @@ function RoomBody() {
     }
   }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, t]);
 
-  // A suggestion that waits for the host, or a word from whoever runs the
-  // server (admin.js). One that was added needs none: it is in the queue. Nor
+  // An announcement, or a suggestion that waits for the host, unless the form
+  // is open and says so. One that was added needs none: it is in the queue. Nor
   // does the owner's deletion of the channel: the page leaves with it.
   useEffect(() => subscribe((message) => {
-    if (message.type !== "info" || showSuggestRef.current || /^Processing deletion/.test(message.message)) return;
-    setToast({ message: serverText(message, t), type: "info" });
+    if (isAnnouncement(message)) setToast({ message: message.message, type: "info" });
+    else if (message.type === "info" && message.message === "Submitted" && !showSuggestRef.current) {
+      setToast({ message: serverText(message, t), type: "info" });
+    }
   }), [subscribe, showSuggestRef, t]);
 
   // Handle VIDEO_STATUS from server (playback error diagnosis)

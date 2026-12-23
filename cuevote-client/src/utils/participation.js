@@ -94,6 +94,14 @@ export function serverText({ code, message }, t) {
 }
 
 /**
+ * A word to everybody in the channel from whoever runs the server (admin.js),
+ * not the server's answer to this person. It shows as it was written.
+ */
+export function isAnnouncement(message) {
+	return message?.type === 'info' && !/^(Submitted$|Processing deletion)/.test(message.message);
+}
+
+/**
  * Whether this viewer may vote and suggest in this room.
  *
  * Mirrors Room.canParticipate on the server. The server decides — this only
