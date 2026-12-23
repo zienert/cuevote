@@ -142,6 +142,9 @@ export function WebSocketProvider({ children }) {
   // How many sockets of this page a room has taken in: with a new one, the
   // server knows nothing of what the page told it on the last.
   const [joins, setJoins] = useState(0);
+  // How often the server has told that the room plays. After a line that stood
+  // still, Play and Pause come in one piece, and the state shows the pause only.
+  const [playsTold, setPlaysTold] = useState(0);
   // The block this page showed last (programmeOver).
   const shownProgrammeRef = useRef(null);
   const pendingAcks = useRef(new Map());
@@ -470,6 +473,7 @@ export function WebSocketProvider({ children }) {
             roomIdRef.current = message.payload?.roomId ?? null;
             stateAccountRef.current = userRef.current?.id === accountRef.current ? accountRef.current : null;
             if (!inRoomRef.current) setJoins(count => count + 1);
+            if (message.payload?.isPlaying) setPlaysTold(count => count + 1);
             inRoomRef.current = true;
             if (shownBlocks.current.instance !== (message.payload?.instance ?? null)) {
               shownBlocks.current = { instance: message.payload?.instance ?? null, ids: [] };
@@ -497,6 +501,7 @@ export function WebSocketProvider({ children }) {
             }
           } else if (message.type === "state_delta") {
             setState(prev => prev && { ...prev, ...message.payload });
+            if (message.payload?.isPlaying) setPlaysTold(count => count + 1);
             if (message.payload && "programme" in message.payload) showProgramme(message.payload.programme);
             if ('progress' in message.payload) {
               progressRef.current = message.payload.progress || 0;
@@ -735,7 +740,7 @@ export function WebSocketProvider({ children }) {
   const roomTookSave = useCallback((id) => !!id && (shownBlocks.current.ids.includes(id) || replacedSaves.current.includes(id)), []);
 
   return (
-    <WebSocketContext.Provider value={{ state, isConnected, joins, showRoom, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomChangeWaits, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
+    <WebSocketContext.Provider value={{ state, isConnected, joins, playsTold, showRoom, sendMessage, subscribe, waitingRoomChange, unsentRoomChange, roomChangeWaits, roomTookSave, lastError, lastErrorCode, lastErrorTimestamp, lastMessage, clientId, user, handleLoginSuccess, handleLogout, clearMessage: () => setLastMessage(null), reconnectAttempt, forceReconnect: () => { if (window.cuevoteReconnect) window.cuevoteReconnect(); }, connectionQuality, progressRef, progressAtRef, applePlayerLease }}>
       {children}
     </WebSocketContext.Provider>
   );

@@ -105,10 +105,6 @@ const LEAVING_MS = 1000;
 // asked for, not a start by script: a slow connection brings it late.
 const ASKED_MS = 5 * 1000;
 
-// The server tells a room's position every five seconds, and not with a pause:
-// a paused room stands at most this far from where a page knows it (seconds).
-const SAME_PLACE_S = 8;
-
 // A click on the progress bar this soon after the track changed was aimed at
 // the previous track. The server ignores such seeks as well (Room.js).
 const SEEK_AFTER_CHANGE_MS = 2000;
@@ -177,6 +173,7 @@ function RoomBody() {
     state: serverState,
     isConnected,
     joins,
+    playsTold,
     showRoom,
     sendMessage,
     subscribe,
@@ -930,11 +927,12 @@ function RoomBody() {
   const [isQueueMinimized, setIsQueueMinimized] = useState(true);
   const [isLocallyPaused, setIsLocallyPaused] = useState(false);
   const [isLocallyPlaying, setIsLocallyPlaying] = useState(false);
-  // What this device began by itself while the block was paused ends as the
-  // room plays: from then on it goes with the room, also into the next pause.
+  // What this device began by itself in a paused room ends as the room plays:
+  // from then on it goes with the room, also into a pause that came with the
+  // same news (playsTold).
   useEffect(() => {
-    if (isPlaying && programmeEntry) setIsLocallyPlaying(false);
-  }, [isPlaying, programmeEntry]);
+    setIsLocallyPlaying(false);
+  }, [isPlaying, playsTold]);
   const [previewTrack, setPreviewTrack] = useState(null);
   // const [user, setUser] = useState(null); // Now from Context
   const [progress, setProgress] = useState(0);
@@ -1172,7 +1170,7 @@ function RoomBody() {
   const backInRoomRef = useLatestRef(() => {
     const ended = endedPauseRef.current;
     if (!ended) return;
-    const stands = currentTrack?.id === ended.entryId && Math.abs(progressRef.current - ended.position) < SAME_PLACE_S;
+    const stands = currentTrack?.id === ended.entryId && progressRef.current === ended.position;
     if (stands) sendMessage({ type: "PLAY_PAUSE", payload: true });
     else setIsLocallyPlaying(false);
   });
@@ -1644,12 +1642,6 @@ function RoomBody() {
     placeInRoomRef.current = sentTo(placeInRoomRef.current, startSeconds, false);
     loadVideo({ videoId: track.videoId, startSeconds, endSeconds: track.end });
   }, [livePosition, loadVideo, holdEntry]);
-
-  // Whoever pressed play in a paused room plays on their own until the room
-  // plays again. Its next pause is theirs, too.
-  useEffect(() => {
-    if (isPlaying) setIsLocallyPlaying(false);
-  }, [isPlaying]);
 
   // Takes the player to where the room is, if it is too far away from it. The
   // server tells the position every five seconds, so it is counted on from
