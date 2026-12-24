@@ -2060,8 +2060,8 @@ class Room {
                         language: track.language
                     });
                 } else {
-                    // Gone, or no answer: the same words may find another one.
-                    db.forgetSearchTerm(query);
+                    // Gone: the same words may find another one.
+                    if (data.items) db.forgetSearchTerm(query);
                     logger.info(`[DEBUG API] Video Details Response Missing Items. Status: ${response.status}. Error: ${data.error?.message || 'no items'}.`);
                 }
             } catch (apiError) {

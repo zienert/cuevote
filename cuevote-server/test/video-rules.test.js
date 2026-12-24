@@ -212,6 +212,12 @@ describe('a video that may not play here', () => {
     youtube = { [videoId(1)]: { gone: true } };
     assert.match(await search(), /could not verify/);
     youtube = { [videoId(2)]: PLAYS };
+    // Found, but YouTube does not say what it is: that costs no other search.
+    const answering = globalThis.fetch;
+    globalThis.fetch = async (url) => (url.includes('/search?') ? answering(url)
+      : { ok: false, status: 403, json: async () => ({ error: { message: 'quota' } }) });
+    assert.match(await search(), /could not verify/);
+    globalThis.fetch = answering;
     assert.equal(await search(), 'Added');
     assert.deepEqual(ids(room.state.queue), [videoId(2)]);
     assert.equal(searches, 2);
