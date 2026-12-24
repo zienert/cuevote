@@ -39,9 +39,9 @@ Whether you're hosting a house party, a dorm pre-drink, or just hanging out onli
 * **Duplicate Prevention:** Intelligent checks prevent the same video (or title) from being played too frequently.
 
 ### 📺 Playback Modes
-* **Host Mode (Venue/TV):** The "Main Screen" experience. Connect a laptop, TV, or projector to play the music and video.
+* **Host Mode (TV):** The "Main Screen" experience. Connect a laptop, TV, or projector to play the music and video.
     * *Cinema Mode:* Full-screen immersive experience.
-    * *Venue Mode:* Specialized view for TVs that shows the playlist/QR code instead of just the video.
+    * *TV Mode:* Specialized view for TVs that shows the playlist/QR code instead of just the video.
 * **Guest Mode:** Users join on their phones to view the queue, vote, and suggest without interrupting playback.
 * **Prelisten:** Guests can privately preview a video on their own device before voting it up.
 
