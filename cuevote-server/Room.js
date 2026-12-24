@@ -470,9 +470,20 @@ class Room {
         return { ok: true };
     }
 
+    // Whether the lobby shows only the room, not what it is playing. Apple Music
+    // artwork and titles may only appear next to playback. And a room with a
+    // password shows what it plays to those it lets in, and to nobody else.
+    static hidesTrackInLobby({ provider, password }) {
+        return provider === 'apple' || !!password;
+    }
+
+    // The playing track, if the lobby may show it.
+    lobbyTrack() {
+        return Room.hidesTrackInLobby(this.metadata) ? null : this.state.currentTrack;
+    }
+
     getSummary() {
-        // No lobby preview for Apple rooms, see persistLobbyPreview().
-        const track = this.metadata.provider === 'apple' ? null : this.state.currentTrack;
+        const track = this.lobbyTrack();
         return {
             id: this.id,
             name: this.name,
@@ -958,9 +969,7 @@ class Room {
     }
 
     persistLobbyPreview() {
-        // Apple Music artwork and titles may only appear next to playback, so an
-        // Apple room's lobby card never shows what is playing.
-        const track = this.metadata.provider === 'apple' ? null : this.state.currentTrack;
+        const track = this.lobbyTrack();
         const newKey = track ? `${track.thumbnail}\0${track.title}\0${track.artist}\0${track.fetched_at}` : '';
         if (newKey === this._lastLobbyPreviewKey) return;
         this._lastLobbyPreviewKey = newKey;

@@ -925,8 +925,8 @@ wss.on("connection", (ws, req) => {
                                 description: dbr.description,
                                 color: dbr.color,
                                 listeners: 0,
-                                // Apple rooms never store a preview; ignore a stray one.
-                                currentTrack: dbr.provider === 'apple' ? null : lobbyPreview,
+                                // A room that hides its track stores no preview; ignore a stray or old one.
+                                currentTrack: Room.hidesTrackInLobby(dbr) ? null : lobbyPreview,
                                 is_protected: !!dbr.password,
                                 isActive: false,
                                 language_flag: dbr.language_flag || 'international',

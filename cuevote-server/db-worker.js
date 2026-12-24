@@ -54,11 +54,12 @@ const runDailyCleanupTx = db.transaction(() => {
 
   // lobby_preview embeds cached YouTube metadata for the lobby cards; the
   // lobby stops showing previews of rooms dormant 28+ days — delete them too,
-  // and those with an older title (db.js cleanupStaleLobbyPreviews).
+  // and those with an older title or of a room with a password (db.js
+  // cleanupStaleLobbyPreviews).
   const s6 = db.prepare(`
     UPDATE rooms SET lobby_preview = NULL
     WHERE lobby_preview IS NOT NULL
-      AND COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?
+      AND (password <> '' OR COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?)
   `).run(twentyEightDays);
   if (s6.changes > 0) {
     logger.info(`[DB Worker Cleanup] Cleared ${s6.changes} stale lobby preview(s).`);
