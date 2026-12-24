@@ -250,6 +250,14 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
+// The line under a channel's name in the lobby, which everybody reads, also
+// without an account: "Hosted by <name>", from the host's account. The client
+// puts it in the reader's language.
+function hostLine(user) {
+    const name = [...(user.name || '').trim()].slice(0, 100).join('');
+    return name ? `Hosted by ${name}` : null;
+}
+
 // Room passwords (room-password.js). Wrong ones count per device and per room,
 // never per network, and right ones do not count. bcrypt runs asynchronously,
 // at most two at a time. Every minute the guard forgets what it no longer
@@ -773,7 +781,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", message: "Invalid room data. Name is required (max 100 chars)." }));
                         return;
                     }
-                    const { name, description, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
+                    const { name, showHost, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
                     // An Apple room cannot play anything without developer tokens.
                     if (provider === 'apple' && !appleMusicTokens.enabled) {
                         ws.send(JSON.stringify({ type: "error", code: "APPLE_MUSIC_UNAVAILABLE", message: "Apple Music is not available on this server." }));
@@ -814,7 +822,7 @@ wss.on("connection", (ws, req) => {
                             const roomData = {
                                 id,
                                 name,
-                                description: description || "Community Station",
+                                description: (showHost ?? !isPrivate) ? hostLine(ws.user) : null,
                                 owner_id: ownerId,
                                 color: color || "from-gray-700 to-black",
                                 is_public: isPrivate ? 0 : 1,

@@ -52,11 +52,16 @@ describe('Zod Schemas', () => {
     it('should accept valid room creation', () => {
       const result = schemas.CreateRoomPayload.safeParse({
         name: 'My Room',
-        description: 'A cool room',
+        showHost: true,
         isPrivate: true,
         password: 'secret',
       });
       assert.ok(result.success);
+    });
+
+    // Older clients send one. The server writes the line itself.
+    it('should drop a description', () => {
+      assert.deepEqual(schemas.CreateRoomPayload.safeParse({ name: 'My Room', description: 'Hosted by Somebody Else' }).data, { name: 'My Room' });
     });
 
     it('should reject name over 100 chars', () => {
