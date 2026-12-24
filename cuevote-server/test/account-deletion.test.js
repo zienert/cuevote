@@ -5,15 +5,16 @@
 // tab or device, or the remote DJ. The real server in a child process with a
 // throwaway DB (helpers/server.js), one server per test. Each test stops its
 // server before it reads room_state: a room saves its state as it is unloaded.
-// The server's questions to YouTube wait until the test answers them
-// (helpers/held-fetch.js).
+// The server's questions to YouTube and Google wait until the test answers
+// them (helpers/held-fetch.js).
 //
 // A deletion signed out only the socket that asked for it, and the admin's
 // deletion none. The person's other sockets went on voting and suggesting
 // under the deleted account. A suggestion whose answer from YouTube came after
 // the deletion was queued under the deleted account as well, also when it came
 // from a socket that had closed. Either way, the account's id and name went
-// back into the room and into room_state, and the name to everyone in it.
+// back into the room and into room_state, and the name to everyone in it. And
+// a sign-in that was waiting for Google created the account again.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,6 +28,7 @@ const {
 } = require('./helpers/server');
 
 const ADMIN_TOKEN = 'admin-token-for-the-account-deletion-tests';
+const GOOGLE_CLIENT_ID = 'google-client-of-these-tests';
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
 const OTHER = { id: 'other-sub', email: 'other@example.test', name: 'Other Member', picture: '' };
 // A video the server already knows: a suggestion of it is taken at once.
@@ -161,7 +163,7 @@ describe('an account deleted while the person is connected elsewhere', () => {
     const server = await startServer({
       cwd: dir,
       preload: [path.join(__dirname, 'helpers', 'held-fetch.js'), ...preload],
-      env: { ADMIN_TOKEN, ADMIN_PORT: String(adminPort), YOUTUBE_API_KEY: 'test-key', CUEVOTE_TEST_FETCH_DIR: fetchDir },
+      env: { ADMIN_TOKEN, ADMIN_PORT: String(adminPort), GOOGLE_CLIENT_ID, YOUTUBE_API_KEY: 'test-key', CUEVOTE_TEST_FETCH_DIR: fetchDir },
     });
     server.adminPort = adminPort;
     const sockets = [];
@@ -324,6 +326,62 @@ describe('an account deleted while the person is connected elsewhere', () => {
       }
       assert.equal(db.getUser(scene.member.id).name, scene.member.name, 'the account is still there');
     }, { preload: [path.join(__dirname, 'helpers', 'failing-deletion.js')] });
+  });
+
+  // A sign-in with Google up to the server's last question, who this is.
+  async function googleSignIn(ws, { fetchDir }) {
+    const answer = request(ws, { type: 'LOGIN', payload: { token: 'from-google' } }, (m) => m.type === 'LOGIN_SUCCESS' || m.type === 'error');
+    answer.catch(() => {}); // Nobody waits for it on a socket that closes.
+    const token = await heldQuestion(fetchDir, (url) => url.includes('/tokeninfo'), 'the question whether the token is ours');
+    await answerHeld(fetchDir, token.n, { aud: GOOGLE_CLIENT_ID });
+    const who = await heldQuestion(fetchDir, (url) => url.includes('/userinfo'), 'the question who signs in');
+    return { answer, is: ({ id, email, name, picture }) => answerHeld(fetchDir, who.n, { sub: id, email, name, picture }) };
+  }
+
+  for (const [how, remove] of [['on another device', deleteOnLaptop], ['by the admin', deleteByAdmin]]) {
+    it(`${how} while a sign-in to it waits for Google: the account does not come back`, TIME_LIMIT, async () => {
+      await withScene(async (scene) => {
+        const room = await gather(scene);
+        // In the room as a guest so far, with a vote that a sign-in would take along.
+        const tablet = await scene.open();
+        await asGuest(tablet);
+        assert.equal((await joinRoom(tablet, scene.roomId)).type, 'state');
+        assert.equal((await answerTo(tablet, { type: 'VOTE', payload: { trackId: 't-2', voteType: 'up' } })).type, 'ACK');
+        const google = await googleSignIn(tablet, scene);
+
+        await remove({ ...scene, ...room });
+        await google.is(scene.member);
+        assert.equal((await google.answer).message, 'Login failed. Please try again.');
+        assert.equal((await answerTo(tablet, { type: 'VOTE', payload: { trackId: 't-1', voteType: 'up' } })).type, 'ACK', 'still in the room as the guest');
+        await assertNothingOfThem(scene, room);
+      });
+    });
+  }
+
+  it('control, somebody else\'s account is deleted while a sign-in waits for Google: it goes through', TIME_LIMIT, async () => {
+    await withScene(async (scene) => {
+      const room = await gather(scene);
+      const newcomer = { id: `newcomer-${scene.n}-sub`, email: 'newcomer@example.test', name: 'New Member', picture: '' };
+      const google = await googleSignIn(await scene.open(), scene);
+      await deleteOnLaptop(room);
+      await google.is(newcomer);
+      assert.equal((await google.answer).type, 'LOGIN_SUCCESS');
+      assert.equal(db.getUser(newcomer.id).name, newcomer.name);
+    });
+  });
+
+  it('a sign-in whose page has gone before Google answers creates no account', TIME_LIMIT, async () => {
+    await withScene(async (scene) => {
+      const newcomer = { id: `newcomer-${scene.n}-sub`, email: 'gone@example.test', name: 'Gone Member', picture: '' };
+      const page = await scene.open();
+      assert.equal((await joinRoom(page, scene.roomId)).type, 'state');
+      const google = await googleSignIn(page, scene);
+      page.terminate();
+      await waitFor(async () => (await admin(scene.server, 'GET', `/admin/rooms/${scene.roomId}`)).body.listeners === 0, { timeoutMs: 5_000, what: 'the server to notice' });
+      await google.is(newcomer);
+      await caughtUp(await scene.open());
+      assert.equal(db.getUser(newcomer.id), undefined);
+    });
   });
 
   // A suggestion by link to a video the server has not seen: it asks YouTube

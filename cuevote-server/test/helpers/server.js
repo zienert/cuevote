@@ -214,7 +214,7 @@ function fetchLog(dir) {
   return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
-/** Resolves with the first question to YouTube whose URL `matches`. */
+/** Resolves with the first question whose URL `matches`. */
 async function heldQuestion(dir, matches, what = 'a question to YouTube') {
   let found;
   await waitFor(() => (found = fetchLog(dir).find((entry) => entry.url && matches(entry.url))), { what });

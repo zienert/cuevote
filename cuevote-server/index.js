@@ -447,9 +447,15 @@ wss.on("connection", (ws, req) => {
                     sendAck();
                     const { token } = loginResult.data;
                         logger.info("[LOGIN TRACE] Processing login request...");
+                        const signIn = gdpr.watchSignIn();
                         try {
                             const payload = await verifyGoogleToken(token);
                             logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
+                            // Whoever has gone meanwhile gets no account and no
+                            // session, and an account deleted meanwhile does not
+                            // come back.
+                            if (ws.readyState !== WebSocket.OPEN) return;
+                            if (signIn.erased(payload.sub)) throw new Error('The account was deleted during the sign-in');
 
                         const userData = {
                             id: payload.sub,
@@ -490,6 +496,8 @@ wss.on("connection", (ws, req) => {
                     } catch (e) {
                         logger.error("[LOGIN FAILURE] Error Details:", e);
                         ws.send(JSON.stringify({ type: "error", message: "Login failed. Please try again." }));
+                    } finally {
+                        signIn.done();
                     }
                     return;
                 }
