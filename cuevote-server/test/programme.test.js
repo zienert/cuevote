@@ -1378,15 +1378,17 @@ describe('Room with a programme', () => {
       await room.handleMessage(phone, { type: 'PROGRAMME_SAVE', msgId: 'f1', payload: later });
       for (let i = 0; i < 5; i++) await settle();
       // The owner's other device shows the later block, and that the
-      // database does not hold it yet. Guests learn nothing of it.
+      // database does not hold it yet. So does a page whose sign-in ran out,
+      // a guest to the room: its waiting change must stay until then.
       assert.equal(shown(tablet).id, 'phone-save-db-007');
       assert.equal(shown(tablet).unsaved, true);
-      assert.equal('unsaved' in shown(visitor), false);
+      assert.equal(shown(visitor).unsaved, true);
       allow();
       allow = null;
       mock.timers.tick(30 * 1000);
       room.tick();
       assert.equal(shown(tablet).unsaved, false, 'told again once the database holds it');
+      assert.equal('unsaved' in shown(visitor), false, 'guests too');
     } finally {
       if (allow) allow();
       room.destroy();

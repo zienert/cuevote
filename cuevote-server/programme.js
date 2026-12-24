@@ -209,7 +209,8 @@ function planProblem({ startsAt, items, over = false }, now) {
 /**
  * What every viewer sees of the programme at `now`. Titles come from the check.
  * `unsaved`: the database does not hold the programme as the room runs it
- * (Room.persistProgramme); the owner's editors say it is saving.
+ * (Room.persistProgramme); the owner's editors say it is saving, and a change
+ * that waits for its sign-in stays until then.
  */
 function projectProgramme(programme, checks, now, { checking = false, unsaved = false } = {}) {
     const at = programmeAt(programme, checks, now);
@@ -265,8 +266,10 @@ function guestProgramme(projected) {
         items.push(shown);
     });
     const shown = { ...projected, items, current };
-    // Whether the database holds the programme is for the owner's editor.
-    delete shown.unsaved;
+    // Said only while the database does not hold the programme: the page of an
+    // owner whose sign-in ran out is a guest here, and keeps its change until
+    // the database has it (WebSocketProvider).
+    if (!shown.unsaved) delete shown.unsaved;
     return shown;
 }
 
