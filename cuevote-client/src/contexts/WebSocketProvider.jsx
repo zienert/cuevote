@@ -406,10 +406,10 @@ export function WebSocketProvider({ children }) {
       // see: no list its host has yet to plan.
       roomChanges.current = roomChanges.current.filter((change) => {
         if (!sameRoom(change.roomId, roomId) || (!change.held && roomShownRef.current)) return true;
-        if (change.held && !mayGoOut(change)) return true;
         const { type, payload } = change.message;
         if (type === "PROGRAMME_SAVE" && payload?.id === shown.id) return !change.held;
         if (type === "PROGRAMME_STOP" && shown.over) return false;
+        if (change.held && !mayGoOut(change)) return true;
         return shown.own || change.shown === shown.id;
       });
       shownProgrammeRef.current = shown;
