@@ -261,18 +261,21 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	}, [errorCode, errorAt, openedAt]);
 	// A change that came too late for its block still stands here when it was
 	// made here (`lost`). One from before the page opened, and that the page
-	// did not open on, is gone: the host has to know, also when the page went
-	// on to a plan of another device since, which is saved.
-	const missed = refusal?.code === 'PROGRAMME_OVER' && !changedAt && !editor.sent;
+	// did not open on, is gone: the host has to know, also while the block runs
+	// and when the page went on to a plan of another device since, which is
+	// saved.
+	const missed = !!refusal && !changedAt && !editor.sent;
 	// The room answers one device's saves in order: while it shows the plan
 	// sent last, a refusal was of an older one, also one that comes in late
 	// for a change the host undid meanwhile.
 	useEffect(() => {
 		if (editor.confirmed && refusal && !missed) setRefusal(null);
 	}, [editor.confirmed, editor.sentKey, refusal, missed]);
-	// "The block runs" says nothing more once it is over.
-	const refused = missed || (!!refusal && refusal.code !== 'PROGRAMME_OVER' && refusal.at > changedAt
-		&& !editor.confirmed && (running || refusal.code !== 'PROGRAMME_RUNNING'));
+	// The reason, while it holds: "the block runs" says nothing more once it is
+	// over, and that it is over stands on the page by itself.
+	const reason = refusal && refusal.code !== 'PROGRAMME_OVER' && (running || refusal.code !== 'PROGRAMME_RUNNING')
+		&& (missed || (refusal.at > changedAt && !editor.confirmed)) ? refusal.code : null;
+	const refused = missed || !!reason;
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
 	// delete (WebSocketProvider). Also one kept here while the room went on to
@@ -292,7 +295,7 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	let saveState;
 	// While the block runs the page shows the block. A change that could not go
 	// out before it began waits behind it.
-	if (running) saveState = editor.stuck ? 'notSaved' : undefined;
+	if (running) saveState = editor.stuck || refused ? 'notSaved' : undefined;
 	else if (refused || lost || gone || editor.stuck || (editor.problem && changedAt > 0)) saveState = 'notSaved';
 	else if (editor.pending || (editor.sentKey && !editor.confirmed) || !answered
 		|| (editor.sentKey && programme?.unsaved)) saveState = 'saving';
@@ -532,10 +535,9 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 						</Notice>
 					)}
 
-					{/* That the block is over stands on the page by itself. */}
-					{refused && refusal.code !== 'PROGRAMME_OVER' && (
+					{reason && (
 						<Notice icon={CircleAlert} tone="problem" role="alert">
-							{t(programmeErrorKey(refusal.code))}
+							{t(programmeErrorKey(reason))}
 						</Notice>
 					)}
 
