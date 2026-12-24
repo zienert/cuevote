@@ -3544,7 +3544,7 @@ class Room {
             if (reason !== 'check_failed' || !kept || kept.reason === 'check_failed' || (Date.now() - kept.checkedAt) >= CACHE_TTL_MS) {
                 this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
             }
-            if (isGenuinelyUnavailable) db.refuseVideo(videoId);
+            if (isGenuinelyUnavailable && !this.destroyed) db.refuseVideo(videoId);
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
