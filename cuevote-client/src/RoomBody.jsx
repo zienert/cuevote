@@ -699,7 +699,8 @@ function RoomBody() {
     // client-side. Remove server-confirmed unavailable entries so two unrelated
     // unembeddable videos in a session can't combine to falsely trigger the overlay.
     // ip_blocked/check_failed/check_skipped/no_api_key mean the server moves on to the next
-    // track as well, so no client-side counter is needed.
+    // track as well, so no client-side counter is needed. Only the host hears these words:
+    // for everybody else a video that could not play is "unavailable".
     // Refresh the playback timer on a server-confirmed unavailable skip so the
     // "stuck while supposed to be playing" detector doesn't mistake a series of
     // legitimate skips (auto-DJ refill of stale items, music-only filter

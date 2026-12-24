@@ -863,6 +863,16 @@ class Room {
         }
     }
 
+    // Says that a video could not play. Why is for the host alone: a video that
+    // is public, and still does not play for them, hints at where they are.
+    tellVideoStatus({ videoId, status, title }) {
+        for (const client of this.clients) {
+            if (client.readyState !== 1) continue;
+            const told = isOwner(this, client) ? status : 'unavailable';
+            client.send(JSON.stringify({ type: "VIDEO_STATUS", payload: { videoId, status: told, title } }));
+        }
+    }
+
     // Seconds into the current track by its clock (startedAt).
     currentPosition() {
         const track = this.state.currentTrack;
@@ -2271,7 +2281,7 @@ class Room {
     dropCurrentTrack() {
         const { videoId, title } = this.state.currentTrack;
         logger.info(`[Room ${this.id}] ${videoId} may not play here. Moving on.`);
-        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: 'unavailable', title: title || null } });
+        this.tellVideoStatus({ videoId, status: 'unavailable', title: title || null });
         if (this.state.isPlaying) {
             this.handleNextTrack({ saveToHistory: false });
             return;
@@ -2293,7 +2303,7 @@ class Room {
         let requeued = null;
         if (failed) {
             saveToHistory = false;
-            if (failed.notice) this.broadcast({ type: "VIDEO_STATUS", payload: failed.notice });
+            if (failed.notice) this.tellVideoStatus(failed.notice);
             if (auto && failed.requeue && this.state.queue.length > 1) {
                 requeued = this.requeueEntry(this.state.currentTrack);
             } else if (failed.onDrop) {
@@ -2565,7 +2575,7 @@ class Room {
             // The video itself is gone: that says nothing about the host, so
             // the next track comes at once.
             logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
-            this.broadcast({ type: "VIDEO_STATUS", payload: notice });
+            this.tellVideoStatus(notice);
             this.failedTrackStreak = 0;
             this.handleNextTrack();
             return;
