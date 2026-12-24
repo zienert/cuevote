@@ -233,6 +233,40 @@ final class CueVoteUITests: XCTestCase {
         }
     }
 
+    /// The field for a title stands right above the keyboard, and with the
+    /// keyboard down the channel fills the screen again, at the default and at
+    /// the largest text size.
+    @MainActor
+    func testChannelFollowsTheKeyboard() throws {
+        for textSize in [nil, Self.largestTextSize] {
+            let app = launch(try localCueVote().appending(path: "room/uitest"), textSize: textSize)
+            let submit = app.buttons["Submit"]
+            if !submit.waitForExistence(timeout: 5) { joinChannel(app) }
+            XCTAssertTrue(submit.waitForExistence(timeout: Self.timeout))
+            let atRest = submit.frame
+
+            // tap() on the field itself hits its corner in a zoomed page.
+            let field = app.webViews.textFields.firstMatch
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            guard app.keyboards.firstMatch.waitForExistence(timeout: 5) else {
+                throw XCTSkip("No on-screen keyboard: turn off Connect Hardware Keyboard in the simulator.")
+            }
+            // Previous, Next and the button that closes the keyboard. Its label
+            // changes with iOS ("Done", "selected").
+            let bar = app.toolbars.firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 5))
+            XCTAssertTrue(waitUntil { (0..<34).contains(bar.frame.minY - submit.frame.maxY) },
+                          "\(bar.frame.minY - submit.frame.maxY) points between the field and the keyboard's bar")
+            save(app, as: "channel-typing-\(textSize == nil ? "default" : "largest")")
+
+            bar.buttons.element(boundBy: bar.buttons.count - 1).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(waitUntil { abs(submit.frame.maxY - atRest.maxY) <= 2 },
+                          "The field ends at \(submit.frame.maxY) instead of \(atRest.maxY)")
+            save(app, as: "channel-after-typing-\(textSize == nil ? "default" : "largest")")
+        }
+    }
+
     // MARK: Helpers
 
     @MainActor
@@ -254,6 +288,18 @@ final class CueVoteUITests: XCTestCase {
             throw XCTSkip("Set TEST_RUNNER_CUEVOTE_BASE_URL to a local CueVote (README, UI tests).")
         }
         return url
+    }
+
+    /// Whether the condition comes true within five seconds, while the page
+    /// still moves.
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) -> Bool {
+        let end = Date.now.addingTimeInterval(5)
+        while !condition() {
+            if Date.now > end { return false }
+            RunLoop.current.run(until: .now.addingTimeInterval(0.2))
+        }
+        return true
     }
 
     /// The index of the first of the elements that shows within the

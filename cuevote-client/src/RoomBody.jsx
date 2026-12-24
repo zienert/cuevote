@@ -385,14 +385,19 @@ function RoomBody() {
   // would end up under the keyboard. So on phones the room follows the visual
   // viewport. With the keyboard up the bar also drops the room it leaves for
   // the home indicator, which the keyboard covers.
+  // Once the keyboard is down, the web view of iOS 26 (the iPhone app) still
+  // takes the bar above it off the visual viewport, 68 px. So on iOS, while
+  // nobody types and the page is not zoomed, the room is as tall as the window.
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = document.documentElement;
     if (!isPhoneLayout || !viewport) return undefined;
     const follow = () => {
-      root.style.setProperty('--vv-height', `${viewport.height}px`);
+      const covered = window.innerHeight - viewport.height;
+      const leftOver = covered > 0 && covered <= 120 && deviceDetection.isIOS() && !isTyping() && viewport.width > root.clientWidth - 1;
+      root.style.setProperty('--vv-height', `${leftOver ? window.innerHeight : viewport.height}px`);
       root.style.setProperty('--vv-top', `${viewport.offsetTop}px`);
-      root.style.setProperty('--bar-safe-bottom', window.innerHeight - viewport.height > 120 ? '0px' : 'var(--sab)');
+      root.style.setProperty('--bar-safe-bottom', covered > 120 || isKeyboardUp() ? '0px' : 'var(--sab)');
     };
     follow();
     viewport.addEventListener('resize', follow);
