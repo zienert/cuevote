@@ -130,6 +130,13 @@ describe('a video that may not play here', () => {
   const lookedAt = (n) => db.upsertVideo({ id: videoId(n), title: `Song ${n}`, artist: 'Artist', thumbnail: '', duration: 200, category_id: '10', language: null });
   const checked = (n) => raw.prepare('SELECT checked FROM videos WHERE id = ?').pluck().get(videoId(n));
   const ids = (list) => list.map((entry) => entry.videoId);
+  // What "more from this artist" shows for song n.
+  async function offered(room, n) {
+    const ws = socket({ ...OWNER });
+    await room.handleFetchSuggestions(ws, { videoId: videoId(n) });
+    assert.deepEqual(ws.sent.map((m) => m.type), ['SUGGESTION_RESULT']);
+    return ids(ws.sent[0].payload.suggestions);
+  }
 
   it('is turned away when somebody suggests it, and is not stored', async () => {
     const room = load({ autoRefill: false });
@@ -178,15 +185,47 @@ describe('a video that may not play here', () => {
     assert.equal(ws.sent[0].code, 'MADE_FOR_KIDS');
   });
 
+  it('costs one search, however often somebody searches for the same words', async () => {
+    youtube = { [videoId(1)]: REFUSED.made_for_kids };
+    const room = load({ autoRefill: false });
+    for (let i = 0; i < 3; i++) {
+      const ws = socket(GUEST);
+      await room.handleSuggestSong(ws, { query: 'a song for kids' });
+      assert.equal(ws.sent[0].code, 'MADE_FOR_KIDS');
+    }
+    assert.deepEqual([searches, asked.length], [1, 3]);
+
+    // Its row in the videos table has no title to search similar ones by.
+    const ws = socket({ ...OWNER });
+    await room.handleFetchSuggestions(ws, { videoId: videoId(1) });
+    assert.deepEqual(ws.sent.map((m) => m.message), ['Unknown video.']);
+    assert.equal(searches, 1);
+  });
+
+  it('does not stand in the way of another one that the same words find later', async () => {
+    const room = load({ autoRefill: false });
+    const search = async () => {
+      const ws = socket(GUEST);
+      await room.handleSuggestSong(ws, { query: 'some words' });
+      return ws.sent[0].message;
+    };
+    youtube = { [videoId(1)]: { gone: true } };
+    assert.match(await search(), /could not verify/);
+    youtube = { [videoId(2)]: PLAYS };
+    assert.equal(await search(), 'Added');
+    assert.deepEqual(ids(room.state.queue), [videoId(2)]);
+    assert.equal(searches, 2);
+  });
+
   it('is told apart from one that is gone, and YouTube not answering from both', async () => {
     const room = load();
-    youtube = { [videoId(0)]: PLAYS, [videoId(1)]: REFUSED.not_embeddable, [videoId(2)]: REFUSED.age_restricted, [videoId(3)]: REFUSED.made_for_kids };
-    const all = [0, 1, 2, 3, 4].map(videoId);
+    youtube = Object.fromEntries([PLAYS, ...REASONS.map((reason) => REFUSED[reason])].map((item, n) => [videoId(n), item]));
+    const all = [0, 1, 2, 3, 4, 5].map(videoId);
     const refused = new Set();
     const found = await room.checkVideoAvailability(all, refused);
     assert.deepEqual([...found.keys()], [videoId(0)]);
-    assert.deepEqual([...refused], [1, 2, 3].map(videoId));
-    assert.deepEqual([0, 1, 2, 3, 4].map(checked), [1, undefined, undefined, undefined, undefined]);
+    assert.deepEqual([...refused], [1, 2, 3, 4].map(videoId));
+    assert.deepEqual([0, 1, 2, 3, 4, 5].map(checked), [1, undefined, undefined, undefined, undefined, undefined]);
 
     youtube = { down: true };
     const unknown = new Set();
@@ -196,19 +235,63 @@ describe('a video that may not play here', () => {
 
   it('is not offered as similar to another one, where the page plays it as a preview', async () => {
     lookedAt(9);
+    const room = load({ autoRefill: false });
+    youtube = { [videoId(1)]: PLAYS, [videoId(2)]: REFUSED.age_restricted, [videoId(3)]: REFUSED.live, [videoId(4)]: PLAYS };
+    assert.deepEqual(await offered(room, 9), [1, 4].map(videoId));
+    assert.deepEqual(await offered(room, 9), [1, 4].map(videoId), 'nor from the cache');
+    assert.deepEqual([searches, asked], [1, [[1, 2, 3, 4].map(videoId)]], 'each is asked about once');
+
+    // Having met it there vouches for nothing.
+    for (const n of [2, 3]) await room.handleSuggestSong(socket(GUEST), { query: `https://youtu.be/${videoId(n)}` });
+    assert.deepEqual(room.state.queue, []);
+  });
+
+  it('stays in the stored list of similar ones while YouTube gives no answer, and is not offered', async () => {
+    for (const n of [1, 9]) lookedAt(n);
+    db.saveRelatedVideos(videoId(9), [1, 2, 3].map((n) => ({ videoId: videoId(n), title: `Song ${n}`, artist: 'Artist', thumbnail: '' })));
+    raw.exec('UPDATE related_videos_cache SET fetched_at = fetched_at - 1000');
+    const stored = () => db.getRelatedVideos(videoId(9));
+    const { fetched_at } = stored();
     const room = load();
-    youtube = { [videoId(1)]: PLAYS, [videoId(2)]: REFUSED.age_restricted, [videoId(3)]: REFUSED.made_for_kids, [videoId(4)]: PLAYS };
-    const offered = async () => {
-      const ws = socket({ ...OWNER });
-      await room.handleFetchSuggestions(ws, { videoId: videoId(9) });
-      assert.deepEqual(ws.sent.map((m) => m.type), ['SUGGESTION_RESULT']);
-      return ids(ws.sent[0].payload.suggestions);
-    };
-    assert.deepEqual(await offered(), [1, 4].map(videoId));
-    assert.deepEqual(await offered(), [1, 4].map(videoId), 'nor from the cache');
-    assert.deepEqual(asked, [[1, 2, 3, 4], [2, 3]].map((list) => list.map(videoId)), 'what plays is asked about once');
     youtube = { down: true };
-    assert.deepEqual(await offered(), [1, 4].map(videoId), 'only what was looked at');
+    assert.deepEqual(await offered(room, 9), [videoId(1)], 'only what was looked at');
+    assert.equal(stored().data.length, 3);
+    youtube = { [videoId(2)]: PLAYS, [videoId(3)]: REFUSED.made_for_kids };
+    assert.deepEqual(await offered(room, 9), [1, 2].map(videoId));
+    assert.deepEqual([ids(stored().data), stored().fetched_at], [[1, 2].map(videoId), fetched_at], 'the list is as old as before');
+  });
+
+  it('no longer counts as looked at once YouTube says so, whichever room asked', async () => {
+    for (const n of [1, 2]) lookedAt(n);
+    const room = load({ library: [1, 2] });
+    room.clients.add(socket(GUEST));
+    youtube = { [videoId(1)]: REFUSED.age_restricted, [videoId(2)]: PLAYS };
+    await room.populateQueueFromHistory();
+    assert.deepEqual(ids(room.state.queue), [videoId(2)]);
+    assert.deepEqual([1, 2].map(checked), [0, 1]);
+
+    const other = load({ autoRefill: false });
+    const ws = socket(GUEST);
+    await other.handleSuggestSong(ws, { query: `https://youtu.be/${videoId(1)}` });
+    assert.match(ws.sent[0].message, /Age-restricted/);
+    assert.deepEqual(other.state.queue, []);
+  });
+
+  it('gives way at once when it fails in the player, and does not come to the library, like one that is gone', async (t) => {
+    const played = t.mock.method(dbAsync, 'addToRoomHistory', () => {});
+    for (const reason of ['age_restricted', 'made_for_kids', 'not_embeddable', 'gone']) {
+      for (const n of [1, 2]) lookedAt(n);
+      youtube = { [videoId(1)]: PLAYS, ...(reason !== 'gone' && { [videoId(2)]: REFUSED[reason] }) };
+      const room = load({ saved: { currentTrack: track(2), queue: [track(2), track(1)], isPlaying: true } });
+      const host = socket({ ...OWNER });
+      room.clients.add(host);
+      await room.handlePlaybackError(host, { videoId: videoId(2), errorCode: 150 });
+      assert.deepEqual([ids(room.state.queue), room.state.history, room.state.isPlaying], [[videoId(1)], [], true]);
+      const status = reason === 'not_embeddable' ? reason : 'unavailable'; // the page has no words for the first two
+      assert.deepEqual(host.sent.filter((m) => m.type === 'VIDEO_STATUS').map((m) => m.payload.status), [status]);
+      assert.equal(checked(2), 0, 'and whoever suggests it next asks YouTube');
+    }
+    assert.equal(played.mock.callCount(), 0);
   });
 
   describe('and was saved before anybody looked', () => {
@@ -216,19 +299,28 @@ describe('a video that may not play here', () => {
     beforeEach(() => { youtube = { [videoId(1)]: PLAYS, [videoId(2)]: REFUSED.made_for_kids }; });
 
     it('leaves the queue, the review list and the library with the next join', async () => {
-      lookedAt(7);
-      const list = [1, 2, 3].map(track);
-      const room = load({ library: [1, 2, 3], saved: { currentTrack: track(7), queue: [track(7), ...list], pendingSuggestions: list, bannedVideos: list, isPlaying: true } });
-      const ws = socket(GUEST);
-      room.clients.add(ws);
+      lookedAt(20);
+      // In each list one that plays, one that may not play here and one that is gone.
+      const lists = { queue: [1, 2, 3], review: [4, 5, 6], library: [7, 8, 9], banned: [10, 11, 12] };
+      youtube = Object.fromEntries(Object.values(lists).flatMap(([plays, refused], i) => [[videoId(plays), PLAYS], [videoId(refused), REFUSED[REASONS[i]]]]));
+      const room = load({
+        library: lists.library,
+        saved: {
+          currentTrack: track(20), queue: [20, ...lists.queue].map(track), isPlaying: true,
+          pendingSuggestions: lists.review.map(track), bannedVideos: lists.banned.map(track),
+        },
+      });
+      room.state.history = [{ ...track(21), playedAt: Date.now() - 29 * 24 * 60 * 60 * 1000 }, ...room.state.history];
+      room.unchecked.add(videoId(21));
+      room.clients.add(socket(GUEST));
       await room.rehydrateVisibleMetadata();
-      assert.deepEqual(asked, [[1, 2, 3].map(videoId)]);
-      assert.deepEqual(ids(room.state.queue), [7, 1].map(videoId));
-      assert.deepEqual(ids(room.state.pendingSuggestions), [videoId(1)]);
-      assert.deepEqual(ids(room.state.history), [videoId(1)]);
-      assert.deepEqual(ids(db.getRoomHistory(room.id)), [videoId(1)]);
-      assert.deepEqual(ids(room.state.bannedVideos), [1, 2, 3].map(videoId), 'a ban stays');
-      assert.equal(room.state.currentTrack.videoId, videoId(7));
+      assert.deepEqual(asked, [[...lists.queue, ...lists.review, ...lists.library].map(videoId)], 'not about what the library no longer shows');
+      assert.deepEqual(ids(room.state.queue), [20, 1].map(videoId));
+      assert.deepEqual(ids(room.state.pendingSuggestions), [videoId(4)]);
+      assert.deepEqual(ids(room.state.history), [21, 7].map(videoId));
+      assert.deepEqual(ids(db.getRoomHistory(room.id)), [videoId(7)]);
+      assert.deepEqual(ids(room.state.bannedVideos), lists.banned.map(videoId), 'a ban stays');
+      assert.equal(room.state.currentTrack.videoId, videoId(20));
       assert.equal(room.state.queue[1].title, 'Song 1', 'a title that is there stays');
 
       await room.rehydrateVisibleMetadata();
@@ -268,15 +360,35 @@ describe('a video that may not play here', () => {
       }
     });
 
-    it('stays while YouTube does not answer, and the next join asks again', async () => {
+    it('stays while YouTube does not answer, and a join a minute later asks again', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
       const room = load({ saved: { currentTrack: track(1), queue: [track(1), track(2)], isPlaying: true } });
       youtube.down = true;
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(ids(room.state.queue), [1, 2].map(videoId));
       delete youtube.down;
+      t.mock.timers.tick(59 * 1000);
+      await room.rehydrateVisibleMetadata();
+      assert.equal(asked.length, 1, 'every reconnect is a join');
+      t.mock.timers.tick(1000);
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(ids(room.state.queue), [videoId(1)]);
       assert.equal(asked.length, 2);
+    });
+
+    it('is asked about once a day where it stays: as what a paused room would play next', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+      const room = load({ saved: { currentTrack: track(3), queue: [track(3)], isPlaying: false } });
+      const joins = async () => {
+        for (let i = 0; i < 3; i++) await room.rehydrateVisibleMetadata();
+        return asked.length;
+      };
+      assert.equal(await joins(), 1);
+      t.mock.timers.tick(24 * 60 * 60 * 1000 - 1);
+      assert.equal(await joins(), 1);
+      t.mock.timers.tick(1);
+      assert.equal(await joins(), 2);
+      assert.equal(room.state.currentTrack.videoId, videoId(3));
     });
 
     it('is asked about when the Auto-DJ took it while nobody was there', async () => {

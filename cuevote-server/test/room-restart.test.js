@@ -613,9 +613,13 @@ describe('what a room keeps', () => {
       assert.deepEqual(owner.sent, []);
     });
 
-    it('what could not be checked stays, and the next join asks again', async () => {
+    it('what could not be checked stays, and a join a minute later asks again', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: NOW });
       const { room, asked } = wake({ bannedVideos: [nameless(ban(2, 1234))] }, { [videoId(2)]: null });
       await room.rehydrateVisibleMetadata();
+      await room.rehydrateVisibleMetadata();
+      assert.equal(asked.length, 1);
+      t.mock.timers.tick(60 * 1000);
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(room.state.bannedVideos, [nameless(ban(2, 1234))]);
       assert.equal(asked.length, 2);

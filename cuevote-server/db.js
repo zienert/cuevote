@@ -366,6 +366,10 @@ module.exports = {
     `);
     stmt.run(sourceVideoId, data);
   },
+  // The list without some of its videos. It is no younger for that.
+  trimRelatedVideos: (sourceVideoId, relatedVideos) => {
+    db.prepare('UPDATE related_videos_cache SET data = ? WHERE source_video_id = ?').run(JSON.stringify(relatedVideos), sourceVideoId);
+  },
   getRelatedVideos: (sourceVideoId) => {
     const row = db.prepare('SELECT data, fetched_at FROM related_videos_cache WHERE source_video_id = ?').get(sourceVideoId);
     if (!row) return null;
