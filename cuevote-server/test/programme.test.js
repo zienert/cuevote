@@ -2604,6 +2604,18 @@ describe('Room with a programme', () => {
     open.destroy();
   });
 
+  it('takes back that a video was looked at once YouTube refuses it or has it no more', async () => {
+    youtube.ggggggggggg = { seconds: 200, age: true };
+    youtube.lllllllllll = { seconds: 0, live: 'live' };
+    const ids = ['ggggggggggg', 'lllllllllll', 'goneforever', 'aaaaaaaaaaa', 'rrrrrrrrrrr'];
+    for (const id of ids) db.upsertVideo({ id, title: 'Cached', artist: 'Cached', thumbnail: null, duration: 200, category_id: '10', language: null });
+    const room = makeRoom();
+    await save(room, owner(), plan(ids.map((id) => item(id))));
+    assert.deepEqual(room.state.programme.items.map((i) => i.status), ['age_restricted', 'live', 'missing', 'ok', 'region_blocked']);
+    assert.deepEqual(ids.map((id) => db.getVideo(id).checked), [0, 0, 0, 1, 1]);
+    room.destroy();
+  });
+
   it('keeps what YouTube said when a later check gets no answer', async () => {
     const room = makeRoom();
     await save(room, owner(), plan([item('aaaaaaaaaaa'), item('nnnnnnnnnnn')], { startsAt: T0 + 2 * 60 * MIN }));

@@ -2222,8 +2222,8 @@ class Room {
                     // Only a video that can play goes to the videos cache: a hit
                     // there skips the checks a suggestion would otherwise get.
                     const playable = answers.get(id).status === programmes.PLAYABLE && answers.get(id).duration > 0;
-                    if (item && item.snippet && playable) {
-                        try {
+                    try {
+                        if (item && item.snippet && playable) {
                             db.upsertVideo({
                                 id,
                                 title: item.snippet.title,
@@ -2233,8 +2233,10 @@ class Room {
                                 category_id: item.snippet.categoryId || null,
                                 language: answers.get(id).language,
                             });
-                        } catch (e) { /* metadata cache only */ }
-                    }
+                        } else if (![programmes.PLAYABLE, 'region_blocked'].includes(answers.get(id).status)) {
+                            db.refuseVideo(id);
+                        }
+                    } catch (e) { /* metadata cache only */ }
                 }
             } catch (err) {
                 logger.error(`[Room ${this.id}] Programme check: videos.list failed: ${err && err.message}`);

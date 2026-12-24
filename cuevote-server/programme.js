@@ -81,7 +81,7 @@ function readCheck(item, region) {
     let reason = PLAYABLE;
     if (status.privacyStatus === 'private' || GONE_UPLOADS.has(status.uploadStatus)) reason = 'missing';
     else if (refusalOf(item)) reason = refusalOf(item);
-    else if ((snippet.liveBroadcastContent && snippet.liveBroadcastContent !== 'none') || duration === 0) reason = 'live';
+    else if (duration === 0) reason = 'live';
     else if (regionBlocked(details.regionRestriction, region)) reason = 'region_blocked';
 
     const thumbnails = snippet.thumbnails || {};
