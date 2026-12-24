@@ -51,7 +51,7 @@ export const MobileBlockPage = () => {
 					</p>
 				</div>
 
-				<a href="/legal" className="text-[clamp(0.62rem,2.7vw,0.75rem)] text-neutral-500 hover:text-orange-400 underline underline-offset-4 transition-colors">
+				<a href="/legal?tab=privacy" className="text-[clamp(0.62rem,2.7vw,0.75rem)] text-neutral-500 hover:text-orange-400 underline underline-offset-4 transition-colors">
 					{t('mobile.privacyLegal')}
 				</a>
 			</div>
