@@ -11,7 +11,7 @@
 //   shows a video, and to treat such a video with special care (Developer
 //   Policies, III.E.4.j). CueVote is for people aged 16 and over.
 //
-// The videos table notes which videos were looked at (migrations/014).
+// The videos table notes which videos were looked at (migrations/015).
 
 /** Why a video of YouTube's answer never plays here, or null if it may. */
 function refusalOf(item) {
