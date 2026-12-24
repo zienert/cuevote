@@ -314,7 +314,7 @@ module.exports = {
     return db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
   },
   // Those of `ids` that nobody asked YouTube about in the last 28 days with
-  // its rules in mind (migrations/014).
+  // its rules in mind (migrations/015).
   uncheckedVideos: (ids) => {
     const checked = db.prepare('SELECT 1 FROM videos WHERE id = ? AND checked = 1').pluck();
     return ids.filter((id) => !checked.get(id));
