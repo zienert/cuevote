@@ -1,7 +1,7 @@
 {
   "name": "CueVote — The Social Jukebox",
   "short_name": "CueVote",
-  "description": "Everyone suggests. The crowd votes. The best song plays next. The democratic jukebox for your party, bar or hangout.",
+  "description": "Everyone suggests. The crowd votes. The best song plays next. The democratic jukebox for your party or hangout.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
