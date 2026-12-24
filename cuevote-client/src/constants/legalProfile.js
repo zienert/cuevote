@@ -58,7 +58,7 @@ const nonCommercialProfile = {
 const commercialProfile = {
 	mode: 'commercial',
 	isCommercial: true,
-	entityName: import.meta.env.VITE_LEGAL_NAME || 'CueVote B.V.',
+	entityName: import.meta.env.VITE_LEGAL_NAME || nonCommercialProfile.entityName,
 	addressLines: [
 		import.meta.env.VITE_LEGAL_ADDRESS_LINE1,
 		import.meta.env.VITE_LEGAL_ADDRESS_LINE2,

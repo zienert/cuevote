@@ -191,7 +191,10 @@ Create a `.env` file **inside the `cuevote-client` directory** (`nano .env`):
 VITE_GOOGLE_CLIENT_ID=your_google_client_id_here
 
 # Legal & Contact Info (Optional - for Legal Page)
-# If omitted, KVK/VAT sections will be hidden.
+# If omitted, KVK/VAT sections will be hidden. A business sets the mode, too:
+# without it the page shows none of the values below except the two addresses
+# for contact and abuse.
+VITE_LEGAL_MODE="commercial"
 VITE_LEGAL_NAME="Your Official Name"
 VITE_LEGAL_ADDRESS_LINE1="Street Address 123"
 VITE_LEGAL_ADDRESS_LINE2="1000 AB Amsterdam"
