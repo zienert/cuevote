@@ -17,7 +17,7 @@ import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
-import { entrySeekPosition, isProgrammeEntry, programmeBlock } from "./utils/programme";
+import { entrySeekPosition, isProgrammeEntry, programmeBlock, programmeErrorKey } from "./utils/programme";
 import { programmeMoment, textDirection } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
 import { useProgrammeSaves } from "./hooks/useProgrammeSaves";
@@ -822,35 +822,44 @@ function RoomBody() {
   // "Suggestions open at 20:21" takes its time from the programme, through a
   // ref: a new programme must not show an old refusal again.
   const queueOpensAtRef = useLatestRef(programme?.queueOpensAt);
-  const blockOverRef = useLatestRef(programme?.phase === 'ended');
   const refusalText = useCallback((code, fallback) => {
     const key = participationErrorKey(code);
     if (!key) return fallback;
-    if (code === 'QUEUE_OPENS_LATER') {
-      const opensAt = queueOpensAtRef.current;
-      return Number.isFinite(opensAt) ? t(key, { time: programmeMoment(opensAt, language) }) : fallback;
-    }
-    // A change that came too late for its block: the text alone would not say
-    // what became of it. It is wrong once another device has moved the block.
-    if (code === 'PROGRAMME_OVER') return blockOverRef.current ? `${t('programme.notSaved')}: ${t(key)}` : t('programme.notSaved');
-    return t(key);
-  }, [t, language, queueOpensAtRef, blockOverRef]);
+    if (code !== 'QUEUE_OPENS_LATER') return t(key);
+    const opensAt = queueOpensAtRef.current;
+    return Number.isFinite(opensAt) ? t(key, { time: programmeMoment(opensAt, language) }) : fallback;
+  }, [t, language, queueOpensAtRef]);
+
+  // A refused change to the programme is gone, which the reason alone does not
+  // say. Its host may see that long after the answer (the toast below), when
+  // the reason holds no more: the block that ran is over, or another device
+  // has moved it or planned the next one.
+  const programmeRefusal = (code) => {
+    const phase = programme?.phase;
+    const holds = code === 'PROGRAMME_RUNNING' ? phase === 'running' : code !== 'PROGRAMME_OVER' || phase === 'ended';
+    return holds ? `${t('programme.notSaved')}: ${t(programmeErrorKey(code))}` : t('programme.notSaved');
+  };
+
+  const ofProgramme = typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_');
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
     if (showSuggestRef.current) return;
-    const ofProgramme = typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_');
-    if (ofProgramme && programmeOpenRef.current) return;
+    if (ofProgramme) {
+      // The editor says so itself. With it closed, the toast waits until its
+      // host can see it, and says then what holds then (programmeRefusal).
+      if (!programmeOpenRef.current) setToast({ refusal: lastErrorCode, type: "error" });
+      return;
+    }
 
     if (lastError) {
       // The server answers in English. Where it also sends a code, show the
       // translated string instead — this room has 35 languages and its refusals
       // should not be the one place that ignores them.
       const errorMessage = refusalText(lastErrorCode, typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
-      // A change to the programme that was refused is gone: the host has to see it.
-      setToast({ message: errorMessage, type: "error", waits: ofProgramme });
+      setToast({ message: errorMessage, type: "error" });
     }
-  }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, programmeOpenRef, refusalText]);
+  }, [lastError, lastErrorCode, lastErrorTimestamp, ofProgramme, showSuggestRef, programmeOpenRef, refusalText]);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts
@@ -2671,7 +2680,7 @@ function RoomBody() {
     <SuggestSongForm
       onSongSuggested={handleSongSuggested}
       onShowSuggest={setShowSuggest}
-      serverError={refusalText(lastErrorCode, lastError)}
+      serverError={ofProgramme ? programmeRefusal(lastErrorCode) : refusalText(lastErrorCode, lastError)}
       serverMessage={lastMessage}
       isOwner={isOwner && ownerBypass}
       suggestionsEnabled={suggestionsEnabled}
@@ -3193,9 +3202,9 @@ function RoomBody() {
         </div>
       )}
       {/* The settings cover a notice, and its time runs in a hidden tab too. */}
-      {toast && !(toast.waits && (showSettings || !pageVisible)) && (
+      {toast && !(toast.refusal && (showSettings || !pageVisible)) && (
         <Toast
-          message={toast.message}
+          message={toast.refusal ? programmeRefusal(toast.refusal) : toast.message}
           type={toast.type}
           duration={toast.duration}
           onClose={closeToast}
