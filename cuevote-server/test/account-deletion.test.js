@@ -358,6 +358,15 @@ describe('an account deleted while the person is connected elsewhere', () => {
     });
   }
 
+  it('a sign-in that is over notes no deletion any more', () => {
+    const { watchSignIn, signOutSockets } = require('../gdpr');
+    const [waiting, over] = [watchSignIn(), watchSignIn()];
+    over.done();
+    signOutSockets([], 'somebody');
+    assert.deepEqual([waiting, over].map((signIn) => signIn.erased('somebody')), [true, false]);
+    waiting.done();
+  });
+
   it('control, somebody else\'s account is deleted while a sign-in waits for Google: it goes through', TIME_LIMIT, async () => {
     await withScene(async (scene) => {
       const room = await gather(scene);

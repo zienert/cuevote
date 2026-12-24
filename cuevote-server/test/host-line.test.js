@@ -14,6 +14,7 @@ const { makeWorkDir, startServer, connect, request } = require('./helpers/server
 
 const HOST = { id: 'host-sub', email: 'host@example.test', name: '  Anna Host ', picture: '' };
 const NAMELESS = { id: 'nameless-sub', email: 'nameless@example.test', name: '', picture: '' };
+const LONG_NAME = { id: 'long-sub', email: 'long@example.test', name: '🎺'.repeat(101), picture: '' };
 
 describe('the host in the lobby', () => {
   let dir;
@@ -29,7 +30,7 @@ describe('the host in the lobby', () => {
     process.chdir(dir); // db.js opens ./cuevote.db
     db = require('../db');
     process.chdir(cwd);
-    for (const user of [HOST, NAMELESS]) db.upsertUser(user);
+    for (const user of [HOST, NAMELESS, LONG_NAME]) db.upsertUser(user);
     server = await startServer({ cwd: dir });
     visitor = await open();
   });
@@ -78,6 +79,7 @@ describe('the host in the lobby', () => {
       // A client from before, which put the name there itself.
       [await create(host, { name: 'Older client', description: 'Hosted by Anna Host' })]: '',
       [await create(await signedIn(NAMELESS), { name: 'No name', showHost: true })]: '',
+      [await create(await signedIn(LONG_NAME), { name: 'Long name', showHost: true })]: `Hosted by ${'🎺'.repeat(100)}`,
     };
     assert.deepEqual(await lines(), wanted);
 
