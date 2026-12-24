@@ -37,7 +37,7 @@ const enContent = {
 				},
 				{
 					title: "2. Integration with Third-Party Platforms (YouTube)",
-					content: `By using CueVote, you explicitly agree to the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>. YouTube's Terms of Service do not allow you to show its videos in public or to use them commercially. A music license does not change this.<br /><br />It is your sole responsibility to ensure that your specific use case complies with YouTube's TOS. CueVote merely provides the interface and assumes no liability for copyright claims, API restrictions, or legal actions resulting from how you choose to use the platform.`
+					content: `By using CueVote, you explicitly agree to the <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>. YouTube's Terms of Service allow personal, non-commercial use only. You may not screen its videos to an audience in public, for example on a TV in a bar. A music license does not change this.<br /><br />It is your sole responsibility to ensure that your specific use case complies with YouTube's TOS. CueVote merely provides the interface and assumes no liability for copyright claims, API restrictions, or legal actions resulting from how you choose to use the platform.`
 				},
 				{
 					title: "3. Apple Music Channels",
@@ -228,7 +228,7 @@ const nlContent = {
 				},
 				{
 					title: "2. Integratie met Platforms van Derden (YouTube)",
-					content: `Door CueVote te gebruiken, gaat u uitdrukkelijk akkoord met de <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Servicevoorwaarden</a>. Volgens de Servicevoorwaarden van YouTube mag u de video's niet in het openbaar vertonen en niet commercieel gebruiken. Een muzieklicentie verandert dat niet.<br /><br />Het is uitsluitend uw verantwoordelijkheid om ervoor te zorgen dat uw specifieke gebruik voldoet aan de YouTube TOS. CueVote biedt slechts de interface en aanvaardt geen aansprakelijkheid voor auteursrechtclaims, API-beperkingen of juridische acties die voortvloeien uit de manier waarop u het platform gebruikt.`
+					content: `Door CueVote te gebruiken, gaat u uitdrukkelijk akkoord met de <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Servicevoorwaarden</a>. Volgens de Servicevoorwaarden van YouTube zijn de video's alleen voor persoonlijk, niet-commercieel gebruik. U mag ze niet op een scherm voor publiek vertonen, bijvoorbeeld op een tv in een café. Een muzieklicentie verandert dat niet.<br /><br />Het is uitsluitend uw verantwoordelijkheid om ervoor te zorgen dat uw specifieke gebruik voldoet aan de YouTube TOS. CueVote biedt slechts de interface en aanvaardt geen aansprakelijkheid voor auteursrechtclaims, API-beperkingen of juridische acties die voortvloeien uit de manier waarop u het platform gebruikt.`
 				},
 				{
 					title: "3. Apple Music-kanalen",
