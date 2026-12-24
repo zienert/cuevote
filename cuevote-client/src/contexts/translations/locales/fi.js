@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Tämä kanava vaatii kirjautuneen tilin.",
 		"accountRequired": "Kirjaudu sisään tehdäksesi tämän.",
+		"madeForKids": "Tämä video on merkitty YouTubessa lapsille tehdyksi. CueVote on tarkoitettu vähintään 16-vuotiaille, joten videota ei toisteta täällä.",
 		"sessionNotReady": "Istuntosi ei ole vielä valmis. Lataa sivu uudelleen.",
 		"guestLimit": "Liian monta uutta vierasta tässä verkossa. Kirjaudu sisään jatkaaksesi.",
 		"appleMusicUnavailable": "Apple Music ei ole käytettävissä tällä palvelimella.",
@@ -272,8 +273,6 @@ export default {
 		"mobileDescription": "Äänestä kappaleita, rakenna soittolista yhdessä ja anna parhaan musiikin voittaa.",
 		"tvFeatureTitle": "Elokuvatila",
 		"mobileFeatureTitle": "Isännöi Juhlia",
-		"tvFeatureBody": "Asenna TV-sovellus täydellistä jaettua soitinkokemusta ja Always-On-näyttöä varten.",
-		"mobileFeatureBody": "Käytä Android-sovellustamme musiikkisoittimen suorittamiseen saumattomalla taustatoistolla ja \"Always On\" -näytöllä.",
 		"downloadTv": "Lataa TV-sovellus",
 		"downloadMobile": "Lataa Android-sovellus",
 		"requirement": "Vaatii Android 7.0+",

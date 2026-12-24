@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Den här kanalen kräver ett inloggat konto.",
 		"accountRequired": "Logga in för att göra det.",
+		"madeForKids": "Den här videon är markerad som “barnanpassad” på YouTube. CueVote är för personer som har fyllt 16 år, så videon spelas inte upp här.",
 		"sessionNotReady": "Din session är inte redo än. Ladda om sidan.",
 		"guestLimit": "För många nya gäster på det här nätverket. Logga in för att fortsätta.",
 		"appleMusicUnavailable": "Apple Music är inte tillgängligt på den här servern.",
@@ -272,8 +273,6 @@ export default {
 		"mobileDescription": "Rösta på låtar, bygg spellistan tillsammans, och låt den bästa musiken vinna.",
 		"tvFeatureTitle": "Bioläge",
 		"mobileFeatureTitle": "Värd för Festen",
-		"tvFeatureBody": "Installera TV-appen för den perfekta delade spelarupplevelsen med Always-On-skärm.",
-		"mobileFeatureBody": "Använd vår Android-app för att köra musikspelaren med sömlös bakgrundsuppspelning och \"Always On\"-skärm.",
 		"downloadTv": "Ladda ner TV-app",
 		"downloadMobile": "Ladda ner Android-app",
 		"requirement": "Kräver Android 7.0+",

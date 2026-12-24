@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Este canal requer uma conta com sessão iniciada.",
 		"accountRequired": "Faça login para fazer isso.",
+		"madeForKids": "Este vídeo está marcado como “conteúdo para crianças” no YouTube. O CueVote é para pessoas com 16 anos ou mais, por isso o vídeo não é reproduzido aqui.",
 		"sessionNotReady": "A sua sessão ainda não está pronta. Recarregue a página.",
 		"guestLimit": "Demasiados convidados novos nesta rede. Faça login para continuar.",
 		"appleMusicUnavailable": "O Apple Music não está disponível neste servidor.",
@@ -274,8 +275,6 @@ export default {
 		"mobileDescription": "Vote em vídeos, construa a playlist em conjunto e deixe a melhor música vencer.",
 		"tvFeatureTitle": "Modo Cinema",
 		"mobileFeatureTitle": "Organize a Festa",
-		"tvFeatureBody": "Instale o App de TV para a experiência compartilhada perfeita com tela Always-On.",
-		"mobileFeatureBody": "Use nosso App Android para reprodução em segundo plano e tela \"Always On\".",
 		"downloadTv": "Baixar App TV",
 		"downloadMobile": "Baixar App Android",
 		"requirement": "Requer Android 7.0+",

@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Цей канал потребує входу в обліковий запис.",
 		"accountRequired": "Увійдіть, щоб це зробити.",
+		"madeForKids": "На YouTube це відео позначене як «для дітей». CueVote — для людей від 16 років, тому тут це відео не відтворюється.",
 		"sessionNotReady": "Ваш сеанс ще не готовий. Оновіть сторінку.",
 		"guestLimit": "Забагато нових гостей у цій мережі. Увійдіть, щоб продовжити.",
 		"appleMusicUnavailable": "Цей сервер не підтримує Apple Music.",
@@ -276,8 +277,6 @@ export default {
 		"mobileDescription": "Голосуйте за пісні, створюйте плейлист разом, і нехай переможе найкраща музика.",
 		"tvFeatureTitle": "Режим Кінотеатр",
 		"mobileFeatureTitle": "Організувати Вечірку",
-		"tvFeatureBody": "Встановіть додаток для ТБ для ідеального спільного відтворення з екраном Always-On.",
-		"mobileFeatureBody": "Використовуйте наш додаток Android для запуску музичного плеєра з фоновим відтворенням і екраном \"Always On\".",
 		"downloadTv": "Завантажити додаток для ТБ",
 		"downloadMobile": "Завантажити додаток Android",
 		"requirement": "Потрібно Android 7.0+",

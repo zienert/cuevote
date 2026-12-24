@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useCallback, useEffect, useRef, useMemo, useSyncExternalStore } from "react";
+import React, { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo, useSyncExternalStore } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
 import { Volume2, VolumeX, ArrowLeft, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CircleAlert, CirclePause, Monitor } from "lucide-react";
@@ -17,6 +17,7 @@ import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
+import { remToPx } from "./utils/remToPx";
 import { entrySeekPosition, isProgrammeEntry, programmeBlock, programmeErrorKey } from "./utils/programme";
 import { programmeMoment, textDirection } from "./components/programmeFormat";
 import { useQueueWindow } from "./hooks/useQueueWindow";
@@ -44,6 +45,8 @@ import { useWebSocketContext } from "./hooks/useWebSocketContext";
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Toast } from "./components/Toast";
 import { LoadingScreen } from "./components/LoadingScreen";
+import { useElementHeight } from "./hooks/useElementHeight";
+import { useMessageShown } from "./hooks/useMessagePlace";
 
 
 const YouTubeState = {
@@ -478,7 +481,20 @@ function RoomBody() {
     }
   }, [upcomingCount]);
   // A state, not a ref: the bar mounts only once the room has loaded.
+  // A state, not a ref: the bar mounts only once the room has loaded. So do
+  // the header, the box of the video and the connection line of cinema mode.
   const [bottomBar, setBottomBar] = useState(null);
+  const bottomBarHeight = useElementHeight(bottomBar);
+  const [headerBar, setHeaderBar] = useState(null);
+  const headerHeight = useElementHeight(headerBar);
+  const [cinemaLine, setCinemaLine] = useState(null);
+  const cinemaLineHeight = useElementHeight(cinemaLine);
+  const [playerArea, setPlayerArea] = useState(null);
+  const [requestsCard, setRequestsCard] = useState(null);
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  const requestsHeight = useElementHeight(requestsCard);
+  const [previewBar, setPreviewBar] = useState(null);
+  const previewBarHeight = useElementHeight(previewBar);
 
   // Floating buttons and pop-ups keep clear of that bar: its height is
   // published as --bottom-bar-h (0 without it).
@@ -524,24 +540,28 @@ function RoomBody() {
     };
   }, [isPhoneLayout]);
 
-  // On a small phone the room does not fit above the keyboard, and the field
-  // at the bottom would be cut off. The header and the playback controls then
-  // make way (data-tight) for the player and the field.
+  // Until the on-screen keyboard is down again, the card with the requests that
+  // wait goes. On a small phone the room does not fit above the keyboard even
+  // then, and scrolls with the header and the field over the player: the header
+  // and the playback controls make way, too (data-tight).
   useEffect(() => {
     const viewport = window.visualViewport;
-    const room = bottomBar?.parentElement;
-    if (!isPhoneLayout || !viewport || !room) return undefined;
+    if (!viewport) return undefined;
+    const room = isPhoneLayout ? bottomBar?.parentElement : null;
     const fit = () => {
-      room.toggleAttribute('data-tight', false);
-      room.toggleAttribute('data-tight', isTyping() && bottomBar.offsetTop + bottomBar.offsetHeight > room.clientHeight);
+      const up = isKeyboardUp() || (isTyping() && window.innerHeight - viewport.height > 120);
+      setKeyboardUp(up);
+      room?.toggleAttribute('data-tight', false);
+      // One pixel can be rounding.
+      room?.toggleAttribute('data-tight', up && room.scrollHeight > room.clientHeight + 1);
     };
     fit();
     viewport.addEventListener('resize', fit);
     return () => {
       viewport.removeEventListener('resize', fit);
-      room.removeAttribute('data-tight');
+      room?.removeAttribute('data-tight');
     };
-  }, [isPhoneLayout, bottomBar]);
+  }, [isPhoneLayout, bottomBar, requestsHeight]);
 
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
@@ -893,7 +913,8 @@ function RoomBody() {
     // client-side. Remove server-confirmed unavailable entries so two unrelated
     // unembeddable videos in a session can't combine to falsely trigger the overlay.
     // ip_blocked/check_failed/check_skipped/no_api_key mean the server moves on to the next
-    // track as well, so no client-side counter is needed.
+    // track as well, so no client-side counter is needed. Only the host hears these words:
+    // for everybody else a video that could not play is "unavailable".
     // Refresh the playback timer on a server-confirmed unavailable skip so the
     // "stuck while supposed to be playing" detector doesn't mistake a series of
     // legitimate skips (auto-DJ refill of stale items, music-only filter
@@ -1039,9 +1060,45 @@ function RoomBody() {
   // Smart Bar Logic: Intercept visibility changes to enforce TOS
   // Smart Bar Logic: Reactive constraints
   // If isCinemaMode, we only allow controls if window is tall enough (200px + bar height)
-  const canShowControls = !isCinemaMode || (windowHeight >= 200 + controlsHeight);
+  const canShowControls = !isCinemaMode || (windowHeight >= 200 + controlsHeight + cinemaLineHeight);
   // The room's list in a column beside the video, or under it.
   const isBeside = !isPhoneLayout && !isCinemaMode && !isAnyPlaylistView && fitsBeside(windowWidth, windowHeight);
+  const listBeside = isBeside && !isQueueMinimized;
+
+  // YouTube allows nothing over its player. A message (Toast.jsx) lies over
+  // the header, or, where that does not show, over the bar at the lower edge:
+  // a small phone above its keyboard has the suggest field there. In cinema
+  // mode the video makes room for it, as it does for the playback controls.
+  // The bar of a preview is always there, and its frame of 2 px goes around the
+  // player, which stays at least 200 px high.
+  const minVideoHeight = previewTrack ? 204 : 200;
+  const cinemaBarHeight = Math.min(previewTrack ? previewBarHeight : controlsHeight, windowHeight - minVideoHeight - cinemaLineHeight);
+  const messageShown = useMessageShown();
+  useLayoutEffect(() => {
+    if (!playerArea) return undefined;
+    const root = document.documentElement;
+    root.dataset.message = headerHeight ? 'header' : 'footer';
+    root.style.setProperty('--message-room', `${headerHeight || (isCinemaMode ? cinemaBarHeight : bottomBarHeight)}px`);
+    return () => {
+      delete root.dataset.message;
+      root.style.removeProperty('--message-room');
+    };
+  }, [playerArea, headerHeight, isCinemaMode, cinemaBarHeight, bottomBarHeight]);
+
+  // Nor does the card with the requests that wait (PendingRequests.jsx) lie over
+  // the video: it stands 6rem above the bottom edge, or above a phone's bar
+  // there, and the video ends half a rem above it. Beside the video it stands in
+  // the list's column.
+  const belowVideo = isPhoneLayout && previewTrack ? previewBarHeight : controlsHeight;
+  const videoRoomForRequests = !requestsHeight || isAnyPlaylistView || listBeside
+    ? undefined
+    : isQueueMinimized
+      ? { marginBottom: `calc(6.5rem + ${requestsHeight - belowVideo}px)` }
+      : { maxHeight: `min(60vh, calc(100dvh - 6.5rem - var(--bottom-bar-h, 0px) - ${headerHeight + requestsHeight}px))` };
+  // Where that leaves the card less than one whole request (6.5rem below it, as
+  // above, and 8.75rem for it), the settings button says how many wait instead.
+  const requestsWait = isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests;
+  const requestsFit = isAnyPlaylistView || (requestsWait && windowHeight - headerHeight - (listBeside ? 0 : 200) - bottomBarHeight >= remToPx(15.25));
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -1256,7 +1313,6 @@ function RoomBody() {
   // player is in view. A block's next entry is such a start, so it waits
   // while the page is hidden or the player scrolled away, and loads at the
   // block's position once the player is back.
-  const [playerArea, setPlayerArea] = useState(null);
   const [playerInView, setPlayerInView] = useState(true);
   const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
   useEffect(() => {
@@ -2665,7 +2721,6 @@ function RoomBody() {
 
   // YouTube plays nothing on this network. In a block that is a line as well:
   // its next entry starts by script, so nothing may lie over the player then.
-  // Without a header (cinema mode) the player begins below the line.
   const networkBar = ipBlockDetected && programmeEntry && !throttleDismissed && !connectionBar ? (
     <StatusBar
       icon={WifiOff}
@@ -2674,6 +2729,8 @@ function RoomBody() {
       {t('player.ipBlockTitle', 'Unable to play on this network')}
     </StatusBar>
   ) : null;
+
+  const cinemaBar = isCinemaMode ? connectionBar || networkBar : null;
 
   // The suggest form: opened under the header, or docked at the bottom of a phone.
   const suggestForm = (docked) => (
@@ -2700,12 +2757,16 @@ function RoomBody() {
   return (
     <ConsentContext.Provider value={roomConsent}>
     <div
-      className={`group/room text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout || isBeside || (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
+      className={`group/room text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain bg-page" : (isBeside || (isQueueMinimized && !isCinemaMode)) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
-      // parts share that height; elsewhere the playback controls float over
-      // the bottom edge and the room leaves them room.
+      // parts share that height. Where the player view needs more than there
+      // is (the player's 200 px in a window 400 px tall), it scrolls under the
+      // header, the suggest bar at its end (cv-suggest-bar), instead of cutting
+      // off the playback controls. Elsewhere the playback controls float over
+      // the bottom edge and the room leaves them room, as it does everywhere
+      // for the bar of a preview.
       style={isPhoneLayout
-        ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)' }
+        ? { position: 'fixed', left: 0, right: 0, top: 'var(--vv-top, 0px)', height: 'var(--vv-height, 100dvh)', paddingBottom: isAnyPlaylistView ? 0 : `${previewBarHeight}px` }
         : ((isQueueMinimized || isBeside) && !isCinemaMode && !isAnyPlaylistView ? { paddingBottom: `${controlsHeight}px` } : undefined)}
     >
       {ipBlockDetected === 'song' && !programmeEntry && !throttleDismissed && (
@@ -2746,13 +2807,14 @@ function RoomBody() {
       )}
 
       {/* The room is there, the connection is not: one line under the header.
-          Without a header (cinema mode) it lies over the top edge. The
-          programme page says so itself. */}
-      {connectionBar && isCinemaMode && !programmeOpen && (
-        <div className="fixed inset-x-0 top-0 z-[100] bg-page">{connectionBar}</div>
+          Without a header (cinema mode) it lies at the top edge, and the video
+          makes room for it, as for the one about the network. The programme
+          page says so itself. */}
+      {cinemaBar && !programmeOpen && (
+        <div ref={setCinemaLine} className="fixed inset-x-0 top-0 z-[100] bg-page">{cinemaBar}</div>
       )}
       {!isCinemaMode && (
-        <div className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
+        <div ref={setHeaderBar} className="sticky top-0 z-[55] bg-page/95 backdrop-blur-md border-b border-line group-data-[tight]/room:hidden">
           <Header
             showYouTubeAttribution={!isAppleRoom}
             onGoHome={() => navigate("/")}
@@ -2810,6 +2872,7 @@ function RoomBody() {
             onFullscreenOverlay={setHeaderOverlay}
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
+            waitingRequests={requestsWait && !requestsFit ? pendingSuggestions.length : 0}
           />
           {connectionBar}
           {networkBar}
@@ -2822,10 +2885,14 @@ function RoomBody() {
         </div>
       )}
 
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && (() => {
+      {/* Not in cinema mode: the video fills the window there. */}
+      {requestsWait && requestsFit && !isCinemaMode && !keyboardUp && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests
+            cardRef={setRequestsCard}
+            videoTop={isAnyPlaylistView || listBeside ? null : headerHeight}
+            column={listBeside ? columnWidth(windowWidth) : null}
             requests={pendingSuggestions}
             onApprove={handleApproveSuggestion}
             onReject={handleRejectSuggestion}
@@ -2853,8 +2920,9 @@ function RoomBody() {
       })()}
 
       {showPendingPage && previewTrack && (
-        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-8 animate-fadeIn">
-          <div className="w-full max-w-5xl aspect-video min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
+        <div className={`fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center px-8 animate-fadeIn ${isCinemaMode ? "pb-20 pt-4" : "pb-24 pt-20"}`}>
+          {/* Square corners: round ones would cut off the player's own. */}
+          <div className="w-full max-w-5xl aspect-video max-h-full min-h-[200px] bg-black shadow-2xl ring-1 ring-white/10 relative">
             <PlayerErrorBoundary>
               {hasConsent ? (
                 playbackError ? (
@@ -2921,22 +2989,19 @@ function RoomBody() {
       <div
         ref={setPlayerArea}
         className={isCinemaMode
-          ? "fixed inset-0 z-40 flex flex-col bg-black"
+          ? "fixed inset-0 z-40 bg-black"
           : (isAnyPlaylistView
             ? "flex-1 w-full relative group min-h-0"
-            : `relative group min-w-[200px] min-h-[200px] bg-black ${isBeside ? "flex-1" : `w-full ${isQueueMinimized ? "flex-1 min-h-0" : "h-[min(56.25vw,60vh)] flex-[1_0_auto]"}`}`
+            : `relative group ${previewTrack ? "min-w-[204px] min-h-[204px]" : "min-w-[200px] min-h-[200px]"} bg-black ${isBeside ? "flex-1" : `w-full ${isQueueMinimized ? "flex-1 min-h-0" : "h-[min(56.25vw,60vh)] flex-[1_0_auto]"}`}`
           )
         }
-        style={{
-          bottom: (isCinemaMode && controlsVisible) ? `${controlsHeight}px` : "0px",
-        }}
+        style={isCinemaMode
+          ? { top: `${cinemaLineHeight}px`, bottom: controlsVisible || messageShown || previewTrack ? `${cinemaBarHeight}px` : "0px" }
+          : videoRoomForRequests}
       >
-        {isCinemaMode && networkBar}
-        <div
-          // A preview is framed in the brand's orange; green belongs to the
-          // title that plays in the channel.
-          className={`absolute inset-0 border-2 ${previewTrack ? "border-accent/70" : "border-transparent"} transition-colors duration-200 box-border pointer-events-none z-20`}
-        ></div>
+        {/* A preview is framed in the brand's orange; green belongs to the
+            title that plays in the channel. The player ends inside the frame. */}
+        {previewTrack && <div className="absolute inset-0 z-20 box-border border-2 border-accent/70 pointer-events-none"></div>}
         {/* The owner's Apple player stays mounted in every view and is only
             hidden: MusicKit's video lives in its container, and a video taken
             out of the page stops (Playlist, Library, requests; 14.11.2026). */}
@@ -3024,7 +3089,7 @@ function RoomBody() {
           /* Standard Mode (an Apple room's owner gets the player mounted above) */
           <>
             {!showPendingPage && !showBannedPage && !isAppleRoom && (
-              <div className={isCinemaMode && networkBar ? "relative min-h-0 flex-1" : "absolute inset-0"}>
+              <div className={previewTrack ? "absolute inset-0.5" : "absolute inset-0"}>
                 {!playerConsent ? (
                   CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black text-neutral-500">Loading…</div>
                 ) : (
@@ -3103,7 +3168,7 @@ function RoomBody() {
           // orange before the title, and the way back as the one orange button.
           // The programme page covers the player and stops the preview: the bar
           // comes back with it.
-          !programmeOpen && <div className="fixed bottom-0 left-0 z-[80] flex w-full select-none items-center justify-between gap-3 border-t border-line bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2 sm:px-6 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pt-3">
+          !programmeOpen && <div ref={setPreviewBar} className="fixed bottom-0 left-0 z-[80] flex w-full select-none items-center justify-between gap-3 border-t border-line bg-card px-3 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] pt-2 sm:px-6 sm:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pt-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <button
                 onClick={handleStopPreview}
@@ -3195,7 +3260,7 @@ function RoomBody() {
       {isPhoneLayout && (
         <div
           ref={setBottomBar}
-          className={`flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
+          className={`cv-suggest-bar sticky bottom-0 flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
           style={{ paddingBottom: 'calc(0.5rem + var(--bar-safe-bottom, var(--sab)))' }}
         >
           {suggestForm(true)}
@@ -3204,6 +3269,7 @@ function RoomBody() {
       {/* The settings cover a notice, and its time runs in a hidden tab too. */}
       {toast && !(toast.refusal && (showSettings || !pageVisible)) && (
         <Toast
+          shown={toast}
           message={toast.refusal ? programmeRefusal(toast.refusal) : toast.message}
           type={toast.type}
           duration={toast.duration}

@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Ehhez a csatornához bejelentkezett fiók szükséges.",
 		"accountRequired": "Jelentkezz be, hogy ezt megtedd.",
+		"madeForKids": "Ez a videó a YouTube-on “gyerekeknek készült” jelölést kapott. A CueVote 16 éves kortól használható, ezért a videó itt nem játszható le.",
 		"sessionNotReady": "A munkameneted még nem áll készen. Töltsd újra az oldalt.",
 		"guestLimit": "Túl sok új vendég ezen a hálózaton. A folytatáshoz jelentkezz be.",
 		"appleMusicUnavailable": "Az Apple Music nem érhető el ezen a szerveren.",
@@ -272,8 +273,6 @@ export default {
 		"mobileDescription": "Szavazz dalokra, építsd a többiekkel a lejátszási listát, és hagyd, hogy a legjobb zene nyerjen.",
 		"tvFeatureTitle": "Mozi Mód",
 		"mobileFeatureTitle": "Házigazda",
-		"tvFeatureBody": "Telepítsd a TV alkalmazást a tökéletes közös lejátszási élményért Always-On képernyővel.",
-		"mobileFeatureBody": "Használd Android alkalmazásunkat a zenelejátszó futtatásához zökkenőmentes háttérlejátszással és \"Always On\" képernyővel.",
 		"downloadTv": "TV Alkalmazás Letöltése",
 		"downloadMobile": "Android Alkalmazás Letöltése",
 		"requirement": "Android 7.0+ szükséges",

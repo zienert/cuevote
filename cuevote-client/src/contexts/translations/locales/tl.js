@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Kailangan ng channel na ito ng naka-sign in na account.",
 		"accountRequired": "Mag-sign in para gawin iyon.",
+		"madeForKids": "Minarkahan ang video na ito bilang “para sa mga bata” sa YouTube. Para sa mga taong 16 taong gulang pataas ang CueVote, kaya hindi ito pine-play dito.",
 		"sessionNotReady": "Hindi pa handa ang iyong session. I-reload ang pahina.",
 		"guestLimit": "Masyadong maraming bagong bisita sa network na ito. Mag-log in para magpatuloy.",
 		"appleMusicUnavailable": "Hindi available ang Apple Music sa server na ito.",
@@ -286,8 +287,6 @@ export default {
 		"mobileDescription": "Bumoto sa mga video, buuin ang playlist nang sama-sama, at hayaang manalo ang pinakamagandang musika.",
 		"tvFeatureTitle": "Cinema Mode",
 		"mobileFeatureTitle": "I-host ang Party",
-		"tvFeatureBody": "I-install ang TV App para sa perpektong shared player experience na may Always-On screen.",
-		"mobileFeatureBody": "Gamitin ang aming Android App upang patakbuhin ang music player na may seamless na background playback at \"Always On\" screen.",
 		"downloadTv": "I-download ang TV App",
 		"downloadMobile": "I-download ang Android App",
 		"requirement": "Kailangan ng Android 7.0+",

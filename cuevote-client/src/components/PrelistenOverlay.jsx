@@ -41,7 +41,8 @@ export function PrelistenOverlay({ hasConsent, playbackError, playerContainerRef
 		<div className={`fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center ${paddingTop} ${paddingBottom} px-4 animate-fadeIn`}>
 			<div
 				ref={containerRef}
-				className="relative aspect-video max-h-full min-h-[200px] w-full max-w-5xl overflow-hidden rounded-xl bg-black shadow-2xl ring-1 ring-line"
+				// Square corners: round ones would cut off the player's own.
+				className="relative aspect-video max-h-full min-h-[200px] w-full max-w-5xl bg-black shadow-2xl ring-1 ring-line"
 			>
 				{isTooSmall ? (
 					<div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black p-4 text-center animate-fadeIn">

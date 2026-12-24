@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Saluran ini memerlukan akaun yang telah log masuk.",
 		"accountRequired": "Sila log masuk untuk berbuat demikian.",
+		"madeForKids": "Video ini ditandakan sebagai “dibuat untuk kanak-kanak” di YouTube. CueVote adalah untuk mereka yang berumur 16 tahun ke atas, jadi video ini tidak dimainkan di sini.",
 		"sessionNotReady": "Sesi anda belum sedia. Sila muat semula halaman.",
 		"guestLimit": "Terlalu ramai tetamu baharu pada rangkaian ini. Sila log masuk untuk meneruskan.",
 		"appleMusicUnavailable": "Apple Music tidak tersedia pada pelayan ini.",
@@ -269,9 +270,7 @@ export default {
 		"tvDescription": "Tukar skrin ini menjadi Jukebox terbaik. Biarkan tetamu anda mengundi muzik.",
 		"mobileDescription": "Undi video, bina senarai main bersama-sama, dan biarkan muzik terbaik menang.",
 		"tvFeatureTitle": "Mod Pawagam",
-		"tvFeatureBody": "Pasang Apl TV untuk pengalaman pemain kongsi yang sempurna dengan skrin Sentiasa Hidup.",
 		"mobileFeatureTitle": "Hos Parti",
-		"mobileFeatureBody": "Gunakan Apl Android kami untuk menjalankan pemain muzik dengan main balik latar belakang yang lancar dan skrin \"Sentiasa Hidup\".",
 		"downloadTv": "Muat turun Apl TV",
 		"downloadMobile": "Muat turun Apl Android",
 		"requirement": "Memerlukan Android 7.0+",

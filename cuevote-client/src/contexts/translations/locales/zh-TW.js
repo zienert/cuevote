@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "此頻道需要已登入的帳號。",
 		"accountRequired": "請登入後再操作。",
+		"madeForKids": "此影片在 YouTube 上標示為「兒童專屬」。CueVote 適合 16 歲以上的使用者，因此不會在這裡播放此影片。",
 		"sessionNotReady": "你的工作階段尚未就緒，請重新整理頁面。",
 		"guestLimit": "此網路上的新訪客過多，請登入後繼續。",
 		"appleMusicUnavailable": "此伺服器上無法使用 Apple Music。",
@@ -269,9 +270,7 @@ export default {
 		"tvDescription": "將此螢幕變成終極點唱機。讓你的訪客為音樂投票。",
 		"mobileDescription": "為影片投票，共同建立播放清單，讓最好的音樂獲勝。",
 		"tvFeatureTitle": "劇院模式",
-		"tvFeatureBody": "安裝 TV 應用程式，螢幕保持常亮，獲得完美的共享播放體驗。",
 		"mobileFeatureTitle": "舉辦派對",
-		"mobileFeatureBody": "使用我們的 Android 應用程式在後台無縫播放音樂並保持螢幕「常亮」。",
 		"downloadTv": "下載 TV 應用程式",
 		"downloadMobile": "下載 Android 應用程式",
 		"requirement": "需要 Android 7.0+",

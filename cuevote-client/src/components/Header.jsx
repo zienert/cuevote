@@ -47,6 +47,9 @@ export function Header({
   // besides the playlist and the library.
   channelName,
   hasPlayerView = false,
+  // How many requests wait that the room has no space to show; the settings
+  // lead to them.
+  waitingRequests = 0,
 }) {
   const headerRef = React.useRef(null);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
@@ -64,6 +67,7 @@ export function Header({
     return () => onFullscreenOverlay?.(false);
   }, [showExitConfirm, showProfileModal, onFullscreenOverlay]);
   const pillsRef = useRef(null);
+  const settingsPillRef = useRef(null);
   const dragRef = useRef({ startX: 0, startScrollLeft: 0, isDragging: false });
   const [isPillDragging, setIsPillDragging] = React.useState(false);
   const [deleteConfirmationText, setDeleteConfirmationText] = React.useState("");
@@ -140,10 +144,14 @@ export function Header({
     return () => window.removeEventListener('keydown', handleEscape);
   }, [showProfileModal, showDeleteConfirm, onShowSuggest, onShowQRCode]);
 
+  // With large text the row is wider than its place: from its start again when
+  // its buttons change, unless a count on the settings has to be seen.
+  const requestsUnseen = waitingRequests > 0;
   useLayoutEffect(() => {
     const el = pillsRef.current;
     if (el) el.scrollLeft = 0;
-  }, [mode, isOwner]);
+    if (requestsUnseen) settingsPillRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [mode, isOwner, requestsUnseen]);
 
   useEffect(() => {
     const el = pillsRef.current;
@@ -203,6 +211,18 @@ export function Header({
 
   const isPlaylistMode = mode === "playlist" || mode === "library";
 
+  const settingsLabel = requestsUnseen
+    ? `${t('header.settings')}: ${t('header.reviewRequests')} (${waitingRequests})`
+    : t('header.settings');
+  const settingsIcon = (size) => (
+    <span className="relative flex">
+      <Settings size={size} />
+      {requestsUnseen && (
+        <span className="absolute -top-2 start-2 min-w-4 rounded-full bg-accent px-1 text-center text-[0.6875rem] font-semibold leading-4 tabular-nums text-accent-ink">{waitingRequests}</span>
+      )}
+    </span>
+  );
+
   // The suggest button and the lock take each other's place. Focus on the one
   // that goes moves to the one that comes, or a keyboard user is put back at
   // the top of the page. A button that loses focus while still in the page,
@@ -237,8 +257,8 @@ export function Header({
   // A tablet's browser shows it next to the playlist and the library. Upright,
   // most languages have no room for a third word there: the icon stands alone.
   const settingsPill = isOwner && (
-    <button data-room-settings onClick={onToggleSettings} title={hasPlayerView ? undefined : t('header.settings')} aria-label={t('header.settings')} className={pillClass(showSettings)}>
-      <Settings size={16} /><span className={hasPlayerView ? undefined : "max-lg:hidden"}>{t('header.settings')}</span>
+    <button ref={settingsPillRef} data-room-settings onClick={onToggleSettings} title={hasPlayerView ? undefined : settingsLabel} aria-label={settingsLabel} className={pillClass(showSettings)}>
+      {settingsIcon(16)}<span className={`${requestsUnseen ? "ms-2.5" : ""} ${hasPlayerView ? "" : "max-lg:hidden"}`}>{t('header.settings')}</span>
     </button>
   );
 
@@ -432,11 +452,11 @@ export function Header({
             <button
               data-room-settings
               onClick={onToggleSettings}
-              title={t('header.settings')}
-              aria-label={t('header.settings')}
+              title={settingsLabel}
+              aria-label={settingsLabel}
               className={`${phoneIconButton} ${showSettings ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
             >
-              <Settings size={18} />
+              {settingsIcon(18)}
             </button>
           )}
           {userIdentity}
@@ -692,4 +712,5 @@ Header.propTypes = {
   onFullscreenOverlay: PropTypes.func,
   channelName: PropTypes.string,
   hasPlayerView: PropTypes.bool,
+  waitingRequests: PropTypes.number,
 };

@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Ten kanał wymaga zalogowanego konta.",
 		"accountRequired": "Zaloguj się, aby to zrobić.",
+		"madeForKids": "Ten film jest oznaczony w YouTube jako „przeznaczony dla dzieci”. CueVote jest dla osób od 16 lat, dlatego film nie jest tu odtwarzany.",
 		"sessionNotReady": "Twoja sesja nie jest jeszcze gotowa. Odśwież stronę.",
 		"guestLimit": "Zbyt wielu nowych gości w tej sieci. Zaloguj się, aby kontynuować.",
 		"appleMusicUnavailable": "Ten serwer nie obsługuje Apple Music.",
@@ -276,8 +277,6 @@ export default {
 		"mobileDescription": "Głosuj na utwory, wspólnie twórz playlistę i niech wygra najlepsza muzyka.",
 		"tvFeatureTitle": "Tryb Kinowy",
 		"mobileFeatureTitle": "Gospodarz Imprezy",
-		"tvFeatureBody": "Zainstaluj aplikację TV, aby uzyskać idealne wspólne wrażenia z odtwarzacza dzięki ekranowi Always-On.",
-		"mobileFeatureBody": "Użyj naszej aplikacji na Androida, aby uruchomić odtwarzacz muzyki z płynnym odtwarzaniem w tle i ekranem „Always On”.",
 		"downloadTv": "Pobierz aplikację TV",
 		"downloadMobile": "Pobierz aplikację na Androida",
 		"requirement": "Wymaga Androida 7.0+",

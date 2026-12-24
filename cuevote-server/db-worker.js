@@ -43,7 +43,7 @@ const runDailyCleanupTx = db.transaction(() => {
 
   const s2 = db.prepare(`
     UPDATE videos SET title = NULL, artist = NULL, thumbnail = NULL,
-      duration = NULL, category_id = NULL, language = NULL
+      duration = NULL, category_id = NULL, language = NULL, checked = 0
     WHERE fetched_at < ? AND title IS NOT NULL
   `).run(twentyEightDays);
   logger.info(`[DB Worker Cleanup] Cleared metadata from ${s2.changes} stale video entries.`);

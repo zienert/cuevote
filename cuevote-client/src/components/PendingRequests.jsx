@@ -9,16 +9,25 @@ import { RequestAction as Action, RequestSummary as Request } from './RequestPar
 
 // Single export with inline components so bundler cannot reorder and cause TDZ.
 export const PendingRequestsExports = {
-	PendingRequests({ requests, onApprove, onReject, onBan, onPreview, onClose }) {
+	// cardRef and videoTop: the video above keeps clear of this card (RoomBody.jsx)
+	// and is never lower than 200 px. videoTop: where the video begins, in pixels.
+	// column: how wide the list's column beside the video is, if there is one; the
+	// card stands in it then.
+	PendingRequests({ requests, onApprove, onReject, onBan, onPreview, onClose, cardRef, videoTop = null, column = null }) {
 		const { t } = Language.useLanguage();
 		if (!requests || requests.length === 0) return null;
 		return (
 		<div
-			className="fixed bottom-20 left-3 right-3 z-30 overflow-hidden rounded-2xl border border-line bg-card shadow-2xl shadow-black/60 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:bottom-24 sm:left-auto sm:right-6 sm:w-[450px]"
+			ref={cardRef}
+			className="fixed bottom-24 left-3 right-3 z-30 flex flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-2xl shadow-black/60 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:left-auto sm:right-6 sm:w-[450px]"
 			// Clear of the room's bar at the bottom of a phone.
-			style={{ marginBottom: 'var(--bottom-bar-h, 0px)' }}
+			style={{
+				marginBottom: 'var(--bottom-bar-h, 0px)',
+				maxHeight: videoTop === null ? undefined : `calc(100dvh - 6.5rem - var(--bottom-bar-h, 0px) - ${videoTop + 200}px)`,
+				...(column && { right: '0.75rem', width: `calc(${column}px - 1.5rem)` }),
+			}}
 		>
-			<div className="flex items-center justify-between gap-2 border-b border-line py-1.5 pl-3 pr-1.5">
+			<div className="flex flex-none items-center justify-between gap-2 border-b border-line py-1.5 pl-3 pr-1.5">
 				<h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
 					<Clock size={16} className="flex-none text-accent" aria-hidden="true" />
 					<span className="truncate">{t('pending.pendingReview')}</span>
@@ -34,7 +43,7 @@ export const PendingRequestsExports = {
 				</button>
 			</div>
 
-			<div className="custom-scrollbar max-h-60 overflow-y-auto overscroll-contain">
+			<div className="custom-scrollbar max-h-[clamp(6.25rem,18vh,15rem)] min-h-0 overflow-y-auto overscroll-contain">
 				{requests.map((track) => (
 					<div key={track.id} className="flex items-center gap-3 border-b border-line px-3 py-2 last:border-b-0">
 						<Request track={track} t={t} coverClass="h-10 w-10" />

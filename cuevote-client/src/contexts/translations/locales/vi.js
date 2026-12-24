@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Kênh này yêu cầu tài khoản đã đăng nhập.",
 		"accountRequired": "Vui lòng đăng nhập để làm điều đó.",
+		"madeForKids": "Video này được đánh dấu là “dành cho trẻ em” trên YouTube. CueVote dành cho người từ 16 tuổi trở lên, nên video này không phát ở đây.",
 		"sessionNotReady": "Phiên của bạn chưa sẵn sàng. Vui lòng tải lại trang.",
 		"guestLimit": "Quá nhiều khách mới trên mạng này. Vui lòng đăng nhập để tiếp tục.",
 		"appleMusicUnavailable": "Apple Music không khả dụng trên máy chủ này.",
@@ -269,9 +270,7 @@ export default {
 		"tvDescription": "Biến màn hình này thành Jukebox tối thượng. Để khách của bạn bình chọn âm nhạc.",
 		"mobileDescription": "Bình chọn bài hát, cùng nhau xây dựng danh sách phát và để âm nhạc hay nhất chiến thắng.",
 		"tvFeatureTitle": "Chế độ Rạp chiếu phim",
-		"tvFeatureBody": "Cài đặt Ứng dụng TV để có trải nghiệm trình phát chia sẻ hoàn hảo với màn hình Luôn Bật.",
 		"mobileFeatureTitle": "Tổ chức Tiệc",
-		"mobileFeatureBody": "Sử dụng Ứng dụng Android của chúng tôi để chạy trình phát nhạc với khả năng phát nền liền mạch và màn hình \"Luôn Bật\".",
 		"downloadTv": "Tải xuống Ứng dụng TV",
 		"downloadMobile": "Tải xuống Ứng dụng Android",
 		"requirement": "Yêu cầu Android 7.0+",

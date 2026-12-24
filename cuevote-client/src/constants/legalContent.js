@@ -162,10 +162,6 @@ const enContent = {
 			liability: {
 				title: "Liability for Content:",
 				text: "While we strive for accuracy, we cannot guarantee the completeness or correctness of the information on this website. We are not liable for the content of external links."
-			},
-			odr: {
-				title: "Online Dispute Resolution:",
-				text: `The European Commission provides a platform for ODR at <a href="https://ec.europa.eu/consumers/odr" class="text-neutral-400 underline hover:text-white">ec.europa.eu/consumers/odr</a>. We are not obliged to participate in dispute settlement proceedings.`
 			}
 		},
 		attributions: {
@@ -358,10 +354,6 @@ const nlContent = {
 			liability: {
 				title: "Aansprakelijkheid voor Inhoud:",
 				text: "Hoewel wij streven naar nauwkeurigheid, kunnen wij de volledigheid of juistheid van de informatie op deze website niet garanderen. Wij zijn niet aansprakelijk voor de inhoud van externe links."
-			},
-			odr: {
-				title: "Online Geschillenbeslechting:",
-				text: `De Europese Commissie biedt een platform voor ODR op <a href="https://ec.europa.eu/consumers/odr" class="text-neutral-400 underline hover:text-white">ec.europa.eu/consumers/odr</a>. Wij zijn niet verplicht deel te nemen aan geschillenbeslechtingsprocedures.`
 			}
 		},
 		attributions: {

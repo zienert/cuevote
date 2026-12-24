@@ -164,7 +164,8 @@ export function PlaybackControls({
 
     const updateHeight = () => {
       if (footerRef.current && onHeightChange) {
-        onHeightChange(footerRef.current.offsetHeight);
+        // Rounded up: rounded down, it would lie over the video's last pixels.
+        onHeightChange(Math.ceil(footerRef.current.getBoundingClientRect().height));
       }
     };
 
