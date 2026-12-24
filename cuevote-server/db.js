@@ -573,12 +573,14 @@ module.exports = {
   // previews of rooms dormant for 28+ days — delete them too, so the cached
   // data doesn't outlive its display window in rooms that are never reloaded.
   // The title may be older than that: a preview tells when it was fetched.
+  // A room with a password shows none (Room.hidesTrackInLobby), so one from
+  // before that rule goes at once.
   cleanupStaleLobbyPreviews: () => {
     const threshold = Math.floor(Date.now() / 1000) - (28 * 24 * 60 * 60);
     const result = db.prepare(`
       UPDATE rooms SET lobby_preview = NULL
       WHERE lobby_preview IS NOT NULL
-        AND COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?
+        AND (password <> '' OR COALESCE(json_extract(lobby_preview, '$.fetched_at'), last_active_at, 0) < ?)
     `).run(threshold);
     if (result.changes > 0) {
       logger.info(`[DB Cleanup] Cleared ${result.changes} stale lobby preview(s).`);
