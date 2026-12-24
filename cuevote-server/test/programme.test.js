@@ -725,6 +725,56 @@ describe('Room with a programme', () => {
     }
   });
 
+  it('moves, begins and brings back no block with a change that sets no start of its own', async () => {
+    const phone = owner();
+    const laptop = owner();
+    const room = makeRoom();
+    // The phone changes the block as it knows it; the change arrives late.
+    const change = async (n, startsAt, title = `Name ${n}`) => {
+      await room.handleMessage(phone, {
+        type: 'PROGRAMME_SAVE', msgId: n, payload: plan([item('aaaaaaaaaaa')], { title, startsAt, keepsStart: true, id: `phone-save-${n}` }),
+      });
+      for (let i = 0; i < 5; i++) await settle();
+      return phone._messages.find(m => m.type === 'ACK' && m.msgId === n);
+    };
+    try {
+      const first = Date.now() + 30 * MIN;
+      const second = Date.now() + 40 * MIN;
+      await save(room, laptop, plan([item('aaaaaaaaaaa')], { startsAt: first }));
+      await save(room, laptop, plan([item('aaaaaaaaaaa')], { startsAt: second }));
+      assert.ok(await change('0001', first));
+      assert.equal(room.state.programme.title, 'Name 0001');
+      assert.equal(room.state.programme.startsAt, second, 'the start set on the laptop stays');
+
+      // The start the phone knew has passed: its block came and went, for all
+      // the phone can tell.
+      mock.timers.tick(31 * MIN);
+      assert.equal((await change('0002', first)).replaced, undefined);
+      assert.equal(room.state.programme.title, 'Name 0001', 'nothing went in');
+      assert.equal(room.state.programme.startsAt, second);
+
+      await run(room, 9 * 60 + 1);
+      assert.equal(room.isProgrammePlaying(), true);
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error'), []);
+      await change('0003', second);
+      assert.deepEqual(phone._messages.filter(m => m.type === 'error').map(m => m.code), ['PROGRAMME_RUNNING']);
+      await room.handleMessage(laptop, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
+      assert.ok(Date.now() < second + MIN, 'a start within the last minute still begins a block');
+      assert.equal((await change('0004', second)).replaced, undefined);
+      assert.equal(room.isProgrammePlaying(), false);
+      assert.equal(room.state.programme.phase, 'ended');
+      assert.equal(room.state.programme.title, 'Name 0001');
+
+      const next = Date.now() + 90 * MIN;
+      await save(room, laptop, plan([item('aaaaaaaaaaa')], { startsAt: next }));
+      await room.handleMessage(laptop, { type: 'PROGRAMME_DELETE', payload: { id: room.programme.id } });
+      assert.equal((await change('0005', next)).replaced, true, 'the editor goes on from what the room shows');
+      assert.equal(room.state.programme, null);
+    } finally {
+      room.destroy();
+    }
+  });
+
   it('takes a changed list also when the start proposed for it has passed on the way, but no part that ends before it starts', async () => {
     const host = owner();
     const room = await roomWithBlockOver(host);

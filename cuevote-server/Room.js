@@ -2394,7 +2394,10 @@ class Room {
     // stays unanswered, and the tab sends it again (handleMessage).
     // `over`: the host changed the list of a block that is over and has not
     // set the next start. The room keeps the list and stays without a block.
-    handleProgrammeSave(ws, { id, title, startsAt, items, over = false }) {
+    // `keepsStart`: the host set no start with this save, whose `startsAt` is
+    // the one of the block it is for, as the tab knew it. It moves no block,
+    // begins none and brings none back.
+    handleProgrammeSave(ws, { id, title, startsAt, items, over = false, keepsStart = false }) {
         const fail = (code, message) => {
             if (ws.readyState === 1) ws.send(JSON.stringify({ type: "error", code, message }));
         };
@@ -2429,17 +2432,23 @@ class Room {
         const phase = this.programme
             ? programmes.programmeAt(this.programme, this.programmeChecks, this.programmeShownAt(now)).phase
             : null;
-        // Another device of the owner deleted the list meanwhile: that counts,
-        // not a change to it. One that planned the next block set its start:
-        // the changed list goes into that block.
-        if (over && !phase) return 'replaced';
-        if (over && phase === 'upcoming') {
-            over = false;
-            startsAt = this.programme.startsAt;
-        }
         if (phase === 'running') {
             fail("PROGRAMME_RUNNING", "Stop the programme before you change it.");
             return true;
+        }
+        if (over || keepsStart) {
+            // Another device of the owner deleted the list meanwhile: that
+            // counts, not a change to it.
+            if (!phase) return 'replaced';
+            // The block of this save came and went: nothing goes in, and the
+            // editor says so.
+            if (keepsStart && (phase === 'ended' || (startsAt <= now && startsAt !== this.programme.startsAt))) return true;
+            // Another device moved the block or planned the next one: the
+            // change goes in at that start.
+            if (phase === 'upcoming') {
+                over = false;
+                startsAt = this.programme.startsAt;
+            }
         }
         const problem = programmes.planProblem({ startsAt, items, over }, now);
         if (problem) {

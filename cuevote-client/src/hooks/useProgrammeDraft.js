@@ -28,6 +28,8 @@ function movedOn(draft) {
 // `over`: nobody has planned that one yet. A change to the list goes to the
 // room without a start then, which leaves the block over; the host plans the
 // next one by setting its start, or with the button ("Plan this block").
+// `ownStart`, set by the editor: the host has set the start here, and the room
+// has not shown it yet.
 function draftFrom(programme, rows = []) {
 	const left = rows.filter(row => !row.typed);
 	const keyOf = ({ videoId, start, end }) => {
@@ -124,7 +126,8 @@ function withAnswers(known, programme) {
  * `confirmed` says whether the server's programme is that plan now. A plan
  * another device of the owner saved meanwhile replaces the copy, unless a
  * change made here still waits to go out, could not go out or is on its way:
- * that one wins. One the room took is not on its way any more, also when the
+ * that one wins, at the room's start unless the host has set one here. One the
+ * room took is not on its way any more, also when the
  * room's word of it came late or with the news of the next plan (`replaced`).
  * A block that is over while the editor is open is the start of the next one:
  * the editor starts anew (`onOver`), as it does when it opens then, unless it
@@ -153,10 +156,17 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		// The room shows that save and only its answer is missing: its block may
 		// be over by now, or have the start another device set.
 		const shown = !!waiting && programme?.id === waiting.id;
-		const plan = waiting && !shown && !(replaced && replaced(waiting)) ? waiting : null;
+		// One that sets no start goes in only while its block is still to come,
+		// at the start that block has by then.
+		const coming = !waiting?.keepsStart || waiting.startsAt > Date.now();
+		const plan = waiting && !shown && coming && !(replaced && replaced(waiting)) ? waiting : null;
 		const key = shown ? roomKey(programme) : plan && planKey(plan);
 		return {
-			draft: draftFrom(plan || programme),
+			draft: {
+				...draftFrom(plan || programme),
+				...(plan && !plan.over && !plan.keepsStart && { ownStart: true }),
+				...(plan?.keepsStart && programme?.phase === 'upcoming' && { startsAt: programme.startsAt }),
+			},
 			sent: shown ? waiting : plan,
 			sentKey: key,
 			answered: !plan || key === roomKey(programme),
@@ -188,6 +198,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// meanwhile: an older plan from here, or one another device saved.
 	const sentKeyRef = useRef(opening.sentKey);
 	const answeredRef = useRef(opening.answered);
+	// The block the room showed here last.
+	const seenRef = useRef(opening.seen);
 
 	const serverKey = useMemo(() => roomKey(programme), [programme]);
 	const programmeId = programme?.id ?? null;
@@ -210,10 +222,13 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		}
 		const plan = planOf(current);
 		const key = planKey(plan);
+		// The start of the block as the room shows it: one another device sets
+		// meanwhile stays.
+		const keepsStart = seenRef.current.phase === 'upcoming' && !current.ownStart && !current.over;
 		sentKeyRef.current = key;
 		answeredRef.current = false;
 		setSentKey(key);
-		sentRef.current = saveRef.current(plan);
+		sentRef.current = saveRef.current(keepsStart ? { ...plan, keepsStart } : plan);
 		setSent(sentRef.current);
 		setPending(false);
 	}, [saveRef]);
@@ -279,7 +294,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const saveNow = useCallback(() => {
 		if (!editable) return;
 		const shown = latestRef.current;
-		const next = { ...(shown.startsAt > Date.now() ? shown : movedOn(shown)), proposed: false, over: false };
+		const next = { ...(shown.startsAt > Date.now() ? shown : movedOn(shown)), proposed: false, over: false, ownStart: true };
 		const waiting = !timerRef.current && onItsWayRef.current ? onItsWayRef.current() : null;
 		if (waiting && planKey(waiting) === planKey(planOf(next))
 			&& !(replacedRef.current && replacedRef.current(waiting))) return;
@@ -287,8 +302,6 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		setDraft(next);
 		send();
 	}, [editable, send, onItsWayRef, replacedRef]);
-	// The block the room showed here last.
-	const seenRef = useRef(opening.seen);
 	useEffect(() => {
 		if (kept) kept.current = null;
 		return () => {
@@ -323,13 +336,19 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 			sentKeyRef.current = serverKey;
 			setSentKey(serverKey);
 		}
-		// Another device planned the next block meanwhile: a list changed here
-		// goes into that one, at its start. So does a plan whose own block came
-		// and went while this device slept: with that start, the next change
-		// would begin the block once more, if it was stopped soon after it.
+		if (own && latestRef.current.ownStart && latestRef.current.startsAt === programme.startsAt) {
+			latestRef.current = { ...latestRef.current, ownStart: false };
+			setDraft(latestRef.current);
+		}
+		// Another device planned the next block meanwhile, or moved this one: a
+		// list changed here goes into that block, at its start, unless the host
+		// has set one here. So does a plan whose own block came and went while
+		// this device slept: with that start, the next change would begin the
+		// block once more, if it was stopped soon after it.
 		const slept = other && !own && phase !== 'ended'
 			&& latestRef.current.startsAt === seen.startsAt && seen.startsAt <= Date.now();
-		if (phase === 'upcoming' && (slept || latestRef.current.over)) {
+		const moved = other && !latestRef.current.ownStart && latestRef.current.startsAt !== programme?.startsAt;
+		if (phase === 'upcoming' && (slept || moved || latestRef.current.over)) {
 			restart({ startsAt: programme.startsAt, proposed: false, day: null, over: false });
 		} else if (slept) {
 			restart({ ...proposal(), over: !!programme });
@@ -378,7 +397,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	// What stands here goes on with another start than its own, which means
 	// nothing any more.
 	function restart(start) {
-		latestRef.current = { ...latestRef.current, ...start };
+		latestRef.current = { ...latestRef.current, ownStart: false, ...start };
 		setDraft(latestRef.current);
 		// A device that woke after the start said so of the change itself.
 		if (stuckRef.current !== 'startInPast') return;
@@ -463,7 +482,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		full: draft.entries.length >= PROGRAMME_LIMITS.items,
 		setTitle: (title) => change(d => ({ ...d, title: title.slice(0, PROGRAMME_LIMITS.title) })),
 		// `day`: kept while the host sets only the time, null with a date of theirs.
-		setStartsAt: (startsAt, day = null) => change(d => ({ ...d, startsAt, day, proposed: false, over: false }), startsAt),
+		setStartsAt: (startsAt, day = null) => change(d => ({ ...d, startsAt, day, proposed: false, over: false, ownStart: true }), startsAt),
 		addVideos: (videoIds) => change(d => ({
 			...d,
 			entries: [
