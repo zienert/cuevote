@@ -115,10 +115,10 @@ export default {
 		"ipBlockDismiss": "Lukk"
 	},
 	"cookie": {
-		"title": "Personvern & Avspilling",
+		"title": "Personvern & avspilling",
 		"description": "For å spille musikk må vi laste inn YouTube-spilleren. Dette kobler til Googles servere.",
 		"policy": "Les våre personvernregler",
-		"accept": "Godta & Spill musikk",
+		"accept": "Godta & spill musikk",
 		"youtubeConsent": "Vi trenger ditt samtykke for å laste inn YouTube-spilleren. Godta informasjonskapsler nedenfor.",
 		"signInDescription": "For å logge inn med Google laster vi inn Googles pålogging, som kobler til Googles servere. Det samme samtykket laster også inn YouTube-spilleren i YouTube-kanaler.",
 		"signInAccept": "Godta"
@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Holder kanalen din live — spiller automatisk tilfeldige spor fra biblioteket når køen er tom.",
 		"venueMode": "Festmodus",
-		"venueModeTooltip": "Festmodus: Gjester ser kun spillelisten (ingen video)",
+		"venueModeTooltip": "Festmodus: gjester ser kun spillelisten (ingen video)",
 		"allowPrelisten": "Tillat forhåndslytting",
 		"allowVoting": "Tillat avstemning",
 		"ownerBypassRules": "Eier omgår regler",
@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "Er du sikker på at du vil gå tilbake til lobbyen?",
 		"leave": "Forlat",
 		"copyUrl": "Kopier URL",
+		"shareLink": "Del lenke",
 		"close": "Lukk",
 		"back": "Tilbake",
 		"suggestions": "Forslag",
@@ -217,7 +218,7 @@ export default {
 		"incorrectPasswordOrNotFound": "Feil passord eller kanalen ble ikke funnet.",
 		"unlock": "Lås opp",
 		"listenMusic": "Hør på musikk",
-		"unmuteAndPlay": "Lyd på & Spill",
+		"unmuteAndPlay": "Lyd på & spill",
 		"retrying": "Prøver igjen...",
 		"reconnecting": "Kobler til på nytt",
 		"attempt": "Forsøk",
@@ -295,11 +296,11 @@ export default {
 		"channelSuffix": "Kanal"
 	},
 	"mobile": {
-		"tagline": "Den Demokratiske Jukeboksen",
+		"tagline": "Den demokratiske jukeboksen",
 		"tvDescription": "Gjør denne skjermen til den ultimate jukeboksen. La gjestene dine stemme på musikken.",
 		"mobileDescription": "Stem på sanger, bygg spillelisten sammen, og la den beste musikken vinne.",
 		"tvFeatureTitle": "Kinomodus",
-		"mobileFeatureTitle": "Vær Vert for Festen",
+		"mobileFeatureTitle": "Vær vert for festen",
 		"tvFeatureBody": "Installer TV-appen for den perfekte delte spilleropplevelsen med Always-On-skjerm.",
 		"mobileFeatureBody": "Bruk Android-appen vår til å kjøre musikkspilleren med sømløs bakgrunnsavspilling og \"Always On\"-skjerm.",
 		"downloadTv": "Last ned TV-app",
@@ -420,5 +421,15 @@ export default {
 		"termsTools": "Du kan når som helst rapportere noe og blokkere personer: Åpne en sang og velg Rapporter eller Blokker.",
 		"termsLink": "Les brukervilkårene",
 		"termsAgree": "Godta og fortsett"
+	},
+	"auth": {
+		"signIn": "Logg inn",
+		"title": "Logg inn på CueVote",
+		"why": "Med en konto kan du opprette dine egne kanaler. I de fleste kanaler kan du også delta uten konto.",
+		"apple": "Logg på med Apple",
+		"googleNeedsConsent": "Når du logger inn med Google, lastes innloggingen til Google inn, og det krever ditt samtykke til informasjonskapsler.",
+		"yourAccount": "Kontoen din",
+		"unavailableInApp": "Du kan ikke logge inn i appen akkurat nå.",
+		"guestsCanJoin": "Du kan fortsatt bli med i kanaler og stemme som gjest."
 	}
 };

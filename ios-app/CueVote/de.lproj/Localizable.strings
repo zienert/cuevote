@@ -1,0 +1,24 @@
+/* Native screens of the app. English is the key and the text. */
+"Loading" = "Wird geladen";
+"You're offline" = "Du bist offline";
+"CueVote picks up where you left off once the connection is back." = "CueVote macht dort weiter, wo du warst, sobald die Verbindung zurück ist.";
+"Try again" = "Erneut versuchen";
+"The page stopped" = "Die Seite wurde beendet";
+"CueVote couldn't keep the page open. Try again to load it." = "CueVote konnte die Seite nicht offen halten. Versuche es erneut.";
+"Scan QR code" = "QR-Code scannen";
+"Close" = "Schließen";
+"Camera access is off" = "Kamerazugriff ist aus";
+"Allow CueVote to use the camera in Settings to scan a channel's QR code." = "Erlaube CueVote in den Einstellungen, die Kamera zu nutzen, um den QR-Code eines Kanals zu scannen.";
+"Open Settings" = "Einstellungen öffnen";
+"No camera" = "Keine Kamera";
+"This device has no camera to scan with." = "Dieses Gerät hat keine Kamera zum Scannen.";
+"That's not a CueVote code" = "Das ist kein CueVote-Code";
+"Point the camera at a channel's QR code" = "Richte die Kamera auf den QR-Code eines Kanals";
+"The camera works only with CueVote in full screen" = "Die Kamera funktioniert nur, wenn CueVote den ganzen Bildschirm füllt";
+"Another app is using the camera" = "Eine andere App nutzt die Kamera";
+"The camera is paused" = "Die Kamera ist pausiert";
+"Sign-in failed" = "Anmeldung fehlgeschlagen";
+"Please try again. You can join channels and vote without an account." = "Bitte versuche es noch einmal. Kanälen beitreten und abstimmen kannst du auch ohne Konto.";
+"Join my channel on CueVote" = "Komm in meinen Kanal auf CueVote";
+"OK" = "OK";
+"Cancel" = "Abbrechen";

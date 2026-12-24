@@ -7,6 +7,7 @@ import { config } from "./config.js";
 import { registerReadonlyTools } from "./tools/readonly.js";
 import { registerAdminTools } from "./tools/admin.js";
 import { registerModerationTools } from "./tools/moderation.js";
+import { registerAccountTools } from "./tools/accounts.js";
 import { registerDjTools } from "./tools/dj.js";
 import { bridge } from "./wsClient.js";
 
@@ -42,6 +43,7 @@ registerReadonlyTools(server);
 if (config.admin.enabled) {
   registerAdminTools(server);
   registerModerationTools(server);
+  registerAccountTools(server);
 }
 
 // Phase 2: AI-DJ / guest control — only when a session token is configured.

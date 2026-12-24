@@ -177,6 +177,17 @@ describe('Google ID token nonce', () => {
     await assert.rejects(verify(token), /nonce is unknown, used or expired/);
   });
 
+  it('accepts a token the iOS app got for its own client ID, with a nonce, once', async () => {
+    const IOS_AUDIENCE = '123-ios.apps.googleusercontent.com';
+    const nonces = createNonceStore();
+    const verify = createIdTokenVerifier({ audience: [AUDIENCE, IOS_AUDIENCE], jwksUrl, nonces, webClientId: AUDIENCE });
+    const { nonce } = nonces.issue();
+    const token = await makeToken({ claims: { aud: IOS_AUDIENCE, azp: IOS_AUDIENCE, nonce } });
+    assert.equal((await verify(token)).sub, '110169484474386276334');
+    await assert.rejects(verify(token), /nonce/);
+    await assert.rejects(verify(await makeToken({ claims: { aud: '123-other.apps.googleusercontent.com' } })));
+  });
+
   it('rejects a token with a nonce this server never issued', async () => {
     const verify = verifier({ nonces: createNonceStore() });
     await assert.rejects(verify(await makeToken({ claims: { nonce: 'made-up' } })), /nonce/);

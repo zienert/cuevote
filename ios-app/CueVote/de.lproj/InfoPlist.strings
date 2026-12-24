@@ -1,0 +1,4 @@
+/* Shown when CueVote asks for the camera, to scan a channel's QR code. */
+"NSCameraUsageDescription" = "CueVote nutzt die Kamera, um den QR-Code eines Kanals zu scannen, damit du beitreten kannst.";
+/* Shown when CueVote asks to add to Photos: Save Image in the share sheet saves the channel's QR code. */
+"NSPhotoLibraryAddUsageDescription" = "CueVote speichert den QR-Code des Kanals in deinen Fotos, damit du ihn später zeigen oder drucken kannst.";

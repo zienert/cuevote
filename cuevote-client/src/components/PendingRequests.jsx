@@ -28,7 +28,7 @@ export const PendingRequestsExports = {
 				<h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
 					<Clock size={16} className="flex-none text-accent" aria-hidden="true" />
 					<span className="truncate">{t('pending.pendingReview')}</span>
-					<span className="font-normal tabular-nums text-ink-3">{requests.length}</span>
+					<span className="flex-none font-normal tabular-nums text-ink-3">{requests.length}</span>
 				</h3>
 				<button
 					onClick={onClose}
@@ -61,8 +61,9 @@ export const PendingRequestsExports = {
 		const { t } = Language.useLanguage();
 		return (
 		<div className="fixed inset-0 z-[60] flex flex-col bg-page text-ink animate-in fade-in duration-200">
-			<div className="flex items-center justify-between gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
-				<div className="flex min-w-0 items-center gap-3">
+			{/* With large text the button takes a row of its own. */}
+			<div className="flex flex-wrap items-center justify-end gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
+				<div className="flex min-w-0 grow items-center gap-3 [flex-basis:min-content]">
 					<button
 						onClick={onClose}
 						className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
@@ -71,10 +72,10 @@ export const PendingRequestsExports = {
 						{t('header.back')}
 					</button>
 					<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
-					<div className="min-w-0">
-						<h1 className="flex items-baseline gap-2 text-base font-semibold text-ink">
-							<span className="truncate">{t('pending.title')}</span>
-							<span className="font-normal tabular-nums text-ink-3">{requests.length}</span>
+					<div className="min-w-0 break-words">
+						<h1 className="text-base font-semibold text-ink">
+							{t('pending.title')}{'\u00a0'}
+							<span className="ms-1 whitespace-nowrap font-normal tabular-nums text-ink-3">{requests.length}</span>
 						</h1>
 						{showYouTubeAttribution && <YouTubeBrandSubtitle />}
 					</div>

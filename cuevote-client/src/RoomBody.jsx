@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { keepScreenAwake, tapHaptic } from "./utils/nativeBridge";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { deviceDetection } from './utils/deviceDetection';
 import { Volume2, VolumeX, ArrowLeft, Flag, Lock, X, Maximize2, WifiOff, RefreshCw, AlertTriangle, CirclePause, Monitor } from "lucide-react";
@@ -35,6 +36,7 @@ import { PlaybackControls } from "./components/PlaybackControls";
 import { Skeleton } from "./components/Skeleton";
 import { useWebSocketContext } from "./hooks/useWebSocketContext";
 import { useSafety } from "./hooks/useSafety";
+import { useSignIn } from "./hooks/useSignIn";
 
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Spinner } from "./components/Spinner";
@@ -102,6 +104,11 @@ const LEAVING_MS = 1000;
 const SEEK_AFTER_CHANGE_MS = 2000;
 
 function RoomBody() {
+  // The iOS app keeps the screen on while a channel is open, and only then.
+  useEffect(() => {
+    keepScreenAwake(true);
+    return () => keepScreenAwake(false);
+  }, []);
   const [CookieBlockedPlaceholderComponent, setCookieBlockedPlaceholder] = useState(null);
   const [pendingRequestsExports, setPendingRequestsExports] = useState(null);
   useEffect(() => {
@@ -114,6 +121,7 @@ function RoomBody() {
   const location = useLocation();
   const activeRoomId = roomId || "synthwave";
   const safety = useSafety();
+  const signIn = useSignIn();
 
   const [localPlaylistView, setLocalPlaylistView] = useState(false);
   const [playlistActiveTab, setPlaylistActiveTab] = useState("playlist");
@@ -377,14 +385,19 @@ function RoomBody() {
   // would end up under the keyboard. So on phones the room follows the visual
   // viewport. With the keyboard up the bar also drops the room it leaves for
   // the home indicator, which the keyboard covers.
+  // Once the keyboard is down, the web view of iOS 26 (the iPhone app) still
+  // takes the bar above it off the visual viewport, 68 px. So on iOS, while
+  // nobody types and the page is not zoomed, the room is as tall as the window.
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = document.documentElement;
     if (!isPhoneLayout || !viewport) return undefined;
     const follow = () => {
-      root.style.setProperty('--vv-height', `${viewport.height}px`);
+      const covered = window.innerHeight - viewport.height;
+      const leftOver = covered > 0 && covered <= 120 && deviceDetection.isIOS() && !isTyping() && viewport.width > root.clientWidth - 1;
+      root.style.setProperty('--vv-height', `${leftOver ? window.innerHeight : viewport.height}px`);
       root.style.setProperty('--vv-top', `${viewport.offsetTop}px`);
-      root.style.setProperty('--bar-safe-bottom', window.innerHeight - viewport.height > 120 ? '0px' : 'var(--sab)');
+      root.style.setProperty('--bar-safe-bottom', covered > 120 || isKeyboardUp() ? '0px' : 'var(--sab)');
     };
     follow();
     viewport.addEventListener('resize', follow);
@@ -935,8 +948,9 @@ function RoomBody() {
   // when one is left. The song goes on once the viewer is back.
   const [isAway, setIsAway] = useState(() => document.hidden && deviceDetection.isNativeApp());
   // A phone turned on its side shows no header, and no QR code with it. The
-  // sheets to report, block or accept the rules show there, too.
-  const hasFullscreenOverlay = isAway || (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || safety.sheetOpen || tvUnmuteVisible;
+  // sheets to report, block or accept the rules show there, too, and so does
+  // the sheet to sign in (iOS app).
+  const hasFullscreenOverlay = isAway || (showQRModal && !isCinemaMode) || headerOverlay || settingsOverlay || showSettings || safety.sheetOpen || signIn.sheetOpen || tvUnmuteVisible;
   const hasFullscreenOverlayRef = useLatestRef(hasFullscreenOverlay);
   const volumeRef = useLatestRef(volume);
   const isMutedRef = useLatestRef(isMuted);
@@ -1791,6 +1805,8 @@ function RoomBody() {
       return;
     }
     sendMessage({ type: "VOTE", payload: { trackId, voteType: type } });
+    // In the iOS app the vote is also felt: one light tap, with the press.
+    tapHaptic();
   };
 
 
@@ -1909,8 +1925,8 @@ function RoomBody() {
   if (roomNotFound) {
     return (
       <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-4">
-        <h2 className="text-3xl font-bold text-red-500 mb-4">{t('app.channelNotFound')}</h2>
-        <p className="text-neutral-400 mb-8">{t('app.notFoundMessage', { roomId: activeRoomId })}</p>
+        <h2 className="max-w-full break-words text-3xl font-bold text-red-500 mb-4">{t('app.channelNotFound')}</h2>
+        <p className="max-w-full break-words text-neutral-400 mb-8">{t('app.notFoundMessage', { roomId: activeRoomId })}</p>
         <button
           onClick={() => navigate("/")}
           className="px-6 py-3 rounded-full bg-neutral-800 hover:bg-neutral-700 text-white font-semibold transition-colors flex items-center gap-2"
@@ -1981,13 +1997,13 @@ function RoomBody() {
   // Above the loading screen (z-100): a protected channel opened by its link
   // has no room yet, and the prompt has to show over the placeholders.
   const passwordModalContent = showPasswordModal ? (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="bg-neutral-900 border border-neutral-800 rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="text-xl font-bold text-white flex items-center gap-2">
-            <Lock size={20} className="text-orange-500" /> {t('app.privateChannel')}
+    <div className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto overscroll-contain bg-black/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
+      <div className="my-auto bg-neutral-900 border border-neutral-800 rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
+        <div className="flex justify-between items-center gap-1 mb-6">
+          <h3 className="min-w-0 text-xl font-bold text-white flex items-center gap-2 [overflow-wrap:anywhere]">
+            <Lock size={20} className="shrink-0 text-orange-500" /> {t('app.privateChannel')}
           </h3>
-          <button onClick={() => navigate('/')} className="text-neutral-500 hover:text-white transition-colors">
+          <button onClick={() => navigate('/')} className="shrink-0 text-neutral-500 hover:text-white transition-colors">
             <X size={24} />
           </button>
         </div>
@@ -2013,17 +2029,17 @@ function RoomBody() {
             )}
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="cv-btn cv-btn-quiet h-12 flex-1"
+              className="cv-btn cv-btn-quiet min-h-12 flex-1"
             >
               {t('lobby.cancel')}
             </button>
             <button
               type="submit"
-              className="cv-btn cv-btn-accent h-12 flex-1 font-semibold"
+              className="cv-btn cv-btn-accent min-h-12 flex-1 font-semibold"
             >
               {t('app.unlock')}
             </button>

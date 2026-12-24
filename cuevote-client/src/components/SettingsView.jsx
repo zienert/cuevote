@@ -8,14 +8,15 @@ import { useSheetHistory } from '../hooks/useSheetHistory';
 
 // One setting: its name, an optional explanation that opens under the name
 // when the question mark is tapped (a hover bubble cannot be reached on a
-// phone), and its control on the right.
+// phone), and its control on the right. The control goes under the name when
+// even the name's longest word does not fit beside it (large text).
 function Row({ label, help, indent = false, children }) {
 	const id = useId();
 	const [helpOpen, setHelpOpen] = useState(false);
 	return (
 		<div className={`rounded-xl bg-card px-3 py-2.5 ${indent ? "ml-4" : ""}`}>
-			<div className="flex min-h-7 items-center justify-between gap-3">
-				<div className="flex min-w-0 items-center gap-1.5">
+			<div className="flex min-h-7 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+				<div className="flex min-w-0 grow items-center gap-1.5 [flex-basis:min-content]">
 					<span id={id} className="min-w-0 text-sm font-medium text-ink">{label}</span>
 					{help && (
 						<button
@@ -89,7 +90,7 @@ function Choice({ value, onChange, labelledBy, children }) {
 			aria-labelledby={labelledBy}
 			onChange={(event) => onChange(Number(event.target.value))}
 			onClick={(event) => event.stopPropagation()}
-			className="h-9 flex-none rounded-lg border border-line bg-raised px-2.5 text-sm text-ink transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70"
+			className="min-h-9 max-w-full flex-none rounded-lg border border-line bg-raised px-2.5 text-sm text-ink transition-[border-color,box-shadow] duration-150 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-accent/70"
 		>
 			{children}
 		</select>
@@ -166,13 +167,13 @@ export function SettingsView({
 				<div className="mb-6 flex items-center gap-3 border-b border-line pb-3">
 					<button
 						onClick={onClose}
-						className="cv-hit -ml-1 flex h-10 items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+						className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
 					>
 						<ChevronLeft size={18} aria-hidden="true" />
 						{t('header.back')}
 					</button>
 					<div className="h-5 w-px bg-line" aria-hidden="true" />
-					<h2 className="text-base font-semibold text-ink">{t('header.settings')}</h2>
+					<h2 className="min-w-0 hyphens-auto break-words text-base font-semibold text-ink">{t('header.settings')}</h2>
 				</div>
 
 				<div className={`grid grid-cols-1 gap-6 transition-opacity duration-200 lg:grid-cols-3 ${!isConnected ? "pointer-events-none opacity-50 grayscale" : ""}`}>
@@ -316,7 +317,7 @@ export function SettingsView({
 												event.stopPropagation();
 												onShowRemoved();
 											}}
-											className="cv-btn cv-btn-quiet h-9 flex-none px-3"
+											className="cv-btn cv-btn-quiet min-h-9 max-w-full flex-none px-3"
 										>
 											{t('safety.show')}
 										</button>
@@ -331,7 +332,7 @@ export function SettingsView({
 								setDeleteChannelText("");
 								setShowDeleteChannelConfirm(true);
 							}}
-							className="cv-btn h-11 w-full border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+							className="cv-btn min-h-11 w-full border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
 						>
 							{t('header.deleteChannel')}
 						</button>
@@ -362,10 +363,10 @@ export function SettingsView({
 								className="mb-6 w-full rounded-xl border border-line bg-page px-4 py-3 text-center font-mono text-sm text-ink placeholder:text-ink-3 transition-colors duration-150 focus:border-red-500/60 focus:outline-none"
 							/>
 
-							<div className="flex gap-3">
+							<div className="flex flex-wrap gap-3">
 								<button
 									onClick={() => setShowDeleteChannelConfirm(false)}
-									className="cv-btn cv-btn-quiet h-11 flex-1"
+									className="cv-btn cv-btn-quiet min-h-11 flex-1"
 								>
 									{t('lobby.cancel')}
 								</button>
@@ -378,7 +379,7 @@ export function SettingsView({
 											if (onClose) onClose();
 										}
 									}}
-									className="cv-btn h-11 flex-1 bg-red-600 font-semibold text-white hover:bg-red-500 disabled:bg-raised disabled:text-ink-3 disabled:opacity-100"
+									className="cv-btn min-h-11 flex-1 bg-red-600 font-semibold text-white hover:bg-red-500 disabled:bg-raised disabled:text-ink-3 disabled:opacity-100"
 								>
 									{t('lobby.delete')}
 								</button>

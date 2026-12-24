@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "Lobiye dönmek istediğinizden emin misiniz?",
 		"leave": "Ayrıl",
 		"copyUrl": "URL Kopyala",
+		"shareLink": "Bağlantıyı paylaş",
 		"close": "Kapat",
 		"back": "Geri",
 		"suggestions": "Öneriler",
@@ -420,5 +421,15 @@ export default {
 		"termsTools": "İstediğiniz zaman her şeyi şikâyet edebilir ve kişileri engelleyebilirsiniz: Bir şarkıyı açın ve “Şikâyet et” veya “Engelle” seçeneğine dokunun.",
 		"termsLink": "Hizmet Şartlarını oku",
 		"termsAgree": "Kabul et ve devam et"
+	},
+	"auth": {
+		"signIn": "Giriş Yap",
+		"title": "CueVote'a giriş yap",
+		"why": "Hesabınız varsa kendi kanallarınızı oluşturabilirsiniz. Kanalların çoğuna hesap olmadan da katılabilirsiniz.",
+		"apple": "Apple ile Giriş Yap",
+		"googleNeedsConsent": "Google ile giriş yapmak, Google'ın giriş hizmetini yükler ve çerezler için izninizi gerektirir.",
+		"yourAccount": "Hesabınız",
+		"unavailableInApp": "Şu anda uygulamada giriş yapılamıyor.",
+		"guestsCanJoin": "Yine de misafir olarak kanallara katılabilir ve oy verebilirsiniz."
 	}
 };

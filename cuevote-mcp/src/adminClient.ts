@@ -47,6 +47,8 @@ export const adminClient = {
     req("POST", `/admin/rooms/${id(roomId)}/${action}`, body),
   deleteRoom: (roomId: string) => req("DELETE", `/admin/rooms/${id(roomId)}`),
   gdprDelete: (userId: string) => req("POST", `/admin/users/${id(userId)}/gdpr-delete`),
+  // The address goes in the body, never in the URL.
+  findAccountsByEmail: (email: string) => req("POST", "/admin/accounts/find-by-email", { email }),
   maintenance: (task: string, body?: unknown) =>
     req("POST", `/admin/maintenance/${task}`, body),
   listReports: (status: string, limit: number, offset: number) =>

@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // An account deletion signs the account out of every socket that carries it
-// (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT) or by
-// the admin (admin.js), both through gdpr.eraseAccount.
-// account-deletion.test.js covers both on the real server; this covers what it
-// cannot reach there: which sockets are told and which are not, one that cannot
-// be told, an account that went earlier, and an admin API started without the
-// list of sockets.
+// (gdpr.signOutSockets): on another device (index.js, DELETE_ACCOUNT), by the
+// admin (admin.js) or at Apple (apple-notifications.js), all through
+// gdpr.eraseAccount. account-deletion.test.js and
+// apple-notifications-server.test.js cover them on the real server; this
+// covers what they cannot reach there: which sockets are told and which are
+// not, one that cannot be told, an account that went earlier, and an admin API
+// started without the list of sockets.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -128,14 +129,31 @@ describe('signing a deleted account out of its sockets', () => {
 });
 
 describe('erasing an account', () => {
+  const apple = () => {
+    const told = [];
+    return { told, accountDeleted: (identities) => { told.push(identities); } };
+  };
+
   it('takes an account that went earlier off its open sockets and out of the rooms all the same', () => {
-    const open = socket({ id: 'gone-sub', name: 'Went Earlier' });
+    const open = socket({ id: 'apple:000.gone', name: 'Went Earlier' });
     const scrubbed = [];
     const rooms = new Map([['party', { metadata: { owner_id: 'other-sub' }, scrubDeletedUser: (id) => scrubbed.push(id) }]]);
+    const appleSignIn = apple();
 
-    const erased = eraseAccount({ rooms, clients: new Set([open]) }, 'gone-sub');
+    const erased = eraseAccount({ rooms, clients: new Set([open]), appleSignIn }, 'apple:000.gone');
     assert.deepEqual([erased.found, erased.signedOut], [false, 1]);
-    assert.deepEqual([scrubbed, open.user, open.heard], [['gone-sub'], null, ['SESSION_INVALID']]);
+    assert.deepEqual([scrubbed, open.user, open.heard], [['apple:000.gone'], null, ['SESSION_INVALID']]);
+    assert.deepEqual(appleSignIn.told, [], 'nothing was stored, so nothing ends at Apple');
+  });
+
+  it('ends the access at Apple of an account that was there', () => {
+    db.signInWithIdentity({ provider: 'apple', subject: '001.here', email: null, name: MEMBER.name, picture: '', newUserId: 'apple:001.here' }, 'a session', Math.floor(Date.now() / 1000) + 3600);
+    const appleSignIn = apple();
+
+    const erased = eraseAccount({ rooms: new Map(), clients: new Set(), appleSignIn }, 'apple:001.here');
+    assert.deepEqual([erased.found, erased.signedOut], [true, 0]);
+    assert.deepEqual(appleSignIn.told, [[{ subject: '001.here', hasToken: false }]]);
+    assert.equal(db.getUser('apple:001.here'), undefined, 'the account is gone');
   });
 });
 

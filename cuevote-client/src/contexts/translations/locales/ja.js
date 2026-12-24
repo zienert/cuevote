@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "ロビーに戻りますか？",
 		"leave": "退出",
 		"copyUrl": "URLをコピー",
+		"shareLink": "リンクを共有",
 		"close": "閉じる",
 		"back": "戻る",
 		"suggestions": "リクエスト",
@@ -418,5 +419,15 @@ export default {
 		"termsTools": "どんな内容でも報告でき、人をブロックすることもいつでもできます。曲を開いて「報告」か「ブロック」を選んでください。",
 		"termsLink": "利用規約を読む",
 		"termsAgree": "同意して続ける"
+	},
+	"auth": {
+		"signIn": "ログイン",
+		"title": "CueVoteにログイン",
+		"why": "アカウントがあれば、自分のチャンネルを作成できます。ほとんどのチャンネルには、アカウントなしでも参加できます。",
+		"apple": "Appleでサインイン",
+		"googleNeedsConsent": "GoogleでログインするとGoogleのログイン機能が読み込まれるため、Cookieへの同意が必要です。",
+		"yourAccount": "あなたのアカウント",
+		"unavailableInApp": "現在、アプリではログインできません。",
+		"guestsCanJoin": "引き続き、ゲストとしてチャンネルに参加して投票できます。"
 	}
 };

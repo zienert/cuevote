@@ -27,7 +27,8 @@ describe("find_user", { skip }, () => {
     process.chdir(cwd);
     process.env.CUEVOTE_DB_PATH = join(dir, "cuevote.db");
     db.upsertUser({ id: "with", email: "with@example.test", name: "With", picture: "" });
-    db.upsertUser({ id: "without", email: null, name: "Without", picture: "" });
+    const without = { provider: "google", subject: "without", email: null, name: "Without", picture: "", newUserId: "without" };
+    db.signInWithIdentity(without, "a session", Math.floor(Date.now() / 1000) + 3600);
 
     const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");

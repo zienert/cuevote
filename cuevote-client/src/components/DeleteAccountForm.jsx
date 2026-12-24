@@ -87,7 +87,7 @@ export function DeleteAccountForm({ onCancel }) {
 					type="button"
 					onClick={onCancel}
 					disabled={waiting}
-					className="cv-btn cv-btn-quiet h-auto min-h-10 min-w-0 flex-1 basis-24 py-2"
+					className="cv-btn cv-btn-quiet flex-1 basis-24 py-2"
 				>
 					{t("lobby.cancel")}
 				</button>
@@ -95,7 +95,7 @@ export function DeleteAccountForm({ onCancel }) {
 					type="button"
 					onClick={send}
 					disabled={waiting || bare(typed, language) !== bare(phrase, language)}
-					className="min-w-0 flex-1 basis-24 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
+					className="flex-1 basis-24 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
 				>
 					<BusyLabel busy={waiting}>{t("lobby.delete")}</BusyLabel>
 				</button>

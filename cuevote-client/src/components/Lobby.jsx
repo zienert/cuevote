@@ -11,7 +11,8 @@ import { Language } from '../contexts/LanguageContext';
 import { DeleteAccountForm } from './DeleteAccountForm';
 import { LanguageSwitcherExports } from './LanguageSwitcher';
 const { LanguageSwitcher, languages } = LanguageSwitcherExports;
-import { GoogleAuthButton } from './GoogleAuthButton';
+import { SignInButton } from './SignInButton';
+import { useSignIn } from '../hooks/useSignIn';
 import { GoogleGIcon } from './GoogleGIcon';
 import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
 import { channelLanguages, getFlagEmoji, hasFlag } from '../constants/channelLanguages';
@@ -27,7 +28,7 @@ import { TextWithName } from './TextWithName';
 import { leaveSheets, useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { deviceDetection } from '../utils/deviceDetection';
-import { setAndroidQrButton } from '../utils/nativeBridge';
+import { setNativeQrButton } from '../utils/nativeBridge';
 
 function useLocalizedCountries(uiLanguage, international) {
     return useMemo(() => {
@@ -56,6 +57,13 @@ const WINDOW_CARD = "my-auto min-w-0 w-full bg-card border border-line rounded-2
 export function Lobby() {
     const navigate = useNavigate();
     const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { mode: signInMode, openSignIn } = useSignIn();
+    // The iOS app without Sign in with Apple offers no sign-in (SignInProvider.jsx).
+    const appOffersNoSignIn = signInMode === 'none' || signInMode === 'pending';
+    // Then a note stands in the header where the sign-in button would be. When
+    // the text is large, it moves onto a line of its own instead of being
+    // squeezed next to the wordmark.
+    const signInNote = signInMode === 'none' && !isSignedIn(user);
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language, t('lobby.international'));
@@ -104,14 +112,8 @@ export function Lobby() {
         // Show QR only if user has consented AND no banner is shown (implicit Lobby because this component IS valid)
         const showQR = !!(hasConsent && !showBanner && !sheetOpen);
 
-        const sendBridgeMessage = () => {
-            // iOS Bridge
-            if (window.webkit?.messageHandlers?.toggleQRButton) {
-                window.webkit.messageHandlers.toggleQRButton.postMessage(showQR);
-            }
-            // Android Bridge (both app generations, see nativeBridge.js)
-            setAndroidQrButton(showQR);
-        };
+        // Android and iOS app, every generation (see nativeBridge.js).
+        const sendBridgeMessage = () => setNativeQrButton(showQR);
 
         // Send immediately
         sendBridgeMessage();
@@ -123,8 +125,7 @@ export function Lobby() {
 
         return () => {
             // Cleanup: Hide button when leaving Lobby
-            if (window.webkit?.messageHandlers?.toggleQRButton) window.webkit.messageHandlers.toggleQRButton.postMessage(false);
-            setAndroidQrButton(false);
+            setNativeQrButton(false);
 
             clearTimeout(t1);
             clearTimeout(t2);
@@ -365,13 +366,23 @@ export function Lobby() {
 
     const visibleRooms = filteredRooms.slice(roomSliceStart, roomSliceEnd);
 
+    // Creating a channel takes an account: offers the sign-in, or says how.
+    const askToSignIn = () => {
+        // In the iOS app Sign in with Apple needs no cookie consent.
+        if (signInMode === 'choice') {
+            openSignIn();
+        } else if (appOffersNoSignIn) {
+            alert(`${t('auth.unavailableInApp')} ${t('auth.guestsCanJoin')}`);
+        } else if (!hasConsent) {
+            alert(t('lobby.acceptCookies'));
+        } else {
+            alert(t('lobby.loginToCreate'));
+        }
+    };
+
     const handleCreateRoomClick = () => {
         if (!isSignedIn(user)) {
-            if (!hasConsent) {
-                alert(t('lobby.acceptCookies'));
-            } else {
-                alert(t('lobby.loginToCreate'));
-            }
+            askToSignIn();
             return;
         }
         setIsCreatingRoom(true);
@@ -716,7 +727,7 @@ export function Lobby() {
     const canStillCreate = () => {
         if (isSignedIn(userRef.current)) return true;
         setIsCreatingRoom(false);
-        alert(t('lobby.loginToCreate'));
+        askToSignIn();
         return false;
     };
 
@@ -766,7 +777,11 @@ export function Lobby() {
         if (keyboardFocus) setKeyboardFocus(false);
         if (focusedIndex !== index) setFocusedIndex(index);
     };
-    const createLabel = isSignedIn(user) ? t('lobby.createChannel') : (!hasConsent ? t('lobby.acceptCookies') : t('lobby.loginToCreate'));
+    const createLabel = isSignedIn(user)
+        ? t('lobby.createChannel')
+        : appOffersNoSignIn
+            ? t('auth.unavailableInApp')
+            : (!hasConsent && signInMode !== 'choice' ? t('lobby.acceptCookies') : t('lobby.loginToCreate'));
     // "Everywhere": on a phone a quiet line icon, so that the cards keep the
     // eye; from a tablet up the blue globe, a little light on the black page.
     const worldMark = (size, className = '') => (
@@ -776,31 +791,34 @@ export function Lobby() {
         </>
     );
     const tabClass = (active, index) =>
-        `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors duration-150 sm:flex-none ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
+        `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 text-sm font-medium transition-colors duration-150 sm:flex-none sm:px-3 ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
     const avatar = (size) => <Avatar picture={user.picture} name={displayName(user, t)} className={size} />;
     // The server gives a channel the line "Hosted by <name>"; say it in the
     // reader's language. Anything else a channel carries there shows as it
     // is. A channel without one (no name to show) has no line, and so has one
-    // that older apps created as "Hosted by null" for an account without a name.
+    // that older apps created for an account without a name: "Hosted by
+    // null", "Hosted by undefined" or "Hosted by " with no name after it.
     const hostLine = (description) => {
         const text = typeof description === 'string' ? description.trim() : '';
-        const host = /^Hosted by (.+)$/.exec(text);
-        if (!host) return text ? { text } : null;
-        if (host[1] === 'null' || host[1] === 'undefined') return null;
-        return { name: host[1] };
+        if (!text || text === 'null' || text === 'undefined') return null;
+        const host = /^Hosted by(?:\s+(.*))?$/.exec(text);
+        if (!host) return { text };
+        const name = (host[1] ?? '').trim();
+        if (!name || name === 'null' || name === 'undefined') return null;
+        return { name };
     };
 
     return (
         <div className="min-h-screen bg-page text-ink flex flex-col items-center px-4 sm:px-8 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pt-[calc(2rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
 
 
-            <header className="relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4">
-                <div className="flex items-center gap-2 sm:gap-4">
+            <header className={`relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4 flex-wrap gap-y-3 ${isSignedIn(user) ? 'sm:flex-nowrap' : ''}`}>
+                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-4">
                     <div className="flex flex-col">
                         <h1 className="text-[1.75rem] font-bold leading-8 tracking-tight text-accent">
                             CueVote
                         </h1>
-                        <YouTubeBrandSubtitle className="mt-0.5 whitespace-nowrap" />
+                        <YouTubeBrandSubtitle className="mt-0.5 sm:whitespace-nowrap" />
                     </div>
 
                     {/* Language Switcher */}
@@ -817,10 +835,11 @@ export function Lobby() {
                 </div>
 
                 {/* Mobile User Profile (Visible only on small screens). The
-                    sign-in button gives way when its words are long (Polish,
-                    Hungarian, Arabic): it shortens instead of pushing the page
-                    wider than the screen. */}
-                <div className={`sm:hidden ${isSignedIn(user) ? 'flex-none' : 'min-w-0'}`}>
+                    sign-in button says "Sign in" beside Google's logo: the
+                    longer "Sign in with Google" does not fit on a phone in
+                    most languages. Where even that does not fit (large text, a
+                    very narrow phone) the button moves to a row of its own. */}
+                <div className={`sm:hidden ${isSignedIn(user) ? 'ms-auto flex-none' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`}>
                     {isSignedIn(user) ? (
                         <button
                             onClick={() => setShowProfileModal(true)}
@@ -830,9 +849,12 @@ export function Lobby() {
                             {avatar('h-9 w-9')}
                         </button>
                     ) : (
-                        <GoogleAuthButton
+                        <SignInButton
                             onLoginSuccess={handleLoginSuccess}
-                            render={(performLogin, disabled) => (
+                            renderNote={() => (
+                                <p className="ms-auto max-w-[10.5rem] text-end text-xs leading-4 text-ink-3">{t('auth.unavailableInApp')}</p>
+                            )}
+                            render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button-mobile"
                                     type="button"
@@ -842,10 +864,11 @@ export function Lobby() {
                                         performLogin();
                                     }}
                                     onClick={performLogin}
+                                    title={kind === 'google' ? t('lobby.signInGoogle') : undefined}
                                     className={`cv-hit flex h-9 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-raised px-2.5 text-xs font-medium text-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95 ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : 'hover:bg-[#2b2927]'} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                 >
-                                    <GoogleGIcon className="h-3.5 w-3.5 flex-none" />
-                                    <span className="truncate">{t('lobby.signInGoogle')}</span>
+                                    {kind === 'google' && <GoogleGIcon className="h-3.5 w-3.5 flex-none" />}
+                                    <span className="truncate">{t('auth.signIn')}</span>
                                 </button>
                             )}
                         />
@@ -853,7 +876,7 @@ export function Lobby() {
                 </div>
 
                 {/* Desktop User Profile */}
-                <div className="hidden min-w-0 sm:block" id="lobby-profile-section">
+                <div className={`hidden sm:block ${isSignedIn(user) ? 'min-w-0' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`} id="lobby-profile-section">
                     {isSignedIn(user) ? (
                         <button
                             id="lobby-auth-button"
@@ -862,20 +885,25 @@ export function Lobby() {
                             title={t('header.profileSettings')}
                         >
                             {avatar('h-8 w-8')}
-                            <span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink-2 transition-colors duration-150 group-hover:text-ink">{t('lobby.welcome')}, {displayName(user, t)}</span>
+                            <span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink-2 transition-colors duration-150 group-hover:text-ink">{displayName(user, t) ? `${t('lobby.welcome')}, ${displayName(user, t)}` : t('lobby.welcome')}</span>
                         </button>
                     ) : (
-                        <GoogleAuthButton
+                        <SignInButton
                             onLoginSuccess={handleLoginSuccess}
-                            render={(performLogin, disabled) => (
+                            renderNote={() => (
+                                <p className="ms-auto max-w-[18rem] text-end text-sm leading-5 text-ink-3">
+                                    {t('auth.unavailableInApp')} {t('auth.guestsCanJoin')}
+                                </p>
+                            )}
+                            render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button"
                                     onClick={performLogin}
                                     className={`cv-btn cv-btn-quiet rounded-full ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : ''} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                     title={disabled ? t('lobby.acceptCookies') : ""}
                                 >
-                                    <GoogleGIcon className="h-4 w-4" />
-                                    {t('lobby.signInGoogle')}
+                                    {kind === 'google' && <GoogleGIcon className="h-4 w-4" />}
+                                    {kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}
                                 </button>
                             )}
                         />
@@ -939,8 +967,11 @@ export function Lobby() {
                         </div>
                     </div>
 
-                    {/* Filters: three equal tabs on a phone, as wide as their words above that */}
-                    <div className="flex w-full gap-1 rounded-xl border border-line bg-card p-1 sm:w-fit">
+                    {/* Filters: three equal tabs on a phone, as wide as their words
+                        above that. Words that do not fit beside each other (large
+                        text) take a second row: a page wider than the screen would
+                        push the windows out of it. */}
+                    <div className="flex w-full flex-wrap gap-1 rounded-xl border border-line bg-card p-1 sm:w-fit">
                         <button onClick={() => setChannelType('public')} className={tabClass(channelType === 'public', -2)}>
                             <Globe size={16} className="max-sm:hidden" /> {t('lobby.public')}
                         </button>
@@ -969,20 +1000,19 @@ export function Lobby() {
                                 }}
                                 onMouseEnter={() => pointAt(0)}
                                 onMouseMove={() => pointAt(0)}
-                                className={`group order-first relative aspect-[4/3] w-full scroll-mb-24 scroll-mt-56 rounded-2xl border border-accent bg-card transition-[background-color,box-shadow,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(0) ? "ring-4 ring-accent" : "ring-2 ring-accent/50"} ${isSignedIn(user) ? "cursor-pointer hover:bg-raised" : "cursor-not-allowed"}`}
+                                className={`group order-first relative flex aspect-[4/3] w-full flex-col self-stretch items-center justify-center gap-3 scroll-mb-24 scroll-mt-56 rounded-2xl border border-accent bg-card px-2 py-2 sm:gap-4 sm:p-5 transition-[background-color,box-shadow,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(0) ? "ring-4 ring-accent" : "ring-2 ring-accent/50"} ${isSignedIn(user) ? "cursor-pointer hover:bg-raised" : "cursor-not-allowed"}`}
                                 title={createLabel}
                             >
                                 {/* The lobby's one lit tile: an orange outline, the icon in
                                     orange, the words in ink. The cookie banner below carries
                                     the cookie, so the tile keeps its sparkles in every state.
                                     Reached with the arrow keys (TV remote) the outline
-                                    doubles in width. */}
-                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-2 py-3 sm:gap-4 sm:p-5">
-                                    <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
-                                    <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
-                                        {createLabel}
-                                    </span>
-                                </div>
+                                    doubles in width. Every tile grows when its words
+                                    need more room (large text, a very narrow phone). */}
+                                <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
+                                <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
+                                    {createLabel}
+                                </span>
                             </button>
                         )}
 
@@ -1012,12 +1042,12 @@ export function Lobby() {
                                     }}
                                     onMouseEnter={() => pointAt(actualIndex)}
                                     onMouseMove={() => pointAt(actualIndex)}
-                                    className={`group relative aspect-[4/3] w-full cursor-pointer scroll-mb-24 scroll-mt-56 overflow-hidden rounded-2xl border bg-card text-left transition-[border-color,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(actualIndex)
+                                    className={`group relative flex aspect-[4/3] w-full cursor-pointer flex-col self-stretch scroll-mb-24 scroll-mt-56 rounded-2xl border bg-card text-left transition-[border-color,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(actualIndex)
                                         ? "z-10 border-transparent ring-2 ring-accent"
                                         : "border-line hover:border-ink/25"
                                         }`}
                                 >
-                                    <div className="absolute inset-0">
+                                    <div className="absolute inset-0 overflow-hidden rounded-[15px]">
                                         {hasThumbnail ? (
                                             <>
                                                 <img
@@ -1054,15 +1084,15 @@ export function Lobby() {
                                         </button>
                                     )}
 
-                                    <div className="absolute inset-0 z-10 flex flex-col p-3 sm:p-5">
+                                    <div className="relative z-10 flex flex-1 flex-col p-3 sm:p-5">
                                         {/* The source in words, set like the rest of the card: Apple
                                             allows its badges and icon only as links to Apple Music,
-                                            and the name stays "Apple Music" in every language. */}
-                                        {channel.provider === 'apple' && (
-                                            <span className="text-xs font-semibold text-orange-400">
-                                                Apple Music
-                                            </span>
-                                        )}
+                                            and the name stays "Apple Music" in every language. The
+                                            line is there in every card: it keeps a long name from
+                                            under the report button. */}
+                                        <span className="min-h-6 flex-none text-xs font-semibold text-orange-400">
+                                            {channel.provider === 'apple' ? 'Apple Music' : ''}
+                                        </span>
 
                                         <div className="mt-auto min-w-0">
                                             {/* The whole name, on up to two lines. */}
@@ -1077,11 +1107,11 @@ export function Lobby() {
                                                 </p>
                                             )}
 
-                                            <div className="mt-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-2 sm:mt-3">
+                                            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-medium text-ink-2 sm:mt-3">
                                                 <div className="flex items-center gap-1.5 tabular-nums">
                                                     <Users size={14} className="text-ink-3" /> <span>{formatCount(channel.listeners, language)} {t('lobby.live')}</span>
                                                 </div>
-                                                <div className="flex items-center gap-2">
+                                                <div className="ms-auto flex items-center gap-2">
                                                     {channel.is_protected && <Lock size={14} className="text-ink-2" />}
                                                     <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || t('lobby.international')}>
                                                         {/* The globe also for a country the lobby has no flag for. */}
@@ -1359,8 +1389,10 @@ export function Lobby() {
                         >
                             <div className="flex flex-col items-center mb-6">
                                 <Avatar picture={user?.picture} name={displayName(user, t)} className="mb-4 h-20 w-20" textClassName="text-3xl" />
-                                <h3 className="text-xl font-semibold text-ink">{displayName(user, t)}</h3>
-                                <p className="text-sm text-ink-2">{user?.email}</p>
+                                {/* An account made with Sign in with Apple may have no name and,
+                                    with a hidden address, no address the server shows. */}
+                                <h3 dir="auto" className="cv-bidi text-xl font-semibold text-ink">{displayName(user, t) || t('auth.yourAccount')}</h3>
+                                {user?.email && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">{user.email}</p>}
                             </div>
 
                             {!showDeleteConfirm ? (

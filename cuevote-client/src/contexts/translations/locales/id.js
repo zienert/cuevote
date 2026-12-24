@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "Yakin ingin kembali ke lobi?",
 		"leave": "Keluar",
 		"copyUrl": "Salin URL",
+		"shareLink": "Bagikan link",
 		"close": "Tutup",
 		"back": "Kembali",
 		"suggestions": "Saran",
@@ -418,5 +419,15 @@ export default {
 		"termsTools": "Anda dapat melaporkan apa pun dan memblokir orang kapan saja: buka lagu dan pilih Laporkan atau Blokir.",
 		"termsLink": "Baca Ketentuan Layanan",
 		"termsAgree": "Setuju dan lanjutkan"
+	},
+	"auth": {
+		"signIn": "Masuk",
+		"title": "Masuk ke CueVote",
+		"why": "Dengan akun, Anda dapat membuat kanal sendiri. Di sebagian besar kanal, Anda dapat ikut serta tanpa akun.",
+		"apple": "Masuk dengan Apple",
+		"googleNeedsConsent": "Masuk dengan Google akan memuat layanan masuk Google dan memerlukan persetujuan Anda atas cookie.",
+		"yourAccount": "Akun Anda",
+		"unavailableInApp": "Proses masuk sedang tidak tersedia di aplikasi.",
+		"guestsCanJoin": "Anda tetap dapat bergabung ke kanal dan memilih lagu sebagai tamu."
 	}
 };

@@ -44,6 +44,7 @@ export function participationErrorKey(code) {
 		case 'RATE_LIMITED': return 'errors.passwordLimit';
 		case 'SERVER_BUSY': return 'errors.passwordBusy';
 		case 'PASSWORD_REQUIRED': return 'lobby.enterPassword';
+		case 'APPLE_SIGN_IN_OFF': return 'errors.signInUnavailable';
 		case 'ROOM_NOT_FOUND':
 		case 'ROOM_DELETED': return 'app.channelNotFound';
 		case 'SERVER_RESTARTING': return 'app.reconnecting';

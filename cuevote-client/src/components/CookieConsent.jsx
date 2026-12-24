@@ -19,7 +19,7 @@ export function CookieConsent({ onAccept, forSignIn = false }) {
 	// and its messages; the button keeps its size.
 	return (
 		<div className="fixed bottom-0 left-0 right-0 z-[100] animate-in slide-in-from-bottom-4 fade-in duration-300 md:bottom-4 md:left-auto md:right-6 md:w-[400px]">
-			<div className="rounded-t-2xl border border-line bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-2xl shadow-black/50 compact:p-3 compact:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:rounded-2xl md:p-5">
+			<div className="max-h-[100dvh] overflow-y-auto overscroll-contain rounded-t-2xl border border-line bg-card p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] shadow-2xl shadow-black/50 compact:p-3 compact:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] md:rounded-2xl md:p-5">
 				<div className="flex items-start gap-3">
 					<Cookie size={22} strokeWidth={1.75} className="mt-0.5 flex-none text-accent compact:hidden" aria-hidden="true" />
 					<div className="min-w-0 flex-1 space-y-3 compact:space-y-2">
@@ -34,7 +34,7 @@ export function CookieConsent({ onAccept, forSignIn = false }) {
 						</div>
 						<button
 							onClick={onAccept}
-							className="cv-btn cv-btn-accent h-11 w-full font-semibold"
+							className="cv-btn cv-btn-accent min-h-11 w-full font-semibold"
 						>
 							{t(forSignIn ? 'cookie.signInAccept' : 'cookie.accept')}
 						</button>

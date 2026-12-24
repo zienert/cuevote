@@ -3,9 +3,10 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
-import { GoogleAuthButton } from "./GoogleAuthButton";
+import { SignInButton } from "./SignInButton";
+import { iosAppCan, shareInIOSApp } from "../utils/nativeBridge";
 import { GoogleGIcon } from "./GoogleGIcon";
-import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis } from "lucide-react";
+import { LogOut, Settings, List, Send, QrCode, Library, Copy, Check, Scale, ChevronLeft, Ellipsis, Share, UserRound } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Language } from '../contexts/LanguageContext';
 import { deviceDetection } from '../utils/deviceDetection';
@@ -355,16 +356,23 @@ export function Header({
       <Avatar picture={user.picture} name={displayName(user, t)} className="h-7 w-7" />
     </button>
   ) : (
-    <GoogleAuthButton
+    <SignInButton
       onLoginSuccess={onLoginSuccess}
-      render={(performLogin, disabled) => (
-        // Without the cookie consent performLogin asks for it.
+      // The iOS app without Sign in with Apple: a note in the row of a tablet
+      // or a computer. A phone's row has no room for it; the lobby says it.
+      renderNote={() => (
+        <p className="hidden max-w-[9rem] flex-shrink-0 text-xs leading-4 text-ink-3 md:block">{t('auth.unavailableInApp')}</p>
+      )}
+      render={(performLogin, disabled, kind) => (
+        // Without the cookie consent performLogin asks for it. In the iOS app
+        // with Sign in with Apple it opens the choice of Apple and Google.
         <button
           onClick={() => performLogin()}
           className={`cv-hit flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-full border border-line bg-raised transition-[opacity,transform] duration-150 ease-cv ${disabled ? 'opacity-50' : 'active:scale-90'}`}
-          title={disabled ? t('header.acceptCookies') : t('header.signIn')}
+          title={kind === 'choice' ? t('auth.signIn') : disabled ? t('header.acceptCookies') : t('header.signIn')}
+          aria-label={kind === 'choice' ? t('auth.signIn') : t('header.signIn')}
         >
-          <GoogleGIcon className="w-4 h-4" />
+          {kind === 'choice' ? <UserRound size={16} className="text-ink-2" /> : <GoogleGIcon className="w-4 h-4" />}
         </button>
       )}
     />
@@ -480,7 +488,7 @@ export function Header({
               <h3 className="text-xl font-semibold text-ink mb-2">{t('header.leaveChannel')}</h3>
               <p className="text-ink-2 mb-6">{t('header.leaveChannelConfirm')}</p>
 
-              <div className="flex gap-3 justify-center">
+              <div className="flex flex-wrap gap-3 justify-center">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -488,7 +496,7 @@ export function Header({
                     e.stopPropagation();
                     setShowExitConfirm(false);
                   }}
-                  className={`cv-btn h-11 flex-1 border border-line bg-raised ${exitConfirmIndex === 0
+                  className={`cv-btn min-h-11 flex-1 border border-line bg-raised ${exitConfirmIndex === 0
                     ? "text-ink ring-2 ring-accent/60"
                     : "text-ink-2"
                     }`}
@@ -508,7 +516,7 @@ export function Header({
                     setShowExitConfirm(false);
                     onShowSuggest(false);
                   }}
-                  className={`cv-btn h-11 flex-1 font-semibold ${exitConfirmIndex === 1
+                  className={`cv-btn min-h-11 flex-1 font-semibold ${exitConfirmIndex === 1
                     ? "bg-accent text-accent-ink"
                     : "border border-line bg-raised text-ink"
                     }`}
@@ -573,12 +581,34 @@ export function Header({
 
 
 
-              <button
-                onClick={() => onShowQRCode(false)}
-                className="cv-btn border border-accent/25 bg-raised px-6 text-accent hover:border-accent/50 hover:bg-[#2b2927]"
-              >
-                {t('header.close')}
-              </button>
+              {/* The iOS app shares the link with the QR code through the
+                  system's share sheet; it is then this card's main action. */}
+              {iosAppCan('share') ? (
+                <div className="flex w-full max-w-[280px] gap-3">
+                  <button
+                    onClick={() => onShowQRCode(false)}
+                    className="cv-btn cv-btn-quiet flex-1"
+                  >
+                    {t('header.close')}
+                  </button>
+                  <button
+                    onClick={(event) => {
+                      shareInIOSApp({ url: window.location.href, title: channelName, from: event.currentTarget });
+                    }}
+                    className="cv-btn cv-btn-accent flex-1"
+                  >
+                    <Share size={16} />
+                    {t('header.shareLink')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => onShowQRCode(false)}
+                  className="cv-btn border border-accent/25 bg-raised px-6 text-accent hover:border-accent/50 hover:bg-[#2b2927]"
+                >
+                  {t('header.close')}
+                </button>
+              )}
             </div>
           </div>,
           document.body
@@ -597,8 +627,10 @@ export function Header({
 
               <div className="flex flex-col items-center mb-6">
                 <Avatar picture={user?.picture} name={displayName(user, t)} className="mb-4 h-20 w-20" textClassName="text-3xl" />
-                <h3 className="text-xl font-semibold text-ink">{displayName(user, t)}</h3>
-                <p className="text-sm text-ink-2">{user?.email}</p>
+                {/* An account made with Sign in with Apple may have no name and,
+                    with a hidden address, no address the server shows. */}
+                <h3 dir="auto" className="cv-bidi text-xl font-semibold text-ink">{displayName(user, t) || t('auth.yourAccount')}</h3>
+                {user?.email && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">{user.email}</p>}
               </div>
 
               {!showDeleteConfirm ? (
@@ -608,7 +640,7 @@ export function Header({
                       onLogout();
                       setShowProfileModal(false);
                     }}
-                    className="cv-btn cv-btn-quiet h-11 w-full"
+                    className="cv-btn cv-btn-quiet min-h-11 w-full"
                   >
                     <LogOut size={18} /> {t('lobby.signOut')}
                   </button>
@@ -616,7 +648,7 @@ export function Header({
                   <div className="pt-4 border-t border-line mt-4 space-y-3">
                     <a
                       href="/legal"
-                      className="cv-btn cv-btn-quiet h-11 w-full text-ink-2 hover:text-ink"
+                      className="cv-btn cv-btn-quiet min-h-11 w-full text-ink-2 hover:text-ink"
                     >
                       <Scale size={18} /> {t('header.legal')}
                     </a>

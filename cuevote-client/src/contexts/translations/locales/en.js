@@ -185,6 +185,7 @@ export default {
 		"leaveChannelConfirm": "Are you sure you want to return to the lobby?",
 		"leave": "Leave",
 		"copyUrl": "Copy URL",
+		"shareLink": "Share link",
 		"close": "Close",
 		"changeLanguage": "Change Language",
 		"requireLogin": "Login required",
@@ -420,5 +421,15 @@ export default {
 		"termsTools": "You can report anything and block people at any time: open a song and choose Report or Block.",
 		"termsLink": "Read the Terms of Service",
 		"termsAgree": "Agree and continue"
+	},
+	"auth": {
+		"signIn": "Sign in",
+		"title": "Sign in to CueVote",
+		"why": "An account lets you create channels of your own. You can take part in most channels without one.",
+		"apple": "Sign in with Apple",
+		"googleNeedsConsent": "Signing in with Google loads Google's sign-in and needs your consent to cookies.",
+		"yourAccount": "Your account",
+		"unavailableInApp": "Sign-in is not available in the app right now.",
+		"guestsCanJoin": "You can still join channels and vote as a guest."
 	}
 };

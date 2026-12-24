@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "로비로 돌아가시겠습니까?",
 		"leave": "나가기",
 		"copyUrl": "URL 복사",
+		"shareLink": "링크 공유",
 		"close": "닫기",
 		"back": "뒤로",
 		"suggestions": "신청",
@@ -418,5 +419,15 @@ export default {
 		"termsTools": "언제든지 무엇이든 신고하고 사람을 차단할 수 있습니다. 곡을 열고 ‘신고’ 또는 ‘차단’을 선택하세요.",
 		"termsLink": "이용약관 읽기",
 		"termsAgree": "동의하고 계속하기"
+	},
+	"auth": {
+		"signIn": "로그인",
+		"title": "CueVote에 로그인",
+		"why": "계정이 있으면 나만의 채널을 만들 수 있습니다. 대부분의 채널은 계정 없이도 참여할 수 있습니다.",
+		"apple": "Apple로 로그인",
+		"googleNeedsConsent": "Google로 로그인하면 Google 로그인 기능이 로드되며 쿠키 동의가 필요합니다.",
+		"yourAccount": "내 계정",
+		"unavailableInApp": "지금은 앱에서 로그인할 수 없습니다.",
+		"guestsCanJoin": "게스트로는 여전히 채널에 참여하고 투표할 수 있습니다."
 	}
 };

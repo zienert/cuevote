@@ -80,12 +80,12 @@ export default {
 		"channelName": "Kanavan nimi",
 		"channelNamePlaceholder": "esim. Yöfiilikset",
 		"privacy": "Yksityisyys",
-		"passwordOptional": "Salasana (Valinnainen)",
+		"passwordOptional": "Salasana (valinnainen)",
 		"passwordPlaceholder": "Jätä tyhjäksi piilotetulle kanavalle",
 		"cancel": "Peruuta",
 		"enterPassword": "Syötä salasana",
 		"passwordInputPlaceholder": "Kanavan salasana...",
-		"unlockJoin": "Avaa & Liity",
+		"unlockJoin": "Avaa & liity",
 		"welcome": "Tervetuloa",
 		"signOut": "Kirjaudu ulos",
 		"signInGoogle": "Kirjaudu Googlella",
@@ -115,10 +115,10 @@ export default {
 		"ipBlockDismiss": "Sulje"
 	},
 	"cookie": {
-		"title": "Tietosuoja & Toisto",
+		"title": "Tietosuoja & toisto",
 		"description": "Musiikin toistamiseksi meidän on ladattava YouTube-soitin. Tämä muodostaa yhteyden Googlen palvelimiin.",
 		"policy": "Lue tietosuojakäytäntömme",
-		"accept": "Hyväksy & Soita musiikkia",
+		"accept": "Hyväksy & soita musiikkia",
 		"youtubeConsent": "Tarvitsemme suostumuksesi YouTube-soittimen lataamiseen. Hyväksy evästeet alta.",
 		"signInDescription": "Google-kirjautumista varten lataamme Googlen kirjautumisen, joka muodostaa yhteyden Googlen palvelimiin. Sama suostumus lataa YouTube-kanavilla myös YouTube-soittimen.",
 		"signInAccept": "Hyväksy"
@@ -133,7 +133,7 @@ export default {
 		"checking": "Tarkistetaan kanavaa…"
 	},
 	"header": {
-		"profileSettings": "Profiili & Asetukset",
+		"profileSettings": "Profiili & asetukset",
 		"signIn": "Kirjaudu Googlella",
 		"acceptCookies": "Hyväksy evästeet kirjautuaksesi",
 		"legal": "Oikeudelliset tiedot",
@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Pitää kanavasi livenä — soittaa automaattisesti sekoitettuja kappaleita kirjastostasi jonon tyhjentyessä.",
 		"venueMode": "Juhlatila",
-		"venueModeTooltip": "Juhlatila: Vieraat näkevät vain soittolistan (Ei videota)",
+		"venueModeTooltip": "Juhlatila: vieraat näkevät vain soittolistan (ei videota)",
 		"allowPrelisten": "Salli esikuuntelu",
 		"allowVoting": "Salli äänestys",
 		"ownerBypassRules": "Omistaja ohittaa säännöt",
@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "Haluatko varmasti palata aulaan?",
 		"leave": "Poistu",
 		"copyUrl": "Kopioi URL",
+		"shareLink": "Jaa linkki",
 		"close": "Sulje",
 		"back": "Takaisin",
 		"suggestions": "Ehdotukset",
@@ -217,7 +218,7 @@ export default {
 		"incorrectPasswordOrNotFound": "Väärä salasana tai kanavaa ei löytynyt.",
 		"unlock": "Avaa",
 		"listenMusic": "Kuuntele musiikkia",
-		"unmuteAndPlay": "Poista mykistys & Soita",
+		"unmuteAndPlay": "Poista mykistys & soita",
 		"retrying": "Yritetään uudelleen...",
 		"reconnecting": "Yhdistetään uudelleen",
 		"attempt": "Yritys",
@@ -295,11 +296,11 @@ export default {
 		"channelSuffix": "Kanava"
 	},
 	"mobile": {
-		"tagline": "Demokraattinen Jukebox",
+		"tagline": "Demokraattinen jukebox",
 		"tvDescription": "Muuta tämä näyttö äärimmäiseksi Jukeboxiksi. Anna vieraidesi äänestää musiikista.",
 		"mobileDescription": "Äänestä kappaleita, rakenna soittolista yhdessä ja anna parhaan musiikin voittaa.",
 		"tvFeatureTitle": "Elokuvatila",
-		"mobileFeatureTitle": "Isännöi Juhlia",
+		"mobileFeatureTitle": "Isännöi juhlia",
 		"tvFeatureBody": "Asenna TV-sovellus täydellistä jaettua soitinkokemusta ja Always-On-näyttöä varten.",
 		"mobileFeatureBody": "Käytä Android-sovellustamme musiikkisoittimen suorittamiseen saumattomalla taustatoistolla ja \"Always On\" -näytöllä.",
 		"downloadTv": "Lataa TV-sovellus",
@@ -420,5 +421,15 @@ export default {
 		"termsTools": "Voit milloin tahansa ilmiantaa mitä vain ja estää henkilöitä: avaa kappale ja valitse Ilmianna tai Estä.",
 		"termsLink": "Lue käyttöehdot",
 		"termsAgree": "Hyväksy ja jatka"
+	},
+	"auth": {
+		"signIn": "Kirjaudu sisään",
+		"title": "Kirjaudu CueVoteen",
+		"why": "Tilin avulla voit luoda omia kanavia. Useimmilla kanavilla voit osallistua myös ilman tiliä.",
+		"apple": "Kirjaudu sisään Applella",
+		"googleNeedsConsent": "Kirjautuminen Googlella lataa Googlen kirjautumispalvelun ja vaatii suostumuksesi evästeisiin.",
+		"yourAccount": "Tilisi",
+		"unavailableInApp": "Kirjautuminen ei onnistu sovelluksessa juuri nyt.",
+		"guestsCanJoin": "Voit silti liittyä kanaville ja äänestää vieraana."
 	}
 };

@@ -80,12 +80,12 @@ export default {
 		"channelName": "Kanalnavn",
 		"channelNamePlaceholder": "f.eks. Late Night Vibes",
 		"privacy": "Privatliv",
-		"passwordOptional": "Adgangskode (Valgfrit)",
+		"passwordOptional": "Adgangskode (valgfrit)",
 		"passwordPlaceholder": "Lad være tom for ulistet kanal",
 		"cancel": "Annuller",
 		"enterPassword": "Indtast adgangskode",
 		"passwordInputPlaceholder": "Kanaladgangskode...",
-		"unlockJoin": "Lås op & Deltag",
+		"unlockJoin": "Lås op & deltag",
 		"welcome": "Velkommen",
 		"signOut": "Log ud",
 		"signInGoogle": "Log ind med Google",
@@ -97,7 +97,7 @@ export default {
 		"deleteAccountToConfirm": "for at bekræfte",
 		"accountDeleted": "Din konto er slettet.",
 		"delete": "Slet",
-		"terms": "Vilkår & Juridisk",
+		"terms": "Vilkår & juridisk",
 		"videoLanguage": "Videosprog",
 		"international": "Internationalt",
 		"startWithCaptions": "Start med undertekster",
@@ -115,10 +115,10 @@ export default {
 		"ipBlockDismiss": "Luk"
 	},
 	"cookie": {
-		"title": "Privatliv & Afspilning",
+		"title": "Privatliv & afspilning",
 		"description": "For at afspille musik skal vi indlæse YouTube-afspilleren. Dette opretter forbindelse til Googles servere.",
 		"policy": "Læs vores fortrolighedspolitik",
-		"accept": "Accepter & Spil musik",
+		"accept": "Accepter & spil musik",
 		"youtubeConsent": "Vi har brug for dit samtykke til at indlæse YouTube-afspilleren. Accepter cookies nedenfor.",
 		"signInDescription": "For at logge ind med Google indlæser vi Googles login, som forbinder til Googles servere. Det samme samtykke indlæser også YouTube-afspilleren i YouTube-kanaler.",
 		"signInAccept": "Accepter"
@@ -133,7 +133,7 @@ export default {
 		"checking": "Tjekker kanalen…"
 	},
 	"header": {
-		"profileSettings": "Profil & Indstillinger",
+		"profileSettings": "Profil & indstillinger",
 		"signIn": "Log ind med Google",
 		"acceptCookies": "Accepter cookies for at logge ind",
 		"legal": "Juridisk information",
@@ -162,7 +162,7 @@ export default {
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Holder din kanal live — spiller automatisk blandede numre fra dit bibliotek, når køen er tom.",
 		"venueMode": "Festtilstand",
-		"venueModeTooltip": "Festtilstand: Gæster ser kun spillelisten (Ingen video)",
+		"venueModeTooltip": "Festtilstand: gæster ser kun spillelisten (ingen video)",
 		"allowPrelisten": "Tillad forhåndslytning",
 		"allowVoting": "Tillad afstemning",
 		"ownerBypassRules": "Ejeren omgår regler",
@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "Er du sikker på, at du vil vende tilbage til lobbyen?",
 		"leave": "Forlad",
 		"copyUrl": "Kopier URL",
+		"shareLink": "Del link",
 		"close": "Luk",
 		"back": "Tilbage",
 		"suggestions": "Forslag",
@@ -217,7 +218,7 @@ export default {
 		"incorrectPasswordOrNotFound": "Forkert adgangskode eller kanalen blev ikke fundet.",
 		"unlock": "Lås op",
 		"listenMusic": "Lyt til musik",
-		"unmuteAndPlay": "Lyd til & Afspil",
+		"unmuteAndPlay": "Lyd til & afspil",
 		"retrying": "Prøver igen...",
 		"reconnecting": "Genopretter forbindelse",
 		"attempt": "Forsøg",
@@ -295,11 +296,11 @@ export default {
 		"channelSuffix": "Kanal"
 	},
 	"mobile": {
-		"tagline": "Den Demokratiske Jukebox",
+		"tagline": "Den demokratiske jukebox",
 		"tvDescription": "Gør denne skærm til den ultimative Jukebox. Lad dine gæster stemme om musikken.",
 		"mobileDescription": "Stem på sange, byg spillelisten sammen, og lad den bedste musik vinde.",
 		"tvFeatureTitle": "Biograftilstand",
-		"mobileFeatureTitle": "Vær Vært for Festen",
+		"mobileFeatureTitle": "Vær vært for festen",
 		"tvFeatureBody": "Installer TV-appen for den perfekte delte afspilleroplevelse med Always-On-skærm.",
 		"mobileFeatureBody": "Brug vores Android-app til at køre musikafspilleren med problemfri baggrundsafspilning og \"Always On\"-skærm.",
 		"downloadTv": "Download TV-app",
@@ -307,7 +308,7 @@ export default {
 		"requirement": "Kræver Android 7.0+",
 		"downloadFail": "Hvis overførslen mislykkes:",
 		"installInstruction": "Indstillinger > Aktiver \"Installer ukendte apps\"",
-		"privacyLegal": "Privatliv & Juridisk",
+		"privacyLegal": "Privatliv & juridisk",
 		"appBest": "Bedste oplevelse",
 		"recommended": "Anbefales",
 		"compareTitle": "Browser vs. App",
@@ -420,5 +421,15 @@ export default {
 		"termsTools": "Du kan når som helst rapportere noget og blokere personer: Åbn en sang, og vælg Rapportér eller Blokér.",
 		"termsLink": "Læs servicevilkårene",
 		"termsAgree": "Accepter og fortsæt"
+	},
+	"auth": {
+		"signIn": "Log ind",
+		"title": "Log ind på CueVote",
+		"why": "Med en konto kan du oprette dine egne kanaler. I de fleste kanaler kan du også deltage uden konto.",
+		"apple": "Log ind med Apple",
+		"googleNeedsConsent": "Når du logger ind med Google, indlæses Googles login, og det kræver dit samtykke til cookies.",
+		"yourAccount": "Din konto",
+		"unavailableInApp": "Du kan ikke logge ind i appen lige nu.",
+		"guestsCanJoin": "Du kan stadig deltage i kanaler og stemme som gæst."
 	}
 };

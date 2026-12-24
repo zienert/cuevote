@@ -313,7 +313,8 @@ describe('user-content safety over the wire', () => {
         ws.send(JSON.stringify({ type: 'RESUME_SESSION', payload: { token: token(id) } }));
         ws._socket.uncork();
         const reply = await joined;
-        assert.equal(heard[0].type, 'LOGIN_SUCCESS', 'it signed in before the check ended');
+        const order = heard.map((message) => message.type);
+        assert.ok(order.includes('LOGIN_SUCCESS') && order.indexOf('LOGIN_SUCCESS') < order.indexOf(reply.type), `it signed in before the check ended: ${order}`);
         return reply;
       };
       assert.equal((await joinThenSignIn('bob')).code, 'REMOVED_FROM_ROOM');

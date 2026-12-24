@@ -29,6 +29,8 @@ const roomPassword = require('./room-password');
 const adminApi = require('./admin');
 const appleMusic = require('./apple-music');
 const { createIdTokenVerifier } = require('./google-id-token');
+const appleSignInModule = require('./apple-sign-in');
+const appleNotifications = require('./apple-notifications');
 const { createNonceStore } = require('./login-nonce');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
@@ -50,6 +52,8 @@ const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
 
 // MusicKit developer tokens; off (404) unless APPLE_MUSIC_* is configured.
 const appleMusicTokens = appleMusic.setup({ allowedOrigins: ALLOWED_ORIGINS, logger });
+// Apple's Sign in with Apple notifications; set once the rooms and sockets exist.
+let appleNotificationHandler = null;
 
 const server = http.createServer((req, res) => {
     if (req.url === '/health' && req.method === 'GET') {
@@ -78,6 +82,16 @@ const server = http.createServer((req, res) => {
     }
     if (req.url.split('?')[0] === appleMusic.DEVELOPER_TOKEN_PATH) {
         appleMusicTokens.handleRequest(req, res);
+        return;
+    }
+    if (req.url.split('?')[0] === appleNotifications.PATH && appleNotificationHandler) {
+        appleNotificationHandler(req, res).catch((err) => {
+            logger.error(`[Apple] A server notification failed: ${err.message}`);
+            if (!res.headersSent) {
+                res.writeHead(500);
+                res.end();
+            }
+        });
         return;
     }
     res.writeHead(404);
@@ -117,13 +131,14 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_IOS_CLIENT_ID = process.env.GOOGLE_IOS_CLIENT_ID;
 const VALID_GOOGLE_CLIENT_IDS = [GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID].filter(Boolean);
 // The Android app signs in with Credential Manager, which returns an ID token
-// issued for the web client ID (see google-id-token.js). Each token an app
-// brings must name a nonce issued here (GET_LOGIN_NONCE), once. The web
-// client's own ID tokens need one from GOOGLE_WEB_NONCE_REQUIRED_FROM on (a
-// date; unset: now), so pages loaded before a change keep working until then.
+// issued for the web client ID; the iOS app's token is issued for its own
+// client ID (see google-id-token.js). Each token an app brings must name a
+// nonce issued here (GET_LOGIN_NONCE), once. The web client's own ID tokens
+// need one from GOOGLE_WEB_NONCE_REQUIRED_FROM on (a date; unset: now), so
+// pages loaded before a change keep working until then.
 const googleLoginNonces = createNonceStore();
 const verifyGoogleIdToken = createIdTokenVerifier({
-    audience: GOOGLE_CLIENT_ID,
+    audience: VALID_GOOGLE_CLIENT_IDS,
     nonces: googleLoginNonces,
     webClientId: GOOGLE_CLIENT_ID,
     webNonceRequiredFrom: webNonceDate(process.env.GOOGLE_WEB_NONCE_REQUIRED_FROM),
@@ -138,9 +153,11 @@ function webNonceDate(value) {
     }
     return at;
 }
+// Sign in with Apple from the iOS app; off unless APPLE_* is configured.
+const appleSignIn = appleSignInModule.setup({ logger, db });
 
-// The account as its owner sees it after sign-in: an account without a
-// confirmed address (db.upsertUser) shows none rather than the placeholder.
+// The account as its owner sees it after sign-in: an account without a usable
+// address (db.signInWithIdentity) shows none rather than the placeholder.
 const ownAccountView = (user) => (user && db.isPlaceholderEmail(user.email) ? { ...user, email: null } : user);
 
 async function verifyGoogleToken(token) {
@@ -232,6 +249,35 @@ function clearWhatDeletedAccountsLeft() {
 }
 clearWhatDeletedAccountsLeft();
 
+// Sign-in identities of accounts that went without them (a deletion with
+// foreign keys off); their Apple tokens are queued for revocation below.
+try {
+    db.purgeOrphanedIdentities();
+} catch (e) {
+    logger.error({ err: e }, '[Accounts] Clearing the identities of deleted accounts failed');
+}
+
+// Identities from before the address hash get the one of their account
+// (db.fillIdentityEmailHashes), so the operator finds them by address.
+try {
+    db.fillIdentityEmailHashes();
+} catch (e) {
+    logger.error({ err: e }, '[Accounts] Storing address hashes failed');
+}
+
+// Sign in with Apple: after a key change, the stored refresh tokens move to
+// the current key (APPLE_SIWA_PREVIOUS_KEY_PATH, DEPLOYMENT.md).
+try {
+    appleSignIn.reencryptStoredTokens();
+} catch (e) {
+    logger.error({ err: e }, '[Apple] Encrypting the stored tokens under the current key failed');
+}
+
+// Sign in with Apple: the refresh tokens of deleted accounts that Apple has
+// not confirmed revoked, also from before this start (apple-sign-in.js). All
+// of them are tried now; the daily timer below is a second net.
+appleSignIn.processRevocations({ all: true });
+
 // The room a JOIN_ROOM names, loaded or asleep in the DB, as far as the join
 // needs it before letting anyone in, or null. Ids match in any case, for typed
 // links. Throws when the database cannot answer.
@@ -275,7 +321,10 @@ const clients = new Set();
 // (gdpr.js): wss.clients, not `clients`. The sweep below takes a socket out of
 // `clients` while it is still closing, and until it has closed, what it sends
 // is still handled.
-adminApi.start({ rooms, clients: wss.clients });
+adminApi.start({ rooms, clients: wss.clients, appleSignIn });
+
+// The same sockets, for the same reason.
+appleNotificationHandler = appleNotifications.setup({ appleSignIn, db, rooms, clients: wss.clients, logger }).handle;
 
 moderation.init({ rooms, clients });
 
@@ -454,6 +503,10 @@ wss.on("connection", (ws, req) => {
 
     clients.add(ws);
 
+    // What this server offers beyond the basics, for the page to decide which
+    // sign-in buttons to show.
+    ws.send(JSON.stringify({ type: "FEATURES", payload: { appleSignIn: appleSignIn.enabled } }));
+
     // Default Join (Lobby or specific room)
     // REMOVED: Do not auto-join "synthwave". Wait for explicit JOIN_ROOM.
     /*
@@ -524,21 +577,43 @@ wss.on("connection", (ws, req) => {
                     const credential = loginResult.data;
                         logger.info("[LOGIN TRACE] Processing login request...");
                         try {
-                            const payload = credential.idToken
-                                ? await verifyGoogleIdToken(credential.idToken)
-                                : await verifyGoogleToken(credential.token);
-                            logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
-
-                        // Anybody can enter the address of somebody else, so
-                        // only one that Google has confirmed is stored.
-                        const confirmed = payload.email_verified === true || payload.email_verified === 'true';
-                        const userData = {
-                            id: payload.sub,
-                            email: confirmed ? payload.email : null,
-                            unconfirmed: confirmed ? null : payload.email,
-                            name: payload.name,
-                            picture: payload.picture
-                        };
+                            let identity;
+                            let appleCode = null;
+                            if (credential.apple) {
+                                if (!appleSignIn.enabled) {
+                                    ws.send(JSON.stringify({ type: "error", code: "APPLE_SIGN_IN_OFF", message: "Sign in with Apple is not available." }));
+                                    return;
+                                }
+                                const apple = await appleSignIn.verifyIdentityToken(credential.apple.identityToken, credential.apple.nonce);
+                                logger.info(`[LOGIN TRACE] Apple identity token verified for subject: ${redactForLog(apple.sub)}`);
+                                const fullName = [credential.apple.givenName, credential.apple.familyName]
+                                    .map((part) => (part || '').trim()).filter(Boolean).join(' ');
+                                identity = {
+                                    provider: 'apple',
+                                    subject: apple.sub,
+                                    email: apple.email,
+                                    emailVerified: apple.emailVerified,
+                                    isPrivateEmail: apple.isPrivateEmail,
+                                    name: fullName || null,
+                                    picture: '',
+                                    newUserId: `apple:${apple.sub}`,
+                                };
+                                if (credential.apple.authorizationCode) appleCode = { code: credential.apple.authorizationCode, clientId: apple.clientId, sub: apple.sub };
+                            } else {
+                                const payload = credential.idToken
+                                    ? await verifyGoogleIdToken(credential.idToken)
+                                    : await verifyGoogleToken(credential.token);
+                                logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
+                                identity = {
+                                    provider: 'google',
+                                    subject: payload.sub,
+                                    email: payload.email,
+                                    emailVerified: payload.email_verified === true || payload.email_verified === 'true',
+                                    name: payload.name,
+                                    picture: payload.picture,
+                                    newUserId: payload.sub,
+                                };
+                            }
 
                         // Generate Session Token
                         const sessionToken = crypto.randomBytes(32).toString('hex');
@@ -549,20 +624,20 @@ wss.on("connection", (ws, req) => {
                         const previousIdentity = ws.user;
                         let keptAgainst = { blockers: [], rooms: [] };
                         try {
-                            const user = db.loginUser(userData, sessionToken, expiresAt);
+                            const { user, how } = db.signInWithIdentity(identity, sessionToken, expiresAt);
                             // A ban the identity carried before deleting an
                             // earlier account applies to this one too.
-                            if (db.applyBanMarker('google', payload.sub, user.id)) moderation.refresh();
+                            if (db.applyBanMarker(identity.provider, identity.subject, user.id)) moderation.refresh();
                             // So do blocks and channel removals others set
                             // against it.
-                            keptAgainst = db.applyIdentityMarkers('google', payload.sub, user.id);
+                            keptAgainst = db.applyIdentityMarkers(identity.provider, identity.subject, user.id);
                             // Last: a ban that could not be applied must not
                             // leave the socket signed in without it.
                             ws.user = user;
                             // Rules accepted on this socket were a guest's; the
                             // account counts with its own.
                             moderation.forgetTerms(ws);
-                            logger.info("[LOGIN TRACE] Login transaction successful.");
+                            logger.info(`[LOGIN TRACE] Login transaction successful (${identity.provider}, account ${how}).`);
                         } catch (dbErr) {
                             logger.error("[LOGIN CRITICAL] Login transaction failed:", dbErr);
                             throw dbErr;
@@ -582,6 +657,14 @@ wss.on("connection", (ws, req) => {
                         moderation.loadBlocks(ws);
                         keepOutIfRemoved(ws);
                         rememberInside(ws);
+                        // Apple's refresh token, for revoking it when the account
+                        // is deleted. In the background: sign-in does not wait.
+                        // An account deleted before Apple answers gets its token
+                        // revoked at once (apple-sign-in.js redeemCode).
+                        if (appleCode) {
+                            appleSignIn.redeemCode(appleCode.code, appleCode.clientId, appleCode.sub)
+                                .catch((err) => logger.warn(`[Apple] Redeeming the authorization code failed: ${err.message}`));
+                        }
                         // The room state this socket already holds was built for
                         // a guest, so it carries no myVote. Re-send it now that we
                         // know who they are.
@@ -741,11 +824,12 @@ wss.on("connection", (ws, req) => {
                     logger.info(`[GDPR] Deleting account for user: ${redactForLog(userId)}`);
 
                     // The database (synchronous transaction), the loaded
-                    // rooms, and every socket that carries the account: its
-                    // other tabs and devices and the remote DJ would go on
-                    // voting and suggesting under it. All of wss.clients, not
-                    // `clients`: see adminApi.start above. Shared with the
-                    // admin GDPR endpoint, so both erase the same
+                    // rooms, every socket that carries the account (its other
+                    // tabs and devices and the remote DJ would go on voting and
+                    // suggesting under it; all of wss.clients, not `clients`: see
+                    // adminApi.start above) and its access at Apple. Shared with
+                    // the admin GDPR endpoint and Apple's account-delete
+                    // notification, so all of them erase the same
                     // (gdpr.eraseAccount).
                     let erased;
                     try {
@@ -755,7 +839,7 @@ wss.on("connection", (ws, req) => {
                         const beforeRooms = db.listUserRooms(userId);
                         logger.info(`[GDPR PRE-CHECK] User owns ${beforeRooms.length} rooms in DB.`);
 
-                        erased = gdpr.eraseAccount({ rooms, clients: wss.clients }, userId, { except: ws });
+                        erased = gdpr.eraseAccount({ rooms, clients: wss.clients, appleSignIn }, userId, { except: ws });
                         logger.info(`[GDPR TRACE] DB deletion done (account row found: ${erased.deleted.user}).`);
 
                         // Post-check that the erasure actually took. listUserRooms
@@ -1371,6 +1455,7 @@ setInterval(() => {
 setInterval(() => {
     logger.info("Running daily cleanup task...");
     dbAsync.runDailyCleanup();
+    appleSignIn.processRevocations();
     clearWhatDeletedAccountsLeft();
 }, 24 * 60 * 60 * 1000);
 

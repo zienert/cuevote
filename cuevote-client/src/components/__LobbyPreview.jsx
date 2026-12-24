@@ -53,11 +53,12 @@ function thumbnail(base, glowA, glowB) {
 function channel(id, name, {
 	provider = 'youtube', listeners = 0, active = listeners > 0, thumb = null, flag = 'international',
 	isPublic = true, password = false, mine = false, host = 'Alex', track = ['Preview', 'Preview'],
+	description = `Hosted by ${host}`,
 } = {}) {
 	return {
 		id,
 		name,
-		description: `Hosted by ${host}`,
+		description,
 		color: COLOR,
 		listeners,
 		currentTrack: thumb && provider !== 'apple' ? { thumbnail: thumb, title: track[0], artist: track[1] } : null,

@@ -115,10 +115,10 @@ export default {
 		"ipBlockDismiss": "Zamknij"
 	},
 	"cookie": {
-		"title": "Prywatność i Odtwarzanie",
+		"title": "Prywatność i odtwarzanie",
 		"description": "Aby odtwarzać muzykę, musimy załadować odtwarzacz YouTube. Łączy się to z serwerami Google.",
 		"policy": "Przeczytaj nasze Zasady ochrony prywatności",
-		"accept": "Zaakceptuj i Odtwarzaj",
+		"accept": "Zaakceptuj i odtwarzaj",
 		"youtubeConsent": "Potrzebujemy Twojej zgody na załadowanie odtwarzacza YouTube. Zaakceptuj pliki cookie poniżej.",
 		"signInDescription": "Aby zalogować się przez Google, wczytujemy logowanie Google, które łączy się z serwerami Google. Ta sama zgoda wczytuje też odtwarzacz YouTube na kanałach YouTube.",
 		"signInAccept": "Akceptuję"
@@ -161,8 +161,8 @@ export default {
 		"smartQueueTooltip": "Zastępuj utwory z ujemną oceną, gdy kolejka jest pełna",
 		"autoRefill": "Auto-DJ",
 		"autoRefillTooltip": "Utrzymuje kanał na żywo — automatycznie odtwarza losowe utwory z biblioteki, gdy kolejka jest pusta.",
-		"venueMode": "Tryb Imprezy",
-		"venueModeTooltip": "Tryb Imprezy: Goście widzą tylko playlistę (bez wideo)",
+		"venueMode": "Tryb imprezy",
+		"venueModeTooltip": "Tryb imprezy: goście widzą tylko playlistę (bez wideo)",
 		"allowPrelisten": "Zezwalaj na odsłuch",
 		"allowVoting": "Zezwalaj na głosowanie",
 		"ownerBypassRules": "Właściciel pomija zasady",
@@ -179,6 +179,7 @@ export default {
 		"leaveChannelConfirm": "Czy na pewno chcesz wrócić do lobby?",
 		"leave": "Opuść",
 		"copyUrl": "Kopiuj URL",
+		"shareLink": "Udostępnij link",
 		"close": "Zamknij",
 		"back": "Wstecz",
 		"suggestions": "Sugestie",
@@ -293,17 +294,17 @@ export default {
 		"queueEmpty": "Kolejka pusta",
 		"errorNotFound": "Nie znaleziono wideo",
 		"errorRestricted": "Niedostępne w Twoim kraju",
-		"skippedRestricted": "Pominięto '{title}' (Niedostępne)",
+		"skippedRestricted": "Pominięto '{title}' (niedostępne)",
 		"skippedIPBlocked": "Pominięto '{title}' — YouTube ogranicza tę sieć",
 		"backToNow": "Wróć do teraz",
 		"addVideos": "Dodaj wideo, aby rozpocząć"
 	},
 	"mobile": {
-		"tagline": "Demokratyczna Szafa Grająca",
+		"tagline": "Demokratyczna szafa grająca",
 		"tvDescription": "Zmień ten ekran w najlepszą szafę grającą. Pozwól gościom głosować na muzykę.",
 		"mobileDescription": "Głosuj na utwory, wspólnie twórz playlistę i niech wygra najlepsza muzyka.",
-		"tvFeatureTitle": "Tryb Kinowy",
-		"mobileFeatureTitle": "Gospodarz Imprezy",
+		"tvFeatureTitle": "Tryb kinowy",
+		"mobileFeatureTitle": "Gospodarz imprezy",
 		"tvFeatureBody": "Zainstaluj aplikację TV, aby uzyskać idealne wspólne wrażenia z odtwarzacza dzięki ekranowi Always-On.",
 		"mobileFeatureBody": "Użyj naszej aplikacji na Androida, aby uruchomić odtwarzacz muzyki z płynnym odtwarzaniem w tle i ekranem „Always On”.",
 		"downloadTv": "Pobierz aplikację TV",
@@ -424,5 +425,15 @@ export default {
 		"termsTools": "W każdej chwili możesz coś zgłosić lub zablokować wybraną osobę: otwórz utwór i wybierz „Zgłoś” lub „Zablokuj”.",
 		"termsLink": "Przeczytaj warunki korzystania",
 		"termsAgree": "Zaakceptuj i kontynuuj"
+	},
+	"auth": {
+		"signIn": "Zaloguj się",
+		"title": "Zaloguj się do CueVote",
+		"why": "Konto pozwala tworzyć własne kanały. W większości kanałów możesz brać udział bez konta.",
+		"apple": "Zaloguj się, używając konta Apple",
+		"googleNeedsConsent": "Logowanie przez Google ładuje usługę logowania Google i wymaga Twojej zgody na pliki cookie.",
+		"yourAccount": "Twoje konto",
+		"unavailableInApp": "Logowanie w aplikacji jest teraz niedostępne.",
+		"guestsCanJoin": "Nadal możesz dołączać do kanałów i głosować jako gość."
 	}
 };

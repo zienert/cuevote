@@ -178,7 +178,7 @@ export function Track({
   const voteButton = "group/vote flex h-11 w-11 items-center justify-center rounded-full sm:h-9 sm:w-9";
   const voteDisc = "flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,transform] duration-150 ease-cv group-active/vote:scale-90";
   const voteGiven = "scale-110 text-white shadow-[0_4px_10px_-2px_rgb(0_0_0/0.55)]";
-  const actionButton = "cv-btn h-11 w-full";
+  const actionButton = "cv-btn min-h-11 w-full";
   // A narrow row gives the cover's room to the title and the artist: with
   // less than 19.5rem inside the row (a phone narrower than 360 px, or large
   // text) the cover goes.
@@ -474,13 +474,13 @@ export function Track({
             )}
             {onDelete && (
               showDeleteConfirm ? (
-                <div className="flex animate-fadeIn gap-2">
+                <div className="flex animate-fadeIn flex-wrap gap-2">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       setShowDeleteConfirm(false);
                     }}
-                    className="cv-btn cv-btn-quiet h-11 flex-1"
+                    className="cv-btn cv-btn-quiet min-h-11 flex-1"
                   >
                     {t('track.cancel')}
                   </button>
@@ -489,7 +489,7 @@ export function Track({
                       e.stopPropagation();
                       onDelete(track.id);
                     }}
-                    className="cv-btn h-11 flex-1 border border-red-500/50 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                    className="cv-btn min-h-11 flex-1 border border-red-500/50 bg-red-500/10 text-red-400 hover:bg-red-500/20"
                   >
                     {t('track.confirmDelete')}
                   </button>
