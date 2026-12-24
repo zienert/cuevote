@@ -16,7 +16,7 @@
 
 Whether you're hosting a house party, a dorm pre-drink, or just hanging out online with friends, CueVote ensures the best videos play next — decided by the crowd, not an algorithm.
 
-> **Private use.** CueVote is built for private gatherings. Playing third-party content in a public or commercial setting (bars, clubs, shops, events) generally requires licences that CueVote neither holds nor grants — see the [Terms of Service](https://cuevote.com/legal) and YouTube's own terms.
+> **Private use.** CueVote is built for private gatherings. YouTube does not allow its videos to be screened in public or commercial settings (bars, clubs, shops, events), and a music licence does not change that. See the [Terms of Service](https://cuevote.com/legal) and YouTube's own terms.
 
 ---
 

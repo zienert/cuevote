@@ -155,11 +155,19 @@ const enContent = {
 		},
 		imprint: {
 			operatorHeading: "Operator",
-			registeredOfficeHeading: "Registered Office",
+			postalAddress: "Postal address",
 			managedBy: "Managed by",
 			abuse: "Report Abuse",
 			country: "The Netherlands",
 			contact: "Contact",
+			contactPoint: {
+				title: "Contact Point for Users and Authorities",
+				content: `Digital Services Act, Articles 11 and 12: <a href="mailto:${legalProfile.abuseEmail}">${legalProfile.abuseEmail}</a>${legalProfile.phone ? `, or call ${legalProfile.phone}` : ''}. You can contact us in Dutch, English or German. A person reads every email.${legalProfile.phone ? ' An automated assistant answers the phone and takes your message.' : ''}`
+			},
+			removalOrders: {
+				title: "Removal Orders for Terrorist Content",
+				content: `Regulation (EU) 2021/784, Article 15: <a href="mailto:${legalProfile.abuseEmail}">${legalProfile.abuseEmail}</a>, in Dutch or English.`
+			},
 			liability: {
 				title: "Liability for Content:",
 				text: "While we strive for accuracy, we cannot guarantee the completeness or correctness of the information on this website. We are not liable for the content of external links."
@@ -348,11 +356,19 @@ const nlContent = {
 		},
 		imprint: {
 			operatorHeading: "Beheerder",
-			registeredOfficeHeading: "Vestigingsadres",
+			postalAddress: "Postadres",
 			managedBy: "Beheerd door",
 			abuse: "Misbruik melden",
 			country: "Nederland",
 			contact: "Contact",
+			contactPoint: {
+				title: "Contactpunt voor Gebruikers en Autoriteiten",
+				content: `Digitaledienstenverordening, artikelen 11 en 12: <a href="mailto:${legalProfile.abuseEmail}">${legalProfile.abuseEmail}</a>${legalProfile.phone ? `, of bel ${legalProfile.phone}` : ''}. U kunt ons bereiken in het Nederlands, Engels of Duits. Een mens leest elke e-mail.${legalProfile.phone ? ' De telefoon wordt beantwoord door een automatische assistent, die uw bericht noteert.' : ''}`
+			},
+			removalOrders: {
+				title: "Verwijderingsbevelen voor Terroristische Inhoud",
+				content: `Verordening (EU) 2021/784, artikel 15: <a href="mailto:${legalProfile.abuseEmail}">${legalProfile.abuseEmail}</a>, in het Nederlands of Engels.`
+			},
 			liability: {
 				title: "Aansprakelijkheid voor Inhoud:",
 				text: "Hoewel wij streven naar nauwkeurigheid, kunnen wij de volledigheid of juistheid van de informatie op deze website niet garanderen. Wij zijn niet aansprakelijk voor de inhoud van externe links."

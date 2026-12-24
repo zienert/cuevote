@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
+const fs = require('fs');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
 const {
@@ -11,6 +12,16 @@ const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
 db.pragma('journal_mode = WAL');
+
+// Names, e-mail addresses and session tokens are in here: only the account the
+// server runs as may read them. SQLite gives new files beside it the same mode.
+for (const file of ['cuevote.db', 'cuevote.db-wal', 'cuevote.db-shm']) {
+  try {
+    if (fs.existsSync(file)) fs.chmodSync(file, 0o600);
+  } catch (err) {
+    logger.warn(`[DB] Could not limit ${file} to its owner: ${err.message}`);
+  }
+}
 
 // Wait up to 5s for write locks instead of failing immediately with SQLITE_BUSY
 db.pragma('busy_timeout = 5000');

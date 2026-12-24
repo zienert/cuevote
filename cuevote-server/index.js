@@ -888,7 +888,7 @@ wss.on("connection", (ws, req) => {
                             const roomData = {
                                 id,
                                 name,
-                                description: (showHost ?? !isPrivate) ? hostLine(ws.user) : null,
+                                description: showHost ? hostLine(ws.user) : null,
                                 owner_id: ownerId,
                                 color: color || "from-gray-700 to-black",
                                 is_public: isPrivate ? 0 : 1,
