@@ -401,9 +401,12 @@ export function WebSocketProvider({ children }) {
       // nobody watching. It is void once the room shows another block than the
       // one it was made on, or none: the host went on on another device, and
       // that must not be undone. A held save the room shows needs no answer
-      // any more, and a stop of a block that is over nothing to stop.
+      // any more, and a stop of a block that is over nothing to stop. Until
+      // that account is signed in again, the room shows the page what guests
+      // see: no list its host has yet to plan.
       roomChanges.current = roomChanges.current.filter((change) => {
         if (!sameRoom(change.roomId, roomId) || (!change.held && roomShownRef.current)) return true;
+        if (change.held && !mayGoOut(change)) return true;
         const { type, payload } = change.message;
         if (type === "PROGRAMME_SAVE" && payload?.id === shown.id) return !change.held;
         if (type === "PROGRAMME_STOP" && shown.over) return false;
