@@ -150,6 +150,11 @@ const SEEK_AFTER_CHANGE_MS = 2000;
 
 // The library shows what was played within this time (ChannelLibrary.jsx).
 const LIBRARY_SHOWS_MS = 28 * 24 * 60 * 60 * 1000;
+// Every join asks YouTube about the tracks without a title, and a reconnect is
+// a join. A video YouTube no longer has, or one that may not play here, is not
+// asked about again for a day, and one it gave no answer about for a minute.
+const GONE_ASK_AGAIN_MS = 24 * 60 * 60 * 1000;
+const UNANSWERED_ASK_AGAIN_MS = 60 * 1000;
 
 // A room sends its state to all its sockets at most once in this window. Every
 // vote changed the state of every socket in the room, so a burst of votes cost
@@ -397,7 +402,7 @@ class Room {
         // Set by destroy(): an answer that comes back later acts no more.
         this.destroyed = false;
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
-        this.goneBans = new Set();         // Banned videos that no longer exist: no join asks about them again
+        this.askAgainAt = new Map();       // videoId -> when a join may ask YouTube about it again
         this.unchecked = new Set();        // Saved videos nobody looked up under the rules yet (video-rules.js)
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
@@ -706,7 +711,8 @@ class Room {
             // A programme entry gets its title from the programme's check, and
             // its duration is its end point, not the video's length.
             if (track && track.programmeId) return;
-            if (track && track.videoId && (!track.title || this.unchecked.has(track.videoId)) && !seen.has(track.videoId)) {
+            if (track && track.videoId && (!track.title || this.unchecked.has(track.videoId)) && !seen.has(track.videoId)
+                && Date.now() >= (this.askAgainAt.get(track.videoId) || 0)) {
                 seen.add(track.videoId);
                 ids.push(track.videoId);
             }
@@ -715,7 +721,7 @@ class Room {
         for (const track of this.state.queue) collect(track);
         for (const track of this.state.pendingSuggestions) collect(track);
         for (const track of this.state.history) if (Date.now() - track.playedAt < LIBRARY_SHOWS_MS) collect(track);
-        for (const ban of this.state.bannedVideos) if (!this.goneBans.has(ban.videoId)) collect(ban);
+        for (const ban of this.state.bannedVideos) collect(ban);
         if (ids.length === 0) return;
 
         this.isRehydrating = true;
@@ -739,6 +745,9 @@ class Room {
             logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching ${unknown.length} from YouTube.`);
             for (const [id, meta] of await this.checkVideoAvailability(unknown, refused)) fresh.set(id, meta);
             if (this.destroyed) return;
+            for (const id of unknown) {
+                if (!fresh.get(id)) this.askAgainAt.set(id, Date.now() + (fresh.has(id) ? UNANSWERED_ASK_AGAIN_MS : GONE_ASK_AGAIN_MS));
+            }
             const resolved = ids.filter(id => fresh.get(id)).length;
 
             const apply = (track) => {
@@ -789,7 +798,6 @@ class Room {
 
             // The review list and the library lose what is gone as well. A ban
             // stays, also on a video that is gone.
-            for (const ban of this.state.bannedVideos) if (isConfirmedGone(ban)) this.goneBans.add(ban.videoId);
             this.forgetInHistoryDb(ids.filter((id) => !fresh.has(id)));
             const replace = (list, after) => {
                 const before = this.state[list];
@@ -1670,6 +1678,7 @@ class Room {
                             if (status.uploadStatus === 'rejected') continue;
                             if (refusalOf(item)) {
                                 refused.add(item.id);
+                                db.refuseVideo(item.id);
                                 continue;
                             }
 
@@ -2607,12 +2616,16 @@ class Room {
         return null;
     }
 
-    // Of these search results, those that may play here (video-rules.js). The
-    // page plays one as a preview before anybody suggests it.
-    async thatMayPlay(results) {
-        const unknown = results.map(({ videoId }) => videoId).filter((id) => !videoWithTitle(id));
+    // Of the videos stored as similar to this one, those that may play here
+    // (video-rules.js). The page plays one as a preview before anybody suggests
+    // it. The others leave the stored list, so that the next one who opens it
+    // does not ask YouTube again; what it gave no answer about stays there.
+    async thatMayPlay(videoId, results) {
+        const unknown = results.map((result) => result.videoId).filter((id) => !videoWithTitle(id));
         const found = await this.checkVideoAvailability(unknown);
-        return results.filter(({ videoId }) => !unknown.includes(videoId) || found.get(videoId));
+        const kept = results.filter((result) => !unknown.includes(result.videoId) || found.has(result.videoId));
+        if (kept.length < results.length) db.trimRelatedVideos(videoId, kept);
+        return kept.filter((result) => !unknown.includes(result.videoId) || found.get(result.videoId));
     }
 
     async handleFetchSuggestions(ws, { videoId }) {
@@ -2637,7 +2650,8 @@ class Room {
         // real queues via autoRefill. Resolving against the room's own tracks
         // (falling back to the videos table for one that just rotated out) pins
         // the search to metadata we already hold for that exact id.
-        const known = this.findRoomTrack(videoId) || db.getVideo(videoId);
+        // Either may be without its title (28-day cleanup, cacheSearchTerm).
+        const known = [this.findRoomTrack(videoId), db.getVideo(videoId)].find((video) => video && video.title);
         if (!known) {
             ws.send(JSON.stringify({ type: "error", message: "Unknown video." }));
             return;
@@ -2650,7 +2664,7 @@ class Room {
             if (cached) {
                 const age = Math.floor(Date.now() / 1000) - cached.fetched_at;
                 if (age < 2592000) {
-                    const suggestions = await this.thatMayPlay(cached.data);
+                    const suggestions = await this.thatMayPlay(videoId, cached.data);
                     if (this.destroyed) return;
                     ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions } }));
                     return;
@@ -2708,7 +2722,7 @@ class Room {
                 db.saveRelatedVideos(videoId, results);
 
                 // Send to Client
-                const suggestions = await this.thatMayPlay(results);
+                const suggestions = await this.thatMayPlay(videoId, results);
                 if (this.destroyed) return;
                 ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions } }));
             } else {
@@ -2813,9 +2827,6 @@ class Room {
 
         // const { query } = payload; // Already destructured above
         let videoId = null;
-        // A search term can only be cached once its video is in the videos
-        // table (foreign key): for a new video, after the lookup below.
-        let searchedTerm = null;
 
         // 1. Resolve Video ID (URL or Search)
         const urlMatch = query.match(/(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?/\s]{11})/);
@@ -2864,14 +2875,9 @@ class Room {
 
                         if (validVideo) {
                             videoId = validVideo.id.videoId;
+                            db.cacheSearchTerm(query, videoId);
                         } else {
                             videoId = searchData.items[0].id.videoId;
-                        }
-
-                        // Cache the result
-                        if (videoId) {
-                            db.cacheSearchTerm(query, videoId);
-                            searchedTerm = query;
                         }
                     }
                 } catch (err) {
@@ -2951,6 +2957,11 @@ class Room {
 
                     // Videos that play in no channel (video-rules.js)
                     const refusal = refusalOf(videoData);
+                    if (refusal) db.refuseVideo(videoId);
+                    if (refusal === 'live') {
+                        ws.send(JSON.stringify({ type: "error", message: "Livestreams are not allowed." }));
+                        return;
+                    }
                     if (refusal === 'not_embeddable') {
                         ws.send(JSON.stringify({ type: "error", message: "This video playback is restricted by the owner (Not Embeddable)." }));
                         return;
@@ -2964,17 +2975,7 @@ class Room {
                         return;
                     }
 
-                    const broadcastContent = videoData.snippet.liveBroadcastContent;
-                    if (broadcastContent === 'live') {
-                        ws.send(JSON.stringify({ type: "error", message: "Livestreams are not allowed." }));
-                        return;
-                    }
-
                     const durationInSeconds = parseISO8601Duration(videoData.contentDetails.duration);
-                    if (durationInSeconds === 0 && broadcastContent !== 'none') {
-                        ws.send(JSON.stringify({ type: "error", message: "Livestreams are not allowed." }));
-                        return;
-                    }
 
                     // Max Duration Check
                     if (this.state.maxDuration > 0 && !canBypass && durationInSeconds > this.state.maxDuration) {
@@ -3019,8 +3020,9 @@ class Room {
                         category_id: videoData.snippet.categoryId,
                         language: track.language
                     });
-                    if (searchedTerm) db.cacheSearchTerm(searchedTerm, videoId);
                 } else {
+                    // Gone, or no answer: the same words may find another one.
+                    db.forgetSearchTerm(query);
                     logger.info(`[DEBUG API] Video Details Response Missing Items. Status: ${response.status}. Error: ${data.error?.message || 'no items'}.`);
                 }
             } catch (apiError) {
@@ -3507,7 +3509,7 @@ class Room {
                     reason = 'check_failed';
                 } else if (data.items && data.items.length > 0) {
                     answer = data.items[0];
-                    const status = answer.status;
+                    const { status } = answer;
                     if (status) {
                         if (status.privacyStatus === 'private') {
                             reason = 'private';
@@ -3515,7 +3517,7 @@ class Room {
                             reason = 'rejected';
                         } else if (status.embeddable === false) {
                             reason = 'not_embeddable';
-                        } else {
+                        } else if (!refusalOf(answer)) {
                             isGenuinelyUnavailable = false;
                             reason = 'ip_blocked';
                         }
@@ -3538,6 +3540,7 @@ class Room {
             if (reason !== 'check_failed' || !kept || kept.reason === 'check_failed' || (Date.now() - kept.checkedAt) >= CACHE_TTL_MS) {
                 this.videoStatusCache.set(videoId, { reason, item: answer, checkedAt: now });
             }
+            if (isGenuinelyUnavailable) db.refuseVideo(videoId);
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
@@ -3556,10 +3559,10 @@ class Room {
             || (this.playingOn.by.get(ws) || 0) !== ownBefore)) return;
 
         // A block entry YouTube lets play in general, but not where the owner
-        // is or not without an age check, cannot play for the owner: it is
-        // read as the block's own check reads it, and skipped at once. Clients
-        // learn only that it cannot play, as a region block would tell where
-        // the owner is. Queue tracks keep the reading above.
+        // is, cannot play for the owner: it is read as the block's own check
+        // reads it, and skipped at once. Clients learn only that it cannot
+        // play, as a region block would tell where the owner is. Queue tracks
+        // keep the reading above.
         if (track.programmeId && reason === 'ip_blocked' && this.programmeEntryBlocked(answer)) {
             isGenuinelyUnavailable = true;
             reason = 'unavailable';
@@ -3569,12 +3572,13 @@ class Room {
         // next track may already be current.
         const notice = { videoId, status: reason, title: current.title || null };
         if (isGenuinelyUnavailable) {
-            // The video itself is gone: that says nothing about the host, so
-            // the next track comes at once.
-            logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
+            // The video itself is gone, or may not play here any more: that
+            // says nothing about the host, so the next track comes at once.
+            // The library does without this one.
+            logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Moving on.`);
             this.tellVideoStatus(notice);
             this.failedTrackStreak = 0;
-            this.handleNextTrack();
+            this.handleNextTrack({ saveToHistory: false });
             return;
         }
         // Playable as far as YouTube says, yet not here: blocked in the
