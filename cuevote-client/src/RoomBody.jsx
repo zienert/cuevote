@@ -288,14 +288,16 @@ function RoomBody() {
   const isAppleRoom = provider === 'apple';
 
   // A block of the room's programme plays (cuevote-server/programme.js). An
-  // entry plays only on a device someone switched on during this visit
-  // (Developer Policies III.C.2: the user starts the playback), and the next
-  // one starts only while the player is in view (see playerVisible below).
+  // entry plays only on a device someone switched on for this block, during
+  // this visit (Developer Policies III.C.2: the user starts the playback), and
+  // the next one starts only while the player is in view (see playerVisible
+  // below). Another block has another id: it waits for a Play of its own.
   const programmeEntry = isProgrammeEntry(currentTrack);
-  const [switchedOn, setSwitchedOn] = useState(false);
+  const [switchedOnBlock, setSwitchedOnBlock] = useState(null);
+  const switchedOn = programmeEntry && switchedOnBlock === currentTrack.programmeId;
   const [showProgrammePage, setShowProgrammePage] = useState(false);
   useEffect(() => {
-    setSwitchedOn(false);
+    setSwitchedOnBlock(null);
     setShowProgrammePage(false);
   }, [activeRoomId]);
 
@@ -1250,7 +1252,7 @@ function RoomBody() {
   const switchOnByTap = useCallback((roomPlayed) => {
     tappedInPauseRef.current = undefined;
     viewerPlays(true, roomPlayed);
-    setSwitchedOn(true);
+    setSwitchedOnBlock(currentTrackRef.current?.programmeId);
     setIsMuted(false);
     playerRef.current?.unMute?.();
     playerRef.current?.setVolume?.(volumeRef.current);
@@ -2275,7 +2277,7 @@ function RoomBody() {
   // device play the block. The user starts the playback (Developer Policies
   // III.C.2), and inside the tap the browser also lets the sound come on.
   const switchOn = useCallback(() => {
-    setSwitchedOn(true);
+    setSwitchedOnBlock(currentTrackRef.current?.programmeId);
     setIsLocallyPaused(false);
     setIsLocallyPlaying(!isPlayingRef.current);
     setIsMuted(false);
