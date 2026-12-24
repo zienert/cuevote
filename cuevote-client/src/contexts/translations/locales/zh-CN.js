@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "此频道需要已登录的账号。",
 		"accountRequired": "请登录后再操作。",
+		"madeForKids": "此视频在 YouTube 上被标记为“面向儿童”。CueVote 面向 16 岁及以上的用户，因此不会在这里播放此视频。",
 		"sessionNotReady": "你的会话尚未就绪，请刷新页面。",
 		"guestLimit": "此网络上的新访客过多，请登录后继续。",
 		"appleMusicUnavailable": "此服务器上无法使用 Apple Music。",

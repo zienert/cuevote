@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Acest canal necesită un cont autentificat.",
 		"accountRequired": "Autentifică-te pentru a face asta.",
+		"madeForKids": "Acest videoclip este marcat pe YouTube ca fiind “destinat copiilor”. CueVote este pentru persoane de la 16 ani în sus, așa că videoclipul nu se redă aici.",
 		"sessionNotReady": "Sesiunea ta nu este încă gata. Reîncarcă pagina.",
 		"guestLimit": "Prea mulți invitați noi în această rețea. Autentifică-te pentru a continua.",
 		"appleMusicUnavailable": "Apple Music nu este disponibil pe acest server.",

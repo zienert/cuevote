@@ -14,6 +14,7 @@ const guest = require("./guest");
 const { appleTrackKey, parseTrackKey } = require("./track-keys");
 const { bestMatch, isAppleMusicPage, isStorefront, looksLikeLink, parseAppleMusicLink } = require("./apple-catalog");
 const { createYouTubeQuota, isQuotaExceeded } = require("./youtube-quota");
+const { refusalOf } = require("./video-rules");
 
 // Apple Music catalog for Apple rooms; index.js sets it when MusicKit is set up
 // (Room.setAppleCatalog). Without it Apple rooms cannot resolve suggestions.
@@ -144,10 +145,11 @@ function hasLostEntry(before, after) {
 const unixNow = () => Math.floor(Date.now() / 1000);
 
 // A video as the videos table has it, or null when its title is not there or
-// too old to be used: then YouTube has to be asked.
+// too old to be used, or when nobody looked yet whether it may play here
+// (video-rules.js): then YouTube has to be asked.
 function videoWithTitle(videoId) {
     const video = db.getVideo(videoId);
-    return video && video.title && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S ? video : null;
+    return video && video.title && video.checked && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S ? video : null;
 }
 
 // Helper to check ownership
@@ -318,6 +320,7 @@ class Room {
         this.videoStatusChecksInFlight = new Set(); // videoIds mid-API-check; dedupes concurrent PLAYBACK_ERRORs
         this.isRehydrating = false;        // Guards the on-join metadata re-fetch from concurrent duplicate runs
         this.goneBans = new Set();         // Banned videos that no longer exist: no join asks about them again
+        this.unchecked = new Set();        // Saved videos nobody looked up under the rules yet (video-rules.js)
         // Apple rooms: the owner socket that plays the room { ws, state, lastSeen },
         // and since when no player has been able to play while the room plays.
         this.applePlayer = null;
@@ -429,6 +432,13 @@ class Room {
                 }
                 logger.info(`[Room ${this.id}] Restored saved state (queue: ${this.state.queue.length}, playing: ${this.state.isPlaying}, progress: ${this.state.progress})`);
             }
+            // What was saved before CueVote looked at the rules for videos, or
+            // never came with an answer from YouTube: the next join asks.
+            if (this.metadata.provider !== 'apple') {
+                const { currentTrack, queue, pendingSuggestions, history } = this.state;
+                const ids = [currentTrack, ...queue, ...pendingSuggestions, ...history].filter((t) => t && t.videoId).map((t) => t.videoId);
+                this.unchecked = new Set(db.uncheckedVideos([...new Set(ids)]));
+            }
         } catch (error) {
             logger.error(`[Room ${this.id}] Failed to restore saved state:`, error);
         }
@@ -532,7 +542,8 @@ class Room {
     // Re-fetch metadata for the currently-playing track and for whatever is in
     // the queue, the review list, the library or among the bans and had its
     // cached title nulled by the 28-day cleanup. Keyed on "title is missing",
-    // not age, so it reliably fills gaps and skips work otherwise.
+    // not age, so it reliably fills gaps and skips work otherwise. Also asks
+    // about what nobody looked up under the rules for videos yet (unchecked).
     // Cheap: one batched YouTube call per 50 ids the videos table cannot tell,
     // and only the first viewer after a dormant gap pays for it — once healed,
     // later joins find nothing missing and return immediately.
@@ -542,7 +553,7 @@ class Room {
         const ids = [];
         const seen = new Set();
         const collect = (track) => {
-            if (track && track.videoId && !track.title && !seen.has(track.videoId)) {
+            if (track && track.videoId && (!track.title || this.unchecked.has(track.videoId)) && !seen.has(track.videoId)) {
                 seen.add(track.videoId);
                 ids.push(track.videoId);
             }
@@ -561,16 +572,19 @@ class Room {
             for (const id of ids) {
                 const video = videoWithTitle(id);
                 if (!video) continue;
+                this.unchecked.delete(id);
                 const { title, artist, thumbnail, duration, fetched_at } = video;
                 fresh.set(id, { title, artist, thumbnail, duration, fetched_at });
             }
             const unknown = ids.filter((id) => !fresh.has(id));
+            const neverAsked = new Set(unknown.filter((id) => this.unchecked.has(id)));
+            const refused = new Set();
             // checkVideoAvailability returns Map<id, {title,artist,thumbnail,duration,fetched_at}|null>
             // and re-caches each hit via db.upsertVideo (refreshing fetched_at), so the
             // DB heals too. A null value means "couldn't verify" (no API key / quota /
             // error) — leave the track as a skeleton rather than guess.
             logger.info(`[Rehydrate] Room ${this.id}: ${ids.length} visible track(s) missing metadata — fetching ${unknown.length} from YouTube.`);
-            for (const [id, meta] of await this.checkVideoAvailability(unknown)) fresh.set(id, meta);
+            for (const [id, meta] of await this.checkVideoAvailability(unknown, refused)) fresh.set(id, meta);
             const resolved = ids.filter(id => fresh.get(id)).length;
 
             const apply = (track) => {
@@ -588,16 +602,18 @@ class Room {
             // Drop upcoming-queue tracks the API CONFIRMED are gone — a successful
             // call omits deleted/private/non-embeddable ids entirely, so an id that's
             // still title-less AND absent from `fresh` is a dead skeleton that can
-            // never fill. We deliberately keep:
+            // never fill. The same for a track nobody asked about before: absent, it
+            // is gone or may not play here. We deliberately keep:
             //   • present-but-null ids — "couldn't verify" (no key / quota / fetch
             //     error); checkVideoAvailability returns those present, so they stay
             //     as skeletons for a later retry. With no API key EVERY id comes back
             //     present-with-null, so nothing is dropped (no accidental queue wipe).
             //   • index 0 — it mirrors the now-playing currentTrack, and tick()/skip
             //     logic assumes queue[0] is current; removing it would desync playback.
-            //     The playing copy is left in place too (PLAYBACK_ERROR handles that).
+            //     The playing copy is left in place too (PLAYBACK_ERROR handles that),
+            //     unless it may not play here: see the end.
             const isConfirmedGone = (track) =>
-                !!track && !track.title && seen.has(track.videoId) && !fresh.has(track.videoId);
+                !!track && (!track.title || neverAsked.has(track.videoId)) && seen.has(track.videoId) && !fresh.has(track.videoId);
 
             const newQueue = this.state.queue
                 .filter((track, i) => i === 0 || !isConfirmedGone(track))
@@ -626,6 +642,10 @@ class Room {
             replace('pendingSuggestions', this.state.pendingSuggestions.filter((track) => !isConfirmedGone(track)).map(apply));
             replace('history', this.state.history.filter((track) => !isConfirmedGone(track)).map(applyUnderItsId));
             replace('bannedVideos', this.state.bannedVideos.map(applyUnderItsId));
+
+            // A video that may not play here gives no error in the player.
+            const playing = this.state.currentTrack;
+            if (playing && refused.has(playing.videoId)) this.dropCurrentTrack();
 
             if (resolved < ids.length) {
                 logger.warn(`[Rehydrate] Room ${this.id}: filled ${resolved}/${ids.length} — ${ids.length - resolved} unresolved (YOUTUBE_API_KEY missing/quota, or videos unavailable).`);
@@ -1367,7 +1387,11 @@ class Room {
         return result;
     }
 
-    async checkVideoAvailability(videoIds) {
+    // What YouTube says about these videos: a map from the id to its title and
+    // the rest, or to null where YouTube could not be asked. A video that is
+    // gone or may not play here is not in it, and one that may not play here
+    // (video-rules.js) is in `refused`.
+    async checkVideoAvailability(videoIds, refused = new Set()) {
         if (this.metadata.provider === 'apple') return this.checkAppleAvailability(videoIds);
         if (!this.apiKey || videoIds.length === 0) return new Map(videoIds.map(id => [id, null]));
 
@@ -1402,7 +1426,10 @@ class Room {
                         if (status) {
                             if (status.privacyStatus === 'private') continue;
                             if (status.uploadStatus === 'rejected') continue;
-                            if (status.embeddable === false) continue;
+                            if (refusalOf(item)) {
+                                refused.add(item.id);
+                                continue;
+                            }
 
                             const snippet = item.snippet;
                             const freshData = snippet ? {
@@ -1628,6 +1655,14 @@ class Room {
         return null;
     }
 
+    // Of these search results, those that may play here (video-rules.js). The
+    // page plays one as a preview before anybody suggests it.
+    async thatMayPlay(results) {
+        const unknown = results.map(({ videoId }) => videoId).filter((id) => !videoWithTitle(id));
+        const found = await this.checkVideoAvailability(unknown);
+        return results.filter(({ videoId }) => !unknown.includes(videoId) || found.get(videoId));
+    }
+
     async handleFetchSuggestions(ws, { videoId }) {
         if (!videoId) return;
         // "More from this artist" is a YouTube search; Apple rooms do not offer it.
@@ -1663,7 +1698,8 @@ class Room {
             if (cached) {
                 const age = Math.floor(Date.now() / 1000) - cached.fetched_at;
                 if (age < 2592000) {
-                    ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions: cached.data } }));
+                    const suggestions = await this.thatMayPlay(cached.data);
+                    ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions } }));
                     return;
                 }
             }
@@ -1704,7 +1740,7 @@ class Room {
             }
 
             if (data.items) {
-                const suggestions = data.items
+                const results = data.items
                     .filter(item => item.id.videoId !== videoId) // Exclude self
                     .map(item => ({
                         videoId: item.id.videoId,
@@ -1714,9 +1750,10 @@ class Room {
                     }));
 
                 // Save to Cache
-                db.saveRelatedVideos(videoId, suggestions);
+                db.saveRelatedVideos(videoId, results);
 
                 // Send to Client
+                const suggestions = await this.thatMayPlay(results);
                 ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions } }));
             } else {
                 logger.error("[Suggestions] No items found in response (pageInfo: %j)", data?.pageInfo);
@@ -1941,15 +1978,18 @@ class Room {
                 if (data.items && data.items.length > 0) {
                     const videoData = data.items[0];
 
-                    // Check Embeddable Status
-                    if (videoData.status && videoData.status.embeddable === false) {
+                    // Videos that play in no channel (video-rules.js)
+                    const refusal = refusalOf(videoData);
+                    if (refusal === 'not_embeddable') {
                         ws.send(JSON.stringify({ type: "error", message: "This video playback is restricted by the owner (Not Embeddable)." }));
                         return;
                     }
-
-                    // Check Age Restriction
-                    if (videoData.contentDetails?.contentRating?.ytRating === 'ytAgeRestricted') {
+                    if (refusal === 'age_restricted') {
                         ws.send(JSON.stringify({ type: "error", message: "Age-restricted videos are not allowed." }));
+                        return;
+                    }
+                    if (refusal === 'made_for_kids') {
+                        ws.send(JSON.stringify({ type: "error", code: "MADE_FOR_KIDS", message: "This video is marked “made for kids” on YouTube. CueVote is for people aged 16 and over, so the video does not play here." }));
                         return;
                     }
 
@@ -2224,6 +2264,20 @@ class Room {
 
             this.updateState({ queue: sortUpcoming(queue) });
         }
+    }
+
+    // The current track may not play here (video-rules.js): the next one takes
+    // its place, and it does not go to the library. A paused room stays paused.
+    dropCurrentTrack() {
+        const { videoId, title } = this.state.currentTrack;
+        logger.info(`[Room ${this.id}] ${videoId} may not play here. Moving on.`);
+        this.broadcast({ type: "VIDEO_STATUS", payload: { videoId, status: 'unavailable', title: title || null } });
+        if (this.state.isPlaying) {
+            this.handleNextTrack({ saveToHistory: false });
+            return;
+        }
+        const queue = this.state.queue.slice(1);
+        this.updateState({ queue, currentTrack: queue[0] || null, progress: 0 });
     }
 
     // saveToHistory: false for a track that never played (an Apple item the

@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Bu kanal giriş yapılmış bir hesap gerektirir.",
 		"accountRequired": "Bunu yapmak için lütfen giriş yapın.",
+		"madeForKids": "Bu video YouTube'da “çocuklara özel” olarak işaretlenmiş. CueVote 16 yaş ve üzerindekiler içindir, bu yüzden video burada oynatılmaz.",
 		"sessionNotReady": "Oturumunuz henüz hazır değil. Lütfen sayfayı yenileyin.",
 		"guestLimit": "Bu ağda çok fazla yeni misafir var. Devam etmek için giriş yapın.",
 		"appleMusicUnavailable": "Apple Music bu sunucuda kullanılamıyor.",

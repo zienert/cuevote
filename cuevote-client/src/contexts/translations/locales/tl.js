@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Kailangan ng channel na ito ng naka-sign in na account.",
 		"accountRequired": "Mag-sign in para gawin iyon.",
+		"madeForKids": "Minarkahan ang video na ito bilang “para sa mga bata” sa YouTube. Para sa mga taong 16 taong gulang pataas ang CueVote, kaya hindi ito pine-play dito.",
 		"sessionNotReady": "Hindi pa handa ang iyong session. I-reload ang pahina.",
 		"guestLimit": "Masyadong maraming bagong bisita sa network na ito. Mag-log in para magpatuloy.",
 		"appleMusicUnavailable": "Hindi available ang Apple Music sa server na ito.",

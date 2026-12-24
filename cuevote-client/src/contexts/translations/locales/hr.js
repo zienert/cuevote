@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Ovaj kanal zahtijeva prijavljeni račun.",
 		"accountRequired": "Prijavite se da biste to učinili.",
+		"madeForKids": "Ovaj video na YouTubeu je označen kao „izrađen za djecu”. CueVote je za osobe od 16 i više godina, pa se video ovdje ne reproducira.",
 		"sessionNotReady": "Vaša sesija još nije spremna. Ponovno učitajte stranicu.",
 		"guestLimit": "Previše novih gostiju na ovoj mreži. Prijavite se za nastavak.",
 		"appleMusicUnavailable": "Apple Music nije dostupan na ovom poslužitelju.",

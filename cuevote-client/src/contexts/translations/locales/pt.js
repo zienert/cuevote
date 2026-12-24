@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Este canal requer uma conta com sessão iniciada.",
 		"accountRequired": "Faça login para fazer isso.",
+		"madeForKids": "Este vídeo está marcado como “conteúdo para crianças” no YouTube. O CueVote é para pessoas com 16 anos ou mais, por isso o vídeo não é reproduzido aqui.",
 		"sessionNotReady": "A sua sessão ainda não está pronta. Recarregue a página.",
 		"guestLimit": "Demasiados convidados novos nesta rede. Faça login para continuar.",
 		"appleMusicUnavailable": "O Apple Music não está disponível neste servidor.",

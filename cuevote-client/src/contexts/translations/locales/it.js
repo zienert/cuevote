@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Questo canale richiede un account con accesso effettuato.",
 		"accountRequired": "Accedi per farlo.",
+		"madeForKids": "Questo video è contrassegnato come “destinato ai bambini” su YouTube. CueVote è per persone dai 16 anni in su, quindi il video non viene riprodotto qui.",
 		"sessionNotReady": "La tua sessione non è ancora pronta. Ricarica la pagina.",
 		"guestLimit": "Troppi nuovi ospiti su questa rete. Accedi per continuare.",
 		"appleMusicUnavailable": "Apple Music non è disponibile su questo server.",

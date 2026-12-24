@@ -94,8 +94,8 @@ describe('a title', () => {
   }
 
   const putVideo = (n, days, fields = {}) => raw.prepare(`
-    INSERT OR REPLACE INTO videos (id, title, artist, thumbnail, duration, language, category_id, fetched_at)
-    VALUES (@id, @title, @artist, @thumbnail, @duration, @language, @category_id, @fetched_at)
+    INSERT OR REPLACE INTO videos (id, title, artist, thumbnail, duration, language, category_id, fetched_at, checked)
+    VALUES (@id, @title, @artist, @thumbnail, @duration, @language, @category_id, @fetched_at, 1)
   `).run({ id: videoId(n), ...told(n), category_id: '24', fetched_at: daysAgo(days), ...fields });
   const video = (n) => raw.prepare('SELECT title, category_id, fetched_at FROM videos WHERE id = ?').get(videoId(n));
 

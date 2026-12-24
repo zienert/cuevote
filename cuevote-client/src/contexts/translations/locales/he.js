@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "ערוץ זה מחייב חשבון מחובר.",
 		"accountRequired": "יש להתחבר כדי לעשות זאת.",
+		"madeForKids": "הסרטון הזה מסומן ב-YouTube בתור “מיועד לילדים”. CueVote מיועד לבני 16 ומעלה, ולכן הסרטון לא מופעל כאן.",
 		"sessionNotReady": "ההפעלה שלך עדיין לא מוכנה. יש לרענן את הדף.",
 		"guestLimit": "יותר מדי אורחים חדשים ברשת הזו. יש להתחבר כדי להמשיך.",
 		"appleMusicUnavailable": "Apple Music אינו זמין בשרת הזה.",

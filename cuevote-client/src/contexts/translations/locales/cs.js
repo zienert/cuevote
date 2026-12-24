@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Tento kanál vyžaduje přihlášený účet.",
 		"accountRequired": "Pro tuto akci se prosím přihlaste.",
+		"madeForKids": "Toto video je na YouTube označené jako „určené pro děti“. CueVote je pro lidi od 16 let, proto se tu video nepřehraje.",
 		"sessionNotReady": "Vaše relace ještě není připravena. Načtěte stránku znovu.",
 		"guestLimit": "Příliš mnoho nových hostů v této síti. Pokračujte po přihlášení.",
 		"appleMusicUnavailable": "Apple Music není na tomto serveru k dispozici.",

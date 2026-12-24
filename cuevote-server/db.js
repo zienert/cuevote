@@ -296,8 +296,8 @@ module.exports = {
   // older goes in with its date (storePlayedVideo).
   upsertVideo: (video) => {
     const stmt = db.prepare(`
-      INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
-      VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, unixepoch())
+      INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at, checked)
+      VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, unixepoch(), 1)
       ON CONFLICT(id) DO UPDATE SET
         title = @title,
         artist = @artist,
@@ -305,12 +305,19 @@ module.exports = {
         duration = @duration,
         category_id = @category_id,
         language = @language,
-        fetched_at = unixepoch()
+        fetched_at = unixepoch(),
+        checked = 1
     `);
     stmt.run(video);
   },
   getVideo: (id) => {
     return db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
+  },
+  // Those of `ids` that nobody asked YouTube about in the last 28 days with
+  // its rules in mind (migrations/014).
+  uncheckedVideos: (ids) => {
+    const checked = db.prepare('SELECT 1 FROM videos WHERE id = ? AND checked = 1').pluck();
+    return ids.filter((id) => !checked.get(id));
   },
   cacheSearchTerm: (term, videoId) => {
     const stmt = db.prepare(`
@@ -444,7 +451,7 @@ module.exports = {
 
   getRoomHistory: (roomId) => {
     const rows = db.prepare(`
-        SELECT v.*, h.played_at 
+        SELECT v.id, v.title, v.artist, v.thumbnail, v.duration, v.category_id, v.language, v.fetched_at, h.played_at
         FROM room_history h
         JOIN videos v ON h.video_id = v.id
         WHERE h.room_id = ?
@@ -537,7 +544,7 @@ module.exports = {
     const result = db.prepare(`
       UPDATE videos
       SET title = NULL, artist = NULL, thumbnail = NULL,
-          duration = NULL, category_id = NULL, language = NULL
+          duration = NULL, category_id = NULL, language = NULL, checked = 0
       WHERE fetched_at < ? AND title IS NOT NULL
     `).run(threshold);
     logger.info(`[DB Cleanup] Cleared metadata from ${result.changes} stale video entries.`);

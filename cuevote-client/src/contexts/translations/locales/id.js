@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Kanal ini memerlukan akun yang sudah masuk.",
 		"accountRequired": "Silakan masuk untuk melakukannya.",
+		"madeForKids": "Video ini ditandai sebagai “dibuat untuk anak-anak” di YouTube. CueVote ditujukan untuk orang berusia 16 tahun ke atas, jadi video ini tidak diputar di sini.",
 		"sessionNotReady": "Sesi Anda belum siap. Silakan muat ulang halaman.",
 		"guestLimit": "Terlalu banyak tamu baru di jaringan ini. Silakan masuk untuk melanjutkan.",
 		"appleMusicUnavailable": "Apple Music tidak tersedia di server ini.",

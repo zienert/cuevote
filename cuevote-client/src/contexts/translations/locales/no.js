@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Denne kanalen krever en innlogget konto.",
 		"accountRequired": "Logg inn for å gjøre det.",
+		"madeForKids": "Denne videoen er merket som “laget for barn” på YouTube. CueVote er for personer som er 16 år eller eldre, så videoen spilles ikke av her.",
 		"sessionNotReady": "Økten din er ikke klar ennå. Last inn siden på nytt.",
 		"guestLimit": "For mange nye gjester på dette nettverket. Logg inn for å fortsette.",
 		"appleMusicUnavailable": "Apple Music er ikke tilgjengelig på denne serveren.",

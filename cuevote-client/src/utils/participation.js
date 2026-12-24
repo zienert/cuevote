@@ -21,6 +21,7 @@ export function participationErrorKey(code) {
 	switch (code) {
 		case 'LOGIN_REQUIRED': return 'errors.loginRequired';
 		case 'ACCOUNT_REQUIRED': return 'errors.accountRequired';
+		case 'MADE_FOR_KIDS': return 'errors.madeForKids';
 		case 'NO_IDENTITY': return 'errors.sessionNotReady';
 		case 'GUEST_LIMIT': return 'errors.guestLimit';
 		case 'APPLE_MUSIC_UNAVAILABLE': return 'errors.appleMusicUnavailable';

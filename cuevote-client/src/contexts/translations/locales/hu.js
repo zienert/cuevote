@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Ehhez a csatornához bejelentkezett fiók szükséges.",
 		"accountRequired": "Jelentkezz be, hogy ezt megtedd.",
+		"madeForKids": "Ez a videó a YouTube-on “gyerekeknek készült” jelölést kapott. A CueVote 16 éves kortól használható, ezért a videó itt nem játszható le.",
 		"sessionNotReady": "A munkameneted még nem áll készen. Töltsd újra az oldalt.",
 		"guestLimit": "Túl sok új vendég ezen a hálózaton. A folytatáshoz jelentkezz be.",
 		"appleMusicUnavailable": "Az Apple Music nem érhető el ezen a szerveren.",

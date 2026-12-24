@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "このチャンネルにはログイン済みのアカウントが必要です。",
 		"accountRequired": "実行するにはログインしてください。",
+		"madeForKids": "この動画はYouTubeで「子ども向け」に設定されています。CueVoteは16歳以上の方が対象のため、この動画はここでは再生されません。",
 		"sessionNotReady": "セッションの準備ができていません。ページを再読み込みしてください。",
 		"guestLimit": "このネットワークからの新規ゲストが多すぎます。ログインして続けてください。",
 		"appleMusicUnavailable": "このサーバーではApple Musicを利用できません。",
