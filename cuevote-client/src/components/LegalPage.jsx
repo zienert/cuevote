@@ -185,7 +185,7 @@ export function LegalPage() {
                                                         {section.list.map((item, i) => (
                                                             <li key={i} className="pl-4 border-l-2 border-white/10">
                                                                 <strong className="block text-white">{item.title}</strong>
-                                                                <span className="text-sm">{item.text}</span>
+                                                                <span className="text-sm" dangerouslySetInnerHTML={dangerousHtml(item.text)} />
                                                             </li>
                                                         ))}
                                                     </ul>
