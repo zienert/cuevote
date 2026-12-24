@@ -101,6 +101,48 @@ button,
     text-align: match-parent;
   }
 
+  /* A message (Toast.jsx). In a channel it lies over the header, or, where
+     that does not show, over the bar at the lower edge, and is never taller
+     than that: YouTube allows nothing over its player, which begins right
+     there. RoomBody.jsx says which one it is (data-message) and how tall
+     (--message-room). Like the room, it keeps to the part of the screen above
+     an open keyboard (--vv-top, --vv-height). */
+  .cv-message {
+    position: fixed;
+    top: 6rem;
+    right: max(1rem, var(--sar));
+    max-width: min(42rem, 100vw - 2rem);
+  }
+
+  @media (max-width: 767px) {
+    .cv-message {
+      top: 9rem;
+      left: max(0.5rem, var(--sal));
+      right: max(0.5rem, var(--sar));
+      max-width: none;
+    }
+  }
+
+  [data-message="header"] .cv-message {
+    --edge: 0px;
+    top: calc(var(--vv-top, 0px) + var(--edge) + 0.25rem);
+    max-height: calc(var(--message-room) - var(--edge) - 0.5rem);
+  }
+
+  @media (max-width: 767px) {
+    /* The header keeps clear of the status bar only here. */
+    [data-message="header"] .cv-message {
+      --edge: var(--sat);
+    }
+  }
+
+  [data-message="footer"] .cv-message {
+    --edge: var(--bar-safe-bottom, var(--sab));
+    top: auto;
+    bottom: calc(100% - var(--vv-top, 0px) - var(--vv-height, 100%) + var(--edge) + 0.25rem);
+    max-height: calc(var(--message-room) - var(--edge) - 0.5rem);
+  }
+
   /* The buttons of the lobby and the room: one height, one radius, a small
      step down when pressed. */
   .cv-btn {
