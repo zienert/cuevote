@@ -47,7 +47,7 @@ export function JoinWelcome({ provider, onAccept }) {
 						{t('join.accept')}
 					</button>
 					<p className="text-xs leading-relaxed text-ink-3">
-						{agreeBefore}<a href="/legal" target="_blank" rel="noopener noreferrer" className="text-ink-2 underline underline-offset-2 hover:text-ink">{t('join.policy')}</a>{agreeAfter}
+						{agreeBefore}<a href="/legal?tab=privacy" target="_blank" rel="noopener noreferrer" className="text-ink-2 underline underline-offset-2 hover:text-ink">{t('join.policy')}</a>{agreeAfter}
 					</p>
 				</div>
 			</div>
