@@ -268,9 +268,6 @@ export function LegalPage() {
                                             <p>
                                                 <strong>{content.imprint.liability.title}</strong> {content.imprint.liability.text}
                                             </p>
-                                            <p>
-                                                <strong>{content.imprint.odr.title}</strong> <span dangerouslySetInnerHTML={dangerousHtml(content.imprint.odr.text)} />
-                                            </p>
                                         </div>
                                     </div>
                                 )}
