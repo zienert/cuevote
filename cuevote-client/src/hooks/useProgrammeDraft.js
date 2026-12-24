@@ -157,7 +157,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		// be over by now, or have the start another device set.
 		const shown = !!waiting && programme?.id === waiting.id;
 		// One that sets no start goes in only while its block is still to come,
-		// at the start that block has by then.
+		// at the start that block has by then. Once that block is over, its list
+		// stands here for the next one.
 		const coming = !waiting?.keepsStart || waiting.startsAt > Date.now();
 		const plan = waiting && !shown && coming && !(replaced && replaced(waiting)) ? waiting : null;
 		const key = shown ? roomKey(programme) : plan && planKey(plan);
@@ -166,6 +167,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 				...draftFrom(plan || programme),
 				...(plan && !plan.over && !plan.keepsStart && { ownStart: true }),
 				...(plan?.keepsStart && programme?.phase === 'upcoming' && { startsAt: programme.startsAt }),
+				...(plan?.keepsStart && programme?.phase === 'ended' && { ...proposal(), over: true }),
 			},
 			sent: shown ? waiting : plan,
 			sentKey: key,
@@ -372,9 +374,10 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		// or a part that leaves nothing to play. It goes on without the start
 		// of that block, as a list does in an editor that opens now. With it,
 		// the next change would begin the block again, if it was stopped soon
-		// after its start. A start the host has set here meanwhile stays.
-		const { startsAt } = latestRef.current;
-		if (over && (startsAt === programme.startsAt || startsAt === seen.startsAt
+		// after its start. A start the host has set here meanwhile stays, but
+		// not the old one of a block that another device moved.
+		const { startsAt, ownStart } = latestRef.current;
+		if (over && (!ownStart || startsAt === programme.startsAt || startsAt === seen.startsAt
 			|| (stuckRef.current === BEGAN && startsAt <= Date.now()))) restart({ ...proposal(), over: true });
 		// A block this editor saw run: the room refused what went out from here
 		// meanwhile, so nothing is on its way any more.
