@@ -357,6 +357,8 @@ describe('a video that may not play here', () => {
         room.state.autoRefill = false;
         await room.rehydrateVisibleMetadata();
         assert.deepEqual([room.state.currentTrack, room.state.queue, room.state.isPlaying], [null, [], false]);
+        await room.handleSuggestSong(socket(GUEST), { query: `https://youtu.be/${videoId(1)}` });
+        assert.deepEqual([ids(room.state.queue), room.state.isPlaying], [[videoId(1)], isPlaying], 'the next song waits for a host who paused');
       }
     });
 

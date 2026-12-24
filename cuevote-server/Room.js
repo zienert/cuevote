@@ -3256,6 +3256,8 @@ class Room {
             this.handleNextTrack({ saveToHistory: false });
             return;
         }
+        // It stays paused, also when it has to wait for the next track.
+        this.nextTrackWaits = true;
         const queue = this.state.queue.slice(1);
         this.updateState({ queue, currentTrack: queue[0] || null, progress: 0 });
     }
