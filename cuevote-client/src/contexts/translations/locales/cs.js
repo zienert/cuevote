@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Tento kanál vyžaduje přihlášený účet.",
 		"accountRequired": "Pro tuto akci se prosím přihlaste.",
+		"madeForKids": "Toto video je na YouTube označené jako „určené pro děti“. CueVote je pro lidi od 16 let, proto se tu video nepřehraje.",
 		"sessionNotReady": "Vaše relace ještě není připravena. Načtěte stránku znovu.",
 		"guestLimit": "Příliš mnoho nových hostů v této síti. Pokračujte po přihlášení.",
 		"appleMusicUnavailable": "Apple Music není na tomto serveru k dispozici.",
@@ -274,8 +275,6 @@ export default {
 		"mobileDescription": "Hlasujte o skladbách, společně sestavujte seznam skladeb a nechte vyhrát tu nejlepší hudbu.",
 		"tvFeatureTitle": "Režim kina",
 		"mobileFeatureTitle": "Pořádat Párty",
-		"tvFeatureBody": "Nainstalujte si aplikaci TV pro dokonalý zážitek ze sdíleného přehrávače s obrazovkou Always-On.",
-		"mobileFeatureBody": "Použijte naši aplikaci pro Android ke spuštění hudebního přehrávače s plynulým přehráváním na pozadí a obrazovkou „Always On“.",
 		"downloadTv": "Stáhnout aplikaci TV",
 		"downloadMobile": "Stáhnout aplikaci pro Android",
 		"requirement": "Vyžaduje Android 7.0+",

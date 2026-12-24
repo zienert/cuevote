@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
+const fs = require('fs');
 const Database = require('better-sqlite3');
 const logger = require('./logger');
 const { tracksOf, fetchedAt, cleanState, cleanRoomStates, storePlayedVideo, scrubUserFromState } = require('./cleanup-helpers');
@@ -8,6 +9,16 @@ const db = new Database('cuevote.db'); // Creates the file if missing
 
 // Enable WAL mode for better concurrency
 db.pragma('journal_mode = WAL');
+
+// Names, e-mail addresses and session tokens are in here: only the account the
+// server runs as may read them. SQLite gives new files beside it the same mode.
+for (const file of ['cuevote.db', 'cuevote.db-wal', 'cuevote.db-shm']) {
+  try {
+    if (fs.existsSync(file)) fs.chmodSync(file, 0o600);
+  } catch (err) {
+    logger.warn(`[DB] Could not limit ${file} to its owner: ${err.message}`);
+  }
+}
 
 // Wait up to 5s for write locks instead of failing immediately with SQLITE_BUSY
 db.pragma('busy_timeout = 5000');
@@ -296,8 +307,8 @@ module.exports = {
   // older goes in with its date (storePlayedVideo).
   upsertVideo: (video) => {
     const stmt = db.prepare(`
-      INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at)
-      VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, unixepoch())
+      INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, language, fetched_at, checked)
+      VALUES (@id, @title, @artist, @thumbnail, @duration, @category_id, @language, unixepoch(), 1)
       ON CONFLICT(id) DO UPDATE SET
         title = @title,
         artist = @artist,
@@ -305,26 +316,39 @@ module.exports = {
         duration = @duration,
         category_id = @category_id,
         language = @language,
-        fetched_at = unixepoch()
+        fetched_at = unixepoch(),
+        checked = 1
     `);
     stmt.run(video);
   },
   getVideo: (id) => {
     return db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
   },
+  // YouTube just said that the video may not play here (video-rules.js) or is
+  // gone: whoever suggests it next asks again.
+  refuseVideo: (id) => {
+    db.prepare('UPDATE videos SET checked = 0 WHERE id = ?').run(id);
+  },
+  // Those of `ids` that nobody asked YouTube about in the last 28 days with
+  // its rules in mind (migrations/015).
+  uncheckedVideos: (ids) => {
+    const checked = db.prepare('SELECT 1 FROM videos WHERE id = ? AND checked = 1').pluck();
+    return ids.filter((id) => !checked.get(id));
+  },
+  // The first hit for these words. It has a row in the videos table from now
+  // on, without a title until YouTube was asked about it.
   cacheSearchTerm: (term, videoId) => {
-    const stmt = db.prepare(`
+    db.prepare('INSERT OR IGNORE INTO videos (id) VALUES (?)').run(videoId);
+    db.prepare(`
       INSERT INTO search_cache (term, video_id, created_at)
       VALUES (?, ?, unixepoch())
       ON CONFLICT(term) DO UPDATE SET
         video_id = excluded.video_id,
         created_at = unixepoch()
-    `);
-    try {
-      stmt.run(term, videoId);
-    } catch (err) {
-      if (err.code !== 'SQLITE_CONSTRAINT_FOREIGNKEY') throw err;
-    }
+    `).run(term, videoId);
+  },
+  forgetSearchTerm: (term) => {
+    db.prepare('DELETE FROM search_cache WHERE term = ?').run(term);
   },
   getSearchTermVideo: (term) => {
     const row = db.prepare('SELECT video_id FROM search_cache WHERE term = ?').get(term);
@@ -341,6 +365,10 @@ module.exports = {
         fetched_at = unixepoch()
     `);
     stmt.run(sourceVideoId, data);
+  },
+  // The list without some of its videos. It is no younger for that.
+  trimRelatedVideos: (sourceVideoId, relatedVideos) => {
+    db.prepare('UPDATE related_videos_cache SET data = ? WHERE source_video_id = ?').run(JSON.stringify(relatedVideos), sourceVideoId);
   },
   getRelatedVideos: (sourceVideoId) => {
     const row = db.prepare('SELECT data, fetched_at FROM related_videos_cache WHERE source_video_id = ?').get(sourceVideoId);
@@ -444,7 +472,7 @@ module.exports = {
 
   getRoomHistory: (roomId) => {
     const rows = db.prepare(`
-        SELECT v.*, h.played_at 
+        SELECT v.id, v.title, v.artist, v.thumbnail, v.duration, v.category_id, v.language, v.fetched_at, h.played_at
         FROM room_history h
         JOIN videos v ON h.video_id = v.id
         WHERE h.room_id = ?
@@ -537,7 +565,7 @@ module.exports = {
     const result = db.prepare(`
       UPDATE videos
       SET title = NULL, artist = NULL, thumbnail = NULL,
-          duration = NULL, category_id = NULL, language = NULL
+          duration = NULL, category_id = NULL, language = NULL, checked = 0
       WHERE fetched_at < ? AND title IS NOT NULL
     `).run(threshold);
     logger.info(`[DB Cleanup] Cleared metadata from ${result.changes} stale video entries.`);

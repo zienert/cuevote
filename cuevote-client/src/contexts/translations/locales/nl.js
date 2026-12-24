@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Dit kanaal vereist een ingelogd account.",
 		"accountRequired": "Log in om dat te doen.",
+		"madeForKids": "Deze video is op YouTube gemarkeerd als “gemaakt voor kinderen”. CueVote is voor mensen vanaf 16 jaar. Daarom wordt de video hier niet afgespeeld.",
 		"sessionNotReady": "Je sessie is nog niet klaar. Herlaad de pagina.",
 		"guestLimit": "Te veel nieuwe gasten op dit netwerk. Log in om door te gaan.",
 		"appleMusicUnavailable": "Apple Music is niet beschikbaar op deze server.",
@@ -277,8 +278,6 @@ export default {
 		"mobileDescription": "Stem op video's, bouw samen de afspeellijst en laat de beste muziek winnen.",
 		"tvFeatureTitle": "Bioscoopmodus",
 		"mobileFeatureTitle": "Host de Party",
-		"tvFeatureBody": "Installeer de tv-app voor de perfecte gedeelde ervaring met Always-On-scherm.",
-		"mobileFeatureBody": "Gebruik onze Android-app om de muziekspeler te draaien met naadloze achtergrondweergave en \"Always On\"-scherm.",
 		"downloadTv": "Download tv-app",
 		"downloadMobile": "Download Android-app",
 		"requirement": "Vereist Android 7.0+",

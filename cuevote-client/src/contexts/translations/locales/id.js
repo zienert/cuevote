@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Kanal ini memerlukan akun yang sudah masuk.",
 		"accountRequired": "Silakan masuk untuk melakukannya.",
+		"madeForKids": "Video ini ditandai sebagai “dibuat untuk anak-anak” di YouTube. CueVote ditujukan untuk orang berusia 16 tahun ke atas, jadi video ini tidak diputar di sini.",
 		"sessionNotReady": "Sesi Anda belum siap. Silakan muat ulang halaman.",
 		"guestLimit": "Terlalu banyak tamu baru di jaringan ini. Silakan masuk untuk melanjutkan.",
 		"appleMusicUnavailable": "Apple Music tidak tersedia di server ini.",
@@ -267,9 +268,7 @@ export default {
 		"tvDescription": "Ubah layar ini menjadi Jukebox terbaik. Biarkan tamu Anda memilih musik.",
 		"mobileDescription": "Pilih video, buat playlist bersama, dan biarkan musik terbaik menang.",
 		"tvFeatureTitle": "Mode Bioskop",
-		"tvFeatureBody": "Instal Aplikasi TV untuk pengalaman pemutar bersama yang sempurna dengan layar Selalu Aktif.",
 		"mobileFeatureTitle": "Tuan Rumah Pesta",
-		"mobileFeatureBody": "Gunakan Aplikasi Android kami untuk menjalankan pemutar musik dengan pemutaran latar belakang yang mulus dan layar \"Selalu Aktif\".",
 		"downloadTv": "Unduh Aplikasi TV",
 		"downloadMobile": "Unduh Aplikasi Android",
 		"requirement": "Memerlukan Android 7.0+",

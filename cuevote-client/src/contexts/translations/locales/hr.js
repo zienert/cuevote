@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "Ovaj kanal zahtijeva prijavljeni račun.",
 		"accountRequired": "Prijavite se da biste to učinili.",
+		"madeForKids": "Ovaj video na YouTubeu je označen kao „izrađen za djecu”. CueVote je za osobe od 16 i više godina, pa se video ovdje ne reproducira.",
 		"sessionNotReady": "Vaša sesija još nije spremna. Ponovno učitajte stranicu.",
 		"guestLimit": "Previše novih gostiju na ovoj mreži. Prijavite se za nastavak.",
 		"appleMusicUnavailable": "Apple Music nije dostupan na ovom poslužitelju.",
@@ -272,8 +273,6 @@ export default {
 		"mobileDescription": "Glasajte za pjesme, zajedno gradite popis pjesama i neka najbolja glazba pobijedi.",
 		"tvFeatureTitle": "Kino Način",
 		"mobileFeatureTitle": "Domaćin Zabave",
-		"tvFeatureBody": "Instalirajte TV aplikaciju za savršeno zajedničko iskustvo playera s Always-On zaslonom.",
-		"mobileFeatureBody": "Koristite našu Android aplikaciju za pokretanje glazbenog playera s besprijekornom reprodukcijom u pozadini i \"Always On\" zaslonom.",
 		"downloadTv": "Preuzmi TV Aplikaciju",
 		"downloadMobile": "Preuzmi Android Aplikaciju",
 		"requirement": "Zahtijeva Android 7.0+",

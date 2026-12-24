@@ -547,7 +547,7 @@ describe('what a room keeps', () => {
     });
 
     it('YouTube is not asked for a title that the videos table has and that is no older', async () => {
-      const store = raw.prepare('INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+      const store = raw.prepare('INSERT INTO videos (id, title, artist, thumbnail, duration, category_id, fetched_at, checked) VALUES (?, ?, ?, ?, ?, ?, ?, 1)');
       const daysAgo = (days) => Math.floor(NOW / 1000 - days * 24 * 60 * 60);
       const [known, old, nothing] = [21, 22, 23].map(videoId);
       store.run(known, 'Known', 'Artist', 'https://i.ytimg.com/known.jpg', 180, '10', daysAgo(27.9));
@@ -577,9 +577,11 @@ describe('what a room keeps', () => {
     });
 
     it('one that is gone ends as well when it is the last, and nothing else changes', async () => {
-      const { room } = wake({ pendingSuggestions: [waiting(1), nameless(waiting(2))] }, {});
+      const { videoId: id, title, artist, thumbnail, duration } = waiting(31);
+      db.upsertVideo({ id, title, artist, thumbnail, duration, category_id: '10', language: null });
+      const { room } = wake({ pendingSuggestions: [waiting(31), nameless(waiting(2))] }, {});
       await room.rehydrateVisibleMetadata();
-      assert.deepEqual(room.state.pendingSuggestions, [waiting(1)]);
+      assert.deepEqual(room.state.pendingSuggestions, [waiting(31)]);
     });
 
     it('and for the songs the library shows; one that is gone leaves it for good', async () => {
@@ -611,9 +613,13 @@ describe('what a room keeps', () => {
       assert.deepEqual(owner.sent, []);
     });
 
-    it('what could not be checked stays, and the next join asks again', async () => {
+    it('what could not be checked stays, and a join a minute later asks again', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: NOW });
       const { room, asked } = wake({ bannedVideos: [nameless(ban(2, 1234))] }, { [videoId(2)]: null });
       await room.rehydrateVisibleMetadata();
+      await room.rehydrateVisibleMetadata();
+      assert.equal(asked.length, 1);
+      t.mock.timers.tick(60 * 1000);
       await room.rehydrateVisibleMetadata();
       assert.deepEqual(room.state.bannedVideos, [nameless(ban(2, 1234))]);
       assert.equal(asked.length, 2);

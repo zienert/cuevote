@@ -6,6 +6,7 @@ export default {
 	"errors": {
 		"loginRequired": "このチャンネルにはログイン済みのアカウントが必要です。",
 		"accountRequired": "実行するにはログインしてください。",
+		"madeForKids": "この動画はYouTubeで「子ども向け」に設定されています。CueVoteは16歳以上の方が対象のため、この動画はここでは再生されません。",
 		"sessionNotReady": "セッションの準備ができていません。ページを再読み込みしてください。",
 		"guestLimit": "このネットワークからの新規ゲストが多すぎます。ログインして続けてください。",
 		"appleMusicUnavailable": "このサーバーではApple Musicを利用できません。",
@@ -267,9 +268,7 @@ export default {
 		"tvDescription": "この画面を究極のジュークボックスに。ゲストに投票で音楽を選んでもらいましょう。",
 		"mobileDescription": "動画に投票し、みんなでプレイリストを作り、最高の音楽を流しましょう。",
 		"tvFeatureTitle": "シネマモード",
-		"tvFeatureBody": "TVアプリをインストールして、常時オン画面で完璧な共有プレーヤー体験を。",
 		"mobileFeatureTitle": "パーティーを主催",
-		"mobileFeatureBody": "Androidアプリを使用して、シームレスなバックグラウンド再生と「常時オン」画面で音楽を再生します。",
 		"downloadTv": "TVアプリをダウンロード",
 		"downloadMobile": "Androidアプリをダウンロード",
 		"requirement": "Android 7.0以降が必要",
