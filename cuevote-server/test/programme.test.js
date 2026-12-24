@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const Database = require('better-sqlite3');
 
 const programmes = require('../programme');
 
@@ -3675,11 +3676,71 @@ describe('Room with a programme', () => {
     const tenDaysAgo = Math.floor(Date.now() / 1000) - 10 * 24 * 60 * 60;
     const cached = makeRoom({ apiKey: null });
     db.addToRoomHistory(cached.id, { videoId: 'tendaysold1', title: 'Cached', artist: 'C', duration: 240, fetched_at: tenDaysAgo });
+    const raw = new Database('cuevote.db'); // db.js exposes no SQL
+    raw.exec("UPDATE videos SET checked = 1 WHERE id = 'tendaysold1'");
+    raw.close();
     await save(cached, owner(), plan([item('tendaysold1')], { startsAt: Date.now() }));
     cached.tick();
     assert.equal(cached.state.currentTrack.title, 'Cached');
     assert.equal(cached.savedState().currentTrack.fetched_at, tenDaysAgo, 'playing it from the cache makes it no younger');
     cached.destroy();
+  });
+
+  it('plays nothing from the cache that nobody looked up', async () => {
+    const room = makeRoom({ apiKey: null });
+    // As a play leaves it in the videos table, without a word from YouTube.
+    db.addToRoomHistory(room.id, { videoId: 'neverasked1', title: 'Cached', artist: 'C', duration: 240 });
+    await save(room, owner(), plan([item('neverasked1')], { startsAt: Date.now() }));
+    room.tick();
+    assert.equal(room.programmeChecks.get('neverasked1').status, 'unknown');
+    assert.equal(room.state.currentTrack, null);
+    room.destroy();
+  });
+
+  // As in a room that loads during the block, with a queue from before anybody
+  // looked at its videos (video-rules.js).
+  async function duringBlock(videoId) {
+    const room = makeRoom();
+    const host = owner();
+    room.addClient(host);
+    await save(room, host, plan([item('aaaaaaaaaaa'), item('bbbbbbbbbbb')], { startsAt: Date.now() + MIN }));
+    const interrupted = queueTrack(room, 'interrupted', videoId);
+    room.state.queue = [interrupted, { ...interrupted, id: 'next', videoId: 'ccccccccccc', startedAt: undefined }];
+    pass(room, 60);
+    assert.equal(room.state.currentTrack.videoId, 'aaaaaaaaaaa', 'the block plays');
+    room.unchecked = new Set([videoId]);
+    return { room, host };
+  }
+
+  it('drops the song it interrupted if that may not play here, and goes on with the next one after the block', async () => {
+    youtube.madeforkids = { seconds: 200, kids: true };
+    const { room, host } = await duringBlock('madeforkids');
+    const { id } = room.state.currentTrack;
+    await room.rehydrateVisibleMetadata();
+    assert.deepEqual(room.state.queue.map(t => t.id), ['next']);
+    assert.equal(room.state.currentTrack.id, id, 'the block plays on');
+    await room.handleMessage(host, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
+    assert.equal(room.state.currentTrack.id, 'next');
+    room.destroy();
+  });
+
+  it('leaves the block alone when a song of the queue with the same video may not play any more', async () => {
+    for (const paused of [false, true]) {
+      const { room, host } = await duringBlock('aaaaaaaaaaa');
+      if (paused) await room.handleMessage(host, { type: 'PLAY_PAUSE', payload: false });
+      // The videos table forgot what YouTube told for the block.
+      const raw = new Database('cuevote.db');
+      raw.exec("UPDATE videos SET title = NULL, checked = 0 WHERE id = 'aaaaaaaaaaa'");
+      raw.close();
+      youtube.aaaaaaaaaaa = { seconds: 240, age: true };
+      const { id } = room.state.currentTrack;
+      await room.rehydrateVisibleMetadata();
+      assert.deepEqual(room.state.queue.map(t => t.id), ['next']);
+      assert.equal(room.state.currentTrack.id, id);
+      assert.equal(room.state.isPlaying, !paused);
+      youtube.aaaaaaaaaaa = { seconds: 240 };
+      room.destroy();
+    }
   });
 
   it('gives an entry the language of its captions, as a song of the queue has it', async () => {

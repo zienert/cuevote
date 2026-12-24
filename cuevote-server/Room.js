@@ -758,12 +758,14 @@ class Room {
             //   • index 0 — it mirrors the now-playing currentTrack, and tick()/skip
             //     logic assumes queue[0] is current; removing it would desync playback.
             //     The playing copy is left in place too (PLAYBACK_ERROR handles that),
-            //     unless it may not play here: see the end.
+            //     unless it may not play here: see the end. While a programme block
+            //     plays, it is only the track the block interrupted, and it goes.
             const isConfirmedGone = (track) =>
                 !!track && (!track.title || neverAsked.has(track.videoId)) && seen.has(track.videoId) && !fresh.has(track.videoId);
 
+            const headPlays = !this.isProgrammePlaying();
             const newQueue = this.state.queue
-                .filter((track, i) => i === 0 || !isConfirmedGone(track))
+                .filter((track, i) => (i === 0 && headPlays) || !isConfirmedGone(track))
                 .map(apply);
             const newCurrent = apply(this.state.currentTrack);
 
@@ -792,7 +794,7 @@ class Room {
 
             // A video that may not play here gives no error in the player.
             const playing = this.state.currentTrack;
-            if (playing && refused.has(playing.videoId)) this.dropCurrentTrack();
+            if (playing && !playing.programmeId && refused.has(playing.videoId)) this.dropCurrentTrack();
 
             if (resolved < ids.length) {
                 logger.warn(`[Rehydrate] Room ${this.id}: filled ${resolved}/${ids.length} — ${ids.length - resolved} unresolved (YOUTUBE_API_KEY missing/quota, or videos unavailable).`);
@@ -2227,14 +2229,15 @@ class Room {
     }
 
     // Without an answer from YouTube (no key, no answer, no call left): the
-    // videos cache, if it knows the length. Such an entry plays unchecked; the
-    // player's error skips it if YouTube refuses it after all.
+    // videos cache, if YouTube was asked within the last 28 days whether the
+    // video may play here (video-rules.js) and it knows the length. If YouTube
+    // refuses it since, the player's error skips it.
     cachedProgrammeCheck(id) {
         let video = null;
         try {
             video = db.getVideo(id);
         } catch (e) { /* no cache */ }
-        const fresh = video && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S;
+        const fresh = video && video.checked && unixNow() - video.fetched_at <= MAX_METADATA_AGE_S;
         if (!fresh || !(video.duration > 0)) {
             return { status: 'unknown', duration: 0, title: null, artist: null, thumbnail: null };
         }
