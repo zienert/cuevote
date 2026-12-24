@@ -14,6 +14,8 @@
 // comes from videos.list (readCheck) and stays in memory. The one exception is
 // the lengths, which are fixed when the block starts: see migrations/012.
 
+const { refusalOf } = require('./video-rules');
+
 const LIMITS = Object.freeze({
     title: 60,
     items: 100,
@@ -66,9 +68,9 @@ function regionBlocked(restriction, region) {
  * What one item of a videos.list answer (parts snippet, status,
  * contentDetails) means for a block in `region`, a two-letter country or null.
  *
- * In the order the concept names them: the video exists, may be embedded, has
- * no age limit and may play in the country. A live or upcoming stream has no
- * end, so it cannot be planned either.
+ * In this order: the video exists, may play in CueVote at all (video-rules.js),
+ * has an end, which a live or upcoming stream has not, and may play in the
+ * country.
  */
 function readCheck(item, region) {
     const status = item.status || {};
@@ -78,8 +80,7 @@ function readCheck(item, region) {
 
     let reason = PLAYABLE;
     if (status.privacyStatus === 'private' || GONE_UPLOADS.has(status.uploadStatus)) reason = 'missing';
-    else if (status.embeddable === false) reason = 'not_embeddable';
-    else if (details.contentRating && details.contentRating.ytRating === 'ytAgeRestricted') reason = 'age_restricted';
+    else if (refusalOf(item)) reason = refusalOf(item);
     else if ((snippet.liveBroadcastContent && snippet.liveBroadcastContent !== 'none') || duration === 0) reason = 'live';
     else if (regionBlocked(details.regionRestriction, region)) reason = 'region_blocked';
 

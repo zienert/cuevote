@@ -424,6 +424,7 @@ export default {
 			"missing": "Ikke tilgængelig på YouTube",
 			"not_embeddable": "Afspilles kun på selve YouTube",
 			"age_restricted": "Har en aldersgrænse",
+			"made_for_kids": "Markeret som “lavet til børn”",
 			"region_blocked": "Blokeret i dit land",
 			"live": "Livestream uden fast slutning",
 			"unknown": "Ikke tjekket endnu"

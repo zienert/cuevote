@@ -424,6 +424,7 @@ export default {
 			"missing": "Ei saatavilla YouTubessa",
 			"not_embeddable": "Toistuu vain suoraan YouTubessa",
 			"age_restricted": "Ikärajoitettu",
+			"made_for_kids": "Merkitty lapsille tehdyksi",
 			"region_blocked": "Estetty maassasi",
 			"live": "Suora lähetys ilman kiinteää loppua",
 			"unknown": "Ei vielä tarkistettu"

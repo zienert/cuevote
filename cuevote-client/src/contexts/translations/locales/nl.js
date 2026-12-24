@@ -424,6 +424,7 @@ export default {
 			"missing": "Niet beschikbaar op YouTube",
 			"not_embeddable": "Speelt alleen op YouTube zelf",
 			"age_restricted": "Heeft een leeftijdsgrens",
+			"made_for_kids": "Gemarkeerd als “gemaakt voor kinderen”",
 			"region_blocked": "Geblokkeerd in jouw land",
 			"live": "Livestream zonder vast einde",
 			"unknown": "Nog niet gecontroleerd"

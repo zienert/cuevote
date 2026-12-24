@@ -424,6 +424,7 @@ export default {
 			"missing": "YouTube पर उपलब्ध नहीं",
 			"not_embeddable": "केवल YouTube पर ही चलता है",
 			"age_restricted": "आयु सीमा लागू है",
+			"made_for_kids": "“बच्चों के लिए बनाया गया” के रूप में चिह्नित",
 			"region_blocked": "आपके देश में ब्लॉक है",
 			"live": "बिना तय अंत वाली लाइव स्ट्रीम",
 			"unknown": "अभी जाँच नहीं हुई"

@@ -424,6 +424,7 @@ export default {
 			"missing": "Nem érhető el a YouTube-on",
 			"not_embeddable": "Csak magán a YouTube-on játszható le",
 			"age_restricted": "Korhatáros",
+			"made_for_kids": "“Gyerekeknek készült” jelölésű",
 			"region_blocked": "Az országodban le van tiltva",
 			"live": "Élő közvetítés meghatározott vég nélkül",
 			"unknown": "Még nincs ellenőrizve"

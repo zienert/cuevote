@@ -424,6 +424,7 @@ export default {
 			"missing": "Not available on YouTube",
 			"not_embeddable": "Plays only on YouTube itself",
 			"age_restricted": "Has an age limit",
+			"made_for_kids": "Marked “made for kids”",
 			"region_blocked": "Blocked in your country",
 			"live": "Live stream without a fixed end",
 			"unknown": "Not checked yet"

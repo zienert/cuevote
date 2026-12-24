@@ -424,6 +424,7 @@ export default {
 			"missing": "Не е достъпно в YouTube",
 			"not_embeddable": "Свири само в самия YouTube",
 			"age_restricted": "Има възрастово ограничение",
+			"made_for_kids": "Означено като „създадено за деца“",
 			"region_blocked": "Блокирано във вашата страна",
 			"live": "Предаване на живо без определен край",
 			"unknown": "Още не е проверено"

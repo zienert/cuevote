@@ -424,6 +424,7 @@ export default {
 			"missing": "Hindi available sa YouTube",
 			"not_embeddable": "Sa YouTube lang mismo nagpe-play",
 			"age_restricted": "May limitasyon sa edad",
+			"made_for_kids": "Minarkahang “para sa mga bata”",
 			"region_blocked": "Naka-block sa iyong bansa",
 			"live": "Live stream na walang takdang katapusan",
 			"unknown": "Hindi pa nasusuri"

@@ -429,6 +429,7 @@ export default {
 			"missing": "לא זמין ב-YouTube",
 			"not_embeddable": "מתנגן רק ב-YouTube עצמו",
 			"age_restricted": "יש הגבלת גיל",
+			"made_for_kids": "מסומן “מיועד לילדים”",
 			"region_blocked": "חסום במדינתך",
 			"live": "שידור חי בלי סוף קבוע",
 			"unknown": "עדיין לא נבדק"

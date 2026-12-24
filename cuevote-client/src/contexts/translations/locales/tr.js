@@ -424,6 +424,7 @@ export default {
 			"missing": "YouTube'da mevcut değil",
 			"not_embeddable": "Yalnızca doğrudan YouTube'da çalar",
 			"age_restricted": "Yaş sınırı var",
+			"made_for_kids": "“Çocuklara özel” olarak işaretli",
 			"region_blocked": "Ülkenizde engellenmiş",
 			"live": "Belirli bir sonu olmayan canlı yayın",
 			"unknown": "Henüz kontrol edilmedi"

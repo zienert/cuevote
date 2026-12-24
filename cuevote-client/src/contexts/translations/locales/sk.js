@@ -434,6 +434,7 @@ export default {
 			"missing": "Na YouTube nie je dostupné",
 			"not_embeddable": "Hrá iba priamo na YouTube",
 			"age_restricted": "Má vekové obmedzenie",
+			"made_for_kids": "Označené ako „určené pre deti“",
 			"region_blocked": "Blokované vo vašej krajine",
 			"live": "Živý prenos bez pevného konca",
 			"unknown": "Zatiaľ neskontrolované"

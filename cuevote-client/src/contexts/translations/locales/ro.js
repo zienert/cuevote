@@ -429,6 +429,7 @@ export default {
 			"missing": "Indisponibil pe YouTube",
 			"not_embeddable": "Se redă doar direct pe YouTube",
 			"age_restricted": "Are restricție de vârstă",
+			"made_for_kids": "Marcat ca “destinat copiilor”",
 			"region_blocked": "Blocat în țara ta",
 			"live": "Transmisiune live fără sfârșit fix",
 			"unknown": "Încă neverificat"

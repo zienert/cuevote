@@ -429,6 +429,7 @@ export default {
 			"missing": "Non disponible sur YouTube",
 			"not_embeddable": "Lecture uniquement sur YouTube",
 			"age_restricted": "Soumise à une limite d'âge",
+			"made_for_kids": "Indiquée comme « conçue pour les enfants »",
 			"region_blocked": "Bloquée dans votre pays",
 			"live": "Direct sans fin fixe",
 			"unknown": "Pas encore vérifiée"

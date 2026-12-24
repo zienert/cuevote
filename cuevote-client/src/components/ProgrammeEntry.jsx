@@ -23,7 +23,7 @@ export const BUTTONS_COLUMN = 'w-24 flex-none [@media(pointer:coarse)]:w-[7.5rem
 const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 
 // What the check can say about a video that does not play in a block.
-const REASONS = new Set(['missing', 'not_embeddable', 'age_restricted', 'region_blocked', 'live', 'unknown']);
+const REASONS = new Set(['missing', 'not_embeddable', 'age_restricted', 'made_for_kids', 'region_blocked', 'live', 'unknown']);
 
 const isDigit = (code) => /\p{Nd}/u.test(String.fromCodePoint(code));
 

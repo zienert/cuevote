@@ -434,6 +434,7 @@ export default {
 			"missing": "Niedostępne na YouTube",
 			"not_embeddable": "Gra tylko na samym YouTube",
 			"age_restricted": "Ma ograniczenie wiekowe",
+			"made_for_kids": "Oznaczony jako „przeznaczony dla dzieci”",
 			"region_blocked": "Zablokowane w Twoim kraju",
 			"live": "Transmisja na żywo bez stałego końca",
 			"unknown": "Jeszcze nie sprawdzono"

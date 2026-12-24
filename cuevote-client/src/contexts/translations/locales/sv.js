@@ -424,6 +424,7 @@ export default {
 			"missing": "Inte tillgänglig på YouTube",
 			"not_embeddable": "Spelas bara upp på själva YouTube",
 			"age_restricted": "Har en åldersgräns",
+			"made_for_kids": "Markerad som “barnanpassad”",
 			"region_blocked": "Blockerad i ditt land",
 			"live": "Livesändning utan fast slut",
 			"unknown": "Inte kontrollerad än"

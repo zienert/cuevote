@@ -419,6 +419,7 @@ export default {
 			"missing": "Tidak tersedia di YouTube",
 			"not_embeddable": "Hanya boleh dimainkan terus di YouTube",
 			"age_restricted": "Ada had umur",
+			"made_for_kids": "Ditandakan “dibuat untuk kanak-kanak”",
 			"region_blocked": "Disekat di negara anda",
 			"live": "Strim langsung tanpa penghujung yang tetap",
 			"unknown": "Belum disemak"

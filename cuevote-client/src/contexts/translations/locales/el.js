@@ -424,6 +424,7 @@ export default {
 			"missing": "Μη διαθέσιμο στο YouTube",
 			"not_embeddable": "Παίζει μόνο στο ίδιο το YouTube",
 			"age_restricted": "Έχει όριο ηλικίας",
+			"made_for_kids": "Με επισήμανση «για παιδιά»",
 			"region_blocked": "Αποκλεισμένο στη χώρα σας",
 			"live": "Ζωντανή μετάδοση χωρίς σταθερό τέλος",
 			"unknown": "Δεν έχει ελεγχθεί ακόμη"

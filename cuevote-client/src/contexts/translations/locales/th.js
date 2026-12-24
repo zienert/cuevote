@@ -419,6 +419,7 @@ export default {
 			"missing": "ไม่พร้อมใช้งานบน YouTube",
 			"not_embeddable": "เล่นได้เฉพาะบน YouTube เท่านั้น",
 			"age_restricted": "มีการจำกัดอายุ",
+			"made_for_kids": "ทำเครื่องหมายว่า “สร้างมาเพื่อเด็ก”",
 			"region_blocked": "ถูกบล็อกในประเทศของคุณ",
 			"live": "ไลฟ์สดที่ไม่มีเวลาจบแน่นอน",
 			"unknown": "ยังไม่ได้ตรวจสอบ"

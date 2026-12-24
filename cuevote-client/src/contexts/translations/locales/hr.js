@@ -429,6 +429,7 @@ export default {
 			"missing": "Nije dostupno na YouTubeu",
 			"not_embeddable": "Svira samo na samom YouTubeu",
 			"age_restricted": "Ima dobno ograničenje",
+			"made_for_kids": "Označen kao „izrađen za djecu”",
 			"region_blocked": "Blokirano u vašoj zemlji",
 			"live": "Prijenos uživo bez fiksnog kraja",
 			"unknown": "Još nije provjereno"

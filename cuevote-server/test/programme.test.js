@@ -12,7 +12,7 @@ const MIN = 60 * 1000;
 const T0 = Date.UTC(2026, 11, 5, 19, 0, 0); // Saturday 5 December 2026, 20:00 in Amsterdam
 
 // A videos.list item as YouTube sends it.
-function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', upload = 'processed', age = false, live = 'none', region = null, title, language } = {}) {
+function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', upload = 'processed', age = false, kids = false, live = 'none', region = null, title, language } = {}) {
   return {
     id,
     snippet: {
@@ -23,7 +23,7 @@ function ytItem(id, { seconds = 240, embeddable = true, privacy = 'public', uplo
       thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } },
       ...(language ? { defaultAudioLanguage: language } : {}),
     },
-    status: { privacyStatus: privacy, uploadStatus: upload, embeddable },
+    status: { privacyStatus: privacy, uploadStatus: upload, embeddable, madeForKids: kids },
     contentDetails: {
       duration: `PT${Math.floor(seconds / 60)}M${seconds % 60}S`,
       ...(age ? { contentRating: { ytRating: 'ytAgeRestricted' } } : {}),
@@ -61,6 +61,7 @@ describe('programme.js', () => {
       assert.equal(programmes.readCheck(ytItem(id, { upload: 'rejected' })).status, 'missing');
       assert.equal(programmes.readCheck(ytItem(id, { embeddable: false })).status, 'not_embeddable');
       assert.equal(programmes.readCheck(ytItem(id, { age: true })).status, 'age_restricted');
+      assert.equal(programmes.readCheck(ytItem(id, { kids: true })).status, 'made_for_kids');
       assert.equal(programmes.readCheck(ytItem(id, { live: 'live' })).status, 'live');
       assert.equal(programmes.readCheck(ytItem(id, { seconds: 0 })).status, 'live');
     });

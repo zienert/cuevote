@@ -419,6 +419,7 @@ export default {
 			"missing": "Không khả dụng trên YouTube",
 			"not_embeddable": "Chỉ phát được trên chính YouTube",
 			"age_restricted": "Có giới hạn độ tuổi",
+			"made_for_kids": "Được đánh dấu “dành cho trẻ em”",
 			"region_blocked": "Bị chặn ở quốc gia của bạn",
 			"live": "Phát trực tiếp không có điểm kết thúc cố định",
 			"unknown": "Chưa được kiểm tra"

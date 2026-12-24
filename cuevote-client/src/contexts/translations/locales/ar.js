@@ -444,6 +444,7 @@ export default {
 			"missing": "غير متاح على YouTube",
 			"not_embeddable": "يعمل على YouTube نفسه فقط",
 			"age_restricted": "له حد عمري",
+			"made_for_kids": "مصنَّف “مخصّص للأطفال”",
 			"region_blocked": "محظور في بلدك",
 			"live": "بث مباشر بلا نهاية محددة",
 			"unknown": "لم يتم التحقق منه بعد"

@@ -429,6 +429,7 @@ export default {
 			"missing": "No disponible en YouTube",
 			"not_embeddable": "Solo se reproduce en el propio YouTube",
 			"age_restricted": "Tiene límite de edad",
+			"made_for_kids": "Marcado como “creado para niños”",
 			"region_blocked": "Bloqueado en tu país",
 			"live": "Transmisión en vivo sin final fijo",
 			"unknown": "Aún no comprobado"

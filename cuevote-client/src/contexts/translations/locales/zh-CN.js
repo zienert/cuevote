@@ -419,6 +419,7 @@ export default {
 			"missing": "在 YouTube 上不可用",
 			"not_embeddable": "只能在 YouTube 上播放",
 			"age_restricted": "有年龄限制",
+			"made_for_kids": "被标记为“面向儿童”",
 			"region_blocked": "在你所在的国家/地区被封锁",
 			"live": "没有固定结束时间的直播",
 			"unknown": "尚未检查"
