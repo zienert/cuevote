@@ -355,7 +355,8 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		}
 		if (other && serverKey != null && serverKey === sentKeyRef.current) {
 			answeredRef.current = true;
-			if (stuckRef.current === BEGAN) {
+			// A change made after that one still has not gone in.
+			if (stuckRef.current === BEGAN && planKey(planOf(latestRef.current)) === serverKey) {
 				stuckRef.current = null;
 				setStuck(null);
 			}
