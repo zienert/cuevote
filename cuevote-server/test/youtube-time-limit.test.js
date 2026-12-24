@@ -235,9 +235,10 @@ const WAYS = [
       const message = { type: 'PLAYBACK_ERROR', payload: { videoId: track(1).videoId, errorCode: 150 } };
       return { ...joined, done: room.handleMessage(joined.owner, message) };
     },
-    check({ room, guest, since }) {
-      const status = since(guest).find((m) => m.type === 'VIDEO_STATUS');
-      assert.equal(status && status.payload.status, 'check_failed');
+    check({ room, owner, guest, since }) {
+      const told = (ws) => since(ws).filter((m) => m.type === 'VIDEO_STATUS').map((m) => m.payload.status);
+      assert.deepEqual(told(owner), ['check_failed']);
+      assert.deepEqual(told(guest), ['unavailable'], 'why is for the host alone');
       assert.equal(room.videoStatusCache.get(track(1).videoId).reason, 'check_failed');
       assert.equal(room.videoStatusChecksInFlight.size, 0, 'a later refusal may ask again');
     },
