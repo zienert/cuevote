@@ -274,8 +274,6 @@ export default {
 		"mobileDescription": "Hlasujte o skladbách, spoločne zostavujte zoznam skladieb a nechajte vyhrať najlepšiu hudbu.",
 		"tvFeatureTitle": "Režim kina",
 		"mobileFeatureTitle": "Poriadať Párty",
-		"tvFeatureBody": "Nainštalujte TV aplikáciu pre dokonalý spoločný zážitok z prehrávača s obrazovkou Always-On.",
-		"mobileFeatureBody": "Použite našu aplikáciu pre Android na spustenie hudobného prehrávača s plynulým prehrávaním na pozadí a obrazovkou „Always On“.",
 		"downloadTv": "Stiahnuť TV Aplikáciu",
 		"downloadMobile": "Stiahnuť Aplikáciu Android",
 		"requirement": "Vyžaduje Android 7.0+",

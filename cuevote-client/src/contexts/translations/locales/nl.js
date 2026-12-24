@@ -277,8 +277,6 @@ export default {
 		"mobileDescription": "Stem op video's, bouw samen de afspeellijst en laat de beste muziek winnen.",
 		"tvFeatureTitle": "Bioscoopmodus",
 		"mobileFeatureTitle": "Host de Party",
-		"tvFeatureBody": "Installeer de tv-app voor de perfecte gedeelde ervaring met Always-On-scherm.",
-		"mobileFeatureBody": "Gebruik onze Android-app om de muziekspeler te draaien met naadloze achtergrondweergave en \"Always On\"-scherm.",
 		"downloadTv": "Download tv-app",
 		"downloadMobile": "Download Android-app",
 		"requirement": "Vereist Android 7.0+",

@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Гласувайте за видео, изграждайте плейлиста заедно и нека най-добрата музика победи.",
 		"tvFeatureTitle": "Кино Режим",
 		"mobileFeatureTitle": "Домакин на Партито",
-		"tvFeatureBody": "Инсталирайте TV приложението за перфектното споделено изживяване с Always-On екран.",
-		"mobileFeatureBody": "Използвайте нашето Android приложение за пускане на музикалния плейър с безпроблемно възпроизвеждане във фонов режим и \"Always On\" екран.",
 		"downloadTv": "Изтегли TV Приложение",
 		"downloadMobile": "Изтегли Android Приложение",
 		"requirement": "Изисква Android 7.0+",

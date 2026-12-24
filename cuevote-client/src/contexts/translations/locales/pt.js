@@ -272,8 +272,6 @@ export default {
 		"mobileDescription": "Vote em vídeos, construa a playlist em conjunto e deixe a melhor música vencer.",
 		"tvFeatureTitle": "Modo Cinema",
 		"mobileFeatureTitle": "Organize a Festa",
-		"tvFeatureBody": "Instale o App de TV para a experiência compartilhada perfeita com tela Always-On.",
-		"mobileFeatureBody": "Use nosso App Android para reprodução em segundo plano e tela \"Always On\".",
 		"downloadTv": "Baixar App TV",
 		"downloadMobile": "Baixar App Android",
 		"requirement": "Requer Android 7.0+",

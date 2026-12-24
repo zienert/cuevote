@@ -272,8 +272,6 @@ export default {
 		"mobileDescription": "הצבע לסרטונים, בנה את הפלייליסט יחד, ותן למוזיקה הטובה ביותר לנצח.",
 		"tvFeatureTitle": "מצב קולנוע",
 		"mobileFeatureTitle": "ארח את המסיבה",
-		"tvFeatureBody": "התקן את אפליקציית הטלוויזיה לחוויית נגן משותפת מושלמת עם מסך שפועל תמיד.",
-		"mobileFeatureBody": "השתמש באפליקציית ה-Android שלנו כדי להפעיל את נגן המוזיקה עם ניגון חלק ברקע ומסך \"פועל תמיד\".",
 		"downloadTv": "הורד את אפליקציית הטלוויזיה",
 		"downloadMobile": "הורד את אפליקציית Android",
 		"requirement": "דורש Android 7.0+",

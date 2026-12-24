@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Äänestä kappaleita, rakenna soittolista yhdessä ja anna parhaan musiikin voittaa.",
 		"tvFeatureTitle": "Elokuvatila",
 		"mobileFeatureTitle": "Isännöi Juhlia",
-		"tvFeatureBody": "Asenna TV-sovellus täydellistä jaettua soitinkokemusta ja Always-On-näyttöä varten.",
-		"mobileFeatureBody": "Käytä Android-sovellustamme musiikkisoittimen suorittamiseen saumattomalla taustatoistolla ja \"Always On\" -näytöllä.",
 		"downloadTv": "Lataa TV-sovellus",
 		"downloadMobile": "Lataa Android-sovellus",
 		"requirement": "Vaatii Android 7.0+",

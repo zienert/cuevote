@@ -272,8 +272,6 @@ export default {
 		"mobileDescription": "Votați videoclipuri, construiți lista de redare împreună și lăsați cea mai bună muzică să câștige.",
 		"tvFeatureTitle": "Mod Cinema",
 		"mobileFeatureTitle": "Găzduiește Petrecerea",
-		"tvFeatureBody": "Instalează aplicația TV pentru experiența perfectă de player partajat cu ecran Always-On.",
-		"mobileFeatureBody": "Folosește aplicația noastră Android pentru a rula playerul muzical cu redare în fundal fără întreruperi și ecran \"Always On\".",
 		"downloadTv": "Descarcă Aplicația TV",
 		"downloadMobile": "Descarcă Aplicația Android",
 		"requirement": "Necesită Android 7.0+",

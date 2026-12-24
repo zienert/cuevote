@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Stem på sange, byg spillelisten sammen, og lad den bedste musik vinde.",
 		"tvFeatureTitle": "Biograftilstand",
 		"mobileFeatureTitle": "Vær Vært for Festen",
-		"tvFeatureBody": "Installer TV-appen for den perfekte delte afspilleroplevelse med Always-On-skærm.",
-		"mobileFeatureBody": "Brug vores Android-app til at køre musikafspilleren med problemfri baggrundsafspilning og \"Always On\"-skærm.",
 		"downloadTv": "Download TV-app",
 		"downloadMobile": "Download Android-app",
 		"requirement": "Kræver Android 7.0+",

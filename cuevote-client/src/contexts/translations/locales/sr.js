@@ -272,8 +272,6 @@ export default {
 		"mobileDescription": "Glasajte za pesme, pravite plejlistu zajedno i neka najbolja muzika pobedi.",
 		"tvFeatureTitle": "Bioskopski Režim",
 		"mobileFeatureTitle": "Domaćin Zabave",
-		"tvFeatureBody": "Instalirajte TV aplikaciju za savršeno zajedničko iskustvo plejera sa Always-On ekranom.",
-		"mobileFeatureBody": "Koristite našu Android aplikaciju za pokretanje muzičkog plejera sa besprekornom reprodukcijom u pozadini i \"Always On\" ekranom.",
 		"downloadTv": "Preuzmi TV Aplikaciju",
 		"downloadMobile": "Preuzmi Android Aplikaciju",
 		"requirement": "Zahteva Android 7.0+",

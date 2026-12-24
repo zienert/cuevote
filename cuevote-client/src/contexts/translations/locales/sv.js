@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Rösta på låtar, bygg spellistan tillsammans, och låt den bästa musiken vinna.",
 		"tvFeatureTitle": "Bioläge",
 		"mobileFeatureTitle": "Värd för Festen",
-		"tvFeatureBody": "Installera TV-appen för den perfekta delade spelarupplevelsen med Always-On-skärm.",
-		"mobileFeatureBody": "Använd vår Android-app för att köra musikspelaren med sömlös bakgrundsuppspelning och \"Always On\"-skärm.",
 		"downloadTv": "Ladda ner TV-app",
 		"downloadMobile": "Ladda ner Android-app",
 		"requirement": "Kräver Android 7.0+",

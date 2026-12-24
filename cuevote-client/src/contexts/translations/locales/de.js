@@ -277,8 +277,6 @@ export default {
 		"mobileDescription": "Stimme über Videos ab, erstelle gemeinsam die Playlist und lass die beste Musik gewinnen.",
 		"tvFeatureTitle": "Kinomodus",
 		"mobileFeatureTitle": "Hoste die Party",
-		"tvFeatureBody": "Installiere die TV-App für das perfekte gemeinsame Musikerlebnis mit Always-On-Bildschirm.",
-		"mobileFeatureBody": "Nutze unsere Android-App für nahtlose Hintergrundwiedergabe und \"Always On\"-Bildschirm.",
 		"downloadTv": "TV-App herunterladen",
 		"downloadMobile": "Android-App herunterladen",
 		"requirement": "Erfordert Android 7.0+",

@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Videolara oy verin, oynatma listesini birlikte oluşturun ve en iyi müziğin kazanmasına izin verin.",
 		"tvFeatureTitle": "Sinema Modu",
 		"mobileFeatureTitle": "Partiye Ev Sahipliği Yap",
-		"tvFeatureBody": "Her Zaman Açık ekran ile mükemmel paylaşılan oynatıcı deneyimi için TV Uygulamasını yükleyin.",
-		"mobileFeatureBody": "Sorunsuz arka plan oynatma ve \"Her Zaman Açık\" ekran ile müzik çaları çalıştırmak için Android Uygulamamızı kullanın.",
 		"downloadTv": "TV Uygulamasını İndir",
 		"downloadMobile": "Android Uygulamasını İndir",
 		"requirement": "Android 7.0+ gerekir",

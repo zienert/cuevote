@@ -274,8 +274,6 @@ export default {
 		"mobileDescription": "Głosuj na utwory, wspólnie twórz playlistę i niech wygra najlepsza muzyka.",
 		"tvFeatureTitle": "Tryb Kinowy",
 		"mobileFeatureTitle": "Gospodarz Imprezy",
-		"tvFeatureBody": "Zainstaluj aplikację TV, aby uzyskać idealne wspólne wrażenia z odtwarzacza dzięki ekranowi Always-On.",
-		"mobileFeatureBody": "Użyj naszej aplikacji na Androida, aby uruchomić odtwarzacz muzyki z płynnym odtwarzaniem w tle i ekranem „Always On”.",
 		"downloadTv": "Pobierz aplikację TV",
 		"downloadMobile": "Pobierz aplikację na Androida",
 		"requirement": "Wymaga Androida 7.0+",

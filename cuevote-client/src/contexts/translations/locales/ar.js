@@ -278,8 +278,6 @@ export default {
 		"mobileDescription": "صوّت لمقاطع الفيديو، وابنِ قائمة التشغيل معًا، ودع أفضل موسيقى تفوز.",
 		"tvFeatureTitle": "وضع السينما",
 		"mobileFeatureTitle": "استضافة الحفلة",
-		"tvFeatureBody": "قم بتثبيت تطبيق التلفزيون للحصول على تجربة مشغل مشتركة مثالية مع شاشة تعمل دائمًا.",
-		"mobileFeatureBody": "استخدم تطبيق Android الخاص بنا لتشغيل مشغل الموسيقى مع تشغيل الخلفية السلس وشاشة \"تعمل دائمًا\".",
 		"downloadTv": "تنزيل تطبيق التلفزيون",
 		"downloadMobile": "تنزيل تطبيق Android",
 		"requirement": "يتطلب Android 7.0+",

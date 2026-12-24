@@ -284,8 +284,6 @@ export default {
 		"mobileDescription": "Vote on videos, build the playlist together, and let the best music win.",
 		"tvFeatureTitle": "Cinema Mode",
 		"mobileFeatureTitle": "Host the Party",
-		"tvFeatureBody": "Install the TV App for the perfect shared player experience with Always-On screen.",
-		"mobileFeatureBody": "Use our Android App to run the music player with seamless background playback and \"Always On\" screen.",
 		"downloadTv": "Download TV App",
 		"downloadMobile": "Download Android App",
 		"requirement": "Requires Android 7.0+",

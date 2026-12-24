@@ -284,8 +284,6 @@ export default {
 		"mobileDescription": "Bumoto sa mga video, buuin ang playlist nang sama-sama, at hayaang manalo ang pinakamagandang musika.",
 		"tvFeatureTitle": "Cinema Mode",
 		"mobileFeatureTitle": "I-host ang Party",
-		"tvFeatureBody": "I-install ang TV App para sa perpektong shared player experience na may Always-On screen.",
-		"mobileFeatureBody": "Gamitin ang aming Android App upang patakbuhin ang music player na may seamless na background playback at \"Always On\" screen.",
 		"downloadTv": "I-download ang TV App",
 		"downloadMobile": "I-download ang Android App",
 		"requirement": "Kailangan ng Android 7.0+",

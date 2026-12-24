@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Stem på sanger, bygg spillelisten sammen, og la den beste musikken vinne.",
 		"tvFeatureTitle": "Kinomodus",
 		"mobileFeatureTitle": "Vær Vert for Festen",
-		"tvFeatureBody": "Installer TV-appen for den perfekte delte spilleropplevelsen med Always-On-skjerm.",
-		"mobileFeatureBody": "Bruk Android-appen vår til å kjøre musikkspilleren med sømløs bakgrunnsavspilling og \"Always On\"-skjerm.",
 		"downloadTv": "Last ned TV-app",
 		"downloadMobile": "Last ned Android-app",
 		"requirement": "Krever Android 7.0+",

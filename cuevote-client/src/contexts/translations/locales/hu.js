@@ -270,8 +270,6 @@ export default {
 		"mobileDescription": "Szavazz dalokra, építsd a többiekkel a lejátszási listát, és hagyd, hogy a legjobb zene nyerjen.",
 		"tvFeatureTitle": "Mozi Mód",
 		"mobileFeatureTitle": "Házigazda",
-		"tvFeatureBody": "Telepítsd a TV alkalmazást a tökéletes közös lejátszási élményért Always-On képernyővel.",
-		"mobileFeatureBody": "Használd Android alkalmazásunkat a zenelejátszó futtatásához zökkenőmentes háttérlejátszással és \"Always On\" képernyővel.",
 		"downloadTv": "TV Alkalmazás Letöltése",
 		"downloadMobile": "Android Alkalmazás Letöltése",
 		"requirement": "Android 7.0+ szükséges",

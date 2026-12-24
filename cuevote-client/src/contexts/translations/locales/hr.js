@@ -272,8 +272,6 @@ export default {
 		"mobileDescription": "Glasajte za pjesme, zajedno gradite popis pjesama i neka najbolja glazba pobijedi.",
 		"tvFeatureTitle": "Kino Način",
 		"mobileFeatureTitle": "Domaćin Zabave",
-		"tvFeatureBody": "Instalirajte TV aplikaciju za savršeno zajedničko iskustvo playera s Always-On zaslonom.",
-		"mobileFeatureBody": "Koristite našu Android aplikaciju za pokretanje glazbenog playera s besprijekornom reprodukcijom u pozadini i \"Always On\" zaslonom.",
 		"downloadTv": "Preuzmi TV Aplikaciju",
 		"downloadMobile": "Preuzmi Android Aplikaciju",
 		"requirement": "Zahtijeva Android 7.0+",
