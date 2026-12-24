@@ -55,16 +55,15 @@ export function WebSocketProvider({ children }) {
   const joinedRoomRef = useRef(false);
   // Mirrors `user` for code that runs outside React's render (sendMessage).
   const userRef = useRef(null);
+  // Tells the server that a new connection comes from the same tab, so that it
+  // closes the old one. It ends with the tab: the server has no use for an id
+  // that stays on the device.
   const [clientId] = useState(() => {
-    let id = localStorage.getItem("cuevote_client_id");
-    if (!id) {
-      id = crypto.randomUUID ? crypto.randomUUID() : `user-${Date.now()}-${Math.random()}`;
-      localStorage.setItem("cuevote_client_id", id);
-    }
+    localStorage.removeItem("cuevote_client_id"); // what earlier versions stored
     const tabId = sessionStorage.getItem("cuevote_tab_id") ||
       (crypto.randomUUID ? crypto.randomUUID() : `tab-${Date.now()}-${Math.random()}`);
     sessionStorage.setItem("cuevote_tab_id", tabId);
-    return `${id}_${tabId}`;
+    return tabId;
   });
 
   const ws = useRef(null);
