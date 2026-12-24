@@ -1438,6 +1438,7 @@ class Room {
                             if (status.uploadStatus === 'rejected') continue;
                             if (refusalOf(item)) {
                                 refused.add(item.id);
+                                db.refuseVideo(item.id);
                                 continue;
                             }
 
@@ -1990,6 +1991,11 @@ class Room {
 
                     // Videos that play in no channel (video-rules.js)
                     const refusal = refusalOf(videoData);
+                    if (refusal) db.refuseVideo(videoId);
+                    if (refusal === 'live') {
+                        ws.send(JSON.stringify({ type: "error", message: "Livestreams are not allowed." }));
+                        return;
+                    }
                     if (refusal === 'not_embeddable') {
                         ws.send(JSON.stringify({ type: "error", message: "This video playback is restricted by the owner (Not Embeddable)." }));
                         return;
@@ -2003,17 +2009,7 @@ class Room {
                         return;
                     }
 
-                    const broadcastContent = videoData.snippet.liveBroadcastContent;
-                    if (broadcastContent === 'live') {
-                        ws.send(JSON.stringify({ type: "error", message: "Livestreams are not allowed." }));
-                        return;
-                    }
-
                     const durationInSeconds = parseISO8601Duration(videoData.contentDetails.duration);
-                    if (durationInSeconds === 0 && broadcastContent !== 'none') {
-                        ws.send(JSON.stringify({ type: "error", message: "Livestreams are not allowed." }));
-                        return;
-                    }
 
                     // Max Duration Check
                     if (this.state.maxDuration > 0 && !canBypass && durationInSeconds > this.state.maxDuration) {
@@ -2535,7 +2531,7 @@ class Room {
                             reason = 'rejected';
                         } else if (status.embeddable === false) {
                             reason = 'not_embeddable';
-                        } else {
+                        } else if (!refusalOf(data.items[0])) {
                             isGenuinelyUnavailable = false;
                             reason = 'ip_blocked';
                         }
@@ -2553,6 +2549,7 @@ class Room {
                 this.videoStatusChecksInFlight.delete(videoId);
             }
             this.videoStatusCache.set(videoId, { reason, checkedAt: now });
+            if (isGenuinelyUnavailable) db.refuseVideo(videoId);
         } else {
             isGenuinelyUnavailable = false;
             reason = 'no_api_key';
@@ -2572,12 +2569,13 @@ class Room {
         // next track may already be current.
         const notice = { videoId, status: reason, title: current.title || null };
         if (isGenuinelyUnavailable) {
-            // The video itself is gone: that says nothing about the host, so
-            // the next track comes at once.
-            logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Skipping with history.`);
+            // The video itself is gone, or may not play here any more: that
+            // says nothing about the host, so the next track comes at once.
+            // The library does without this one.
+            logger.info(`[PlaybackError] Video ${videoId} genuinely unavailable (${reason}). Moving on.`);
             this.tellVideoStatus(notice);
             this.failedTrackStreak = 0;
-            this.handleNextTrack();
+            this.handleNextTrack({ saveToHistory: false });
             return;
         }
         // Playable as far as YouTube says, yet not here: blocked in the

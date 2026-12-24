@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Julian Zienert
 //
 // Some videos play in no channel (video-rules.js): their owner allows no
-// player on other sites, they have an age limit, or they are made for kids.
+// player on other sites, they have an age limit, they are made for kids, or
+// they are a stream that runs or is still to come.
 // Whatever way a video takes into a room, YouTube was asked about it first,
 // or is asked when the next person joins.
 
@@ -21,6 +22,7 @@ const REFUSED = {
   not_embeddable: { ...PLAYS, status: { embeddable: false } },
   age_restricted: { ...PLAYS, contentDetails: { duration: 'PT3M', contentRating: { ytRating: 'ytAgeRestricted' } } },
   made_for_kids: { ...PLAYS, status: { embeddable: true, madeForKids: true } },
+  live: { ...PLAYS, snippet: { liveBroadcastContent: 'live' } },
 };
 const REASONS = Object.keys(REFUSED);
 
@@ -32,13 +34,15 @@ const track = (n) => ({
 });
 
 describe('why a video never plays here', () => {
-  it('is one of three things in the answer of YouTube', () => {
+  it('is one of four things in the answer of YouTube', () => {
     assert.deepEqual(REASONS.map((reason) => refusalOf(REFUSED[reason])), REASONS);
+    assert.equal(refusalOf({ ...PLAYS, snippet: { liveBroadcastContent: 'upcoming' } }), 'live');
   });
 
   it('is nothing else, nor something the answer does not have', () => {
     const ratings = { ...PLAYS, contentDetails: { contentRating: { bbfcRating: 'bbfc18', fskRating: 'fsk16' } } };
-    for (const item of [PLAYS, ratings, {}, { status: {}, contentDetails: {} }]) assert.equal(refusalOf(item), null);
+    const recorded = { ...PLAYS, snippet: { liveBroadcastContent: 'none' } };
+    for (const item of [PLAYS, ratings, recorded, {}, { status: {}, contentDetails: {}, snippet: {} }]) assert.equal(refusalOf(item), null);
   });
 });
 
@@ -52,9 +56,11 @@ describe('a video that may not play here', () => {
   let rooms = [];
   let count = 0;
 
-  // What YouTube says: videoId → item, or none for a video that is gone.
+  // What YouTube says: videoId → item, or none for a video that is gone, or
+  // { gone: true } for one that only the search still knows.
   let youtube;
   let asked; // the ids of every question to it
+  let searches; // how many searches there were
   const realFetch = globalThis.fetch;
 
   before(() => {
@@ -70,19 +76,21 @@ describe('a video that may not play here', () => {
   beforeEach(() => {
     youtube = {};
     asked = [];
+    searches = 0;
     raw.exec('DELETE FROM room_history; DELETE FROM search_cache; DELETE FROM videos; DELETE FROM related_videos_cache');
     globalThis.fetch = async (url) => {
       const { pathname, searchParams } = new URL(url);
       if (pathname.endsWith('/search')) {
-        const items = Object.keys(youtube).map((id) => ({ id: { videoId: id }, snippet: { title: `Found ${id}`, channelTitle: 'Artist', thumbnails: {} } }));
+        searches += 1;
+        const items = Object.keys(youtube).map((id) => ({ id: { videoId: id }, snippet: { title: `Found ${id}`, channelTitle: 'Artist', liveBroadcastContent: 'none', thumbnails: {} } }));
         return { ok: true, status: 200, json: async () => ({ items }) };
       }
       const ids = searchParams.get('id').split(',');
       asked.push(ids);
       if (youtube.down) return { ok: false, status: 500, text: async () => 'down' };
-      const items = ids.filter((id) => youtube[id]).map((id) => ({
+      const items = ids.filter((id) => youtube[id] && !youtube[id].gone).map((id) => ({
         id, ...youtube[id],
-        snippet: { title: `Title ${id}`, channelTitle: 'Artist', categoryId: '10', liveBroadcastContent: 'none', thumbnails: {} },
+        snippet: { title: `Title ${id}`, channelTitle: 'Artist', categoryId: '10', liveBroadcastContent: 'none', thumbnails: {}, ...youtube[id].snippet },
       }));
       return { ok: true, status: 200, json: async () => ({ items }) };
     };
@@ -132,12 +140,13 @@ describe('a video that may not play here', () => {
       await room.handleSuggestSong(ws, { query: `https://youtu.be/${videoId(n)}` });
       assert.deepEqual(ws.sent.map((m) => m.type), ['error']);
       texts[reason] = ws.sent[0];
-      assert.equal(db.getVideo(videoId(n)), undefined);
+      assert.equal(db.getVideo(videoId(n))?.title ?? null, null);
     }
     assert.deepEqual(room.state.queue, []);
     assert.match(texts.not_embeddable.message, /Not Embeddable/);
     assert.match(texts.age_restricted.message, /Age-restricted/);
     assert.equal(texts.made_for_kids.code, 'MADE_FOR_KIDS');
+    assert.match(texts.live.message, /Livestreams/);
   });
 
   it('is turned away as well when the videos table has it from a time when nobody looked', async () => {

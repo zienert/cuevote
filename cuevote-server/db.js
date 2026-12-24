@@ -324,25 +324,31 @@ module.exports = {
   getVideo: (id) => {
     return db.prepare('SELECT * FROM videos WHERE id = ?').get(id);
   },
+  // YouTube just said that the video may not play here (video-rules.js) or is
+  // gone: whoever suggests it next asks again.
+  refuseVideo: (id) => {
+    db.prepare('UPDATE videos SET checked = 0 WHERE id = ?').run(id);
+  },
   // Those of `ids` that nobody asked YouTube about in the last 28 days with
   // its rules in mind (migrations/015).
   uncheckedVideos: (ids) => {
     const checked = db.prepare('SELECT 1 FROM videos WHERE id = ? AND checked = 1').pluck();
     return ids.filter((id) => !checked.get(id));
   },
+  // The first hit for these words. It has a row in the videos table from now
+  // on, without a title until YouTube was asked about it.
   cacheSearchTerm: (term, videoId) => {
-    const stmt = db.prepare(`
+    db.prepare('INSERT OR IGNORE INTO videos (id) VALUES (?)').run(videoId);
+    db.prepare(`
       INSERT INTO search_cache (term, video_id, created_at)
       VALUES (?, ?, unixepoch())
       ON CONFLICT(term) DO UPDATE SET
         video_id = excluded.video_id,
         created_at = unixepoch()
-    `);
-    try {
-      stmt.run(term, videoId);
-    } catch (err) {
-      if (err.code !== 'SQLITE_CONSTRAINT_FOREIGNKEY') throw err;
-    }
+    `).run(term, videoId);
+  },
+  forgetSearchTerm: (term) => {
+    db.prepare('DELETE FROM search_cache WHERE term = ?').run(term);
   },
   getSearchTermVideo: (term) => {
     const row = db.prepare('SELECT video_id FROM search_cache WHERE term = ?').get(term);
