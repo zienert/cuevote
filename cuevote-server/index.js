@@ -925,7 +925,7 @@ wss.on("connection", (ws, req) => {
                                 description: dbr.description,
                                 color: dbr.color,
                                 listeners: 0,
-                                // Such a room stores no preview; ignore one from before.
+                                // A room that hides its track stores no preview; ignore a stray or old one.
                                 currentTrack: Room.hidesTrackInLobby(dbr) ? null : lobbyPreview,
                                 is_protected: !!dbr.password,
                                 isActive: false,

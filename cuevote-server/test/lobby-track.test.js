@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// What the lobby tells of a room with a password: the room, never what it is
-// playing. The list takes a loaded room from memory and any other from the
-// preview stored with it, so the track stays out of both.
+// What the lobby tells of a room with a password, and of an Apple Music room:
+// the room, never what it is playing. The list takes a loaded room from memory
+// and any other from the preview stored with it, so the track stays out of both.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -30,7 +30,7 @@ describe('the lobby', () => {
 
   // As a version stored it that showed the track of every room.
   const storePreviews = () => {
-    for (const id of ['locked', 'unlisted', 'open']) db.updateLobbyPreview(id, { ...shown, fetched_at: NOW_S });
+    for (const id of ['locked', 'unlisted', 'open', 'apple']) db.updateLobbyPreview(id, { ...shown, fetched_at: NOW_S });
   };
   const preview = (id) => JSON.parse(db.getRoom(id).lobby_preview);
 
@@ -41,13 +41,14 @@ describe('the lobby', () => {
     Room = require('../Room');
     db.upsertUser(OWNER);
     db.createSession(OWNER_TOKEN, OWNER.id, NOW_S + 3600);
-    const create = (id, is_public, password) => {
-      db.createRoom({ id, name: `The ${id} room`, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public, password });
+    const create = (id, is_public, password, provider = 'youtube') => {
+      db.createRoom({ id, name: `The ${id} room`, description: 'test', owner_id: OWNER.id, color: 'from-gray-700 to-black', is_public, password, provider });
       db.saveRoomState(id, { queue: [track], currentTrack: track, progress: 1, isPlaying: false });
     };
     create('locked', 0, bcrypt.hashSync(PASSWORD, 4));
     create('unlisted', 0, null);
     create('open', 1, null);
+    create('apple', 1, null, 'apple');
   });
 
   after(() => {
@@ -56,7 +57,7 @@ describe('the lobby', () => {
   });
 
   it('gets no track of a room with a password to show or to store', () => {
-    for (const [id, expected] of [['locked', null], ['unlisted', shown], ['open', shown]]) {
+    for (const [id, expected] of [['locked', null], ['unlisted', shown], ['open', shown], ['apple', null]]) {
       const row = db.getRoom(id);
       const room = new Room(row.id, row.name, null, row);
       try {
@@ -103,12 +104,12 @@ describe('the lobby', () => {
         );
         assert.doesNotMatch(JSON.stringify(rooms), /Family Video|Aunt Mia|vid00000001/);
       }
-      assert.deepEqual((await list(stranger, 'public')).map((room) => room.currentTrack), [shown]);
+      const tracks = (rooms) => Object.fromEntries(rooms.map((room) => [room.id, room.currentTrack]));
+      assert.deepEqual(tracks(await list(stranger, 'public')), { open: shown, apple: null });
 
       const owner = await open();
       await request(owner, { type: 'RESUME_SESSION', payload: { token: OWNER_TOKEN } }, (m) => m.type === 'LOGIN_SUCCESS');
-      const own = Object.fromEntries((await list(owner, 'my_channels')).map((room) => [room.id, room.currentTrack]));
-      assert.deepEqual(own, { locked: null, unlisted: shown, open: shown });
+      assert.deepEqual(tracks(await list(owner, 'my_channels')), { locked: null, unlisted: shown, open: shown, apple: null });
     } finally {
       for (const ws of sockets) ws.terminate();
       await server.stop();

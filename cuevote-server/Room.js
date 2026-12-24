@@ -477,8 +477,13 @@ class Room {
         return provider === 'apple' || !!password;
     }
 
+    // The playing track, if the lobby may show it.
+    lobbyTrack() {
+        return Room.hidesTrackInLobby(this.metadata) ? null : this.state.currentTrack;
+    }
+
     getSummary() {
-        const track = Room.hidesTrackInLobby(this.metadata) ? null : this.state.currentTrack;
+        const track = this.lobbyTrack();
         return {
             id: this.id,
             name: this.name,
@@ -964,7 +969,7 @@ class Room {
     }
 
     persistLobbyPreview() {
-        const track = Room.hidesTrackInLobby(this.metadata) ? null : this.state.currentTrack;
+        const track = this.lobbyTrack();
         const newKey = track ? `${track.thumbnail}\0${track.title}\0${track.artist}\0${track.fetched_at}` : '';
         if (newKey === this._lastLobbyPreviewKey) return;
         this._lastLobbyPreviewKey = newKey;
