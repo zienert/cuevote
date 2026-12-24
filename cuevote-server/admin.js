@@ -248,14 +248,21 @@ async function handle(req, res, rooms, clients, secrets) {
 
         // POST /admin/rooms/:id/:action → live moderation
         if (parts.length === 4 && M === 'POST') {
-            const room = rooms.get(roomId);
-            if (!room) {
-                return sendJson(res, 409, {
-                    error: 'room_not_active',
-                    message: 'Room is not loaded in memory; live actions require an active room.',
-                });
-            }
+            const notActive = () => sendJson(res, 409, {
+                error: 'room_not_active',
+                message: 'Room is not loaded in memory; live actions require an active room.',
+            });
+            // A destroyed room stays in the map when deleteRoom() fails.
+            const loaded = () => {
+                const found = rooms.get(roomId);
+                return found && !found.destroyed ? found : null;
+            };
+            if (!loaded()) return notActive();
             const body = await readBody(req);
+            // The room may have been unloaded, deleted or loaded anew while
+            // the body came in: act on the room loaded now.
+            const room = loaded();
+            if (!room) return notActive();
             const result = roomAction(room, parts[3], body, rooms, roomId);
             return sendJson(res, result.error ? 400 : 200, result);
         }

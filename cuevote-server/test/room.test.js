@@ -389,6 +389,26 @@ describe('Room', () => {
       }
     });
 
+    it('tells only the host why a video did not play', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const room = new Room('pberr-why', 'PB Why', 'test-key', { owner_id: 'owner-1' });
+      seedQueue(room);
+      const [owner, guest, other] = [{ id: 'owner-1' }, { id: 'guest:1', isGuest: true }, null].map(user => mockWs(user));
+      for (const ws of [owner, guest, other]) room.clients.add(ws);
+      const heard = (ws) => ws._messages.filter(m => m.type === 'VIDEO_STATUS').map(m => [m.payload.videoId, m.payload.status, m.payload.title]);
+      const privateResponse = { ok: true, json: async () => ({ items: [{ status: { privacyStatus: 'private' } }] }) };
+      try {
+        await withFetch(playableResponse, () => room.handlePlaybackError(owner, { videoId: 'vidA', errorCode: 150 }));
+        await withFetch(playableResponse, () => room.handlePlaybackError(owner, { videoId: 'vidB', errorCode: 150 }));
+        t.mock.timers.tick(2000); // the second in a row waits
+        await withFetch(privateResponse, () => room.handlePlaybackError(owner, { videoId: 'vidC', errorCode: 150 }));
+        assert.deepEqual(heard(owner), [['vidA', 'ip_blocked', 'A'], ['vidB', 'ip_blocked', 'B'], ['vidC', 'private', 'C']]);
+        for (const ws of [guest, other]) assert.deepEqual(heard(ws), heard(owner).map(([id, , title]) => [id, 'unavailable', title]));
+      } finally {
+        room.destroy();
+      }
+    });
+
     it('waits longer before each further track in a row that cannot play', async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const room = new Room('pberr-run', 'PB Run', 'test-key', { owner_id: 'owner-1' });

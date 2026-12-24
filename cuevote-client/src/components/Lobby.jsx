@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, Link } from "react-router-dom";
-import { Users, Sparkles, UserRound, AlertCircle, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, Scale, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
@@ -19,9 +19,13 @@ import { formatCount } from '../utils/numbers';
 import { Avatar } from './Avatar';
 
 import { LoadingScreen } from './LoadingScreen';
+import { StatusBar } from './PlayerStatus';
+import { textDirection } from './programmeFormat';
 import { SegmentedControl } from './SegmentedControl';
 import { displayName, isSignedIn } from '../utils/participation';
+import { programmeErrorKey } from '../utils/programme';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
+import { forgetChannelPassword, keepChannelPassword } from '../utils/channelPassword';
 import { deviceDetection } from '../utils/deviceDetection';
 
 function useLocalizedCountries(uiLanguage) {
@@ -45,12 +49,15 @@ function useLocalizedCountries(uiLanguage) {
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect } = useWebSocketContext();
+    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect, roomChangeWaits, forgetJoin } = useWebSocketContext();
     const { hasConsent, showBanner } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
     const localizedCountries = useLocalizedCountries(language);
     const [rooms, setRooms] = useState([]);
     const [failedThumbnails, setFailedThumbnails] = useState(new Set());
+
+    // The channel this tab was in is left.
+    useEffect(() => forgetChannelPassword(), []);
 
     const [isOnline, setIsOnline] = useState(navigator.onLine);
     useEffect(() => {
@@ -85,6 +92,12 @@ export function Lobby() {
         const timer = setTimeout(() => setHasList(true), 4000);
         return () => clearTimeout(timer);
     }, [isConnected, hasList]);
+
+    // The host's session ran out, and a change of the programme waits for
+    // their next sign-in, as in the channel (RoomBody.jsx).
+    const waitsForSignIn = !isSignedIn(user) && roomChangeWaits();
+    const [signInBarClosed, setSignInBarClosed] = useState(false);
+    if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
 
     // Native Bridge: Sync QR Button State (LOBBY ONLY)
     useEffect(() => {
@@ -258,10 +271,9 @@ export function Lobby() {
     useEffect(() => {
         if (state && passwordRoomId && state.roomId === passwordRoomId && showPasswordModal) {
             setShowPasswordModal(false);
-            // Carry the verified password along: RoomBody re-sends JOIN_ROOM on
-            // mount and on reconnects, and the server re-checks it every time —
-            // navigating without it bounced the user straight back to the modal.
-            navigate(`/room/${passwordRoomId}`, { state: { alreadyJoined: true, password: sentPasswordRef.current } });
+            // The channel's page joins again, and the server asks again.
+            keepChannelPassword(passwordRoomId, sentPasswordRef.current);
+            navigate(`/room/${passwordRoomId}`);
         }
     }, [state, passwordRoomId, showPasswordModal, navigate]);
 
@@ -589,12 +601,19 @@ export function Lobby() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusedIndex]);
 
+    // Closed by hand, the prompt lets nobody in any more: an answer still on
+    // its way would open the channel for whoever taps it next.
+    const closePasswordPrompt = useCallback(() => {
+        setShowPasswordModal(false);
+        if (sentPasswordRef.current !== undefined) forgetJoin();
+    }, [forgetJoin]);
+
     // Handle Escape Key to Close Modals
     useEffect(() => {
         const handleEscape = (e) => {
             if (e.key === 'Escape') {
                 if (isCreatingRoom) setIsCreatingRoom(false);
-                if (showPasswordModal) setShowPasswordModal(false);
+                if (showPasswordModal) closePasswordPrompt();
                 if (showProfileModal) setShowProfileModal(false);
                 if (showDeleteConfirm) setShowDeleteConfirm(false);
             }
@@ -602,7 +621,7 @@ export function Lobby() {
 
         window.addEventListener('keydown', handleEscape);
         return () => window.removeEventListener('keydown', handleEscape);
-    }, [isCreatingRoom, showPasswordModal, showProfileModal, showDeleteConfirm]);
+    }, [isCreatingRoom, showPasswordModal, closePasswordPrompt, showProfileModal, showDeleteConfirm]);
 
     // The password prompt was closed: nothing goes out for it any more.
     useEffect(() => {
@@ -792,11 +811,27 @@ export function Lobby() {
                 </div>
             </header>
 
+            {waitsForSignIn && !signInBarClosed && (
+                <div className="-mx-4 -mt-4 mb-6 self-stretch sm:-mx-8 sm:mb-8">
+                    <StatusBar icon={CircleAlert} onClose={() => setSignInBarClosed(true)}>
+                        <span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span>
+                    </StatusBar>
+                </div>
+            )}
+
+            {/* The connection may send a dropped programme change again
+                while the page shows the lobby (WebSocketProvider). A refusal
+                of it reads as the channel's editor words it, not as the
+                server's English. */}
             {lastError && (
                 <div className="pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center px-4">
                     <div className="animate-fadeIn flex items-center gap-3 rounded-xl border border-red-500/40 bg-[#2a1311] px-4 py-3 text-ink shadow-2xl">
                         <AlertCircle size={18} className="flex-none text-red-400" />
-                        <span className="text-sm font-medium">{lastError}</span>
+                        <span className="text-sm font-medium">
+                            {String(lastErrorCode || '').startsWith('PROGRAMME_')
+                                ? `${t('programme.notSaved')}: ${t(programmeErrorKey(lastErrorCode))}`
+                                : lastError}
+                        </span>
                     </div>
                 </div>
             )}
@@ -1187,7 +1222,7 @@ export function Lobby() {
                                 <h3 className="text-xl font-semibold text-ink flex items-center gap-2">
                                     <Lock size={18} className="text-ink-2" /> Private Channel
                                 </h3>
-                                <button onClick={() => setShowPasswordModal(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                                <button onClick={closePasswordPrompt} className="text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>

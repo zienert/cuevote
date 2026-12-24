@@ -18,6 +18,9 @@ import { Language } from '../contexts/LanguageContext';
 // heavy. Inside an active channel the attribution is handled by
 // YouTubeBrandStamp (with brandmark) — that header has space to spare on
 // the right edge, so the visual indicator fits naturally there.
+//
+// Under a finger the link is 24 px high, not the 44 px of cv-hit: those would
+// lie over the title above it, and a press on the title would open YouTube.
 export function YouTubeBrandSubtitle({ className = '' }) {
 	const { t } = Language.useLanguage();
 	return (
@@ -25,7 +28,7 @@ export function YouTubeBrandSubtitle({ className = '' }) {
 			href="https://www.youtube.com"
 			target="_blank"
 			rel="noopener noreferrer"
-			className={`cv-hit inline-block text-[11px] leading-4 text-ink-3 hover:text-ink-2 no-underline transition-colors duration-150 select-none ${className}`}
+			className={`relative inline-block before:absolute before:inset-x-0 before:-inset-y-1 text-[11px] leading-4 text-ink-3 hover:text-ink-2 no-underline transition-colors duration-150 select-none ${className}`}
 		>
 			{t('attribution.youtube')}
 		</a>

@@ -46,8 +46,8 @@ function thumbnail(base, glowA, glowB) {
 	return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-// Shaped like the server's ROOM_LIST entries. Apple channels never carry a
-// track there, so they never have a thumbnail.
+// Shaped like the server's ROOM_LIST entries. Apple channels and channels with
+// a password never carry a track there, so they never have a thumbnail.
 function channel(id, name, {
 	provider = 'youtube', listeners = 0, active = listeners > 0, thumb = null, flag = 'international',
 	isPublic = true, password = false, mine = false, host = 'Alex', track = ['Preview', 'Preview'],
@@ -58,7 +58,7 @@ function channel(id, name, {
 		description: `Hosted by ${host}`,
 		color: COLOR,
 		listeners,
-		currentTrack: thumb && provider !== 'apple' ? { thumbnail: thumb, title: track[0], artist: track[1] } : null,
+		currentTrack: thumb && provider !== 'apple' && !password ? { thumbnail: thumb, title: track[0], artist: track[1] } : null,
 		is_protected: password,
 		isActive: active,
 		language_flag: flag,
@@ -143,6 +143,7 @@ export default function LobbyPreview() {
 		isConnected: connected,
 		sendMessage,
 		subscribe: () => () => {}, // no channel here refuses a join
+		roomChangeWaits: () => false,
 		lastError: null,
 		lastErrorCode: null,
 		lastErrorTimestamp: 0,
@@ -151,6 +152,7 @@ export default function LobbyPreview() {
 		user: signedOut ? null : HOST,
 		handleLoginSuccess: () => {},
 		handleLogout: () => {},
+		forgetJoin: () => {},
 		clearMessage: () => setLastMessage(null),
 		reconnectAttempt: connected ? 0 : (connection === 'problem' ? 5 : 0),
 		forceReconnect: () => { setTimeout(() => setConnected(true), 1200); },

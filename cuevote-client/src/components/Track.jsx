@@ -16,7 +16,9 @@ const buildWatchUrl = (videoId) => `https://www.youtube.com/watch?v=${videoId}`;
 const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
 // One row of a list: the cover, the title over the artist, who suggested it,
-// and the vote. A tap opens what can be done with the track.
+// and the vote. A tap opens what can be done with the track. `narrow`: the
+// row stands in a column as narrow as a phone (the room's list beside the
+// video) and is laid out as on a phone, whatever the window's width.
 export function Track({
   track,
   isActive,
@@ -34,7 +36,8 @@ export function Track({
   activeSuggestionId, // <--- New Prop
   suggestions,        // <--- New Prop
   isFetchingSuggestions, // <--- New Prop
-  queueVideoIds       // <--- New Prop
+  queueVideoIds,      // <--- New Prop
+  narrow = false,
 }) {
   // Check prioritized status
   const isPriority = track.isOwnerPriority;
@@ -150,11 +153,12 @@ export function Track({
           {track.artist ? (
             <span className={`mt-0.5 flex min-w-0 items-center gap-x-2 text-[13px] leading-5 text-ink-2 ${isExpanded ? "flex-wrap" : ""}`}>
               <span dir="auto" className={`cv-bidi min-w-0 ${isExpanded ? "break-words" : "truncate"}`}>{track.artist}</span>
-              {/* Phones: who suggested it sits here, where a row with votes
-                  has no room for it on the right. When both are long, the
-                  artist keeps its room and this name gives way first. */}
+              {/* Phones and narrow columns: who suggested it sits here, where a
+                  row with votes has no room for it on the right. When both
+                  are long, the artist keeps its room and this name gives way
+                  first. */}
               {suggester && showVotes && (
-                <span className="flex min-w-[3rem] max-w-[6.5rem] shrink-[100] items-center gap-1 text-xs text-ink-3 sm:hidden">
+                <span className={`flex min-w-[3rem] max-w-[6.5rem] shrink-[100] items-center gap-1 text-xs text-ink-3 ${narrow ? "" : "sm:hidden"}`}>
                   <UserRound size={12} className="flex-none" aria-hidden="true" />
                   <span dir="auto" className="cv-bidi truncate">{suggesterShort}</span>
                 </span>
@@ -166,7 +170,7 @@ export function Track({
         </span>
 
         {suggester && (
-          <span dir="auto" className={`cv-bidi max-w-[6.5rem] flex-shrink-0 truncate text-xs text-ink-3 ${showVotes ? "max-sm:hidden" : ""}`}>
+          <span dir="auto" className={`cv-bidi max-w-[6.5rem] flex-shrink-0 truncate text-xs text-ink-3 ${showVotes ? (narrow ? "hidden" : "max-sm:hidden") : ""}`}>
             {suggester}
           </span>
         )}
@@ -356,4 +360,5 @@ Track.propTypes = {
   suggestions: PropTypes.array,
   isFetchingSuggestions: PropTypes.bool,
   queueVideoIds: PropTypes.object, // Set
+  narrow: PropTypes.bool,
 };

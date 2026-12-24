@@ -6,7 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { adminClient, type AdminResponse } from "../adminClient.js";
 import { audit } from "../audit.js";
-import { ok, fail, guard, table, duration, type ToolResult } from "../util.js";
+import { ok, fail, guard, table, duration, upcomingTracks, type ToolResult } from "../util.js";
 
 // Map an admin HTTP response to a clean tool result.
 function mapErr(r: AdminResponse): ToolResult | null {
@@ -111,7 +111,7 @@ export function registerAdminTools(server: McpServer): void {
           `Now playing: ${ct ? `${ct.title} — ${ct.artist} @ ${duration(s.progress)}` : "—"} ${s.isPlaying ? "▶" : "⏸"}`,
           `Settings:    mode=${s.suggestionMode} · votes=${s.votesEnabled ? "on" : "off"} · autoRefill=${s.autoRefill ? "on" : "off"} · maxQueue=${s.maxQueueSize} · musicOnly=${s.musicOnly ? "yes" : "no"}`,
         ];
-        const upcoming = Array.isArray(s.queue) ? s.queue.slice(1) : [];
+        const upcoming: Track[] = Array.isArray(s.queue) ? upcomingTracks(s.queue, ct) : [];
         lines.push("", `Queue (${upcoming.length} upcoming):`);
         lines.push(
           upcoming.length

@@ -31,9 +31,12 @@ const RoomProviderPayload = z.object({
   roomId: z.string().min(1).max(200),
 });
 
+// Older clients send a description, which is dropped: the server writes the
+// line under a channel's name (index.js, hostLine).
 const CreateRoomPayload = z.object({
   name: z.string().min(1).max(100),
-  description: z.string().max(500).optional(),
+  // Whether the lobby names the host: only if they say so.
+  showHost: z.boolean().optional(),
   color: z.string().max(100).optional(),
   isPrivate: z.boolean().optional(),
   // Lobby builds already in browsers send null for a public room.
@@ -142,6 +145,39 @@ const ApplePlayAsSongPayload = z.object({
   trackId: z.string().min(1).max(100).optional(),
 });
 
+// The owner's whole programme, sent again after every change in the editor
+// (programme.js). Points within a video are whole seconds; `end` null plays
+// the video to its end. Times are ms since the epoch. `over`: the list of a
+// block that is over, whose host has not set the next start: the block stays
+// over. `keepsStart`: the host has set no start with this save, it has the one
+// of the block it is for (Room.js handleProgrammeSave).
+const ProgrammeSeconds = z.number().int().min(0).max(12 * 60 * 60);
+// A programme's id. The editor picks a new one for each save, so that a stop
+// or a delete can name the tab's own saves (Room.js isProgrammeTarget).
+const ProgrammeId = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
+
+const ProgrammeSavePayload = z.object({
+  id: ProgrammeId.optional(),
+  title: z.string().max(60),
+  startsAt: z.number().int().positive(),
+  over: z.boolean().optional(),
+  keepsStart: z.boolean().optional(),
+  items: z.array(z.object({
+    videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
+    start: ProgrammeSeconds,
+    end: ProgrammeSeconds.min(1).nullable(),
+  })).max(100),
+});
+
+// A stop or a delete names the block it is meant for: the one the tab shows,
+// and the tab's saves the room has not shown it yet (Room.js). A connection
+// that died without closing takes some 25 saves before the client notices
+// (useProgrammeSaves.js).
+const ProgrammeTargetPayload = z.object({
+  id: ProgrammeId.nullable().optional(),
+  saves: z.array(ProgrammeId).max(50).optional(),
+});
+
 // Remote DJ MCP: the web consent page sends this (over the user's authenticated
 // socket) to approve an OAuth authorization. The server adds the user id and
 // finalizes with the MCP server-to-server, so the finalize secret never reaches
@@ -187,6 +223,8 @@ module.exports = {
   ApplePlayerStatusPayload,
   ApplePlayAsSongPayload,
   PlayPausePayload,
+  ProgrammeSavePayload,
+  ProgrammeTargetPayload,
   McpAuthorizePayload,
   GuestSessionPayload,
   WebSocketMessage,

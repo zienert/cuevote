@@ -27,7 +27,7 @@ export function CookieConsent({ onAccept, forSignIn = false }) {
 								{/* Asked for to sign in: no YouTube player is involved. */}
 								{t(forSignIn ? 'cookie.signInDescription' : 'cookie.description')}
 								<br />
-								<a href="/legal" target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 transition-colors duration-150 hover:text-[#fb8b3c]">{t('cookie.policy')}</a>.
+								<a href="/legal?tab=privacy" target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 transition-colors duration-150 hover:text-[#fb8b3c]">{t('cookie.policy')}</a>.
 							</p>
 						</div>
 						<button

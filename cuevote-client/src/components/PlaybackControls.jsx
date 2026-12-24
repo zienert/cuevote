@@ -32,6 +32,9 @@ export function PlaybackControls({
   // The mute button and the volume slider. Off where they would change
   // nothing that is heard.
   showVolume = true,
+  // Shown in cinema mode too, without fading out: the Play button is the
+  // next thing to press (a block that waits to be switched on).
+  stayShown = false,
 }) {
   const [isHovered, setIsHovered] = useState(false);
   const [tempVisible, setTempVisible] = useState(false);
@@ -91,7 +94,7 @@ export function PlaybackControls({
 
 
   // Calculate visibility before using it in effects
-  const shouldShow = (!isCinemaMode || isHovered || tempVisible) && canShowControls;
+  const shouldShow = (!isCinemaMode || isHovered || tempVisible || stayShown) && canShowControls;
 
   // Notify parent of visibility changes
   useEffect(() => {
@@ -161,7 +164,8 @@ export function PlaybackControls({
 
     const updateHeight = () => {
       if (footerRef.current && onHeightChange) {
-        onHeightChange(footerRef.current.offsetHeight);
+        // Rounded up: rounded down, it would lie over the video's last pixels.
+        onHeightChange(Math.ceil(footerRef.current.getBoundingClientRect().height));
       }
     };
 
@@ -340,4 +344,5 @@ PlaybackControls.propTypes = {
   upcomingCount: PropTypes.number,
   docked: PropTypes.bool,
   showVolume: PropTypes.bool,
+  stayShown: PropTypes.bool,
 };

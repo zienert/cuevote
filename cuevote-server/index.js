@@ -199,29 +199,19 @@ function readRoom(roomId) {
     return row ? { id: row.id, ownerId: row.owner_id, passwordHash: row.password } : null;
 }
 
-function findRoom(roomId) {
-    try {
-        return readRoom(roomId);
-    } catch (e) {
-        logger.error({ err: e }, 'DB Lookup failed');
-        return null;
-    }
-}
-
 // Loads a sleeping room so it runs again: its timer starts and a queue saved
 // while playing plays on. Only for someone who is let in. Null if it is gone.
+// Throws when the database cannot answer: the room then stays asleep, with all
+// it saved.
 function wakeRoom(roomId) {
-    let row;
-    try {
-        row = db.getRoom(roomId);
-    } catch (e) {
-        logger.error({ err: e }, 'DB Lookup failed');
-        return null;
-    }
+    const row = db.getRoom(roomId);
     if (!row) return null;
     logger.info(`Waking up idle room: ${row.name} (${row.id})`);
     const room = new Room(row.id, row.name, YOUTUBE_API_KEY, row);
     rooms.set(row.id, room);
+    // Whoever wakes it during a block of its programme hears at once where the
+    // block is by now, not a second later: the state it saved is older.
+    room.tickProgramme();
     return room;
 }
 
@@ -250,6 +240,14 @@ function adoptGuestIdentity(ws, previousIdentity) {
     }
 }
 
+// The line under a channel's name in the lobby, which everybody reads, also
+// without an account: "Hosted by <name>", from the host's account. The client
+// puts it in the reader's language.
+function hostLine(user) {
+    const name = [...(user.name || '').trim()].slice(0, 100).join('');
+    return name ? `Hosted by ${name}` : null;
+}
+
 // Room passwords (room-password.js). Wrong ones count per device and per room,
 // never per network, and right ones do not count. bcrypt runs asynchronously,
 // at most two at a time. Every minute the guard forgets what it no longer
@@ -268,6 +266,12 @@ function rememberInside(ws) {
     const room = rooms.get(ws.roomId);
     if (!ws.user || !ws.gotInWith || ws.gotInWith !== room?.metadata.password || !room.clients.has(ws)) return;
     roomPasswords.rememberInside(room.id, ws.gotInWith, ws.user.id);
+}
+
+// Whether this socket may stay in its room when it signs out: the room has no
+// password, or the socket got in with it (rememberInside).
+function staysSignedOut(ws, room) {
+    return !room.metadata.password || ws.gotInWith === room.metadata.password;
 }
 
 // Logs a refused room password attempt, never the password: each wrong one,
@@ -315,6 +319,40 @@ function passwordRefusal(check) {
         retryAfter: check.retryAfter,
         message: `Many people are entering passwords right now. Please try again in ${seconds}.`
     };
+}
+
+// Answers a join when the database could not give its room. That is no word of
+// a deleted room: the page sends the join again by itself (useJoinRetry).
+function roomUnread(ws, roomId, err) {
+    logger.error({ err, roomId }, '[JoinRoom] Reading the room failed');
+    ws.send(JSON.stringify({
+        type: "error",
+        code: "SERVER_BUSY",
+        roomId,
+        retryAfter: 1,
+        message: "The channel could not be loaded. Please try again in a moment."
+    }));
+}
+
+// Closes a socket when the database could not say who it is. Left open, it
+// would go on as a stranger: a host without rights in their own channel, a
+// guest whose votes are refused. The page connects again by itself, later each
+// time, and sends everything anew.
+function identityUnread(ws, err) {
+    logger.error({ err }, `[Session] Reading the identity failed (clientId: ${ws.id})`);
+    ws.turnedAway = true;
+    ws.close(1013, 'Try again later');
+}
+
+// Ends a session. If the database refuses, again half a minute later: the page
+// has dropped the token already, and it would stay valid for up to 24 hours.
+function endSession(token) {
+    try {
+        db.deleteSession(token);
+    } catch (err) {
+        logger.error({ err }, '[Logout] Ending the session failed, trying again later');
+        setTimeout(() => endSession(token), 30 * 1000).unref();
+    }
 }
 
 // Cuts off a socket that asks on and on and reads none of its answers.
@@ -407,7 +445,8 @@ wss.on("connection", (ws, req) => {
 
     ws.on("message", async (message) => {
         try {
-            if (cutOffUnread(ws)) return;
+            // What a page sent right behind its session is not read either.
+            if (ws.turnedAway || cutOffUnread(ws)) return;
 
             // Per-message rate limit: 60 messages per 10 seconds per socket
             const now = Date.now();
@@ -447,9 +486,15 @@ wss.on("connection", (ws, req) => {
                     sendAck();
                     const { token } = loginResult.data;
                         logger.info("[LOGIN TRACE] Processing login request...");
+                        const signIn = gdpr.watchSignIn();
                         try {
                             const payload = await verifyGoogleToken(token);
                             logger.info(`[LOGIN TRACE] Token verified for Google Subject: ${redactForLog(payload.sub)}`);
+                            // Whoever has gone meanwhile gets no account and no
+                            // session, and an account deleted meanwhile does not
+                            // come back.
+                            if (ws.readyState !== WebSocket.OPEN) return;
+                            if (signIn.erased(payload.sub)) throw new Error('The account was deleted during the sign-in');
 
                         const userData = {
                             id: payload.sub,
@@ -490,6 +535,8 @@ wss.on("connection", (ws, req) => {
                     } catch (e) {
                         logger.error("[LOGIN FAILURE] Error Details:", e);
                         ws.send(JSON.stringify({ type: "error", message: "Login failed. Please try again." }));
+                    } finally {
+                        signIn.done();
                     }
                     return;
                 }
@@ -527,14 +574,19 @@ wss.on("connection", (ws, req) => {
                     }
 
                     const presented = guestResult.data?.token;
-                    let guestId = presented ? guest.verifyToken(presented) : null;
+                    let guestId;
                     let guestToken = presented;
-
-                    if (!guestId) {
-                        // A new identity for this socket. New guests are not
-                        // counted per address: a venue's guests share one.
-                        guestToken = guest.issueToken();
-                        guestId = guest.verifyToken(guestToken);
+                    try {
+                        guestId = presented ? guest.verifyToken(presented) : null;
+                        if (!guestId) {
+                            // A new identity for this socket. New guests are not
+                            // counted per address: a venue's guests share one.
+                            guestToken = guest.issueToken();
+                            guestId = guest.verifyToken(guestToken);
+                        }
+                    } catch (err) {
+                        identityUnread(ws, err); // The key of the tokens is in the database.
+                        return;
                     }
 
                     ws.user = guest.userFromId(guestId);
@@ -559,9 +611,15 @@ wss.on("connection", (ws, req) => {
                     sendAck();
                     const { token } = resumeResult.data;
                     logger.info(`[Resume Session] Received (clientId: ${ws.id})`);
-                    const session = db.getSession(token);
+                    let session, user;
+                    try {
+                        session = db.getSession(token);
+                        user = session && db.getUser(session.user_id);
+                    } catch (err) {
+                        identityUnread(ws, err);
+                        return;
+                    }
                     if (session) {
-                        const user = db.getUser(session.user_id);
                         if (user) {
                             const previousIdentity = ws.user;
                             ws.user = user;
@@ -578,7 +636,7 @@ wss.on("connection", (ws, req) => {
                         } else {
                             // Session exists but user is gone (deleted?)
                             logger.warn(`[Resume Session] Session found but user ${redactForLog(session.user_id)} is missing. Invalidating.`);
-                            db.deleteSession(token);
+                            endSession(token);
                             ws.send(JSON.stringify({ type: "SESSION_INVALID" }));
                         }
                     } else {
@@ -588,9 +646,12 @@ wss.on("connection", (ws, req) => {
                     return;
                 }
                 case "LOGOUT": {
+                    // First, whatever the database does: a socket that kept the
+                    // account would go on getting what only the owner may see.
+                    ws.user = null;
                     const logoutResult = schemas.LogoutPayload.safeParse(parsedMessage.payload);
                     if (logoutResult.success) {
-                        db.deleteSession(logoutResult.data.token);
+                        endSession(logoutResult.data.token);
                     } else {
                         // A malformed LOGOUT used to silently no-op the DB
                         // delete while still clearing ws.user, so the client
@@ -599,10 +660,19 @@ wss.on("connection", (ws, req) => {
                         // mismatch so we notice if a client regresses.
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
-                    ws.user = null;
-                    // Same reason as on login: the state this socket holds still
-                    // shows the previous identity's votes.
-                    if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
+                    const room = rooms.get(ws.roomId);
+                    if (!room) return;
+                    if (staysSignedOut(ws, room)) {
+                        // Same reason as on login: the state this socket holds
+                        // still shows the previous identity's votes.
+                        room.sendStateTo(ws);
+                        return;
+                    }
+                    // An owner, who got in without the password. The page joins
+                    // again by itself and is asked for it
+                    // (WebSocketProvider.jsx, signOut).
+                    room.removeClient(ws);
+                    ws.roomId = null;
                     return;
                 }
 
@@ -693,9 +763,15 @@ wss.on("connection", (ws, req) => {
                     // A sleeping room is only read here, not woken: waking it
                     // restarts its queue, which is for whoever gets in, not for
                     // anyone who knows the id.
-                    const target = findRoom(roomId);
+                    let target;
+                    try {
+                        target = readRoom(roomId);
+                    } catch (err) {
+                        roomUnread(ws, roomId, err);
+                        return;
+                    }
                     if (!target) {
-                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
+                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", roomId, message: "Room not found" }));
                         return;
                     }
 
@@ -737,9 +813,15 @@ wss.on("connection", (ws, req) => {
                         }
                     }
 
-                    const room = rooms.get(target.id) || wakeRoom(target.id);
+                    let room;
+                    try {
+                        room = rooms.get(target.id) || wakeRoom(target.id);
+                    } catch (err) {
+                        roomUnread(ws, target.id, err);
+                        return;
+                    }
                     if (!room) {
-                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", message: "Room not found" }));
+                        ws.send(JSON.stringify({ type: "error", code: "ROOM_NOT_FOUND", roomId, message: "Room not found" }));
                         return;
                     }
                     logger.info(`Client ${ws.id} joining room: ${room.id}`);
@@ -765,7 +847,7 @@ wss.on("connection", (ws, req) => {
                         ws.send(JSON.stringify({ type: "error", message: "Invalid room data. Name is required (max 100 chars)." }));
                         return;
                     }
-                    const { name, description, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
+                    const { name, showHost, color, isPrivate, password, captionsEnabled, languageFlag, provider } = createResult.data;
                     // An Apple room cannot play anything without developer tokens.
                     if (provider === 'apple' && !appleMusicTokens.enabled) {
                         ws.send(JSON.stringify({ type: "error", code: "APPLE_MUSIC_UNAVAILABLE", message: "Apple Music is not available on this server." }));
@@ -806,7 +888,7 @@ wss.on("connection", (ws, req) => {
                             const roomData = {
                                 id,
                                 name,
-                                description: description || "Community Station",
+                                description: showHost ? hostLine(ws.user) : null,
                                 owner_id: ownerId,
                                 color: color || "from-gray-700 to-black",
                                 is_public: isPrivate ? 0 : 1,
@@ -817,7 +899,12 @@ wss.on("connection", (ws, req) => {
                             };
 
                             db.createRoom(roomData);
-                            rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
+                            try {
+                                rooms.set(id, new Room(id, name, YOUTUBE_API_KEY, roomData));
+                            } catch (err) {
+                                // The room is there all the same: it wakes with its first join.
+                                logger.error({ err, roomId: id }, '[Create Room] Starting the new room failed');
+                            }
                             // Known right from the start: no bcrypt for the guests.
                             if (passwordHash) roomPasswords.remember(id, passwordHash, password);
 
@@ -925,8 +1012,8 @@ wss.on("connection", (ws, req) => {
                                 description: dbr.description,
                                 color: dbr.color,
                                 listeners: 0,
-                                // Apple rooms never store a preview; ignore a stray one.
-                                currentTrack: dbr.provider === 'apple' ? null : lobbyPreview,
+                                // A room that hides its track stores no preview; ignore a stray or old one.
+                                currentTrack: Room.hidesTrackInLobby(dbr) ? null : lobbyPreview,
                                 is_protected: !!dbr.password,
                                 isActive: false,
                                 language_flag: dbr.language_flag || 'international',
@@ -1101,6 +1188,13 @@ setInterval(() => {
             room.destroy(); // Stop the timer
             rooms.delete(id);
         }
+    }
+    // The save ids of the rooms deleted meanwhile go too: a room id holds
+    // the room's name.
+    try {
+        Room.forgetDeletedRooms(id => rooms.has(id) || !!db.getRoom(id));
+    } catch (err) {
+        logger.error({ err }, 'Forgetting the save ids of deleted rooms failed');
     }
 }, 5 * 60 * 1000);
 
