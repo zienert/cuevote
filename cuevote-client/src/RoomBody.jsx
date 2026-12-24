@@ -17,6 +17,7 @@ import { StatusBar, StatusBarButton } from "./components/PlayerStatus";
 import { useAppleMusicHost } from "./hooks/useAppleMusicHost";
 import { AWAY_S, NEW_DEVICE, placeInRoom, roomPositionNow, sentTo } from "./utils/roomPosition";
 import { isKeyboardUp, isTyping } from "./utils/keyboard";
+import { remToPx } from "./utils/remToPx";
 import { useApplePreview } from "./hooks/useApplePreview";
 import { parseTrackKey } from "./utils/trackKeys";
 import { Queue } from "./components/Queue";
@@ -352,6 +353,7 @@ function RoomBody() {
   const cinemaLineHeight = useElementHeight(cinemaLine);
   const [videoBox, setVideoBox] = useState(null);
   const [requestsCard, setRequestsCard] = useState(null);
+  const [keyboardUp, setKeyboardUp] = useState(false);
   const requestsHeight = useElementHeight(requestsCard);
   const [previewBar, setPreviewBar] = useState(null);
   const previewBarHeight = useElementHeight(previewBar);
@@ -400,24 +402,28 @@ function RoomBody() {
     };
   }, [isPhoneLayout]);
 
-  // On a small phone the room does not fit above the keyboard, and the field
-  // at the bottom would be cut off. The header and the playback controls then
-  // make way (data-tight) for the player and the field.
+  // Until the on-screen keyboard is down again, the card with the requests that
+  // wait goes. On a small phone the room does not fit above the keyboard even
+  // then, and scrolls with the header and the field over the player: the header
+  // and the playback controls make way, too (data-tight).
   useEffect(() => {
     const viewport = window.visualViewport;
-    const room = bottomBar?.parentElement;
-    if (!isPhoneLayout || !viewport || !room) return undefined;
+    if (!viewport) return undefined;
+    const room = isPhoneLayout ? bottomBar?.parentElement : null;
     const fit = () => {
-      room.toggleAttribute('data-tight', false);
-      room.toggleAttribute('data-tight', isTyping() && bottomBar.offsetTop + bottomBar.offsetHeight > room.clientHeight);
+      const up = isKeyboardUp() || (isTyping() && window.innerHeight - viewport.height > 120);
+      setKeyboardUp(up);
+      room?.toggleAttribute('data-tight', false);
+      // One pixel can be rounding.
+      room?.toggleAttribute('data-tight', up && room.scrollHeight > room.clientHeight + 1);
     };
     fit();
     viewport.addEventListener('resize', fit);
     return () => {
       viewport.removeEventListener('resize', fit);
-      room.removeAttribute('data-tight');
+      room?.removeAttribute('data-tight');
     };
-  }, [isPhoneLayout, bottomBar]);
+  }, [isPhoneLayout, bottomBar, requestsHeight]);
 
   // Pending Suggestions Handlers
   const handleApproveSuggestion = (trackId) => {
@@ -879,6 +885,10 @@ function RoomBody() {
     : isQueueMinimized
       ? { marginBottom: `calc(6.5rem + ${requestsHeight - belowVideo}px)` }
       : { maxHeight: `min(60vh, calc(100dvh - 6.5rem - var(--bottom-bar-h, 0px) - ${headerHeight + requestsHeight}px))` };
+  // Where that leaves the card less than one whole request (6.5rem below it, as
+  // above, and 8.75rem for it), the settings button says how many wait instead.
+  const requestsWait = isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests;
+  const requestsFit = isAnyPlaylistView || (requestsWait && windowHeight - headerHeight - 200 - bottomBarHeight >= remToPx(15.25));
 
   // Updated Handler: We blindly accept what the child tells us, 
   // because the child now respects 'canShowControls' which we pass down.
@@ -2168,6 +2178,7 @@ function RoomBody() {
             onFullscreenOverlay={setHeaderOverlay}
             channelName={activeChannel}
             hasPlayerView={!isVenueMode}
+            waitingRequests={requestsWait && !requestsFit ? pendingSuggestions.length : 0}
           />
           {connectionBar}
           {showSuggest && !isPhoneLayout && (
@@ -2179,7 +2190,7 @@ function RoomBody() {
       )}
 
       {/* Not in cinema mode: the video fills the window there. */}
-      {isOwner && pendingSuggestions.length > 0 && ownerPopups && !closedRequests && !isCinemaMode && (() => {
+      {requestsWait && requestsFit && !isCinemaMode && !keyboardUp && (() => {
         const PendingRequests = pendingRequestsExports?.PendingRequests;
         return PendingRequests ? (
           <PendingRequests
