@@ -42,7 +42,7 @@ const QUEUEABLE_TYPES = ["VOTE", "SUGGEST_SONG", "JOIN_ROOM", "PLAY_PAUSE", "NEX
 const ROOM_QUEUEABLE_TYPES = ["PROGRAMME_SAVE", "PROGRAMME_STOP", "PROGRAMME_DELETE"];
 // What a newer change makes moot while it waits: a newer save replaces an
 // older one, and deleting the block replaces saving or stopping it. A stop
-// also voids the saves whose start has passed (withoutStartedSaves).
+// also voids the saves whose start has passed (startsAtOnce).
 const SUPERSEDES = {
   PROGRAMME_SAVE: ["PROGRAMME_SAVE"],
   PROGRAMME_STOP: ["PROGRAMME_STOP"],
@@ -61,11 +61,20 @@ const ROOM_CHANGE_RESEND_LATER_MS = 60 * 1000;
 
 const sameRoom = (a, b) => !!a && !!b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
-// The room changes without the saves for `roomId` whose start has passed: the
-// server would start each at once. After a stop or a delete, here or on
-// another device, they would bring the block back.
-const withoutStartedSaves = (changes, roomId, now = Date.now()) => changes.filter(change => !(
-  change.message.type === "PROGRAMME_SAVE" && sameRoom(change.roomId, roomId) && change.message.payload?.startsAt <= now));
+// Whether a room change is a save for `roomId` whose start has passed: the
+// server would start it at once. After a stop or a delete, here or on another
+// device, it would bring the block back. A list without a start of its own
+// (`over`) begins nothing.
+const startsAtOnce = ({ message: { type, payload }, roomId: room }, roomId, now = Date.now()) =>
+  type === "PROGRAMME_SAVE" && sameRoom(room, roomId) && !payload?.over && payload?.startsAt <= now;
+
+// That save without its start (`keepsStart`), with which it begins no block
+// any more. The room still says whether it took the save before, with an
+// answer that got lost: the editor goes on from the room's plan then, and
+// keeps the change in view if not.
+const withoutStart = (change) => ({
+  ...change, message: { ...change.message, payload: { ...change.message.payload, keepsStart: true } },
+});
 
 // Whether the block a page showed (`before`) is over by what it shows now
 // (`after`): stopped or deleted, here or on another device, or played out,
@@ -230,7 +239,7 @@ export function WebSocketProvider({ children }) {
           // out after it, also again: before it, the server would refuse
           // them as a change of the running block, or plan them and then
           // stop them, as a stop names this tab's unseen saves.
-          waiting = withoutStartedSaves(waiting, roomIdRef.current);
+          waiting = waiting.filter(earlier => !startsAtOnce(earlier, roomIdRef.current));
           const at = performance.now();
           for (const later of waiting) later.sentAt = Math.max(later.sentAt, at);
           roomChanges.current = [change, ...waiting];
@@ -372,8 +381,8 @@ export function WebSocketProvider({ children }) {
     let activeOnlineHandler = null;
 
     // The block a state or a delta shows. Once the block shown before is over
-    // (programmeOver), the saves still waiting whose start has passed are
-    // void, before anything goes out again: a stop or a delete on another
+    // (programmeOver), the saves still waiting whose start has passed lose
+    // it, before anything goes out again: a stop or a delete on another
     // device would be undone.
     const showProgramme = (programme) => {
       const roomId = roomIdRef.current;
@@ -385,7 +394,7 @@ export function WebSocketProvider({ children }) {
       if (shown.id && !blocks.ids.includes(shown.id)) blocks.ids = [...blocks.ids.slice(-49), shown.id];
       if (shown.id) programmeShown(shown.id);
       if (programmeOver(shownProgrammeRef.current, shown)) {
-        roomChanges.current = withoutStartedSaves(roomChanges.current, roomId);
+        roomChanges.current = roomChanges.current.map(change => (startsAtOnce(change, roomId) ? withoutStart(change) : change));
       }
       // A change held for its account to sign in again may wait for hours, and
       // one the host left behind on the way to the start page goes out with
