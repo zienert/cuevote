@@ -143,6 +143,14 @@ button,
     max-height: calc(var(--message-room) - var(--edge) - 0.5rem);
   }
 
+  /* A window too low for the header, the player's 200 px and this bar with an
+     answer in it: the bar scrolls with the room, not over the video. */
+  @media (max-height: calc(200px + 16rem)) {
+    .cv-suggest-bar.sticky {
+      position: relative;
+    }
+  }
+
   /* The buttons of the lobby and the room: one height, one radius, a small
      step down when pressed. */
   .cv-btn {

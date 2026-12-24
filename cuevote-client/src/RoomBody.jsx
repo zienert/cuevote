@@ -864,7 +864,10 @@ function RoomBody() {
   // the header, or, where that does not show, over the bar at the lower edge:
   // a small phone above its keyboard has the suggest field there. In cinema
   // mode the video makes room for it, as it does for the playback controls.
-  const cinemaBarHeight = Math.min(controlsHeight, windowHeight - 200 - cinemaLineHeight);
+  // The bar of a preview is always there, and its frame of 2 px goes around the
+  // player, which stays at least 200 px high.
+  const minVideoHeight = previewTrack ? 204 : 200;
+  const cinemaBarHeight = Math.min(previewTrack ? previewBarHeight : controlsHeight, windowHeight - minVideoHeight - cinemaLineHeight);
   const messageShown = useMessageShown();
   useLayoutEffect(() => {
     if (!videoBox) return undefined;
@@ -2069,9 +2072,9 @@ function RoomBody() {
       className={`group/room text-ink flex flex-col ${isAnyPlaylistView ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page pb-0" : (isPhoneLayout ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-y-auto overflow-x-hidden overscroll-y-contain bg-page" : (isQueueMinimized && !isCinemaMode) ? "h-screen supports-[height:100dvh]:h-[100dvh] overflow-hidden bg-page" : "min-h-screen bg-page pb-32")}`}
       // On phones the room is exactly the visible part of the screen and its
       // parts share that height. Where the player view needs more than there
-      // is (the player's 200 px in a window 400 px tall), it scrolls between
-      // the header and the suggest bar, which stay, instead of cutting off
-      // the playback controls. Elsewhere the playback controls float over
+      // is (the player's 200 px in a window 400 px tall), it scrolls under the
+      // header, the suggest bar at its end (cv-suggest-bar), instead of cutting
+      // off the playback controls. Elsewhere the playback controls float over
       // the bottom edge and the room leaves them room, as it does everywhere
       // for the bar of a preview.
       style={isPhoneLayout
@@ -2225,7 +2228,8 @@ function RoomBody() {
 
       {showPendingPage && previewTrack && (
         <div className={`fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center px-8 animate-fadeIn ${isCinemaMode ? "pb-20 pt-4" : "pb-24 pt-20"}`}>
-          <div className="w-full max-w-5xl aspect-video max-h-full min-h-[200px] bg-black rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 relative">
+          {/* Square corners: round ones would cut off the player's own. */}
+          <div className="w-full max-w-5xl aspect-video max-h-full min-h-[200px] bg-black shadow-2xl ring-1 ring-white/10 relative">
             <PlayerErrorBoundary>
               {hasConsent ? (
                 playbackError ? (
@@ -2267,19 +2271,17 @@ function RoomBody() {
           ? "fixed inset-0 z-40 bg-black"
           : (isAnyPlaylistView
             ? "flex-1 w-full relative group min-h-0"
-            : `w-full relative group min-w-[200px] min-h-[200px] bg-black ${isQueueMinimized ? "flex-1 min-h-0" : "flex-shrink-0 aspect-video max-h-[60vh]"}`
+            : `w-full relative group ${previewTrack ? "min-w-[204px] min-h-[204px]" : "min-w-[200px] min-h-[200px]"} bg-black ${isQueueMinimized ? "flex-1 min-h-0" : "flex-shrink-0 aspect-video max-h-[60vh]"}`
           )
         }
         ref={setVideoBox}
         style={isCinemaMode
-          ? { top: `${cinemaLineHeight}px`, bottom: controlsVisible || messageShown ? `${cinemaBarHeight}px` : "0px" }
+          ? { top: `${cinemaLineHeight}px`, bottom: controlsVisible || messageShown || previewTrack ? `${cinemaBarHeight}px` : "0px" }
           : videoRoomForRequests}
       >
-        <div
-          // A preview is framed in the brand's orange; green belongs to the
-          // title that plays in the channel.
-          className={`absolute inset-0 border-2 ${previewTrack ? "border-accent/70" : "border-transparent"} transition-colors duration-200 box-border pointer-events-none z-20`}
-        ></div>
+        {/* A preview is framed in the brand's orange; green belongs to the
+            title that plays in the channel. The player ends inside the frame. */}
+        {previewTrack && <div className="absolute inset-0 z-20 box-border border-2 border-accent/70 pointer-events-none"></div>}
         {/* The owner's Apple player stays mounted in every view and is only
             hidden: MusicKit's video lives in its container, and a video taken
             out of the page stops (Playlist, Library, requests; 14.11.2026). */}
@@ -2364,7 +2366,7 @@ function RoomBody() {
           /* Standard Mode (an Apple room's owner gets the player mounted above) */
           <>
             {!showPendingPage && !showBannedPage && !isAppleRoom && (
-              <div className="absolute inset-0">
+              <div className={previewTrack ? "absolute inset-0.5" : "absolute inset-0"}>
                 {!playerConsent ? (
                   CookieBlockedPlaceholderComponent ? <CookieBlockedPlaceholderComponent /> : <div className="w-full h-full flex items-center justify-center bg-black text-neutral-500">Loading…</div>
                 ) : (
@@ -2516,7 +2518,7 @@ function RoomBody() {
       {isPhoneLayout && (
         <div
           ref={setBottomBar}
-          className={`sticky bottom-0 flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
+          className={`cv-suggest-bar sticky bottom-0 flex-none z-[55] border-t border-line bg-page/95 px-3 pt-2 backdrop-blur-md ${previewTrack ? "hidden" : ""}`}
           style={{ paddingBottom: 'calc(0.5rem + var(--bar-safe-bottom, var(--sab)))' }}
         >
           {suggestForm(true)}
