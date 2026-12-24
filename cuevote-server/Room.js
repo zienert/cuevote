@@ -2641,6 +2641,7 @@ class Room {
                 const age = Math.floor(Date.now() / 1000) - cached.fetched_at;
                 if (age < 2592000) {
                     const suggestions = await this.thatMayPlay(cached.data);
+                    if (this.destroyed) return;
                     ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions } }));
                     return;
                 }
@@ -2698,6 +2699,7 @@ class Room {
 
                 // Send to Client
                 const suggestions = await this.thatMayPlay(results);
+                if (this.destroyed) return;
                 ws.send(JSON.stringify({ type: "SUGGESTION_RESULT", payload: { sourceVideoId: videoId, suggestions } }));
             } else {
                 logger.error("[Suggestions] No items found in response (pageInfo: %j)", data?.pageInfo);

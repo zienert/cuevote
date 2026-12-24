@@ -458,6 +458,21 @@ describe('a room destroyed while it waits for an answer', () => {
     await done;
   });
 
+  it('"more from this artist" while it looks up what the search found: answers nobody', TIME_LIMIT, async () => {
+    const { room, pending, done } = await start.moreFromArtist(5);
+    await answerAndWatch(room, pending, reply({ items: [ytHit('related0003')] }));
+    const lookup = await question('fetch');
+    assert.deepEqual(await answerAfterDestroy(room, lookup, reply({ items: [ytVideo('related0003')] })), NOTHING);
+    await done;
+  });
+
+  it('"more from this artist" while it looks up a list from the cache: answers nobody', TIME_LIMIT, async () => {
+    db.saveRelatedVideos(track(7).videoId, [{ videoId: 'related0004', title: 'Related', artist: 'Artist', thumbnail: '' }]);
+    const { room, pending, done } = await start.moreFromArtist(7);
+    assert.deepEqual(await answerAfterDestroy(room, pending, reply({ items: [ytVideo('related0004')] })), NOTHING);
+    await done;
+  });
+
   it('"more from this artist" whose search fails: answers nobody', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.moreFromArtist(3);
     assert.deepEqual(await answerAfterDestroy(room, pending, failure()), NOTHING);
@@ -652,7 +667,9 @@ describe('a room destroyed while it waits for an answer', () => {
 
   it('control: "more from this artist" sends the result', TIME_LIMIT, async () => {
     const { room, pending, done } = await start.moreFromArtist(11);
-    const did = await answerAndWatch(room, pending, reply({ items: [ytHit('related0002')] }));
+    const found = await answerAndWatch(room, pending, reply({ items: [ytHit('related0002')] }));
+    assert.deepEqual(found.asked, ['fetch'], 'it looks up what the search found');
+    const did = await answerAndWatch(room, await question('fetch'), reply({ items: [ytVideo('related0002')] }));
     await done;
     assert.ok(did.sent.includes('SUGGESTION_RESULT'), did.sent.join());
   });
