@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// Who the lobby names as the host of a channel, to everybody, also without an
-// account: the host of a public channel unless they do not want it, and the
-// host of a private one only if they do. The real server in a child process.
+// The lobby names the host of a channel only if they say so: everybody reads
+// it, also without an account. The real server in a child process.
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -66,19 +65,19 @@ describe('the host in the lobby', () => {
     return all;
   }
 
-  it('names the host of a public channel, and the host of a private one only if they say so', async () => {
+  it('names a host only if they say so', async () => {
     const host = await signedIn(HOST);
     const locked = { isPrivate: true, password: 'correct horse' };
     const wanted = {
-      [await create(host, { name: 'Public' })]: 'Hosted by Anna Host',
+      [await create(host, { name: 'Public' })]: '',
       [await create(host, { name: 'Public with name', showHost: true })]: 'Hosted by Anna Host',
       [await create(host, { name: 'Public without', showHost: false })]: '',
       [await create(host, { name: 'Locked', ...locked })]: '',
       [await create(host, { name: 'Locked with name', ...locked, showHost: true })]: 'Hosted by Anna Host',
       [await create(host, { name: 'Locked without', ...locked, showHost: false })]: '',
       // A client from before, which put the name there itself.
-      [await create(host, { name: 'Older client', ...locked, description: 'Hosted by Anna Host' })]: '',
-      [await create(await signedIn(NAMELESS), { name: 'No name' })]: '',
+      [await create(host, { name: 'Older client', description: 'Hosted by Anna Host' })]: '',
+      [await create(await signedIn(NAMELESS), { name: 'No name', showHost: true })]: '',
     };
     assert.deepEqual(await lines(), wanted);
 
@@ -89,18 +88,19 @@ describe('the host in the lobby', () => {
     assert.deepEqual(await lines(), Object.fromEntries(Object.entries(wanted).map(([id, line]) => [id, line || null])));
   });
 
-  it('takes the name off the private channels from before, once', async () => {
+  it('takes the name off the channels from before, once', async () => {
     await server.stop();
     const room = (id, extra) => db.createRoom({ id, name: id, description: 'Hosted by Anna Host', owner_id: HOST.id, color: '', is_public: 0, password: 'a hash', ...extra });
     room('old-locked');
     room('old-locked-words', { description: 'Every Friday' });
     room('old-public', { is_public: 1, password: null });
+    room('old-public-words', { is_public: 1, password: null, description: 'Community Station' });
     const raw = new Database(path.join(dir, 'cuevote.db')); // db.js exposes no SQL
     raw.exec('DELETE FROM schema_version WHERE version = 16');
     server = await startServer({ cwd: dir });
     visitor = await open();
     const old = Object.fromEntries(Object.entries(await lines()).filter(([id]) => id.startsWith('old-')));
-    assert.deepEqual(old, { 'old-locked': null, 'old-locked-words': 'Every Friday', 'old-public': 'Hosted by Anna Host' });
+    assert.deepEqual(old, { 'old-locked': null, 'old-locked-words': 'Every Friday', 'old-public': null, 'old-public-words': 'Community Station' });
 
     // Whoever says so later keeps it.
     await server.stop();

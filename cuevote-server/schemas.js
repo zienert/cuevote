@@ -35,7 +35,7 @@ const RoomProviderPayload = z.object({
 // line under a channel's name (index.js, hostLine).
 const CreateRoomPayload = z.object({
   name: z.string().min(1).max(100),
-  // Whether the lobby names the host. Left out: only for a public channel.
+  // Whether the lobby names the host: only if they say so.
   showHost: z.boolean().optional(),
   color: z.string().max(100).optional(),
   isPrivate: z.boolean().optional(),
