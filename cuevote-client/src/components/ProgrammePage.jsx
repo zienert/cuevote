@@ -265,10 +265,12 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	useEffect(() => {
 		if (editor.confirmed && refusal) setRefusal(null);
 	}, [editor.confirmed, editor.sentKey, refusal]);
-	// "The block runs" says nothing more once it is over, and that it is over
-	// stands on the page by itself.
+	// "The block runs" says nothing more once it is over. A change that came
+	// too late for its block still stands here when it was made here (`lost`).
+	// One from before the page opened does not.
 	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed
-		&& (running || refusal.code !== 'PROGRAMME_RUNNING') && refusal.code !== 'PROGRAMME_OVER';
+		&& (running || refusal.code !== 'PROGRAMME_RUNNING')
+		&& (refusal.code !== 'PROGRAMME_OVER' || !editor.sentKey);
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
 	// delete (WebSocketProvider). Also one kept here while the room went on to
@@ -528,7 +530,8 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 						</Notice>
 					)}
 
-					{refused && (
+					{/* That the block is over stands on the page by itself. */}
+					{refused && refusal.code !== 'PROGRAMME_OVER' && (
 						<Notice icon={CircleAlert} tone="problem" role="alert">
 							{t(programmeErrorKey(refusal.code))}
 						</Notice>

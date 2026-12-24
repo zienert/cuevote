@@ -839,14 +839,16 @@ function RoomBody() {
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
     if (showSuggestRef.current) return;
-    if (programmeOpenRef.current && typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_')) return;
+    const ofProgramme = typeof lastErrorCode === 'string' && lastErrorCode.startsWith('PROGRAMME_');
+    if (ofProgramme && programmeOpenRef.current) return;
 
     if (lastError) {
       // The server answers in English. Where it also sends a code, show the
       // translated string instead — this room has 35 languages and its refusals
       // should not be the one place that ignores them.
       const errorMessage = refusalText(lastErrorCode, typeof lastError === 'string' ? lastError : lastError.message || "An error occurred");
-      setToast({ message: errorMessage, type: "error" });
+      // A change to the programme that was refused is gone: the host has to see it.
+      setToast({ message: errorMessage, type: "error", waits: ofProgramme });
     }
   }, [lastError, lastErrorCode, lastErrorTimestamp, showSuggestRef, programmeOpenRef, refusalText]);
 
@@ -3190,7 +3192,8 @@ function RoomBody() {
           {suggestForm(true)}
         </div>
       )}
-      {toast && (
+      {/* The settings cover a notice, and its time runs in a hidden tab too. */}
+      {toast && !(toast.waits && (showSettings || !pageVisible)) && (
         <Toast
           message={toast.message}
           type={toast.type}
