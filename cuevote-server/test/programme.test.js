@@ -3688,8 +3688,9 @@ describe('Room with a programme', () => {
 
   it('plays nothing from the cache that nobody looked up', async () => {
     const room = makeRoom({ apiKey: null });
-    // As a play leaves it in the videos table, without a word from YouTube.
-    db.addToRoomHistory(room.id, { videoId: 'neverasked1', title: 'Cached', artist: 'C', duration: 240 });
+    // As a play leaves it in the videos table: a fresh title, but YouTube was
+    // never asked whether it may play here.
+    db.addToRoomHistory(room.id, { videoId: 'neverasked1', title: 'Cached', artist: 'C', duration: 240, fetched_at: Math.floor(Date.now() / 1000) });
     await save(room, owner(), plan([item('neverasked1')], { startsAt: Date.now() }));
     room.tick();
     assert.equal(room.programmeChecks.get('neverasked1').status, 'unknown');
