@@ -752,15 +752,17 @@ describe('Room with a programme', () => {
       assert.equal((await change('0002', first)).replaced, undefined);
       assert.equal(room.state.programme.title, 'Name 0001', 'nothing went in');
       assert.equal(room.state.programme.startsAt, second);
+      const refusals = () => phone._messages.filter(m => m.type === 'error').map(m => m.code);
+      assert.deepEqual(refusals(), ['PROGRAMME_OVER'], 'and the phone hears of it');
 
       await run(room, 9 * 60 + 1);
       assert.equal(room.isProgrammePlaying(), true);
-      assert.deepEqual(phone._messages.filter(m => m.type === 'error'), []);
       await change('0003', second);
-      assert.deepEqual(phone._messages.filter(m => m.type === 'error').map(m => m.code), ['PROGRAMME_RUNNING']);
+      assert.deepEqual(refusals(), ['PROGRAMME_OVER', 'PROGRAMME_RUNNING']);
       await room.handleMessage(laptop, { type: 'PROGRAMME_STOP', payload: { id: room.programme.id } });
       assert.ok(Date.now() < second + MIN, 'a start within the last minute still begins a block');
       assert.equal((await change('0004', second)).replaced, undefined);
+      assert.deepEqual(refusals(), ['PROGRAMME_OVER', 'PROGRAMME_RUNNING', 'PROGRAMME_OVER']);
       assert.equal(room.isProgrammePlaying(), false);
       assert.equal(room.state.programme.phase, 'ended');
       assert.equal(room.state.programme.title, 'Name 0001');

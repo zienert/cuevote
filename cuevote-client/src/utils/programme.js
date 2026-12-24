@@ -30,6 +30,7 @@ const PROGRAMME_ERRORS = new Set([
 
 /** The translation key for the server's refusal of a programme change (a PROGRAMME_ code). */
 export function programmeErrorKey(code) {
+	if (code === 'PROGRAMME_OVER') return 'programme.endedTitle';
 	return `programme.errors.${PROGRAMME_ERRORS.has(code) ? code : 'PROGRAMME_INVALID'}`;
 }
 

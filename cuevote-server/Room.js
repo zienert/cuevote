@@ -2441,8 +2441,11 @@ class Room {
             // counts, not a change to it.
             if (!phase) return 'replaced';
             // The block of this save came and went: nothing goes in, and the
-            // editor says so.
-            if (keepsStart && (phase === 'ended' || (startsAt <= now && startsAt !== this.programme.startsAt))) return true;
+            // tab says so, also with its editor closed.
+            if (keepsStart && (phase === 'ended' || (startsAt <= now && startsAt !== this.programme.startsAt))) {
+                fail("PROGRAMME_OVER", "The block of this change is over.");
+                return true;
+            }
             // Another device moved the block or planned the next one: the
             // change goes in at that start.
             if (phase === 'upcoming') {

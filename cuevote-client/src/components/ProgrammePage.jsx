@@ -265,9 +265,10 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	useEffect(() => {
 		if (editor.confirmed && refusal) setRefusal(null);
 	}, [editor.confirmed, editor.sentKey, refusal]);
-	// "The block runs" says nothing more once it is over.
+	// "The block runs" says nothing more once it is over, and that it is over
+	// stands on the page by itself.
 	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed
-		&& (running || refusal.code !== 'PROGRAMME_RUNNING');
+		&& (running || refusal.code !== 'PROGRAMME_RUNNING') && refusal.code !== 'PROGRAMME_OVER';
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
 	// delete (WebSocketProvider). Also one kept here while the room went on to

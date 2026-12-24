@@ -829,6 +829,9 @@ function RoomBody() {
       const opensAt = queueOpensAtRef.current;
       return Number.isFinite(opensAt) ? t(key, { time: programmeMoment(opensAt, language) }) : fallback;
     }
+    // A change to a block that is over, which came too late: the text alone
+    // would not say what became of it.
+    if (code === 'PROGRAMME_OVER') return `${t('programme.notSaved')}: ${t(key)}`;
     return t(key);
   }, [t, language, queueOpensAtRef]);
 
