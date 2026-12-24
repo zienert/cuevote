@@ -259,18 +259,20 @@ function ProgrammeEditor({ programme, onSave, onItsWay, replaced, unanswered, ke
 	useEffect(() => {
 		if (errorCode && errorAt && errorAt > openedAt) setRefusal({ code: errorCode, at: errorAt });
 	}, [errorCode, errorAt, openedAt]);
+	// A change that came too late for its block still stands here when it was
+	// made here (`lost`). One from before the page opened, and that the page
+	// did not open on, is gone: the host has to know, also when the page went
+	// on to a plan of another device since, which is saved.
+	const missed = refusal?.code === 'PROGRAMME_OVER' && !changedAt && !editor.sent;
 	// The room answers one device's saves in order: while it shows the plan
 	// sent last, a refusal was of an older one, also one that comes in late
 	// for a change the host undid meanwhile.
 	useEffect(() => {
-		if (editor.confirmed && refusal) setRefusal(null);
-	}, [editor.confirmed, editor.sentKey, refusal]);
-	// "The block runs" says nothing more once it is over. A change that came
-	// too late for its block still stands here when it was made here (`lost`).
-	// One from before the page opened does not.
-	const refused = !!refusal && refusal.at > changedAt && !editor.confirmed
-		&& (running || refusal.code !== 'PROGRAMME_RUNNING')
-		&& (refusal.code !== 'PROGRAMME_OVER' || !editor.sentKey);
+		if (editor.confirmed && refusal && !missed) setRefusal(null);
+	}, [editor.confirmed, editor.sentKey, refusal, missed]);
+	// "The block runs" says nothing more once it is over.
+	const refused = missed || (!!refusal && refusal.code !== 'PROGRAMME_OVER' && refusal.at > changedAt
+		&& !editor.confirmed && (running || refusal.code !== 'PROGRAMME_RUNNING'));
 	// A plan sent from here that the room does not show and the connection no
 	// longer carries: answered without going in, or made void by a stop or a
 	// delete (WebSocketProvider). Also one kept here while the room went on to

@@ -123,7 +123,8 @@ function withAnswers(known, programme) {
  * What YouTube said about each video comes back with the server's programme.
  * `sentKey` is the plan this editor sent last, or the one it kept when the
  * room went on to another while a change made here could not go out, and
- * `confirmed` says whether the server's programme is that plan now. A plan
+ * `confirmed` says whether the server's programme is that plan now. `sent` is
+ * the save itself, until the editor goes on to another plan of the room. A plan
  * another device of the owner saved meanwhile replaces the copy, unless a
  * change made here still waits to go out, could not go out or is on its way:
  * that one wins, at the room's start unless the host has set one here. One the
@@ -488,6 +489,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		problem,
 		stuck: !!stuck,
 		pending,
+		sent,
 		sentKey,
 		confirmed: sentKey != null && serverKey === sentKey,
 		following,
