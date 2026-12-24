@@ -669,6 +669,7 @@ function RoomBody() {
   const showSuggestRef = useLatestRef(showSuggest);
 
   const [toast, setToast] = useState(null);
+  const dismissToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
@@ -2523,9 +2524,10 @@ function RoomBody() {
       )}
       {toast && (
         <Toast
+          shown={toast}
           message={toast.message}
           type={toast.type}
-          onClose={() => setToast(null)}
+          onClose={dismissToast}
         />
       )}
       {/* A rejoin turned away after a reconnect: the room on screen is old. */}

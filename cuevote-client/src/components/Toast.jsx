@@ -14,14 +14,15 @@ const KINDS = {
 	error: { Icon: AlertCircle, tone: 'text-red-400' },
 };
 
-export function Toast({ message, type = 'info', onClose, duration = 3000 }) {
+// `shown` is new whenever a message comes: the same one again gets its full time.
+export function Toast({ message, shown = message, type = 'info', onClose, duration = 3000 }) {
 	const { t } = Language.useLanguage();
-	const hasPlace = useMessagePlace(message);
+	const hasPlace = useMessagePlace(shown);
 
 	useEffect(() => {
 		const timer = setTimeout(onClose, duration);
 		return () => clearTimeout(timer);
-	}, [message, duration, onClose]);
+	}, [shown, duration, onClose]);
 
 	if (!hasPlace) return null;
 
@@ -53,6 +54,7 @@ export function Toast({ message, type = 'info', onClose, duration = 3000 }) {
 
 Toast.propTypes = {
 	message: PropTypes.string.isRequired,
+	shown: PropTypes.any,
 	type: PropTypes.oneOf(['info', 'success', 'error']),
 	onClose: PropTypes.func.isRequired,
 	duration: PropTypes.number
