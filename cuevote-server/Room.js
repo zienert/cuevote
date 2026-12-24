@@ -2377,7 +2377,7 @@ class Room {
     settleFailedEntry() {
         const failed = this.settleFailedMove(this.state.currentTrack);
         if (!failed || !this.isProgrammePlaying()) return;
-        if (failed.notice) this.broadcast({ type: "VIDEO_STATUS", payload: failed.notice });
+        if (failed.notice) this.tellVideoStatus(failed.notice);
         if (failed.onDrop) failed.onDrop();
     }
 

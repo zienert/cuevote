@@ -2817,7 +2817,9 @@ describe('Room with a programme', () => {
   it('ends an entry that waits for its move on when its time is over, and leaves the next one alone', async () => {
     const room = makeRoom();
     const host = owner();
+    const visitor = guest();
     room.addClient(host);
+    room.addClient(visitor);
     try {
       await save(room, host, plan([item('aaaaaaaaaaa', 0, 10), item('bbbbbbbbbbb')]));
       useMockedTimeouts();
@@ -2826,6 +2828,8 @@ describe('Room with a programme', () => {
       pass(room, 10);
       assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb', 'the block goes by its clock');
       assert.deepEqual(notices(host), ['aaaaaaaaaaa'], 'the owner learns why it stayed silent');
+      assert.deepEqual([host, visitor].map(ws => ws._messages.find(m => m.type === 'VIDEO_STATUS').payload.status), ['ip_blocked', 'unavailable'],
+        'and nobody else does');
       pass(room, 30);
       assert.equal(room.state.currentTrack.videoId, 'bbbbbbbbbbb');
       assert.deepEqual(room.programme.lengths, [10, 245], 'nothing is cut');
