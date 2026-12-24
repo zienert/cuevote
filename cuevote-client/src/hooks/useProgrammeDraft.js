@@ -182,6 +182,7 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const saveRef = useLatestRef(save);
 	const onItsWayRef = useLatestRef(onItsWay);
 	const replacedRef = useLatestRef(replaced);
+	const unsavedRef = useLatestRef(!!programme?.unsaved);
 	const [sentKey, setSentKey] = useState(opening.sentKey);
 	// The save this editor sent last or opened on, as it went out, until the
 	// editor goes on from another plan of the room.
@@ -223,15 +224,16 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 		const plan = planOf(current);
 		const key = planKey(plan);
 		// The start of the block as the room shows it: one another device sets
-		// meanwhile stays.
-		const keepsStart = seenRef.current.phase === 'upcoming' && !current.ownStart && !current.over;
+		// meanwhile stays. While the database refuses the plan, its start goes
+		// along: a server that starts anew then knows only an older one.
+		const keepsStart = seenRef.current.phase === 'upcoming' && !current.ownStart && !current.over && !unsavedRef.current;
 		sentKeyRef.current = key;
 		answeredRef.current = false;
 		setSentKey(key);
 		sentRef.current = saveRef.current(keepsStart ? { ...plan, keepsStart } : plan);
 		setSent(sentRef.current);
 		setPending(false);
-	}, [saveRef]);
+	}, [saveRef, unsavedRef]);
 
 	const edit = useCallback((update) => {
 		setDraft(previous => {
