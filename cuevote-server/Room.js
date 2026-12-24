@@ -617,14 +617,18 @@ class Room {
         return { ok: true };
     }
 
-    /**
-     * The playing track, if the lobby may show it. Apple Music artwork and
-     * titles may only appear next to playback. A programme's videos are for the
-     * people in its private channel, and may be unlisted ones.
-     */
+    // Whether the lobby shows only the room, not what it is playing. Apple Music
+    // artwork and titles may only appear next to playback. And a room with a
+    // password shows what it plays to those it lets in, and to nobody else.
+    static hidesTrackInLobby({ provider, password }) {
+        return provider === 'apple' || !!password;
+    }
+
+    // The playing track, if the lobby may show it. A programme's videos are for
+    // the people in its private channel, and may be unlisted ones.
     lobbyTrack() {
         const track = this.state.currentTrack;
-        return track && !track.programmeId && this.metadata.provider !== 'apple' ? track : null;
+        return track && !track.programmeId && !Room.hidesTrackInLobby(this.metadata) ? track : null;
     }
 
     getSummary() {
