@@ -8,7 +8,7 @@
 
 const EVERYBODY = [
   // The room
-  'roomId', 'activeChannel', 'provider', 'appleStorefront', 'isOwner',
+  'roomId', 'activeChannel', 'provider', 'appleStorefront', 'isOwner', 'hasPassword',
   // What plays, and what comes next
   'currentTrack', 'isPlaying', 'progress', 'waitingForHost', 'queue', 'history', 'isRefilling',
   // The programme (guests see it as programmes.js cuts it), and which copy of the room this is

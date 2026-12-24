@@ -21,9 +21,9 @@ const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner'
 const OWNER_TOKEN = 'f'.repeat(64);
 const LEAVER = { id: 'leaver-sub', email: 'leaver@example.test', name: 'Leaving Owner', picture: '' };
 const LEAVER_TOKEN = 'e'.repeat(64);
-// Guests with an account: one signs in at the party, the other signs out. And
-// a host who signs out in their own room.
-const VISITORS = ['in', 'out', 'host'].map((name, i) => ({
+// Guests with an account: one signs in at the party, the others sign out. And
+// hosts who sign out in their own room.
+const VISITORS = ['in', 'out', 'host', 'member', 'party-host', 'station'].map((name, i) => ({
   user: { id: `visitor-${name}`, email: `${name}@example.test`, name: `Signs ${name}`, picture: '' },
   token: String(i + 1).repeat(64),
 }));
@@ -37,6 +37,9 @@ const ROOM_GUESSED = 'pw-room-guessed';
 const ROOM_NEXT_DOOR = 'pw-room-next-door';
 const ROOM_GONE = 'pw-room-gone';
 const ROOM_HOSTED = 'pw-room-hosted';
+const ROOM_LEFT = 'pw-room-left';
+const OPEN_ROOM_LEFT = 'open-room-left';
+const SECOND_DEVICE = 'd'.repeat(64);
 const OPEN_ROOM = 'open-room';
 
 const track = (n) => ({
@@ -107,6 +110,9 @@ describe('JOIN_ROOM with a room password', () => {
     room(ROOM_GUESSED, cheap);
     room(ROOM_NEXT_DOOR, cheap);
     room(ROOM_HOSTED, cheap, { owner: VISITORS[2].user });
+    room(ROOM_LEFT, cheap, { owner: VISITORS[4].user });
+    db.createSession(SECOND_DEVICE, VISITORS[4].user.id, Math.floor(Date.now() / 1000) + 3600);
+    room(OPEN_ROOM_LEFT, null, { isPublic: 1, owner: VISITORS[5].user });
     // Full cost: the check takes long enough for the client to move on, and
     // for a crowd to arrive while it runs.
     room(ROOM_SLOW, bcrypt.hashSync(RIGHT, 10));
@@ -281,6 +287,54 @@ describe('JOIN_ROOM with a room password', () => {
     await beGuest(next, guestToken);
     for (let i = 1; i <= 10; i++) assert.equal((await joinRoom(next, ROOM_HOSTED, wrong(i))).code, 'PASSWORD_REQUIRED', `attempt ${i}`);
     assert.equal((await joinRoom(next, ROOM_HOSTED, RIGHT)).code, 'RATE_LIMITED', 'out of attempts, also for the right password');
+  });
+
+  it('takes an owner who signs out there out of the room, and nobody who may stay', async () => {
+    const [member, host, station] = VISITORS.slice(3);
+    // Everything a socket hears from now on, up to the answer to its latest message.
+    const listen = (ws) => {
+      const heard = [];
+      ws.on('message', (data) => heard.push(JSON.parse(data)));
+      return async () => {
+        await request(ws, { type: 'LIST_ROOMS', payload: { type: 'public' } }, (m) => m.type === 'ROOM_LIST');
+        return heard.splice(0).filter((m) => m.type !== 'ROOM_LIST');
+      };
+    };
+    const signOutIn = async ({ token }, roomId, password) => {
+      const page = await open();
+      await signIn(page, token);
+      const reply = await joinRoom(page, roomId, password);
+      assert.equal(reply.type, 'state');
+      assert.equal(reply.payload.hasPassword, roomId === ROOM_LEFT);
+      const heard = listen(page);
+      page.send(JSON.stringify({ type: 'LOGOUT', payload: { token } }));
+      return { page, heard };
+    };
+
+    const left = await signOutIn(host, ROOM_LEFT);
+    assert.deepEqual(await left.heard(), [], 'nothing of the room any more');
+    await beGuest(left.page);
+    assert.deepEqual((await left.heard()).map((m) => m.type), ['GUEST_SESSION_OK']);
+
+    // One who got in with the password stays, and so does the owner of a room without one.
+    const knows = await signOutIn(member, ROOM_LEFT, RIGHT);
+    assert.deepEqual((await knows.heard()).map((m) => m.type), ['state']);
+    const open_ = await signOutIn(station, OPEN_ROOM_LEFT);
+    assert.deepEqual((await open_.heard()).map((m) => m.type), ['state']);
+
+    // The owner changes something on their other device.
+    const phone = await open();
+    await signIn(phone, SECOND_DEVICE);
+    assert.equal((await joinRoom(phone, ROOM_LEFT)).type, 'state');
+    await request(phone, { type: 'UPDATE_SETTINGS', payload: { votesEnabled: false } }, (m) => m.type === 'state_delta');
+    assert.deepEqual((await knows.heard()).map((m) => m.payload.votesEnabled), [false]);
+    assert.deepEqual(await left.heard(), [], 'the page they signed out on hears nothing of it');
+
+    // Nor does that page reach the room, until it joins like anybody else.
+    left.page.send(JSON.stringify({ type: 'VOTE', payload: { trackId: 't-1', type: 'up' } }));
+    assert.deepEqual((await left.heard()).map((m) => m.message), ['Not connected to a channel. Please rejoin.']);
+    assert.equal((await joinRoom(left.page, ROOM_LEFT)).code, 'PASSWORD_REQUIRED');
+    assert.equal((await joinRoom(left.page, ROOM_LEFT, RIGHT)).type, 'state');
   });
 
   it('drops a join the client moved on from while its password was being checked', async () => {

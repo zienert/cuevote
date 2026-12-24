@@ -145,9 +145,11 @@ export function WebSocketProvider({ children }) {
   const roomChanges = useRef([]);
   // The ids of this page's saves, the newest last.
   const ownSaves = useRef([]);
-  // The room of the last full state, whom it was sent to (null: a guest), and
-  // whether this socket has had it.
+  // The room of the last full state, whether it is this page's own and has a
+  // password, whom the state was sent to (null: a guest), and whether this
+  // socket has had it.
   const roomIdRef = useRef(null);
+  const ownsLockedRef = useRef(false);
   const stateAccountRef = useRef(null);
   const inRoomRef = useRef(false);
   // Whether a room is on this page (showRoom), and whether what the socket
@@ -320,7 +322,10 @@ export function WebSocketProvider({ children }) {
     roomChanges.current = roomChanges.current.filter(change => change.account !== accountRef.current);
     accountRef.current = null;
     forgetProgrammes();
-    if (!roomShownRef.current) forgetRoom();
+    // The owner got into their channel without its password, and whoever uses
+    // this page next may not know it: the server takes them out (index.js,
+    // LOGOUT), and RoomBody joins anew, which asks for the password.
+    if (!roomShownRef.current || ownsLockedRef.current) forgetRoom();
     // Signing out drops the account, not the ability to take part: pick the
     // guest identity back up so voting keeps working in an open room.
     if (joinedRoomRef.current) {
@@ -533,6 +538,7 @@ export function WebSocketProvider({ children }) {
             joinedForChange = null;
             if (wantsRoomRef.current) setState(message.payload);
             roomIdRef.current = message.payload?.roomId ?? null;
+            ownsLockedRef.current = !!(message.payload?.isOwner && message.payload.hasPassword);
             stateAccountRef.current = userRef.current?.id === accountRef.current ? accountRef.current : null;
             if (!inRoomRef.current) setJoins(count => count + 1);
             if (message.payload?.isPlaying) setPlaysTold(count => count + 1);

@@ -488,6 +488,9 @@ class Room {
             // suggest straight away. Owners who want every participant tied to
             // an account can turn it on per room.
             requireLogin: !!(metadata.require_login),
+            // A page whose owner signs out in the channel has to join again
+            // (index.js, LOGOUT).
+            hasPassword: !!this.metadata.password,
             bannedVideos: [], // List of banned videos { videoId, title, artist, ... }
             // Whether the owner may plan a programme here, and the programme as
             // viewers see it (projectProgramme), or null.

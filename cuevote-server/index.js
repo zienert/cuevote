@@ -260,6 +260,12 @@ function rememberInside(ws) {
     roomPasswords.rememberInside(room.id, ws.gotInWith, ws.user.id);
 }
 
+// Whether this socket may stay in its room when it signs out: the room has no
+// password, or the socket got in with it (rememberInside).
+function staysSignedOut(ws, room) {
+    return !room.metadata.password || ws.gotInWith === room.metadata.password;
+}
+
 // Logs a refused room password attempt, never the password: each wrong one,
 // but not one that was known to be wrong, and a run of attempts over a budget
 // once, so a script hammering the limit cannot flood the log. `clientId` is
@@ -638,9 +644,19 @@ wss.on("connection", (ws, req) => {
                         // mismatch so we notice if a client regresses.
                         logger.warn(`[Logout] Invalid payload (clientId: ${ws.id}). Session token not invalidated.`);
                     }
-                    // Same reason as on login: the state this socket holds still
-                    // shows the previous identity's votes.
-                    if (ws.roomId && rooms.has(ws.roomId)) rooms.get(ws.roomId).sendStateTo(ws);
+                    const room = rooms.get(ws.roomId);
+                    if (!room) return;
+                    if (staysSignedOut(ws, room)) {
+                        // Same reason as on login: the state this socket holds
+                        // still shows the previous identity's votes.
+                        room.sendStateTo(ws);
+                        return;
+                    }
+                    // An owner, who got in without the password. The page joins
+                    // again by itself and is asked for it
+                    // (WebSocketProvider.jsx, signOut).
+                    room.removeClient(ws);
+                    ws.roomId = null;
                     return;
                 }
 
