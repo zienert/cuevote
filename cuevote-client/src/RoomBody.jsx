@@ -822,6 +822,7 @@ function RoomBody() {
   // "Suggestions open at 20:21" takes its time from the programme, through a
   // ref: a new programme must not show an old refusal again.
   const queueOpensAtRef = useLatestRef(programme?.queueOpensAt);
+  const blockOverRef = useLatestRef(programme?.phase === 'ended');
   const refusalText = useCallback((code, fallback) => {
     const key = participationErrorKey(code);
     if (!key) return fallback;
@@ -829,11 +830,11 @@ function RoomBody() {
       const opensAt = queueOpensAtRef.current;
       return Number.isFinite(opensAt) ? t(key, { time: programmeMoment(opensAt, language) }) : fallback;
     }
-    // A change to a block that is over, which came too late: the text alone
-    // would not say what became of it.
-    if (code === 'PROGRAMME_OVER') return `${t('programme.notSaved')}: ${t(key)}`;
+    // A change that came too late for its block: the text alone would not say
+    // what became of it. It is wrong once another device has moved the block.
+    if (code === 'PROGRAMME_OVER') return blockOverRef.current ? `${t('programme.notSaved')}: ${t(key)}` : t('programme.notSaved');
     return t(key);
-  }, [t, language, queueOpensAtRef]);
+  }, [t, language, queueOpensAtRef, blockOverRef]);
 
   useEffect(() => {
     // If Suggest Bar is open, suppress global toasts (errors/messages shown inline)
