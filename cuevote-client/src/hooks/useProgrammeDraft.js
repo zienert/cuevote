@@ -216,12 +216,19 @@ export function useProgrammeDraft(programme, save, { delay = 700, editable = tru
 	const send = useCallback(() => {
 		clearTimeout(timerRef.current);
 		timerRef.current = null;
-		const current = latestRef.current;
+		let current = latestRef.current;
 		stuckRef.current = draftProblem(current, Date.now());
 		setStuck(stuckRef.current);
 		if (stuckRef.current) {
 			setPending(false);
 			return;
+		}
+		// This plans the block, also when its start was proposed only after the
+		// change (restart).
+		if (current.proposed && !current.over) {
+			current = { ...current, proposed: false };
+			latestRef.current = current;
+			setDraft(current);
 		}
 		const plan = planOf(current);
 		const key = planKey(plan);
