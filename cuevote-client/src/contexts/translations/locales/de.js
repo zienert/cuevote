@@ -257,7 +257,6 @@ export default {
 		"versionEmbed": "Das Musikvideo läuft nur auf YouTube selbst. Deshalb läuft der Song hier in einer anderen Version.",
 		"watchMusicVideo": "Musikvideo auf YouTube ansehen",
 		"watchVersion": "Diese Version auf YouTube ansehen",
-		"recommend": "Vorschläge erhalten",
 		"guest": "Gast",
 		"voteUp": "Dafür stimmen",
 		"voteDown": "Dagegen stimmen"

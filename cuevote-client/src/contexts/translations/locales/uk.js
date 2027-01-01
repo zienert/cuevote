@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Музичний кліп відтворюється лише на самому YouTube. Тому пісня відтворюється тут в іншій версії.",
 		"watchMusicVideo": "Дивитися музичний кліп на YouTube",
 		"watchVersion": "Дивитися цю версію на YouTube",
-		"recommend": "Отримати рекомендації",
 		"guest": "Гість",
 		"voteUp": "Голосувати за",
 		"voteDown": "Голосувати проти"

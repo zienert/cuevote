@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Müzik videosu yalnızca doğrudan YouTube'da oynatılır. Bu yüzden burada şarkının başka bir sürümü çalar.",
 		"watchMusicVideo": "Müzik videosunu YouTube'da izle",
 		"watchVersion": "Bu sürümü YouTube'da izle",
-		"recommend": "Önerileri al",
 		"guest": "Misafir",
 		"voteUp": "Olumlu oy ver",
 		"voteDown": "Olumsuz oy ver"

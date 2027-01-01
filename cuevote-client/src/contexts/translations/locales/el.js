@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Το μουσικό βίντεο παίζει μόνο στο ίδιο το YouTube. Έτσι, το τραγούδι παίζει εδώ σε άλλη εκδοχή.",
 		"watchMusicVideo": "Δείτε το μουσικό βίντεο στο YouTube",
 		"watchVersion": "Δείτε αυτή την εκδοχή στο YouTube",
-		"recommend": "Λήψη προτάσεων",
 		"guest": "Επισκέπτης",
 		"voteUp": "Ψήφος υπέρ",
 		"voteDown": "Ψήφος κατά"

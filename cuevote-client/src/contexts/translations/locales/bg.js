@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Музикалният клип се пуска само в самия YouTube. Затова песента се пуска тук в друга версия.",
 		"watchMusicVideo": "Гледай музикалния клип в YouTube",
 		"watchVersion": "Гледай тази версия в YouTube",
-		"recommend": "Получи препоръки",
 		"guest": "Гост",
 		"voteUp": "Гласувай за",
 		"voteDown": "Гласувай против"

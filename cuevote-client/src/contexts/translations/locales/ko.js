@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "이 곡의 뮤직비디오는 YouTube에서만 재생할 수 있습니다. 그래서 여기서는 다른 버전이 재생됩니다.",
 		"watchMusicVideo": "YouTube에서 뮤직비디오 보기",
 		"watchVersion": "YouTube에서 이 버전 보기",
-		"recommend": "추천 받기",
 		"guest": "게스트",
 		"voteUp": "찬성 투표",
 		"voteDown": "반대 투표"

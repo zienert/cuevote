@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Musiikkivideo toistuu vain suoraan YouTubessa. Siksi kappale toistetaan täällä toisena versiona.",
 		"watchMusicVideo": "Katso musiikkivideo YouTubessa",
 		"watchVersion": "Katso tämä versio YouTubessa",
-		"recommend": "Hae ehdotuksia",
 		"guest": "Vieras",
 		"voteUp": "Äänestä puolesta",
 		"voteDown": "Äänestä vastaan"

@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Teledysk jest odtwarzany tylko na samym YouTube. Dlatego utwór jest tu odtwarzany w innej wersji.",
 		"watchMusicVideo": "Oglądaj teledysk na YouTube",
 		"watchVersion": "Oglądaj tę wersję na YouTube",
-		"recommend": "Pobierz propozycje",
 		"guest": "Gość",
 		"voteUp": "Głosuj za",
 		"voteDown": "Głosuj przeciw"

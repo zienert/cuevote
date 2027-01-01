@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "يعمل الفيديو الموسيقي على YouTube نفسه فقط. لذلك يتم تشغيل الأغنية هنا بنسخة أخرى.",
 		"watchMusicVideo": "مشاهدة الفيديو الموسيقي على YouTube",
 		"watchVersion": "مشاهدة هذه النسخة على YouTube",
-		"recommend": "الحصول على اقتراحات",
 		"guest": "ضيف",
 		"voteUp": "تصويت مؤيد",
 		"voteDown": "تصويت معارض"

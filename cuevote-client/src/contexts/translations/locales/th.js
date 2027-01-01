@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "มิวสิกวิดีโอของเพลงนี้เล่นได้เฉพาะบน YouTube เท่านั้น ที่นี่จึงเล่นเวอร์ชันอื่นแทน",
 		"watchMusicVideo": "ดูมิวสิกวิดีโอบน YouTube",
 		"watchVersion": "ดูเวอร์ชันนี้บน YouTube",
-		"recommend": "รับคำแนะนำ",
 		"guest": "แขก",
 		"voteUp": "โหวตเห็นด้วย",
 		"voteDown": "โหวตไม่เห็นด้วย"

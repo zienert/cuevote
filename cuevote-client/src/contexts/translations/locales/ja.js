@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "この曲のミュージックビデオはYouTube上でのみ再生できます。そのため、ここでは別のバージョンを再生します。",
 		"watchMusicVideo": "ミュージックビデオをYouTubeで見る",
 		"watchVersion": "このバージョンをYouTubeで見る",
-		"recommend": "おすすめを取得",
 		"guest": "ゲスト",
 		"voteUp": "賛成に投票",
 		"voteDown": "反対に投票"

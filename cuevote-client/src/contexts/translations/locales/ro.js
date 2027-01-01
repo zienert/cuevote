@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Videoclipul muzical se redă doar direct pe YouTube. De aceea, melodia se redă aici în altă versiune.",
 		"watchMusicVideo": "Vezi videoclipul muzical pe YouTube",
 		"watchVersion": "Vezi această versiune pe YouTube",
-		"recommend": "Obține sugestii",
 		"guest": "Invitat",
 		"voteUp": "Votează pentru",
 		"voteDown": "Votează împotrivă"

@@ -50,9 +50,9 @@ export function PlaylistView({
     const [expandedTrackId, setExpandedTrackId] = useState(null);
     const [showJumpToNow, setShowJumpToNow] = useState(false);
     const [jumpDirection, setJumpDirection] = useState("down");
-    // Rows that ask to confirm a block or a removal right now. Their answers
-    // sit at the row's right edge, under the floating "Back to Now" button,
-    // so the button gives way while one is open.
+    // Rows that ask to confirm a deletion, a block or a removal right now.
+    // Their answers sit at the row's right edge, under the floating "Back to
+    // Now" button, so the button gives way while one is open.
     const [confirmingRows, setConfirmingRows] = useState(0);
     const noteConfirming = useCallback((open) => setConfirmingRows((count) => count + (open ? 1 : -1)), []);
     const { t } = Language.useLanguage();

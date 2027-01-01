@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "A videoklip csak magán a YouTube-on játszható le. Ezért a dal itt egy másik változatban szól.",
 		"watchMusicVideo": "Videoklip megtekintése a YouTube-on",
 		"watchVersion": "Ennek a változatnak a megtekintése a YouTube-on",
-		"recommend": "Javaslatok kérése",
 		"guest": "Vendég",
 		"voteUp": "Szavazás mellette",
 		"voteDown": "Szavazás ellene"

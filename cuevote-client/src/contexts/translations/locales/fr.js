@@ -257,7 +257,6 @@ export default {
 		"versionEmbed": "Le clip n'est lu que sur YouTube. Une autre version du titre est donc lue ici.",
 		"watchMusicVideo": "Voir le clip sur YouTube",
 		"watchVersion": "Voir cette version sur YouTube",
-		"recommend": "Obtenir des suggestions",
 		"guest": "Invité",
 		"voteUp": "Voter pour",
 		"voteDown": "Voter contre"

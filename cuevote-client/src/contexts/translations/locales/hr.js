@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Glazbeni spot reproducira se samo na samom YouTubeu. Zato se pjesma ovdje reproducira u drugoj verziji.",
 		"watchMusicVideo": "Gledaj glazbeni spot na YouTubeu",
 		"watchVersion": "Gledaj ovu verziju na YouTubeu",
-		"recommend": "Dobij prijedloge",
 		"guest": "Gost",
 		"voteUp": "Glasaj za",
 		"voteDown": "Glasaj protiv"

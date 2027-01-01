@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Il video musicale si riproduce solo su YouTube. Per questo il brano viene riprodotto qui in un'altra versione.",
 		"watchMusicVideo": "Guarda il video musicale su YouTube",
 		"watchVersion": "Guarda questa versione su YouTube",
-		"recommend": "Ricevi suggerimenti",
 		"guest": "Ospite",
 		"voteUp": "Vota a favore",
 		"voteDown": "Vota contro"

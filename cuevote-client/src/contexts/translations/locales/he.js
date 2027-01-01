@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "הקליפ מתנגן רק ב-YouTube עצמו. לכן השיר מתנגן כאן בגרסה אחרת.",
 		"watchMusicVideo": "צפייה בקליפ ב-YouTube",
 		"watchVersion": "צפייה בגרסה הזו ב-YouTube",
-		"recommend": "קבל הצעות",
 		"guest": "אורח",
 		"voteUp": "הצבעה בעד",
 		"voteDown": "הצבעה נגד"

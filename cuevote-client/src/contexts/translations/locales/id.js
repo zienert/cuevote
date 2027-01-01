@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Video musiknya hanya bisa diputar langsung di YouTube. Karena itu, lagu ini diputar di sini dalam versi lain.",
 		"watchMusicVideo": "Tonton video musiknya di YouTube",
 		"watchVersion": "Tonton versi ini di YouTube",
-		"recommend": "Dapatkan saran",
 		"guest": "Tamu",
 		"voteUp": "Beri suara setuju",
 		"voteDown": "Beri suara tidak setuju"

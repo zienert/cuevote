@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "इस गाने का म्यूज़िक वीडियो केवल YouTube पर ही चलता है। इसलिए यह गाना यहाँ दूसरे वर्शन में चलता है।",
 		"watchMusicVideo": "म्यूज़िक वीडियो YouTube पर देखें",
 		"watchVersion": "यह वर्शन YouTube पर देखें",
-		"recommend": "सुझाव प्राप्त करें",
 		"guest": "मेहमान",
 		"voteUp": "पक्ष में वोट करें",
 		"voteDown": "विपक्ष में वोट करें"

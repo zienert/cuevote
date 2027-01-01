@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "這首歌的音樂影片只能在 YouTube 上播放，因此這裡播放的是另一個版本。",
 		"watchMusicVideo": "在 YouTube 觀看音樂影片",
 		"watchVersion": "在 YouTube 觀看此版本",
-		"recommend": "獲取推薦",
 		"guest": "訪客",
 		"voteUp": "投贊成票",
 		"voteDown": "投反對票"

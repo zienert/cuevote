@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Hudební video hraje jen přímo na YouTube. Proto se tu skladba přehrává v jiné verzi.",
 		"watchMusicVideo": "Sledovat hudební video na YouTube",
 		"watchVersion": "Sledovat tuto verzi na YouTube",
-		"recommend": "Získat návrhy",
 		"guest": "Host",
 		"voteUp": "Hlasovat pro",
 		"voteDown": "Hlasovat proti"

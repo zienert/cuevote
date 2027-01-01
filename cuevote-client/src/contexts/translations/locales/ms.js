@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Video muziknya hanya boleh dimainkan terus di YouTube. Oleh itu, lagu ini dimainkan di sini dalam versi lain.",
 		"watchMusicVideo": "Tonton video muziknya di YouTube",
 		"watchVersion": "Tonton versi ini di YouTube",
-		"recommend": "Dapatkan cadangan",
 		"guest": "Tetamu",
 		"voteUp": "Undi sokong",
 		"voteDown": "Undi bantah"

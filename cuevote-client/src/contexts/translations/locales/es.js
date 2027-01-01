@@ -257,7 +257,6 @@ export default {
 		"versionEmbed": "El videoclip solo se reproduce en el propio YouTube. Por eso la canción se reproduce aquí en otra versión.",
 		"watchMusicVideo": "Ver el videoclip en YouTube",
 		"watchVersion": "Ver esta versión en YouTube",
-		"recommend": "Obtener sugerencias",
 		"guest": "Invitado",
 		"voteUp": "Votar a favor",
 		"voteDown": "Votar en contra"

@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Musikkvideoen spilles bare av på selve YouTube. Derfor spilles sangen av her i en annen versjon.",
 		"watchMusicVideo": "Se musikkvideoen på YouTube",
 		"watchVersion": "Se denne versjonen på YouTube",
-		"recommend": "Hent forslag",
 		"guest": "Gjest",
 		"voteUp": "Stem opp",
 		"voteDown": "Stem ned"

@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Sa YouTube lang mismo nagpe-play ang music video. Kaya ibang bersyon ng kanta ang pine-play dito.",
 		"watchMusicVideo": "Panoorin ang music video sa YouTube",
 		"watchVersion": "Panoorin ang bersyong ito sa YouTube",
-		"recommend": "Kumuha ng mga mungkahi",
 		"guest": "Bisita",
 		"voteUp": "Bumoto pabor",
 		"voteDown": "Bumoto laban"

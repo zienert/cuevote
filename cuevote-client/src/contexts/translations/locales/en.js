@@ -257,7 +257,6 @@ export default {
 		"versionEmbed": "The music video plays only on YouTube itself. So the song plays here in another version.",
 		"watchMusicVideo": "Watch the music video on YouTube",
 		"watchVersion": "Watch this version on YouTube",
-		"recommend": "Get Suggestions",
 		"guest": "Guest",
 		"voteUp": "Vote up",
 		"voteDown": "Vote down"

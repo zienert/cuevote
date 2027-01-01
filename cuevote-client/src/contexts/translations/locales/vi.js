@@ -249,7 +249,6 @@ export default {
 		"versionEmbed": "Video âm nhạc của bài hát này chỉ phát được trên chính YouTube. Vì vậy, bài hát được phát ở đây bằng một phiên bản khác.",
 		"watchMusicVideo": "Xem video âm nhạc trên YouTube",
 		"watchVersion": "Xem phiên bản này trên YouTube",
-		"recommend": "Nhận gợi ý",
 		"guest": "Khách",
 		"voteUp": "Bỏ phiếu thuận",
 		"voteDown": "Bỏ phiếu chống"

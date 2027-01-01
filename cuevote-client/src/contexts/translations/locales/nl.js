@@ -257,7 +257,6 @@ export default {
 		"versionEmbed": "De muziekvideo kan alleen op YouTube zelf worden afgespeeld. Daarom speelt het nummer hier in een andere versie.",
 		"watchMusicVideo": "Muziekvideo op YouTube bekijken",
 		"watchVersion": "Deze versie op YouTube bekijken",
-		"recommend": "Krijg suggesties",
 		"guest": "Gast",
 		"voteUp": "Omhoog stemmen",
 		"voteDown": "Omlaag stemmen"
