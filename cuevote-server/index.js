@@ -31,6 +31,8 @@ const appleMusic = require('./apple-music');
 const { createIdTokenVerifier } = require('./google-id-token');
 const appleSignInModule = require('./apple-sign-in');
 const appleNotifications = require('./apple-notifications');
+const shareEndpoint = require('./share-endpoint');
+const shareTickets = require('./share-tickets');
 const { createNonceStore } = require('./login-nonce');
 const backupScheduler = require('./backup_scheduler');
 backupScheduler.start();
@@ -54,6 +56,8 @@ const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS
 const appleMusicTokens = appleMusic.setup({ allowedOrigins: ALLOWED_ORIGINS, logger });
 // Apple's Sign in with Apple notifications; set once the rooms and sockets exist.
 let appleNotificationHandler = null;
+// What people share from other apps; set at the same point.
+let shareHandler = null;
 
 const server = http.createServer((req, res) => {
     if (req.url === '/health' && req.method === 'GET') {
@@ -92,6 +96,10 @@ const server = http.createServer((req, res) => {
                 res.end();
             }
         });
+        return;
+    }
+    if (req.url.split('?')[0] === shareEndpoint.PATH && shareHandler) {
+        shareHandler(req, res);
         return;
     }
     res.writeHead(404);
@@ -324,6 +332,7 @@ adminApi.start({ rooms, clients: wss.clients, appleSignIn });
 
 // The same sockets, for the same reason.
 appleNotificationHandler = appleNotifications.setup({ appleSignIn, db, rooms, clients: wss.clients, logger }).handle;
+shareHandler = shareEndpoint.setup({ db, rooms, wakeRoom, logger });
 
 moderation.init({ rooms, clients });
 
@@ -737,6 +746,14 @@ wss.on("connection", (ws, req) => {
                     // one: when no answer comes, the page asks the person to
                     // try again.
                     ws.send(JSON.stringify({ type: "LOGIN_NONCE", payload: googleLoginNonces.issue() }));
+                    return;
+                }
+                case "GET_SHARE_TICKET": {
+                    // For the share target of an app, in the channel the page
+                    // shows (share-tickets.js). The page waits for no answer: it
+                    // asks again when its channel or its person changes.
+                    if (!ws.user || !rooms.get(ws.roomId)?.clients.has(ws)) return;
+                    ws.send(JSON.stringify({ type: "SHARE_TICKET", payload: { roomId: ws.roomId, ...shareTickets.issue(ws) } }));
                     return;
                 }
                 case "GUEST_SESSION": {

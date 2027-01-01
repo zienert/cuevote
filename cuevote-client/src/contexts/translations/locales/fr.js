@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Cette vidéo est indiquée comme « conçue pour les enfants » sur YouTube. CueVote s'adresse aux personnes de 16 ans et plus, la vidéo n'est donc pas lue ici.",
 		"ageRestricted": "Cette vidéo est soumise à une limite d'âge sur YouTube, elle n'est donc pas lue ici.",
 		"onlyOnYouTube": "Cette vidéo n'est lue que sur YouTube.",
+		"linkNotSupported": "Ce n'est pas un lien vers une vidéo YouTube.",
 		"noOtherVersion": "Aucune autre version lisible ici n'a été trouvée.",
 		"sessionNotReady": "Votre session n'est pas encore prête. Rechargez la page.",
 		"appleMusicUnavailable": "Apple Music n'est pas disponible sur ce serveur.",
@@ -216,6 +217,16 @@ export default {
 		"basedOn": "Basé sur :",
 		"loading": "Recherche de vidéos similaires...",
 		"empty": "Aucune suggestion trouvée."
+	},
+	"share": {
+		"sending": "Ajout de la vidéo...",
+		"queued": "« {title} » est maintenant dans la chaîne {channel}.",
+		"waiting": "« {title} » attend l'hôte dans la chaîne {channel}.",
+		"refused": "La chaîne {channel} n'accepte pas cette vidéo.",
+		"offline": "CueVote est injoignable pour le moment. Partagez de nouveau la vidéo dans un instant.",
+		"noChannel": "Vous n'êtes dans aucune chaîne pour le moment. Ouvrez CueVote et choisissez-en une. La vidéo y attend.",
+		"waits": "Votre vidéo partagée attend. Choisissez une chaîne pour elle.",
+		"discard": "Abandonner la vidéo"
 	},
 	"app": {
 		"switching": "Changement de chaîne...",

@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Denne videoen er merket som “laget for barn” på YouTube. CueVote er for personer som er 16 år eller eldre, så videoen spilles ikke av her.",
 		"ageRestricted": "Denne videoen har en aldersgrense på YouTube, så den spilles ikke av her.",
 		"onlyOnYouTube": "Denne videoen spilles bare av på selve YouTube.",
+		"linkNotSupported": "Dette er ikke en lenke til en YouTube-video.",
 		"noOtherVersion": "Fant ingen annen versjon som kan spilles av her.",
 		"sessionNotReady": "Økten din er ikke klar ennå. Last inn siden på nytt.",
 		"appleMusicUnavailable": "Apple Music er ikke tilgjengelig på denne serveren.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Logg inn for å foreslå videoer.",
 		"loadSimilar": "Last lignende videoer",
 		"similarTo": "Lignende"
+	},
+	"share": {
+		"sending": "Videoen legges til...",
+		"queued": "«{title}» er nå i kanalen {channel}.",
+		"waiting": "«{title}» venter på verten i kanalen {channel}.",
+		"refused": "Kanalen {channel} tar ikke imot denne videoen.",
+		"offline": "Får ikke kontakt med CueVote akkurat nå. Del videoen på nytt om litt.",
+		"noChannel": "Du er ikke i en kanal akkurat nå. Åpne CueVote og velg en. Videoen venter der.",
+		"waits": "Den delte videoen din venter. Velg en kanal til den.",
+		"discard": "Forkast videoen"
 	},
 	"app": {
 		"noInternet": "Ingen internettforbindelse",

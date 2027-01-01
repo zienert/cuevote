@@ -24,43 +24,13 @@
 // an id or an address.
 
 const gdpr = require('./gdpr');
+const { readBody } = require('./http-body');
 
 const PATH = '/api/apple/server-notifications';
 const MAX_BODY = 64 * 1024;
 const TYPES = new Set(['account-delete', 'consent-revoked', 'email-disabled', 'email-enabled']);
 // How far Apple's event time may be off from this server's clock.
 const CLOCK_TOLERANCE_S = 30;
-
-/**
- * The body as text, or null when it is longer than MAX_BODY, or undefined when
- * it broke off.
- */
-function readBody(req) {
-  return new Promise((resolve) => {
-    const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > MAX_BODY) {
-      resolve(null);
-      return;
-    }
-    const chunks = [];
-    let size = 0;
-    let done = false;
-    const finish = (value) => {
-      if (done) return;
-      done = true;
-      resolve(value);
-    };
-    req.on('data', (chunk) => {
-      if (done) return;
-      size += chunk.length;
-      if (size > MAX_BODY) finish(null);
-      else chunks.push(chunk);
-    });
-    req.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', () => finish(undefined));
-    req.on('aborted', () => finish(undefined));
-  });
-}
 
 /**
  * @param {object} options
@@ -111,7 +81,7 @@ function setup({ appleSignIn, db, rooms, clients, logger }) {
     if (!appleSignIn.enabled) return reply(404);
     if (req.method !== 'POST') return reply(405, { Allow: 'POST' });
 
-    const body = await readBody(req);
+    const body = await readBody(req, MAX_BODY);
     if (body === null) {
       logger.warn('[Apple] A server notification over 64 KB was refused.');
       return reply(413, { Connection: 'close' });

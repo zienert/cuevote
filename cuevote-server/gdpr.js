@@ -3,6 +3,7 @@
 const db = require('./db');
 const logger = require('./logger');
 const moderation = require('./moderation');
+const shareTickets = require('./share-tickets');
 
 /**
  * GDPR Art. 17 — remove a deleted user's footprint from the IN-MEMORY rooms.
@@ -92,6 +93,7 @@ function watchSignIn() {
  * asked for the deletion: index.js answers it with DELETE_ACCOUNT_SUCCESS.
  * `clients` must hold a socket until it has closed. A sign-in to the account
  * that still waits for Google or Apple ends too (watchSignIn).
+ * Its share tickets end with them (share-tickets.js).
  * A deletion does this after purgeUserFromMemory (eraseAccount), so that no
  * state sent here still names the account. A guest id has no session to end:
  * its device comes back with it.
@@ -101,6 +103,7 @@ function watchSignIn() {
 function signOutSockets(clients, userId, { except = null, rooms = null } = {}) {
     const targetId = String(userId).trim();
     for (const erased of waitingSignIns) erased.add(targetId);
+    shareTickets.forgetUser(targetId);
     let signedOut = 0;
     for (const ws of clients) {
         if (!ws.user || ws.user.isGuest || ws.user.id !== targetId) continue;

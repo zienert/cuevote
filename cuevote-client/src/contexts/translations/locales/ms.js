@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Video ini ditandakan sebagai “dibuat untuk kanak-kanak” di YouTube. CueVote adalah untuk mereka yang berumur 16 tahun ke atas, jadi video ini tidak dimainkan di sini.",
 		"ageRestricted": "Video ini ada had umur di YouTube, jadi ia tidak dimainkan di sini.",
 		"onlyOnYouTube": "Video ini hanya boleh dimainkan terus di YouTube.",
+		"linkNotSupported": "Ini bukan pautan ke video YouTube.",
 		"noOtherVersion": "Tiada versi lain dijumpai yang boleh dimainkan di sini.",
 		"sessionNotReady": "Sesi anda belum sedia. Sila muat semula halaman.",
 		"appleMusicUnavailable": "Apple Music tidak tersedia pada pelayan ini.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Sila log masuk untuk mencadangkan video.",
 		"loadSimilar": "Muat video serupa",
 		"similarTo": "Serupa dengan"
+	},
+	"share": {
+		"sending": "Menambah video...",
+		"queued": "“{title}” kini berada di saluran {channel}.",
+		"waiting": "“{title}” sedang menunggu hos di saluran {channel}.",
+		"refused": "Saluran {channel} tidak menerima video ini.",
+		"offline": "CueVote tidak dapat dihubungi sekarang. Kongsi video itu sekali lagi sebentar nanti.",
+		"noChannel": "Anda tidak berada di mana-mana saluran sekarang. Buka CueVote dan pilih satu saluran. Video itu menunggu di sana.",
+		"waits": "Video yang anda kongsi sedang menunggu. Pilih saluran untuk video itu.",
+		"discard": "Buang video"
 	},
 	"app": {
 		"noInternet": "Tiada sambungan internet",

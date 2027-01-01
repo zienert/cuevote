@@ -204,7 +204,7 @@ const WAYS = [
     },
     check({ room, guest, since }) {
       assert.deepEqual(replies(since(guest)), [
-        { type: 'error', message: 'Could not find video.' },
+        { type: 'error', code: 'VIDEO_NOT_FOUND', message: 'Could not find video.' },
         { type: 'ACK', msgId: 'name-1' },
       ]);
       assert.equal(requests.length, 1, 'no lookup of details follows');
@@ -221,7 +221,7 @@ const WAYS = [
     },
     check({ room, guest, since }) {
       assert.deepEqual(replies(since(guest)), [
-        { type: 'error', message: 'Server could not verify video details.' },
+        { type: 'error', code: 'VIDEO_UNVERIFIED', message: 'Server could not verify video details.' },
         { type: 'ACK', msgId: 'link-1' },
       ]);
       assert.deepEqual(room.state.queue.map((t) => t.id), ['t1', 't2']);

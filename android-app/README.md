@@ -7,8 +7,47 @@ This is a native Android wrapper for the CueVote web application.
 - **Autoplay Fix**: Disables the "User Gesture Requirement" so videos play automatically.
 - **Sign in with Google**: Google's sign-in does not run inside a WebView, so the app signs in natively with Credential Manager and hands the page an ID token.
 - **QR scanner**: Opens CueVote links from a QR code.
+- **Share target**: Puts a video shared from another app, such as YouTube, into the channel the person is in (see below).
 
 The page talks to the app over `window.CueVoteAndroid`, a message bridge that exists only on https://cuevote.com and https://www.cuevote.com (see `installBridge` in `MainActivity.kt` and `cuevote-client/src/utils/nativeBridge.js`).
+
+## Share a video into the channel
+
+In YouTube a person taps Share and chooses CueVote. The video goes into the
+channel they are in, and they stay in YouTube: `ShareActivity` has no screen of
+its own. It sends the link to `POST /api/share`, says in one toast what became
+of it, and closes. The server decides which links count.
+
+- **Only the link**: The first web address in the shared text is all that the
+  app sends or keeps. Without one, a toast says so and nothing else happens.
+- **Ticket**: While the page shows a channel, it passes the app a ticket for it
+  and its sentences in the person's language (`shareChannel`). `ShareStore`
+  keeps both on this device only, out of backups.
+- **Without a channel**, or when the server no longer takes the ticket, CueVote
+  opens and the link waits. The app calls `window.cuevoteShareWaits()`, and the
+  page gets the link once with `takeShare`.
+- **Once only**: `ShareSender` keeps a turned phone or a double tap from sending
+  a video twice, and the request is never repeated by itself.
+- **Waiting**: The request may take 25 seconds. After two seconds a toast says
+  that the video is on its way; from then on a tap closes the invisible window.
+  Back always does. The share goes on, but its result is not shown then, because
+  Android drops a toast of an app in the background.
+
+To try it on a device or the emulator without YouTube:
+
+```sh
+adb shell "am start -n com.cuevote.app/.ShareActivity -a android.intent.action.SEND -t text/plain \
+  --es android.intent.extra.TEXT 'https://youtu.be/dQw4w9WgXcQ'"
+```
+
+- CueVote in the background, in a channel: a toast names the video and the
+  channel. It does so as well after `adb shell am kill com.cuevote.app`, which
+  ends the app the way Android does in the background.
+- CueVote in the lobby, or freshly installed: CueVote opens with the video
+  waiting.
+
+A debug build sends the video to the development server that it opened last (see
+Configuration).
 
 ## How to Build
 

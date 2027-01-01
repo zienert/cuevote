@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Ez a videó a YouTube-on “gyerekeknek készült” jelölést kapott. A CueVote 16 éves kortól használható, ezért a videó itt nem játszható le.",
 		"ageRestricted": "Ez a videó a YouTube-on korhatáros, ezért itt nem játszható le.",
 		"onlyOnYouTube": "Ez a videó csak magán a YouTube-on játszható le.",
+		"linkNotSupported": "Ez nem YouTube-videóra mutató link.",
 		"noOtherVersion": "Nem található másik változat, amely itt lejátszható.",
 		"sessionNotReady": "A munkameneted még nem áll készen. Töltsd újra az oldalt.",
 		"appleMusicUnavailable": "Az Apple Music nem érhető el ezen a szerveren.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Videók javasolásához kérjük, jelentkezz be.",
 		"loadSimilar": "Hasonló videók betöltése",
 		"similarTo": "Hasonló:"
+	},
+	"share": {
+		"sending": "Videó hozzáadása...",
+		"queued": "„{title}” bekerült ebbe a csatornába: {channel}.",
+		"waiting": "„{title}” a házigazdára vár ebben a csatornában: {channel}.",
+		"refused": "Ez a csatorna nem fogadja ezt a videót: {channel}.",
+		"offline": "A CueVote most nem érhető el. Kicsit később oszd meg újra a videót.",
+		"noChannel": "Most egyetlen csatornában sem vagy. Nyisd meg a CueVote-ot, és válassz egyet. A videó ott vár.",
+		"waits": "A megosztott videód vár. Válassz hozzá csatornát.",
+		"discard": "Videó elvetése"
 	},
 	"app": {
 		"noInternet": "Nincs internetkapcsolat",

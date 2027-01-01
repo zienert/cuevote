@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Acest videoclip este marcat pe YouTube ca fiind “destinat copiilor”. CueVote este pentru persoane de la 16 ani în sus, așa că videoclipul nu se redă aici.",
 		"ageRestricted": "Acest videoclip are restricție de vârstă pe YouTube, așa că nu se redă aici.",
 		"onlyOnYouTube": "Acest videoclip se redă doar direct pe YouTube.",
+		"linkNotSupported": "Acesta nu este un link către un videoclip de pe YouTube.",
 		"noOtherVersion": "Nu a fost găsită o altă versiune care să poată fi redată aici.",
 		"sessionNotReady": "Sesiunea ta nu este încă gata. Reîncarcă pagina.",
 		"appleMusicUnavailable": "Apple Music nu este disponibil pe acest server.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Te rugăm să te conectezi pentru a sugera videoclipuri.",
 		"loadSimilar": "Încarcă videoclipuri similare",
 		"similarTo": "Similar cu"
+	},
+	"share": {
+		"sending": "Se adaugă videoclipul...",
+		"queued": "„{title}” este acum în canalul {channel}.",
+		"waiting": "„{title}” așteaptă gazda în canalul {channel}.",
+		"refused": "Canalul {channel} nu acceptă acest videoclip.",
+		"offline": "CueVote nu poate fi accesat acum. Distribuie din nou videoclipul peste câteva momente.",
+		"noChannel": "Nu ești în niciun canal acum. Deschide CueVote și alege unul. Videoclipul așteaptă acolo.",
+		"waits": "Videoclipul distribuit de tine așteaptă. Alege un canal pentru el.",
+		"discard": "Renunță la videoclip"
 	},
 	"app": {
 		"noInternet": "Fără conexiune la internet",

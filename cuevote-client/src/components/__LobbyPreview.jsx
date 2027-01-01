@@ -29,6 +29,8 @@
 //   ?conn=...    the connection: connecting, or problem (it does not come: the
 //                card shows after 12 s). "Retry" connects.
 //   ?offline     the device has no internet
+//   ?shared      a video shared from another app waits for a channel: the page
+//                gets it from a stand-in for the Android app
 //   ?data=...    a stress test (see __previewData.js): worst (the realistic
 //                worst case for every value), empty, one, many (200
 //                channels); a switch at the bottom changes it
@@ -53,6 +55,14 @@ const HOST = { id: 'preview-host', name: 'Alex', email: 'alex@example.com', pict
 // Before the lobby renders: it asks navigator.onLine while rendering.
 if (new URLSearchParams(window.location.search).has('offline')) {
 	Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+}
+if (new URLSearchParams(window.location.search).has('shared')) {
+	const app = new EventTarget();
+	app.postMessage = (message) => {
+		if (JSON.parse(message).type !== 'takeShare') return;
+		app.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'shareText', text: 'https://youtu.be/dQw4w9WgXcQ?si=preview' }) }));
+	};
+	window.CueVoteAndroid = app;
 }
 // What the lobby gives every channel it creates.
 const COLOR = 'from-gray-700 to-black';

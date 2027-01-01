@@ -48,6 +48,24 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The share target (ShareActivity.kt). It has no screen of its own, so it
+             gets a task of its own: in CueVote's task it would bring CueVote to the
+             front. "behind": a video in full screen stays turned as it is. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.CueVoteShare"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:screenOrientation="behind">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

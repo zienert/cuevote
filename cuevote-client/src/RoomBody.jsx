@@ -44,6 +44,8 @@ import { Skeleton } from "./components/Skeleton";
 import { useWebSocketContext } from "./hooks/useWebSocketContext";
 import { useSafety } from "./hooks/useSafety";
 import { useSignIn } from "./hooks/useSignIn";
+import { useShareChannel } from "./hooks/useShareChannel";
+import { forgetSharedVideo, useSharedVideo } from "./hooks/useSharedVideo";
 
 import PlayerErrorBoundary from "./components/PlayerErrorBoundary.jsx";
 import { Spinner } from "./components/Spinner";
@@ -335,6 +337,7 @@ function RoomBody() {
     : !!ownerId && user.id === ownerId);
   // The state is this channel's, not still the last one's.
   const inThisRoom = roomKey(serverRoomId) === roomKey(activeRoomId);
+  useShareChannel({ roomId: activeRoomId, name: activeChannel, isIn: inThisRoom });
   // The owner's session ran out while their channel was on this page, which goes
   // on as a guest's. A line under the header asks for the next sign-in. In
   // party mode the music may come from this device: it keeps its player, also
@@ -2461,6 +2464,15 @@ function RoomBody() {
       sendMessage({ type: "SUGGEST_SONG", payload: { query, otherVersion, userId: user?.id } });
     });
   }, [user, requireLogin, sendMessage, clearError, t, safety]);
+
+  // A video shared from another app that waited for a channel (useSharedVideo):
+  // it goes into this one as if somebody had pasted its link here.
+  const sharedVideo = useSharedVideo();
+  useEffect(() => {
+    if (!sharedVideo || !inThisRoom || !isConnected || !user) return;
+    forgetSharedVideo();
+    handleSongSuggested(sharedVideo);
+  }, [sharedVideo, inThisRoom, isConnected, user, handleSongSuggested]);
 
   // The programme's editor asks for another version of a music video (Room.js,
   // findOtherVersion). Several at once may be more than one person can search

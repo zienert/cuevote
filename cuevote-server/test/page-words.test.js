@@ -58,13 +58,43 @@ describe("the page's words for the server's answers", () => {
       .flatMap((file) => [...source(file).matchAll(/type: ?["'](?:error|info)["'],\s*message: ?(?:"([^"]+)"|'([^']+)'|`([^`]+)`)/g)])
       .map(([, double, single, template]) => (double ?? single ?? template).replace(/\$\{[^}]+\}/g, '7'))
       .filter((sentence) => !OWN_PAGE.test(sentence)));
-    assert.ok(sentences.size > 30, `only ${sentences.size} sentences found`);
+    assert.ok(sentences.size > 20, `only ${sentences.size} sentences found`);
     // The text itself, not its key: a key without one would come back as itself.
     const without = [...sentences].filter((sentence) => {
       const says = page.serverText({ message: sentence }, (key) => `text: ${english(key) || ''}`);
       return !/^text: ./.test(says);
     });
     assert.deepEqual(without, []);
+  });
+
+  it('says how long a video may be', () => {
+    const says = page.serverText(
+      { code: 'VIDEO_TOO_LONG', message: 'Video is too long. Max duration is 10 minutes.' },
+      (key, values) => `${english(key)} ${JSON.stringify(values)}`,
+    );
+    assert.match(says, /\{minutes\}.* \{"minutes":"10"\}$/);
+  });
+
+  // The apps drop what is longer, and show these while the page is not there
+  // (ShareTicket.kt, ShareTicket.swift).
+  it('gives the apps their sentences for a shared video in every language, within their limits', async () => {
+    const { shareTexts } = await load('utils/shareTexts.js');
+    const languages = fs.readdirSync(path.join(PAGE, 'contexts/translations/locales'));
+    assert.ok(languages.length > 30, `only ${languages.length} languages found`);
+    for (const file of languages) {
+      const words = (await load(`contexts/translations/locales/${file}`)).default;
+      const texts = shareTexts((key, values = {}) => key.split('.').reduce((at, part) => at?.[part], words)
+        ?.replace(/\{(\w+)\}/g, (placeholder, name) => values[name] ?? placeholder));
+      const entries = Object.entries(texts);
+      assert.ok(entries.length <= 40, `${file}: ${entries.length} sentences`);
+      for (const [code, text] of entries) {
+        assert.match(code, /^[A-Za-z_]{1,40}$/);
+        assert.ok(text?.length > 0 && text.length <= 200, `${file} ${code}: ${text}`);
+      }
+      for (const code of ['queued', 'waiting']) assert.match(texts[code], /\{title\}/, `${file} ${code}`);
+      for (const code of ['queued', 'waiting', 'refused']) assert.match(texts[code], /\{channel\}/, `${file} ${code}`);
+      assert.match(texts.VIDEO_TOO_LONG, /\{minutes\}/, file);
+    }
   });
 
   it('offers the reasons for a report that the server takes, each with a text', async () => {

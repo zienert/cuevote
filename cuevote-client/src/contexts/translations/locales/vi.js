@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Video này được đánh dấu là “dành cho trẻ em” trên YouTube. CueVote dành cho người từ 16 tuổi trở lên, nên video này không phát ở đây.",
 		"ageRestricted": "Video này có giới hạn độ tuổi trên YouTube nên không phát ở đây.",
 		"onlyOnYouTube": "Video này chỉ phát được trên chính YouTube.",
+		"linkNotSupported": "Đây không phải là link đến video YouTube.",
 		"noOtherVersion": "Không tìm thấy phiên bản nào khác phát được ở đây.",
 		"sessionNotReady": "Phiên của bạn chưa sẵn sàng. Vui lòng tải lại trang.",
 		"appleMusicUnavailable": "Apple Music không khả dụng trên máy chủ này.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Vui lòng đăng nhập để đề xuất video.",
 		"loadSimilar": "Tải video tương tự",
 		"similarTo": "Tương tự với"
+	},
+	"share": {
+		"sending": "Đang thêm video...",
+		"queued": "“{title}” hiện đã có trong kênh {channel}.",
+		"waiting": "“{title}” đang chờ người tổ chức trong kênh {channel}.",
+		"refused": "Kênh {channel} không nhận video này.",
+		"offline": "Hiện không kết nối được với CueVote. Hãy chia sẻ lại video sau giây lát.",
+		"noChannel": "Hiện bạn không ở trong kênh nào. Hãy mở CueVote và chọn một kênh. Video đang chờ ở đó.",
+		"waits": "Video bạn chia sẻ đang chờ. Hãy chọn một kênh cho video.",
+		"discard": "Bỏ video"
 	},
 	"app": {
 		"noInternet": "Không có kết nối internet",

@@ -73,6 +73,12 @@ const SuggestSongPayload = z.object({
   otherVersion: z.boolean().optional(),
 });
 
+// Not a message of the page: the body of POST /api/share (share-endpoint.js).
+const SharePayload = z.object({
+  ticket: z.string().min(1).max(100),
+  text: z.string().min(1).max(1000),
+});
+
 const VotePayload = z.object({
   trackId: z.string().min(1).max(100),
   voteType: z.enum(['up', 'down']),
@@ -278,6 +284,7 @@ module.exports = {
   CreateRoomPayload,
   ListRoomsPayload,
   SuggestSongPayload,
+  SharePayload,
   VotePayload,
   SeekToPayload,
   UpdateSettingsPayload,

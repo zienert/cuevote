@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Minarkahan ang video na ito bilang “para sa mga bata” sa YouTube. Para sa mga taong 16 taong gulang pataas ang CueVote, kaya hindi ito pine-play dito.",
 		"ageRestricted": "May limitasyon sa edad ang video na ito sa YouTube, kaya hindi ito pine-play dito.",
 		"onlyOnYouTube": "Sa YouTube lang mismo nagpe-play ang video na ito.",
+		"linkNotSupported": "Hindi ito link sa isang video sa YouTube.",
 		"noOtherVersion": "Walang nahanap na ibang bersyon na nagpe-play dito.",
 		"sessionNotReady": "Hindi pa handa ang iyong session. I-reload ang pahina.",
 		"appleMusicUnavailable": "Hindi available ang Apple Music sa server na ito.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Mangyaring mag-log in upang magmungkahi ng mga video.",
 		"loadSimilar": "I-load ang mga katulad na video",
 		"similarTo": "Katulad ng"
+	},
+	"share": {
+		"sending": "Idinaragdag ang video...",
+		"queued": "Nasa channel na {channel} na ang “{title}”.",
+		"waiting": "Naghihintay sa host ang “{title}” sa channel na {channel}.",
+		"refused": "Hindi tinatanggap ng channel na {channel} ang video na ito.",
+		"offline": "Hindi maabot ang CueVote sa ngayon. Ibahagi ulit ang video mamaya-maya.",
+		"noChannel": "Wala ka sa anumang channel ngayon. Buksan ang CueVote at pumili ng channel. Naghihintay doon ang video.",
+		"waits": "Naghihintay ang ibinahagi mong video. Pumili ng channel para dito.",
+		"discard": "Itapon ang video"
 	},
 	"app": {
 		"noInternet": "Walang Koneksyon sa Internet",

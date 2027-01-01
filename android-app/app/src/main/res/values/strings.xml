@@ -21,4 +21,13 @@
     <string name="qr_camera_blocked_title">Camera access is off</string>
     <string name="qr_camera_blocked_message">To scan QR codes, allow CueVote to use the camera in the app settings.</string>
     <string name="qr_open_settings">Open settings</string>
+
+    <!-- The share target (ShareActivity.kt), in the words of the web app (share.* in its translations). Shown when the page has not passed its own sentences along. -->
+    <string name="share_sending">Adding the video…</string>
+    <string name="share_queued">“{title}” is now in the channel {channel}.</string>
+    <string name="share_waiting">“{title}” is waiting for the host in the channel {channel}.</string>
+    <string name="share_refused">The channel {channel} does not take this video.</string>
+    <string name="share_too_soon">That was too fast. Please wait a moment.</string>
+    <string name="share_no_link">This is not a link to a YouTube video.</string>
+    <string name="share_offline">CueVote cannot be reached right now. Please share the video again in a moment.</string>
 </resources>

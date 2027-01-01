@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Ovaj video na YouTubeu je označen kao „izrađen za djecu”. CueVote je za osobe od 16 i više godina, pa se video ovdje ne reproducira.",
 		"ageRestricted": "Ovaj video na YouTubeu ima dobno ograničenje, pa se ovdje ne reproducira.",
 		"onlyOnYouTube": "Ovaj se video reproducira samo na samom YouTubeu.",
+		"linkNotSupported": "Ovo nije poveznica na video na YouTubeu.",
 		"noOtherVersion": "Nije pronađena druga verzija koja se ovdje može reproducirati.",
 		"sessionNotReady": "Vaša sesija još nije spremna. Ponovno učitajte stranicu.",
 		"appleMusicUnavailable": "Apple Music nije dostupan na ovom poslužitelju.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Molimo prijavite se za predlaganje videa.",
 		"loadSimilar": "Učitaj slične videe",
 		"similarTo": "Slično kao"
+	},
+	"share": {
+		"sending": "Dodavanje videa...",
+		"queued": "„{title}” sada je na kanalu {channel}.",
+		"waiting": "„{title}” čeka domaćina na kanalu {channel}.",
+		"refused": "Kanal {channel} ne prihvaća ovaj video.",
+		"offline": "CueVote trenutačno nije dostupan. Uskoro ponovno podijelite video.",
+		"noChannel": "Trenutačno niste ni na jednom kanalu. Otvorite CueVote i odaberite kanal. Video čeka tamo.",
+		"waits": "Vaš podijeljeni video čeka. Odaberite kanal za njega.",
+		"discard": "Odbaci video"
 	},
 	"app": {
 		"noInternet": "Nema internetske veze",

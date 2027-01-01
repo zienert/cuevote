@@ -27,6 +27,18 @@ export function participationErrorKey(code) {
 		case 'NOT_EMBEDDABLE': return 'errors.onlyOnYouTube';
 		case 'NO_OTHER_VERSION': return 'errors.noOtherVersion';
 		case 'NO_IDENTITY': return 'errors.sessionNotReady';
+		case 'LINK_NOT_SUPPORTED': return 'errors.linkNotSupported';
+		case 'SUGGESTIONS_OFF': return 'suggest.disabledPlaceholder';
+		case 'SUGGESTED_TOO_SOON': return 'errors.tooFast';
+		case 'TOO_MANY_WAITING': return 'errors.suggestionsWaiting';
+		case 'QUEUE_FULL': return 'errors.queueFull';
+		case 'RECENTLY_PLAYED': return 'errors.recentlyPlayed';
+		case 'VIDEO_NOT_FOUND': return 'playlist.errorNotFound';
+		case 'VIDEO_BANNED': return 'errors.videoBanned';
+		// Needs the minutes (serverText).
+		case 'VIDEO_TOO_LONG': return 'errors.videoTooLong';
+		case 'MUSIC_ONLY': return 'errors.musicOnly';
+		case 'LIVESTREAM': return 'errors.noLivestreams';
 		case 'APPLE_MUSIC_UNAVAILABLE': return 'errors.appleMusicUnavailable';
 		case 'APPLE_MUSIC_NOT_CONNECTED': return 'errors.appleMusicNotConnected';
 		case 'APPLE_MUSIC_ROOM': return 'errors.appleMusicRoom';
@@ -58,6 +70,7 @@ export function participationErrorKey(code) {
 		case 'SERVER_RESTARTING': return 'app.reconnecting';
 		case 'PASSWORD_CHECK_FAILED':
 		case 'IDENTITY_CHANGED':
+		case 'VIDEO_UNVERIFIED':
 		case 'UNREADABLE': return 'errors.failed';
 		// Needs the time guests can add again, which the room knows (RoomBody).
 		case 'QUEUE_OPENS_LATER': return 'suggest.opensAt';
@@ -73,17 +86,9 @@ const UNCODED = [
 	[/^This channel has been deleted/, 'app.channelNotFound'],
 	[/^Not connected to a channel/, 'errors.sessionNotReady'],
 	[/^Submitted$/, 'suggest.submitted'],
-	[/^Suggestions are currently disabled/, 'suggest.disabledPlaceholder'],
 	[/^(No suggestions found|Suggestions unavailable)/, 'suggestions.empty'],
-	[/^(Could not find|Unknown) video/, 'playlist.errorNotFound'],
-	[/^Queue is full/, 'errors.queueFull'],
-	[/^(Please wait before suggesting|Rate limit exceeded)/, 'errors.tooFast'],
-	[/^You already have \d+ suggestions waiting/, 'errors.suggestionsWaiting'],
-	[/^This video was recently played/, 'errors.recentlyPlayed'],
-	[/^This video has been banned/, 'errors.videoBanned'],
-	[/^Video is too long\. Max duration is (?<minutes>\d+)/, 'errors.videoTooLong'],
-	[/^Only music videos/, 'errors.musicOnly'],
-	[/^Livestreams/, 'errors.noLivestreams'],
+	[/^Unknown video/, 'playlist.errorNotFound'],
+	[/^Rate limit exceeded/, 'errors.tooFast'],
 	[/^Voting is currently disabled/, 'errors.votingOff'],
 	[/^(Failed to|Invalid|Server could not|Database|Unauthorized)\b/, 'errors.failed'],
 ];
@@ -95,12 +100,10 @@ const UNCODED = [
 export function serverText({ code, message }, t) {
 	if (code === 'QUEUE_OPENS_LATER') return t('suggest.disabledPlaceholder');
 	const key = participationErrorKey(code);
-	if (key) return t(key);
-	for (const [words, uncodedKey] of UNCODED) {
-		const found = words.exec(message);
-		if (found) return t(uncodedKey, found.groups);
-	}
-	return message || t('errors.failed');
+	// The one answer with a number in it: the minutes a video may last.
+	if (key) return t(key, code === 'VIDEO_TOO_LONG' ? { minutes: /\d+/.exec(message)?.[0] } : undefined);
+	const uncoded = UNCODED.find(([words]) => words.test(message));
+	return uncoded ? t(uncoded[1]) : message || t('errors.failed');
 }
 
 /**

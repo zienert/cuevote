@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Toto video je na YouTube označené ako „určené pre deti“. CueVote je pre ľudí od 16 rokov, preto sa tu video neprehrá.",
 		"ageRestricted": "Toto video má na YouTube vekové obmedzenie, preto sa tu neprehrá.",
 		"onlyOnYouTube": "Toto video hrá iba priamo na YouTube.",
+		"linkNotSupported": "Toto nie je odkaz na video na YouTube.",
 		"noOtherVersion": "Nenašla sa iná verzia, ktorá by tu hrala.",
 		"sessionNotReady": "Vaša relácia ešte nie je pripravená. Načítajte stránku znova.",
 		"appleMusicUnavailable": "Apple Music nie je na tomto serveri k dispozícii.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Pre navrhovanie videí sa prosím prihláste.",
 		"loadSimilar": "Načítať podobné videá",
 		"similarTo": "Podobné ako"
+	},
+	"share": {
+		"sending": "Pridáva sa video...",
+		"queued": "„{title}“ je teraz v kanáli {channel}.",
+		"waiting": "„{title}“ čaká v kanáli {channel} na hostiteľa.",
+		"refused": "Kanál {channel} toto video neprijíma.",
+		"offline": "CueVote je teraz nedostupné. O chvíľu video zdieľajte znova.",
+		"noChannel": "Teraz nie ste v žiadnom kanáli. Otvorte CueVote a jeden si vyberte. Video tam čaká.",
+		"waits": "Vaše zdieľané video čaká. Vyberte preň kanál.",
+		"discard": "Zahodiť video"
 	},
 	"app": {
 		"noInternet": "Žiadne pripojenie na internet",

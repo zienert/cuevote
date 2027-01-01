@@ -357,6 +357,16 @@ server {
         try_files $uri =404;
     }
 
+    # Videos shared with CueVote from other apps (the share targets of the
+    # Android and the iOS app). Exact match, so nothing else under /api/
+    # reaches Node. 127.0.0.1: Node listens on IPv4.
+    location = /api/share {
+        client_max_body_size 8k;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
     # Proxy WebSocket connections
     location /ws {
         proxy_pass http://localhost:8080;
@@ -379,6 +389,24 @@ sudo ln -s /etc/nginx/sites-available/cuevote /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl restart nginx
 ```
+
+### Videos shared from other apps
+
+In the apps, somebody in a channel can send a video into it with the share
+button of another app. Their share targets post to `/api/share` (the location
+above), so server and location must be there before an app version with a share
+target is released; until then that app says that CueVote cannot be reached. An
+existing server block needs the location added by hand. Then `sudo nginx -t`,
+reload, and check:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{"ticket":"none","text":"none"}' https://your-domain.com/api/share
+```
+
+It prints `401` (`405`: the location is missing; `404`: the server is older
+than the share targets; `403` or a challenge page: Cloudflare blocks the
+request, and must let it through without a challenge, as the apps are no
+browsers).
 
 ### Connections for large events
 

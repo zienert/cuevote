@@ -57,7 +57,7 @@ private val CUEVOTE_HOSTS = setOf("cuevote.com", "www.cuevote.com")
 // Versions before 1.1.0 used addJavascriptInterface, which reaches every frame;
 // cuevote-client/src/utils/nativeBridge.js speaks both.
 private val BRIDGE_ORIGINS = setOf("https://cuevote.com", "https://www.cuevote.com")
-private const val START_URL = "https://cuevote.com"
+internal const val START_URL = "https://cuevote.com"
 // The CueVote page on screen, kept across a recreated activity.
 private const val STATE_URL = "cuevote.url"
 // The WebView's history, kept the same way, so Back still walks it. A long
@@ -69,7 +69,7 @@ private const val MAX_HISTORY_BYTES = 100_000
 // that this run loads instead of cuevote.com, from the intent extra below
 // (DevServer.kt). Its pages count as CueVote's, for navigation and the
 // bridge. Release builds never set it.
-private const val EXTRA_DEV_URL = "devUrl"
+internal const val EXTRA_DEV_URL = "devUrl"
 private var devOrigin: String? = null
 
 // Where the app starts: CueVote's lobby, or the development web client.
@@ -218,6 +218,9 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
     private val googleSignIn = GoogleSignIn(this)
 
+    // What the share target needs from the page, and the other way round.
+    private val shares by lazy { ShareStore(this) }
+
     // Whether this device has any camera (front, back, or external/USB). Since the TV
     // change relaxed the camera uses-features to required="false", the app also installs
     // on camera-less devices (Android TV, some Wi-Fi tablets). The QR scanner needs a live
@@ -239,6 +242,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
 
         // A debug run against the development machine (DevServer.kt).
         devOrigin = if (BuildConfig.DEBUG) devOriginOf(intent?.getStringExtra(EXTRA_DEV_URL)) else null
+        shares.devOrigin = devOrigin
 
         // 1. Setup Layout Container (FrameLayout)
         val container = FrameLayout(this)
@@ -366,6 +370,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                 }
                 historyBack.isEnabled = canGoBackInApp()
                 checkForEmptyPage()
+                offerSharedLink()
             }
 
             // Also called for the page's own pushState navigations.
@@ -650,6 +655,7 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
             webView.onResume()
             webView.evaluateJavascript("window.cuevoteReconnect && window.cuevoteReconnect()", null)
             checkForEmptyPage()
+            offerSharedLink()
         }
     }
 
@@ -734,6 +740,13 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
         }
     }
 
+    // A link shared without a channel waits for the page (ShareActivity.kt),
+    // which answers with takeShare. A page that does not listen yet asks by
+    // itself as soon as it does (nativeBridge.js).
+    private fun offerSharedLink() {
+        if (shares.linkWaits()) webView.evaluateJavascript("window.cuevoteShareWaits && window.cuevoteShareWaits()", null)
+    }
+
     private fun installBridge() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             val origins = devOrigin?.let { BRIDGE_ORIGINS + it } ?: BRIDGE_ORIGINS
@@ -747,6 +760,10 @@ class MainActivity : AppCompatActivity(), QRScannerBottomSheet.QRScanListener {
                     "googleSignIn" -> googleSignIn.signIn(replyProxy, loginNonce(json))
                     "googleSignOut" -> googleSignIn.signOut()
                     "keepAwake" -> keepScreenOn(json.optBoolean("on"))
+                    "shareChannel" -> shares.keepTicket(json.fields())
+                    "takeShare" -> replyProxy.postMessage(
+                        JSONObject().put("type", "shareText").put("text", shares.takeLink()).toString()
+                    )
                 }
             }
         } else {

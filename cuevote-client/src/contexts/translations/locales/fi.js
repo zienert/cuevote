@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Tämä video on merkitty YouTubessa lapsille tehdyksi. CueVote on tarkoitettu vähintään 16-vuotiaille, joten videota ei toisteta täällä.",
 		"ageRestricted": "Tällä videolla on YouTubessa ikäraja, joten sitä ei toisteta täällä.",
 		"onlyOnYouTube": "Tämä video toistuu vain suoraan YouTubessa.",
+		"linkNotSupported": "Tämä ei ole linkki YouTube-videoon.",
 		"noOtherVersion": "Muuta täällä toimivaa versiota ei löytynyt.",
 		"sessionNotReady": "Istuntosi ei ole vielä valmis. Lataa sivu uudelleen.",
 		"appleMusicUnavailable": "Apple Music ei ole käytettävissä tällä palvelimella.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Kirjaudu sisään ehdottaaksesi videoita.",
 		"loadSimilar": "Lataa samankaltaisia videoita",
 		"similarTo": "Samankaltainen kuin"
+	},
+	"share": {
+		"sending": "Videota lisätään...",
+		"queued": "”{title}” on nyt kanavalla {channel}.",
+		"waiting": "”{title}” odottaa isäntää kanavalla {channel}.",
+		"refused": "Kanava {channel} ei hyväksy tätä videota.",
+		"offline": "CueVoteen ei saada nyt yhteyttä. Jaa video hetken kuluttua uudelleen.",
+		"noChannel": "Et ole nyt millään kanavalla. Avaa CueVote ja valitse kanava. Video odottaa siellä.",
+		"waits": "Jakamasi video odottaa. Valitse sille kanava.",
+		"discard": "Hylkää video"
 	},
 	"app": {
 		"noInternet": "Ei internetyhteyttä",

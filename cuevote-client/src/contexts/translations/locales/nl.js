@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Deze video is op YouTube gemarkeerd als “gemaakt voor kinderen”. CueVote is voor mensen vanaf 16 jaar. Daarom wordt de video hier niet afgespeeld.",
 		"ageRestricted": "Deze video heeft op YouTube een leeftijdsgrens. Daarom wordt hij hier niet afgespeeld.",
 		"onlyOnYouTube": "Deze video kan alleen op YouTube zelf worden afgespeeld.",
+		"linkNotSupported": "Dit is geen link naar een YouTube-video.",
 		"noOtherVersion": "Er is geen andere versie gevonden die hier kan worden afgespeeld.",
 		"sessionNotReady": "Je sessie is nog niet klaar. Herlaad de pagina.",
 		"appleMusicUnavailable": "Apple Music is niet beschikbaar op deze server.",
@@ -216,6 +217,16 @@ export default {
 		"basedOn": "Gebaseerd op:",
 		"loading": "Zoeken naar vergelijkbare video's...",
 		"empty": "Geen suggesties gevonden."
+	},
+	"share": {
+		"sending": "Video wordt toegevoegd...",
+		"queued": "“{title}” staat nu in het kanaal {channel}.",
+		"waiting": "“{title}” wacht in het kanaal {channel} op de host.",
+		"refused": "Het kanaal {channel} neemt deze video niet aan.",
+		"offline": "CueVote is nu niet bereikbaar. Deel de video straks nog een keer.",
+		"noChannel": "Je bent nu niet in een kanaal. Open CueVote en kies er een. De video wacht daar.",
+		"waits": "Je gedeelde video wacht. Kies er een kanaal voor.",
+		"discard": "Video weggooien"
 	},
 	"app": {
 		"switching": "Kanaal wisselen...",

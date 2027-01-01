@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "此影片在 YouTube 上標示為「兒童專屬」。CueVote 適合 16 歲以上的使用者，因此不會在這裡播放此影片。",
 		"ageRestricted": "此影片在 YouTube 上有年齡限制，因此不會在這裡播放。",
 		"onlyOnYouTube": "此影片只能在 YouTube 上播放。",
+		"linkNotSupported": "這不是 YouTube 影片的連結。",
 		"noOtherVersion": "找不到可以在這裡播放的其他版本。",
 		"sessionNotReady": "你的工作階段尚未就緒，請重新整理頁面。",
 		"appleMusicUnavailable": "此伺服器上無法使用 Apple Music。",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "請登入後點歌。",
 		"loadSimilar": "載入相似影片",
 		"similarTo": "類似於"
+	},
+	"share": {
+		"sending": "正在新增影片...",
+		"queued": "「{title}」已加入頻道「{channel}」。",
+		"waiting": "「{title}」正在頻道「{channel}」中等待主持人審核。",
+		"refused": "頻道「{channel}」不接受此影片。",
+		"offline": "目前無法連線到 CueVote。請稍後再次分享此影片。",
+		"noChannel": "你目前不在任何頻道中。請開啟 CueVote 並選擇一個頻道，影片會在那裡等待。",
+		"waits": "你分享的影片正在等待。請為它選擇一個頻道。",
+		"discard": "捨棄此影片"
 	},
 	"app": {
 		"noInternet": "無網際網路連線",

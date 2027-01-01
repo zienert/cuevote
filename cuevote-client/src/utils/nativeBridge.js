@@ -199,3 +199,45 @@ export function keepScreenAwake(on) {
 	if (iosAppCan('keepAwake')) askIOSApp({ type: 'keepAwake', on: !!on });
 	if (hasMessageBridge()) post({ type: 'keepAwake', on: !!on });
 }
+
+// ---- Videos shared with CueVote from another app (both apps)
+
+/** Whether the page runs in an app that takes videos from other apps. An older Android app ignores what it is told here. */
+export function takesShares() {
+	return iosAppCan('shareChannel') || hasMessageBridge();
+}
+
+/**
+ * Tells the app which channel a shared video goes into, in place of the one it
+ * knew: { ticket, expiresAt, channel, texts }. Without one, the app keeps the
+ * next video until the page asks for it (receiveShares).
+ */
+export function setShareChannel(channel) {
+	const message = { type: 'shareChannel', ...channel };
+	if (iosAppCan('shareChannel')) askIOSApp(message);
+	if (hasMessageBridge()) post(message);
+}
+
+/**
+ * Calls `onText` with the text that somebody shared while CueVote was in no
+ * channel. The app keeps it until the page asks, and hands it out once. The
+ * page asks now, and whenever the app says that one waits.
+ */
+export function receiveShares(onText) {
+	if (!takesShares()) return;
+	const hand = (reply) => {
+		if (typeof reply?.text === 'string' && reply.text) onText(reply.text);
+	};
+	if (hasMessageBridge()) {
+		androidBridge().addEventListener('message', (event) => {
+			let reply = null;
+			try { reply = JSON.parse(event.data); } catch { /* not for the page */ }
+			if (reply?.type === 'shareText') hand(reply);
+		});
+	}
+	window.cuevoteShareWaits = () => {
+		if (iosAppCan('takeShare')) askIOSApp({ type: 'takeShare' }).then(hand);
+		if (hasMessageBridge()) post({ type: 'takeShare' });
+	};
+	window.cuevoteShareWaits();
+}

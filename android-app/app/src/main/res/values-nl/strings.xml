@@ -17,4 +17,12 @@
     <string name="qr_camera_blocked_title">Cameratoegang staat uit</string>
     <string name="qr_camera_blocked_message">Sta CueVote in de app-instellingen toe de camera te gebruiken om QR-codes te scannen.</string>
     <string name="qr_open_settings">Instellingen openen</string>
+
+    <string name="share_sending">Video wordt toegevoegd…</string>
+    <string name="share_queued">“{title}” staat nu in het kanaal {channel}.</string>
+    <string name="share_waiting">“{title}” wacht in het kanaal {channel} op de host.</string>
+    <string name="share_refused">Het kanaal {channel} neemt deze video niet aan.</string>
+    <string name="share_too_soon">Dat ging te snel. Wacht even.</string>
+    <string name="share_no_link">Dit is geen link naar een YouTube-video.</string>
+    <string name="share_offline">CueVote is nu niet bereikbaar. Deel de video straks nog een keer.</string>
 </resources>

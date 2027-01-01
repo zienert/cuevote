@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "この動画はYouTubeで「子ども向け」に設定されています。CueVoteは16歳以上の方が対象のため、この動画はここでは再生されません。",
 		"ageRestricted": "この動画にはYouTubeで年齢制限が設定されているため、ここでは再生されません。",
 		"onlyOnYouTube": "この動画はYouTube上でのみ再生できます。",
+		"linkNotSupported": "これはYouTubeの動画へのリンクではありません。",
 		"noOtherVersion": "ここで再生できる別のバージョンは見つかりませんでした。",
 		"sessionNotReady": "セッションの準備ができていません。ページを再読み込みしてください。",
 		"appleMusicUnavailable": "このサーバーではApple Musicを利用できません。",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "動画をリクエストするにはログインしてください。",
 		"loadSimilar": "類似動画を読み込む",
 		"similarTo": "類似:"
+	},
+	"share": {
+		"sending": "動画を追加しています...",
+		"queued": "「{title}」をチャンネル「{channel}」に追加しました。",
+		"waiting": "「{title}」はチャンネル「{channel}」で主催者の確認を待っています。",
+		"refused": "チャンネル「{channel}」ではこの動画を受け付けていません。",
+		"offline": "現在CueVoteに接続できません。しばらくしてから、もう一度動画を共有してください。",
+		"noChannel": "現在どのチャンネルにも参加していません。CueVoteを開いてチャンネルを選んでください。動画はそこで待機しています。",
+		"waits": "共有した動画が待機中です。チャンネルを選んでください。",
+		"discard": "動画を破棄"
 	},
 	"app": {
 		"noInternet": "インターネット接続がありません",

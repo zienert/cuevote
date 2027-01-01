@@ -9,4 +9,6 @@
     <exclude domain="root" path="app_webview" />
     <!-- Whether the camera was refused on this device: means nothing on another. -->
     <exclude domain="sharedpref" path="cuevote_camera.xml" />
+    <!-- The share target's ticket speaks for the person in their channel. -->
+    <exclude domain="sharedpref" path="cuevote_share.xml" />
 </full-backup-content>

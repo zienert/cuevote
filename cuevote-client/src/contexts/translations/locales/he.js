@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "הסרטון הזה מסומן ב-YouTube בתור “מיועד לילדים”. CueVote מיועד לבני 16 ומעלה, ולכן הסרטון לא מופעל כאן.",
 		"ageRestricted": "לסרטון הזה יש הגבלת גיל ב-YouTube, ולכן הוא לא מופעל כאן.",
 		"onlyOnYouTube": "הסרטון הזה מתנגן רק ב-YouTube עצמו.",
+		"linkNotSupported": "זה לא קישור לסרטון ב-YouTube.",
 		"noOtherVersion": "לא נמצאה גרסה אחרת שמתנגנת כאן.",
 		"sessionNotReady": "ההפעלה שלך עדיין לא מוכנה. יש לרענן את הדף.",
 		"appleMusicUnavailable": "\u200FApple Music אינו זמין בשרת הזה.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "אנא התחבר כדי להציע סרטונים.",
 		"loadSimilar": "טען סרטונים דומים",
 		"similarTo": "דומה ל"
+	},
+	"share": {
+		"sending": "הסרטון מתווסף...",
+		"queued": "“{title}” נמצא עכשיו בערוץ {channel}.",
+		"waiting": "“{title}” ממתין למארח בערוץ {channel}.",
+		"refused": "הערוץ {channel} לא מקבל את הסרטון הזה.",
+		"offline": "אי אפשר להתחבר ל-CueVote כרגע. יש לשתף את הסרטון שוב בעוד רגע.",
+		"noChannel": "אין כרגע ערוץ פתוח. יש לפתוח את CueVote ולבחור ערוץ. הסרטון ממתין שם.",
+		"waits": "הסרטון ששיתפת ממתין. יש לבחור לו ערוץ.",
+		"discard": "ביטול הסרטון"
 	},
 	"app": {
 		"noInternet": "אין חיבור לאינטרנט",

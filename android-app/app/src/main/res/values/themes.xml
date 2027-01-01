@@ -10,6 +10,13 @@
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.CueVote.MaterialAlertDialog</item>
     </style>
 
+    <!-- ShareActivity: nothing to see of it, over the app that shares. -->
+    <style name="Theme.CueVoteShare" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <!-- Native dialogs (Google sign-in) look like CueVote's own: a neutral
          surface instead of Material 3's tinted default, white title, orange
          action and 16dp corners. -->

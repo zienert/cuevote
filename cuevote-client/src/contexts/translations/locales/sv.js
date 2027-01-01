@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Den här videon är markerad som “barnanpassad” på YouTube. CueVote är för personer som har fyllt 16 år, så videon spelas inte upp här.",
 		"ageRestricted": "Den här videon har en åldersgräns på YouTube, så den spelas inte upp här.",
 		"onlyOnYouTube": "Den här videon spelas bara upp på själva YouTube.",
+		"linkNotSupported": "Det här är inte en länk till en YouTube-video.",
 		"noOtherVersion": "Hittade ingen annan version som går att spela upp här.",
 		"sessionNotReady": "Din session är inte redo än. Ladda om sidan.",
 		"appleMusicUnavailable": "Apple Music är inte tillgängligt på den här servern.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Logga in för att föreslå videor.",
 		"loadSimilar": "Ladda liknande videor",
 		"similarTo": "Liknande"
+	},
+	"share": {
+		"sending": "Videon läggs till...",
+		"queued": "”{title}” finns nu i kanalen {channel}.",
+		"waiting": "”{title}” väntar på värden i kanalen {channel}.",
+		"refused": "Kanalen {channel} tar inte emot den här videon.",
+		"offline": "Det går inte att nå CueVote just nu. Dela videon igen om en stund.",
+		"noChannel": "Du är inte i någon kanal just nu. Öppna CueVote och välj en. Videon väntar där.",
+		"waits": "Din delade video väntar. Välj en kanal för den.",
+		"discard": "Släng videon"
 	},
 	"app": {
 		"noInternet": "Ingen internetanslutning",

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from "react-router-dom";
-import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, ChevronLeft, ChevronRight, ChevronDown, Flag } from "lucide-react";
+import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, ChevronLeft, ChevronRight, ChevronDown, Flag, Share2 } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
@@ -21,7 +21,7 @@ import { Avatar } from './Avatar';
 
 import { LoadingScreen } from './LoadingScreen';
 import { BusyLabel } from './Spinner';
-import { StatusBar } from './PlayerStatus';
+import { StatusBar, StatusBarButton } from './PlayerStatus';
 import { textDirection } from './programmeFormat';
 import { SegmentedControl } from './SegmentedControl';
 import { Toggle } from './Toggle';
@@ -30,12 +30,13 @@ import { ConsentWithdrawn } from './ConsentWithdrawn';
 import { displayName, isSignedIn, lobbyNoticeText, participationErrorKey, serverText } from '../utils/participation';
 import { programmeErrorKey } from '../utils/programme';
 import { useSafety } from '../hooks/useSafety';
+import { forgetSharedVideo, useSharedVideo } from '../hooks/useSharedVideo';
 import { TextWithName } from './TextWithName';
 import { leaveSheets, useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { forgetChannelPassword, keepChannelPassword } from '../utils/channelPassword';
 import { deviceDetection } from '../utils/deviceDetection';
-import { setNativeQrButton } from '../utils/nativeBridge';
+import { setNativeQrButton, setShareChannel } from '../utils/nativeBridge';
 
 function useLocalizedCountries(uiLanguage, international) {
     return useMemo(() => {
@@ -84,8 +85,12 @@ export function Lobby() {
     const [rooms, setRooms] = useState([]);
     const [failedThumbnails, setFailedThumbnails] = useState(new Set());
 
-    // The channel this tab was in is left.
-    useEffect(() => forgetChannelPassword(), []);
+    // The channel this tab was in is left. The app may still know it: it was
+    // closed while it showed the channel.
+    useEffect(() => {
+        forgetChannelPassword();
+        setShareChannel(null);
+    }, []);
 
     const [isOnline, setIsOnline] = useState(navigator.onLine);
     useEffect(() => {
@@ -126,6 +131,10 @@ export function Lobby() {
     const waitsForSignIn = !isSignedIn(user) && roomChangeWaits();
     const [signInBarClosed, setSignInBarClosed] = useState(false);
     if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
+
+    // Shared from another app while this page was in no channel: it goes into
+    // the one that the person opens next (RoomBody.jsx).
+    const sharedVideo = useSharedVideo();
 
     // Native Bridge: Sync QR Button State (LOBBY ONLY)
     // The apps draw the QR button above the page, so it would cover the
@@ -1011,6 +1020,17 @@ export function Lobby() {
                 <div className="-mx-4 -mt-4 mb-6 self-stretch sm:-mx-8 sm:mb-8">
                     <StatusBar icon={CircleAlert} onClose={() => setSignInBarClosed(true)}>
                         <span dir={textDirection(language)}>{t('programme.signedOutUnsaved')}</span>
+                    </StatusBar>
+                </div>
+            )}
+
+            {sharedVideo && (
+                <div className="-mx-4 -mt-4 mb-6 self-stretch sm:-mx-8 sm:mb-8">
+                    <StatusBar
+                        icon={Share2}
+                        action={<StatusBarButton onClick={forgetSharedVideo}>{t('share.discard')}</StatusBarButton>}
+                    >
+                        <span dir={textDirection(language)}>{t('share.waits')}</span>
                     </StatusBar>
                 </div>
             )}

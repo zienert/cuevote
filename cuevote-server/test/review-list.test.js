@@ -18,7 +18,7 @@ const SECOND = { id: 'guest-2', name: 'Guest', isGuest: true, guestTag: 'BBBB' }
 
 const SUBMITTED = { type: 'info', message: 'Submitted' };
 const ADDED = { type: 'success', message: 'Added' };
-const ENOUGH = { type: 'error', message: 'You already have 10 suggestions waiting. Please wait until the host has looked at them.' };
+const ENOUGH = { type: 'error', code: 'TOO_MANY_WAITING', message: 'You already have 10 suggestions waiting. Please wait until the host has looked at them.' };
 
 const videoId = (n) => `vid${String(n).padStart(8, '0')}`;
 const link = (n) => `https://youtu.be/${videoId(n)}`;
@@ -27,7 +27,7 @@ const track = (id, by = FIRST) => ({
   suggestedBy: by.id, suggestedByUsername: by.name, suggestedAt: Date.now(),
 });
 const fullList = () => Array.from({ length: MAX_WAITING }, (_, n) => track(`w${n}`, { id: `guest-w${n}`, name: 'Guest' }));
-const listOf = (person, length = MAX_PER_PERSON) => Array.from({ length }, (_, n) => track(`${person.id}-${n}`, person));
+const listOf = (person, length = MAX_PER_PERSON) => Array.from({ length }, (_, n) => track(`${person.id}-${String(n).padStart(3, '0')}`, person));
 
 // YouTube: finds the video a search names, and knows every video.
 const thumbnails = { high: { url: 'https://i.ytimg.com/t.jpg' } };

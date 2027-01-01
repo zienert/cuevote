@@ -10,6 +10,7 @@ export default {
 		"madeForKids": "Bu video YouTube'da “çocuklara özel” olarak işaretlenmiş. CueVote 16 yaş ve üzerindekiler içindir, bu yüzden video burada oynatılmaz.",
 		"ageRestricted": "Bu videonun YouTube'da yaş sınırı var, bu yüzden burada oynatılmaz.",
 		"onlyOnYouTube": "Bu video yalnızca doğrudan YouTube'da oynatılır.",
+		"linkNotSupported": "Bu, bir YouTube videosunun bağlantısı değil.",
 		"noOtherVersion": "Burada oynatılabilen başka bir sürüm bulunamadı.",
 		"sessionNotReady": "Oturumunuz henüz hazır değil. Lütfen sayfayı yenileyin.",
 		"appleMusicUnavailable": "Apple Music bu sunucuda kullanılamıyor.",
@@ -209,6 +210,16 @@ export default {
 		"loginRequired": "Video önermek için lütfen giriş yapın.",
 		"loadSimilar": "Benzer videoları yükle",
 		"similarTo": "Benzer:"
+	},
+	"share": {
+		"sending": "Video ekleniyor...",
+		"queued": "“{title}” artık {channel} kanalında.",
+		"waiting": "“{title}” {channel} kanalında ev sahibini bekliyor.",
+		"refused": "{channel} kanalı bu videoyu kabul etmiyor.",
+		"offline": "CueVote'a şu anda ulaşılamıyor. Videoyu biraz sonra tekrar paylaşın.",
+		"noChannel": "Şu anda bir kanalda değilsiniz. CueVote'u açıp bir kanal seçin. Video orada bekliyor.",
+		"waits": "Paylaştığınız video bekliyor. Video için bir kanal seçin.",
+		"discard": "Videodan vazgeç"
 	},
 	"app": {
 		"noInternet": "İnternet bağlantısı yok",
