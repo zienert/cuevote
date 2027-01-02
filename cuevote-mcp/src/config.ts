@@ -57,6 +57,11 @@ export const config = {
 
   // Remote DJ MCP (HTTP entrypoint). Binds localhost; nginx + Cloudflare sit in front.
   http: {
+    // The service serves only while this is "on". YouTube forbids an API
+    // service that gives others access to its data (Developer Policies
+    // III.I.15). Whether an assistant that reads a channel's queue is one, only
+    // YouTube can say: it stays off until YouTube has agreed in writing.
+    isOn: env("CUEVOTE_PUBLIC_DJ") === "on",
     host: env("CUEVOTE_HTTP_HOST", "127.0.0.1"),
     port: Number(env("CUEVOTE_HTTP_PORT", "8082")),
     // Comma-separated Host header allow-list for DNS-rebinding protection (Phase 3).

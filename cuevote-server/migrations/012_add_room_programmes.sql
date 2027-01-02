@@ -7,7 +7,7 @@
 --
 -- lengths_json: how long each entry runs, fixed when the block starts, so a
 -- restart lands on the same spot. An entry without an end runs as long as
--- YouTube says the video is, so the daily cleanup clears these 28 days after
+-- YouTube says the video is, so the daily cleanup clears these some time after
 -- the start (YouTube API data, see cleanupPastProgrammes).
 CREATE TABLE room_programmes (
     room_id TEXT PRIMARY KEY,

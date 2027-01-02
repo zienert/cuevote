@@ -99,10 +99,9 @@ parallele Reader gefahrlos neben dem schreibenden Server.
 
 | Tool | Eingabe | Ausgabe / Zweck |
 |---|---|---|
-| `list_rooms` | `filter: active\|public\|private\|all`, `limit` | Räume aus `rooms` (+ Aktiv-Schwelle wie `listPublicRooms`), je Raum: id, name, owner, public/privat, last_active |
-| `get_room` | `roomId` | Metadaten + **Snapshot** aus `room_state` (klar als „≤30 s alt" markiert) + History-Count + Owner-Mail (PII-gated) |
+| `list_rooms` | `filter: active\|public\|private\|all`, `limit` | Räume aus `rooms` (+ Aktiv-Schwelle wie `listPublicRooms`), je Raum: id, public/privat, Passwort ja/nein, Entscheidung des Betreibers, last_active |
+| `get_room` | `roomId` | Einstellungen + Entscheidung des Betreibers + **Snapshot** aus `room_state` (klar als „≤30 s alt“ markiert) + History-Count. Ohne Name, Beschreibung und Owner |
 | `get_room_history` | `roomId`, `limit` | gespielte Videos (`room_history` ⨝ `videos`) |
-| `find_user` | `emailOrId` | User-Record (id, email, name, role, created_at, #owned rooms). **PII-Tool** — Mail nur hier, nie in Listen |
 | `platform_stats` | — | Totale: #users, #rooms (public/privat/aktiv), #videos-cached, #aktive Sessions, DB-Dateigröße |
 | `db_health` | — | WAL-Größe, Anzahl stale Metadaten (28d-Retention-Check), stale Caches — spiegelt `runDailyCleanup`-Logik read-only |
 
@@ -177,8 +176,11 @@ Owner-only: `cv_skip`, `cv_play_pause`, `cv_update_settings`.
 
 ## 5. Querschnitt: Sicherheit, GDPR, Compliance
 
-- **PII-Disziplin:** `email` nur in `find_user`/`gdpr_delete_user`, **nie** in
-  Listen-Ausgaben. Pino-Redaction-Linie des Servers spiegeln.
+- **PII-Disziplin:** Die Betreiber-Werkzeuge geben keine Namen, Google-IDs,
+  Mail-Adressen und keinen Text aus Meldungen aus, denn ihre Ausgabe geht an den
+  Anbieter der KI. Personen erscheinen als Pseudonym (`P-…`, `R-…`). Den Rest
+  zeigt `cuevote-server/scripts/operator.js` auf dem Server.
+  Pino-Redaction-Linie des Servers spiegeln.
 - **Admin-Surface:** ausschließlich `127.0.0.1` + `ADMIN_TOKEN`, **niemals**
   öffentlich (nginx darf den Admin-Port nicht proxien).
 - **Audit-Log:** jede schreibende Admin-Aktion (wer/wann/was) in eine Datei.

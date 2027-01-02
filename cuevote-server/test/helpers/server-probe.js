@@ -5,8 +5,9 @@
 // Appends a line per bcrypt call to the file named by CUEVOTE_TEST_BCRYPT_LOG
 // ('compare' when one starts, 'compare:done' when its promise settles), so a
 // test can tell whether an attempt reached bcrypt at all. Keeps the server off
-// the network, and keeps its daily backup (written next to the source, not into
-// the test's directory) from running.
+// the network (a stand-in on 127.0.0.1 is the test's own), and keeps its daily
+// backup (written next to the source, not into the test's directory) from
+// running.
 //
 // With CUEVOTE_TEST_YOUTUBE_LOG set, a made-up YouTube Data API answers instead
 // of no network at all, and each call adds a line to that file: 'search' or
@@ -82,7 +83,9 @@ function fakeYouTube(url) {
   return null;
 }
 
-globalThis.fetch = async (url) => {
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (new URL(String(url)).hostname === '127.0.0.1') return realFetch(url, options);
   if (youtubeLog && String(url).startsWith('https://www.googleapis.com/youtube/v3/')) {
     const reply = fakeYouTube(String(url));
     if (reply) return reply;

@@ -21,6 +21,19 @@ const BUDGETS = Object.freeze({
     // service has a pot of 100 searches a day (youtube-quota.js), which caps
     // the total for everybody.
     youtubeSearchPerIdentity: Object.freeze({ capacity: 3, windowMs: 12 * 1000 }),
+    // Reports, per reporter (an account or a guest id): someone reporting a few
+    // entries of one bad queue in a row. A guest id costs nothing, so this
+    // slows a person, not a script. What many reporters together can do is
+    // bounded elsewhere (moderation.js): only accounts at least a week old take
+    // a channel out of the lobby, the open reports of everyone else are capped
+    // for the whole server (REPORT_CAPS), and the operator gets at most one
+    // message a minute.
+    reportPerReporter: Object.freeze({ capacity: 5, windowMs: 10 * 60 * 1000 }),
+    // Proofs of a consent (consent-proofs.js), so that nobody fills the disk
+    // with made-up ones. A device tells one or two per visit, and up to 20 that
+    // waited for the server. Everybody together: 100,000 a day.
+    consentPerDevice: Object.freeze({ capacity: 20, windowMs: 20 * 60 * 1000 }),
+    consentsTogether: Object.freeze({ capacity: 100000, windowMs: 24 * 60 * 60 * 1000 }),
 });
 
 /**

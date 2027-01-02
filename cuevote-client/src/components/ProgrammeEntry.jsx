@@ -4,8 +4,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ArrowDown, ArrowUp, ChevronDown, CircleAlert, Scissors, Search, Video, VideoOff, X } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
-import { Consent } from '../contexts/ConsentContext';
-import { CoverImage } from './CoverImage';
+import { VideoStill } from './VideoStill';
 import { Skeleton } from './Skeleton';
 import { Spinner } from './Spinner';
 import { PROGRAMME_LIMITS, formatTime } from '../utils/programme';
@@ -24,11 +23,8 @@ const OFFER_COLUMNS = 'w-[calc(12rem+0.75rem+var(--len))] flex-none text-[13px]'
  *  the edge of "down" would remove the video. */
 export const BUTTONS_COLUMN = 'w-24 flex-none [@media(pointer:coarse)]:w-[7.5rem]';
 
-// A still of the video, 16:9, as YouTube serves it for every video.
-const stillOf = (videoId) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
-
 // What the check can say about a video that does not play in a block.
-const REASONS = new Set(['missing', 'not_embeddable', 'age_restricted', 'made_for_kids', 'region_blocked', 'live', 'unknown']);
+const REASONS = new Set(['missing', 'blocked', 'not_embeddable', 'age_restricted', 'made_for_kids', 'region_blocked', 'live', 'unknown']);
 
 const isDigit = (code) => /\p{Nd}/u.test(String.fromCodePoint(code));
 
@@ -143,35 +139,25 @@ function partOf(entry, t) {
 	return null;
 }
 
-function Still({ entry, checking, dimmed }) {
-	const { hasConsent } = Consent.useConsent();
+// The still of the video, 64 × 36 px, as YouTube made it (VideoStill.jsx): an
+// entry that does not play, or has played, keeps its picture in full.
+function Still({ entry, checking }) {
 	const info = entry.info;
-	const shape = 'h-9 w-16 flex-none rounded-md';
 	// Until YouTube has answered nothing says whether there is a video to show.
-	if (checking) return <div className={`skeleton bg-raised ${shape}`} aria-hidden="true" />;
 	// No picture: the video is not checked yet, is gone, has lost its title
-	// for now, or this device has not agreed to load anything from YouTube.
-	if (!info?.title || !hasConsent) {
-		const Icon = !info || info.status === 'ok' ? Video : VideoOff;
-		return (
-			<div className={`flex items-center justify-center bg-raised ${shape}`} aria-hidden="true">
-				<Icon size={16} className="text-ink-3" />
-			</div>
-		);
-	}
+	// for now, the server sent none, or this device has not agreed to load
+	// anything from YouTube.
+	const Icon = !info || info.status === 'ok' ? Video : VideoOff;
 	return (
-		<CoverImage
-			src={info.thumbnail ?? stillOf(entry.videoId)}
-			className={`${shape} ${dimmed ? 'opacity-50' : ''}`}
-			loading="lazy"
-		/>
+		<VideoStill src={(info?.title && info.thumbnail) || undefined} pending={checking} className="w-16">
+			<Icon size={16} className="text-ink-3" />
+		</VideoStill>
 	);
 }
 
 Still.propTypes = {
 	entry: PropTypes.object.isRequired,
 	checking: PropTypes.bool,
-	dimmed: PropTypes.bool,
 };
 
 // Start and end of the part, as two fields. In the run sheet of a computer
@@ -351,10 +337,14 @@ export function ProgrammeEntry({
 		</div>
 	);
 
-	const surface = `relative rounded-xl bg-card ${playing
+	// An entry that has played steps back. A phone's row is words alone, so
+	// all of it does; the run sheet's row has a still, which stays as YouTube
+	// made it, and only what stands around it steps back.
+	const faded = past ? 'opacity-60' : '';
+	const surface = `relative rounded-xl ${past && !compact ? 'bg-card/60' : 'bg-card'} ${playing
 		// What plays now: a green outline with a little light around it.
 		? 'ring-1 ring-inset ring-green-500 shadow-[0_0_14px_rgb(34_197_94/0.3)]'
-		: ''} ${past ? 'opacity-60' : ''}`;
+		: ''} ${compact ? faded : ''}`;
 
 	const title = info?.title ? (
 		<span
@@ -396,7 +386,7 @@ export function ProgrammeEntry({
 	);
 
 	const begins = (
-		<span className="w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2">
+		<span className={`w-[var(--rail)] flex-none text-[13px] leading-5 tabular-nums text-ink-2 ${compact ? '' : faded}`}>
 			{/* The green outline, in words. */}
 			{playing && <span className="sr-only">{t('playlist.nowPlaying')}: </span>}
 			{time ? (
@@ -409,7 +399,7 @@ export function ProgrammeEntry({
 	);
 
 	const runs = (
-		<span className="w-[var(--len)] flex-none text-right text-[13px] leading-5 tabular-nums text-ink-2">
+		<span className={`w-[var(--len)] flex-none text-right text-[13px] leading-5 tabular-nums text-ink-2 ${compact ? '' : faded}`}>
 			{plays ? (
 				<>
 					<span className="sr-only">{t('programme.length')} </span>
@@ -423,8 +413,8 @@ export function ProgrammeEntry({
 		return (
 			<div role="listitem" aria-current={playing || undefined} data-reorder-id={entry.key} className={`${surface} flex items-center gap-3 px-3 py-2`}>
 				{begins}
-				<Still entry={entry} checking={checking} dimmed={skipped} />
-				<div className="min-w-0 flex-1">
+				<Still entry={entry} checking={checking} />
+				<div className={`min-w-0 flex-1 ${faded}`}>
 					{title}
 					{note}
 				</div>
@@ -433,7 +423,7 @@ export function ProgrammeEntry({
 						{/* A video that does not play has no part to choose. */}
 						{editable && (!info || info.status === 'ok')
 							? <CutFields cut={cut} name={name} describedBy={titleId} />
-							: <span className={`${CUT_COLUMN} text-[13px] leading-5 tabular-nums text-ink-2`}>{editable ? null : part}</span>}
+							: <span className={`${CUT_COLUMN} text-[13px] leading-5 tabular-nums text-ink-2 ${faded}`}>{editable ? null : part}</span>}
 						{runs}
 					</>
 				)}

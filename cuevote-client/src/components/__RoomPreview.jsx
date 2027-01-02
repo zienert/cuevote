@@ -3,31 +3,38 @@
 // DEV-ONLY preview (route /__room-preview, gated by import.meta.env.DEV in
 // main.jsx, not bundled in production). Renders the real RoomBody without a
 // backend: a mock socket holds the room and answers votes, suggestions and the
-// host's controls locally. Nothing is loaded from YouTube or Apple: cover art
-// is generated SVG, and stand-ins take the place of the YouTube player and of
-// MusicKit.
+// host's controls locally. Nothing is loaded from YouTube (but for ?youtube) or
+// Apple: cover art is generated SVG, and stand-ins take the place of the
+// YouTube player and of MusicKit.
 //
 // Query parameters:
 //   ?provider=apple   an Apple Music channel (default: a YouTube channel)
 //   ?role=owner       the host (default: a guest)
-//   ?device=phone|android|app|desktop
+//   ?device=phone|android|app|desktop|tv
 //                     what the device detection answers: a phone browser, an
-//                     Android browser, the phone app, a computer (default: the
-//                     real device)
+//                     Android browser, the phone app, a computer, the TV app
+//                     (default: the real device)
 //   ?apple=...        what Apple Music does for the host of an Apple channel:
 //                     signed-out (default), cancel (the sign-in window is
 //                     closed), signin-failed, ready, needs-start, problem,
 //                     subscription, other-device, standby, loading, error
 //   ?code=...         the error code of ?apple=problem (default MEDIA_PLAYBACK)
 //                     and of ?apple=signin-failed (default NETWORK_ERROR)
+//   ?youtube          YouTube's real player with real videos, which loads them
+//                     from YouTube. The room's clock runs then, and in the
+//                     console cuevotePreview.next() skips to the next title,
+//                     cuevotePreview.end() goes to the last two seconds of this
+//                     one, after which the channel goes on by itself, and
+//                     cuevotePreview.play(false) pauses the channel.
 //   ?stuck            the problem comes back on every retry
 //   ?auto=connect     press "Connect Apple Music" right away
 //   ?suggest          open the suggest field (on a phone: put the cursor in it)
 //   ?waiting          an Apple channel paused until the host plays again
 //   ?join             the first screen of a YouTube channel, for someone who
 //                     has agreed to nothing yet. The box is optional on every
-//                     device. =checking: the channel is still looked up.
-//                     "Join channel" opens the room.
+//                     device. =apple: of an Apple Music channel, which has no
+//                     box. =checking: the channel is still looked up. "Join
+//                     channel" opens the room.
 //   ?returning        someone who agreed to the texts before they changed: the
 //                     first screen and the consent card say what is new
 //   ?banner           the consent card as a sign-in button asks for it;
@@ -42,6 +49,7 @@
 //   ?list             open the song list (on a computer it starts closed)
 //   ?empty            nothing queued
 //   ?requireLogin     a channel where only signed-in users vote and suggest
+//   ?listOnly         a channel whose host shows guests only the list
 //   ?pending          two suggestions wait for the host's answer (with
 //                     ?role=owner)
 //   ?banned           two videos are banned from the requests (with
@@ -76,11 +84,13 @@ import RoomBody from '../RoomBody';
 import { JoinWelcome } from './JoinWelcome';
 import { CookieConsent } from './CookieConsent';
 import { WebSocketContext } from '../contexts/WebSocketContext';
+import { SafetyProvider } from '../contexts/SafetyProvider';
 import { ConsentContext } from '../contexts/ConsentContextValue';
 import { Consent } from '../contexts/ConsentContext';
 import { LanguageContext } from '../contexts/LanguageContextValue';
 import { Language } from '../contexts/LanguageContext';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
+import { useLatestRef } from '../hooks/useLatestRef';
 import { deviceDetection } from '../utils/deviceDetection';
 import { DATA, WORST_CHANNEL_NAME, WORST_SCORES, WORST_SONGS, WORST_SUGGESTERS, WORST_USER, withLongTexts } from './__previewData';
 import { DataToggle } from './__PreviewDataToggle';
@@ -100,6 +110,7 @@ const DEVICES = {
 	android: { isAndroid: true, isMobile: true, isMobileWebBrowser: true },
 	app: { isIOS: true, isMobile: true, isNativeApp: true, isVolumeLocked: true },
 	desktop: {},
+	tv: { isAndroid: true, isNativeApp: true, isTV: true },
 };
 const DEVICE = DEVICES[PARAMS.get('device')];
 if (DEVICE) {
@@ -129,6 +140,26 @@ function cover(index) {
 		+ '<circle cx="150" cy="150" r="58" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2"/><circle cx="150" cy="150" r="9" fill="#fff" fill-opacity=".3"/></svg>';
 	return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+// A video's still, in the two shapes the server sends: YouTube's 320 × 180
+// picture, and (`old`) the 480 × 360 one of a title stored before, which has
+// the same picture between two black bars.
+function still(index, old = false) {
+	const [base, glowA, glowB] = PALETTES[index % PALETTES.length];
+	const [width, height, top] = old ? [480, 360, 45] : [320, 180, 0];
+	const picture = `x="0" y="${top}" width="${width}" height="${height - 2 * top}"`;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
+		+ `<defs><radialGradient id="a" cx="22%" cy="18%" r="75%"><stop offset="0" stop-color="${glowA}"/><stop offset="1" stop-color="${glowA}" stop-opacity="0"/></radialGradient>`
+		+ `<radialGradient id="b" cx="82%" cy="80%" r="70%"><stop offset="0" stop-color="${glowB}"/><stop offset="1" stop-color="${glowB}" stop-opacity="0"/></radialGradient></defs>`
+		+ `<rect width="${width}" height="${height}" fill="#000"/><rect ${picture} fill="${base}"/><rect ${picture} fill="url(#a)"/><rect ${picture} fill="url(#b)"/></svg>`;
+	return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+// An Apple Music title has its cover; a video from YouTube its still, every
+// third one in the old shape. In the worst case every fourth video has none.
+function picture(provider, index) {
+	if (provider === 'apple') return cover(index);
+	if (DATA === 'worst' && index % 4 === 2) return null;
+	return still(index, index % 3 === 1);
+}
 
 const SONGS = DATA === 'worst' ? WORST_SONGS : [
 	['Blinding Lights', 'The Weeknd'], ['Levitating', 'Dua Lipa'], ['Major Tom', 'Peter Schilling'],
@@ -149,10 +180,15 @@ const VERSION_OF = {
 	embed: { videoId: 'previewMV02', code: 'NOT_EMBEDDABLE' },
 };
 
+// ?youtube: films and talks that may be embedded anywhere.
+const REAL_PLAYER = PARAMS.has('youtube');
+const REAL_VIDEOS = ['aqz-KE-bpKQ', 'M7lc1UVf-VE', 'eRsGyueVLvQ', 'R6MlUcmOul8', 'jNQXAC9IVRw'];
+
 // Track keys as the server writes them: an 11-character YouTube id, or
 // am:song:<id> in an Apple Music channel.
 function trackKey(provider, index) {
-	return provider === 'apple' ? `am:song:${1000000000 + index}` : `preview${String(index).padStart(4, '0')}`;
+	if (provider === 'apple') return `am:song:${1000000000 + index}`;
+	return REAL_PLAYER ? REAL_VIDEOS[index % REAL_VIDEOS.length] : `preview${String(index).padStart(4, '0')}`;
 }
 
 function track(provider, index, extra = {}) {
@@ -162,7 +198,7 @@ function track(provider, index, extra = {}) {
 		videoId: trackKey(provider, index),
 		title,
 		artist,
-		thumbnail: cover(index),
+		thumbnail: picture(provider, index),
 		duration: 200,
 		score: 0,
 		...SUGGESTERS[index % SUGGESTERS.length],
@@ -190,12 +226,16 @@ function previewProgramme(kind) {
 			? Math.ceil((now + 1000) / minute) * minute + 10 * minute + 1000 - length
 			: now - (kind === 'open' ? 31 : 8) * minute;
 	const items = PROGRAMME_SONGS.map(([title, artist], index) => ({
-		videoId: `prgm${String(index).padStart(7, '0')}`,
+		// Of the real videos only those that are longer than an entry.
+		videoId: REAL_PLAYER ? REAL_VIDEOS[index % 4] : `prgm${String(index).padStart(7, '0')}`,
 		start: 0,
 		end: null,
 		status: 'ok',
 		title,
 		artist,
+		// The still's address, which the server has to send with the entry:
+		// the room builds none itself.
+		thumbnail: still(20 + index),
 		duration: ENTRY_SECONDS,
 		length: ENTRY_SECONDS,
 		startsAt: startsAt + index * ENTRY_SECONDS * 1000,
@@ -224,7 +264,9 @@ function programmeEntryTrack(programme) {
 		videoId: item.videoId,
 		title: item.title,
 		artist: item.artist,
-		thumbnail: cover(20 + programme.current),
+		thumbnail: item.thumbnail,
+		start: item.start,
+		end: item.start + item.length,
 		duration: item.length,
 		programmeId: programme.id,
 	};
@@ -232,7 +274,7 @@ function programmeEntryTrack(programme) {
 
 // queue[0] mirrors currentTrack, as in a live room. While an entry of a block
 // plays, it is the current track and the whole queue waits.
-function initialRoom(provider, { owner, empty, waiting, requireLogin, pending }) {
+function initialRoom(provider, { owner, empty, waiting, requireLogin, pending, listOnly }) {
 	const now = Date.now();
 	// How many titles were played, and the scores of the upcoming ones, per
 	// ?data: one of each, a long evening's worth, or the demo's handful.
@@ -267,7 +309,7 @@ function initialRoom(provider, { owner, empty, waiting, requireLogin, pending })
 		suggestionsEnabled: true,
 		votesEnabled: true,
 		allowPrelisten: true,
-		playlistViewMode: false,
+		playlistViewMode: !!listOnly,
 		suggestionMode: 'auto',
 		pendingSuggestions: pending ? [track(provider, 12, { ...versionOf('age') }), track(provider, 13)] : [],
 		ownerPopups: true,
@@ -394,8 +436,9 @@ function fakeYouTube(progressRef) {
 			this.state = state;
 			setTimeout(() => this.events.onStateChange?.({ data: state, target: this }), 0);
 		}
-		getVideoData() { return { video_id: this.videoId }; }
-		loadVideoById(videoId) { this.videoId = videoId; this.setState(1); }
+		getVideoUrl() { return this.videoId ? `https://www.youtube.com/watch?v=${this.videoId}` : 'https://www.youtube.com/watch'; }
+		loadVideoById(video) { this.videoId = video.videoId ?? video; this.setState(1); }
+		cueVideoById(video) { this.videoId = video.videoId ?? video; this.setState(5); }
 		playVideo() { if (this.videoId && this.state !== 1) this.setState(1); }
 		pauseVideo() { if (this.videoId && this.state !== 2) this.setState(2); }
 		stopVideo() { this.videoId = null; this.state = 5; }
@@ -403,10 +446,11 @@ function fakeYouTube(progressRef) {
 		getDuration() { return 200; }
 		getCurrentTime() { return progressRef.current; }
 		getPlayerState() { return this.state; }
-		setVolume() {}
-		mute() {}
-		unMute() {}
-		setOption() {}
+		setVolume(volume) { this.volume = volume; }
+		getVolume() { return this.volume ?? 100; }
+		mute() { this.muted = true; }
+		unMute() { this.muted = false; }
+		isMuted() { return !!this.muted; }
 		destroy() {}
 	}
 	return { Player };
@@ -420,7 +464,7 @@ export default function RoomPreview() {
 	const stuck = PARAMS.has('stuck');
 	const lang = PARAMS.get('lang');
 
-	const [room, setRoom] = useState(() => initialRoom(provider, { owner: isOwner, empty: PARAMS.has('empty') || DATA === 'empty', waiting: PARAMS.has('waiting'), requireLogin: PARAMS.has('requireLogin'), pending: PARAMS.has('pending') }));
+	const [room, setRoom] = useState(() => initialRoom(provider, { owner: isOwner, empty: PARAMS.has('empty') || DATA === 'empty', waiting: PARAMS.has('waiting'), requireLogin: PARAMS.has('requireLogin'), pending: PARAMS.has('pending'), listOnly: PARAMS.has('listOnly') }));
 	const [lastMessage, setLastMessage] = useState(null);
 	const [lastError, setLastError] = useState( // { message, code, at }
 		CONNECTION === 'password' ? { message: 'Password required', code: 'PASSWORD_REQUIRED', at: Date.now() } : null,
@@ -430,6 +474,7 @@ export default function RoomPreview() {
 	const [locked, setLocked] = useState(CONNECTION === 'password');
 	const progressRef = useRef(room.queue.length > 0 ? 47 : 0);
 	const progressAtRef = useRef(Date.now());
+	const currentTrackRef = useLatestRef(room.currentTrack);
 	const added = useRef(0);
 	const listeners = useRef(new Set());
 	const subscribe = useCallback((listener) => {
@@ -557,7 +602,42 @@ export default function RoomPreview() {
 				// UPDATE_DURATION, APPLE_PLAYER_STATUS, APPLE_STOREFRONT, ...
 				break;
 		}
-	}, [provider, isOwner]);
+		return connected;
+	}, [provider, isOwner, connected]);
+
+	// ?youtube: the room's clock, told every five seconds as the server does,
+	// and a way to move the room from the console.
+	const roomPlays = room.isPlaying;
+	useEffect(() => {
+		if (!REAL_PLAYER) return undefined;
+		progressAtRef.current = Date.now();
+		const tell = setInterval(() => {
+			if (roomPlays) progressRef.current += (Date.now() - progressAtRef.current) / 1000;
+			progressAtRef.current = Date.now();
+		}, 5000);
+		window.cuevotePreview = {
+			next: () => {
+				progressRef.current = 0;
+				progressAtRef.current = Date.now();
+				setRoom(({ queue, programme, ...current }) => {
+					if (current.currentTrack?.programmeId) {
+						const moved = { ...programme, current: Math.min(programme.current + 1, programme.items.length - 1) };
+						return { ...current, queue, programme: moved, currentTrack: programmeEntryTrack(moved) };
+					}
+					return { ...current, programme, queue: queue.slice(1), currentTrack: queue[1] || null };
+				});
+			},
+			end: () => {
+				const track = currentTrackRef.current;
+				progressRef.current = (track.programmeId ? track.end : track.duration) - 2;
+				progressAtRef.current = Date.now();
+				setTimeout(() => window.cuevotePreview.next(), 2000);
+			},
+			play: (isPlaying) => setRoom((current) => ({ ...current, isPlaying })),
+			position: () => progressRef.current + (roomPlays ? (Date.now() - progressAtRef.current) / 1000 : 0),
+		};
+		return () => clearInterval(tell);
+	}, [roomPlays, currentTrackRef]);
 
 	const socket = useMemo(() => ({
 		state: locked || (!connected && CONNECTION.startsWith('opening')) ? null : room,
@@ -638,7 +718,7 @@ export default function RoomPreview() {
 			return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
 		};
 		window.MusicKit = fakeMusicKit(scenario, { code: problemCode, stuck });
-		window.YT = fakeYouTube(progressRef);
+		if (!REAL_PLAYER) window.YT = fakeYouTube(progressRef);
 		return original;
 	});
 	useEffect(() => () => { window.fetch = realFetch; }, [realFetch]);
@@ -686,9 +766,11 @@ export default function RoomPreview() {
 		<LanguageContext.Provider value={longLanguage}>
 			<ConsentContext.Provider value={consent}>
 				<WebSocketContext.Provider value={socket}>
-					{isReady
-						? <RoomBody />
-						: <JoinWelcome provider={PARAMS.get('join') === 'checking' ? null : 'youtube'} onJoin={(withYouTube) => (withYouTube ? consent.giveConsent() : consent.agree())} />}
+					<SafetyProvider>
+						{isReady
+							? <RoomBody />
+							: <JoinWelcome provider={PARAMS.get('join') === 'checking' ? null : PARAMS.get('join') || 'youtube'} onJoin={(withYouTube) => (withYouTube ? consent.giveConsent() : consent.agree())} />}
+					</SafetyProvider>
 					{banner && <CookieConsent onAccept={consent.giveConsent} onLater={consent.postponeConsent} forSignIn />}
 					<DataToggle many="300 rows" />
 				</WebSocketContext.Provider>

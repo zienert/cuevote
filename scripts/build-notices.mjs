@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 // Generate NOTICES.md in the repo root from `license-checker` output for
-// cuevote-client, cuevote-server and cuevote-mcp. Runs license-checker via npx
-// so no pre-installation is required.
+// cuevote-client, cuevote-server and cuevote-mcp, and from the libraries named
+// in the Android app's build.gradle. Runs license-checker via npx so no
+// pre-installation is required.
 //
 // Re-run with: node scripts/build-notices.mjs
 
@@ -30,6 +31,18 @@ const PROJECTS = [
 		dir: join(ROOT, 'cuevote-mcp'),
 		selfPackages: ['cuevote-mcp'],
 	},
+];
+
+// The Android app. Gradle keeps no list of licenses, so they stand here, by
+// what the libraries' own project files name; a library without one stops the
+// script.
+const ANDROID_GRADLE = join(ROOT, 'android-app/app/build.gradle');
+const ANDROID_LICENSES = [
+	{ of: /^androidx\.(\w+)/, license: 'Apache-2.0', publisher: 'The Android Open Source Project', repository: 'https://developer.android.com/jetpack/androidx/releases/$1' },
+	{ of: /^com\.google\.android\.material:/, license: 'Apache-2.0', publisher: 'Google LLC', repository: 'https://github.com/material-components/material-components-android' },
+	{ of: /^com\.google\.zxing:/, license: 'Apache-2.0', publisher: 'ZXing authors', repository: 'https://github.com/zxing/zxing' },
+	{ of: /^com\.journeyapps:zxing-android-embedded:/, license: 'Apache-2.0', publisher: 'ZXing authors, Journey Mobile', repository: 'https://github.com/journeyapps/zxing-android-embedded' },
+	{ of: /^com\.google\.android\.(gms|libraries\.identity\.googleid):/, license: '[Android Software Development Kit License](https://developer.android.com/studio/terms.html)', publisher: 'Google LLC' },
 ];
 
 // For a package that names the MIT license but ships no license file.
@@ -152,6 +165,30 @@ function buildProjectSection(project) {
 	return { markdown: sections.join('\n'), entries };
 }
 
+function buildAndroidSection() {
+	const libraries = [...readFileSync(ANDROID_GRADLE, 'utf8').matchAll(/^\s*implementation\s*\(?['"]([^'"]+)['"]/gm)]
+		.map(([, coordinates]) => coordinates)
+		.sort((a, b) => a.localeCompare(b));
+	const rows = libraries.map((coordinates) => {
+		const known = ANDROID_LICENSES.find(({ of }) => of.test(coordinates));
+		if (!known) throw new Error(`${coordinates}: name its license in ANDROID_LICENSES`);
+		const at = coordinates.lastIndexOf(':');
+		const repository = known.repository?.replace('$1', known.of.exec(coordinates)[1]);
+		return row({ ...known, repository, name: coordinates.slice(0, at), version: coordinates.slice(at + 1) });
+	});
+	return [
+		'## Android app (`android-app`)',
+		'',
+		`### Direct dependencies (${rows.length})`,
+		'',
+		'These come on top of the web app, which the Android app shows. The text of the Apache License 2.0 stands below, with the packages that ship it.',
+		'',
+		'| Library | Version | License | Author | Source |\n| --- | --- | --- | --- | --- |',
+		...rows,
+		'',
+	].join('\n');
+}
+
 // Each text once, with the packages that share it.
 function buildLicenseTextsSection(allEntries) {
 	const shared = new Map();
@@ -191,6 +228,19 @@ function buildDualLicenseNote(allEntries) {
 	return lines.join('\n');
 }
 
+// What is shown by permission of its owner instead of a license. No tool finds
+// these, so they stand here.
+const BRANDING = `## Third-Party Branding
+
+The frontend shows YouTube's "Developed with YouTube" logo next to content from YouTube. The logo is not open source and is not covered by this project's license.
+
+| File | Source | Fetched | Terms |
+| --- | --- | --- | --- |
+| \`cuevote-client/public/developed-with-youtube-sentence-case-light.png\` | <https://developers.google.com/static/youtube/images/developed-with-youtube-sentence-case-light.png> | 2027-01-01 | YouTube branding, used under the YouTube API Services Branding Guidelines, not covered by this project's license |
+
+The file is YouTube's own, unchanged (SHA-256 \`b0a3ef7015b44b4ecb579248409a6435692d0e01848b8da35e1b6e0462548794\`).
+`;
+
 function main() {
 	const today = new Date().toISOString().slice(0, 10);
 	const all = [];
@@ -200,6 +250,7 @@ function main() {
 		sections.push(markdown);
 		all.push(...entries);
 	}
+	sections.push(buildAndroidSection());
 
 	const head = `# Third-Party Notices
 
@@ -207,7 +258,7 @@ CueVote (the "Software") is licensed under the PolyForm Noncommercial License 1.
 
 The Software bundles or links to the open-source components listed below, each governed by its own license. Below the lists stand the copyright lines and the license texts that these licenses ask to keep, as each package ships them.
 
-This file is generated from \`npx license-checker --production\` and the installed packages by [\`scripts/build-notices.mjs\`](scripts/build-notices.mjs). Do not edit by hand — re-run the script after dependency changes.
+This file is generated from \`npx license-checker --production\`, the installed packages and the Android app's \`build.gradle\` by [\`scripts/build-notices.mjs\`](scripts/build-notices.mjs). Do not edit by hand — re-run the script after dependency changes.
 
 _Last generated: ${today}_
 
@@ -217,7 +268,7 @@ _Last generated: ${today}_
 	const dualNote = buildDualLicenseNote(all);
 	const licenseTexts = buildLicenseTextsSection(all);
 
-	const md = [head, sections.join('\n---\n\n'), dualNote, '---\n', licenseTexts].filter(Boolean).join('\n');
+	const md = [head, sections.join('\n---\n\n'), dualNote, BRANDING, '---\n', licenseTexts].filter(Boolean).join('\n');
 	const outPath = join(ROOT, 'NOTICES.md');
 	writeFileSync(outPath, md);
 	console.log(`Wrote ${outPath} (${all.length} packages across ${PROJECTS.length} projects).`);

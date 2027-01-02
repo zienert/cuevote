@@ -28,10 +28,17 @@ const PROGRAMME_ERRORS = new Set([
 	'PROGRAMME_IN_PAST', 'PROGRAMME_TOO_FAR', 'PROGRAMME_BAD_CUT',
 ]);
 
+// Those that say what another text says already: a ban, and a word a channel's
+// name must not have either.
+const SHARED_ERRORS = new Map([
+	['PROGRAMME_OVER', 'programme.endedTitle'],
+	['PROGRAMME_BANNED', 'errors.banned'],
+	['PROGRAMME_NAME', 'errors.textNotAllowed'],
+]);
+
 /** The translation key for the server's refusal of a programme change (a PROGRAMME_ code). */
 export function programmeErrorKey(code) {
-	if (code === 'PROGRAMME_OVER') return 'programme.endedTitle';
-	return `programme.errors.${PROGRAMME_ERRORS.has(code) ? code : 'PROGRAMME_INVALID'}`;
+	return SHARED_ERRORS.get(code) ?? `programme.errors.${PROGRAMME_ERRORS.has(code) ? code : 'PROGRAMME_INVALID'}`;
 }
 
 /** The YouTube video id in a link. Null for anything else. */

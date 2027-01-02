@@ -7,11 +7,12 @@
 // Whatever way a video takes into a room, YouTube was asked about it first,
 // or is asked when the next person joins.
 
+require('./helpers/no-network');
 const { describe, it, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Database = require('better-sqlite3');
-const { refusalOf } = require('../video-rules');
+const { blocked, isGone, refusalByYouTube, refusalOf } = require('../video-rules');
 const { makeWorkDir, waitFor } = require('./helpers/server');
 
 const OWNER = { id: 'owner-sub', email: 'owner@example.test', name: 'Room Owner', picture: '' };
@@ -43,6 +44,26 @@ describe('why a video never plays here', () => {
     const ratings = { ...PLAYS, contentDetails: { contentRating: { bbfcRating: 'bbfc18', fskRating: 'fsk16' } } };
     const recorded = { ...PLAYS, snippet: { liveBroadcastContent: 'none' } };
     for (const item of [PLAYS, ratings, recorded, {}, { status: {}, contentDetails: {}, snippet: {} }]) assert.equal(refusalOf(item), null);
+  });
+
+  it('is for the operator to say as well, whatever YouTube says', () => {
+    const item = { ...PLAYS, id: videoId(1) };
+    blocked.add(item.id);
+    try {
+      assert.deepEqual([refusalOf(item), refusalByYouTube(item)], ['blocked', null]);
+    } finally {
+      blocked.delete(item.id);
+    }
+    assert.deepEqual([refusalOf(item), refusalByYouTube({ ...item, ...REFUSED.made_for_kids })], [null, 'made_for_kids']);
+  });
+});
+
+describe('a video that is gone', () => {
+  it('is so in the answer of YouTube too: private, or an upload that came to nothing', () => {
+    const gone = [{ privacyStatus: 'private' }, { uploadStatus: 'deleted' }, { uploadStatus: 'failed' }, { uploadStatus: 'rejected' }];
+    const there = [{ privacyStatus: 'public' }, { privacyStatus: 'unlisted' }, { uploadStatus: 'processed' }, { uploadStatus: 'uploaded' }, {}, undefined];
+    assert.deepEqual(gone.map((status) => isGone({ status })), gone.map(() => true));
+    assert.deepEqual(there.map((status) => isGone({ status })), there.map(() => false));
   });
 });
 
@@ -242,10 +263,10 @@ describe('a video that may not play here', () => {
   it('is not offered as similar to another one, where the page plays it as a preview', async () => {
     lookedAt(9);
     const room = load({ autoRefill: false });
-    youtube = { [videoId(1)]: PLAYS, [videoId(2)]: REFUSED.age_restricted, [videoId(3)]: REFUSED.live, [videoId(4)]: PLAYS };
+    youtube = { [videoId(1)]: PLAYS, [videoId(2)]: REFUSED.age_restricted, [videoId(3)]: REFUSED.live, [videoId(4)]: PLAYS, [videoId(9)]: PLAYS };
     assert.deepEqual(await offered(room, 9), [1, 4].map(videoId));
     assert.deepEqual(await offered(room, 9), [1, 4].map(videoId), 'nor from the cache');
-    assert.deepEqual([searches, asked], [1, [[1, 2, 3, 4].map(videoId)]], 'each is asked about once');
+    assert.deepEqual([searches, asked], [1, [[1, 2, 3, 4, 9].map(videoId)]], 'each is asked about once, with one that it knows (youtube-witnesses.js)');
 
     // Having met it there vouches for nothing.
     for (const n of [2, 3]) await room.handleSuggestSong(socket(GUEST), { query: `https://youtu.be/${videoId(n)}` });
@@ -309,6 +330,7 @@ describe('a video that may not play here', () => {
       // In each list one that plays, one that may not play here and one that is gone.
       const lists = { queue: [1, 2, 3], review: [4, 5, 6], library: [7, 8, 9], banned: [10, 11, 12] };
       youtube = Object.fromEntries(Object.values(lists).flatMap(([plays, refused], i) => [[videoId(plays), PLAYS], [videoId(refused), REFUSED[REASONS[i]]]]));
+      youtube[videoId(20)] = PLAYS; // it shows that the answer is a sound one (youtube-witnesses.js)
       const room = load({
         library: lists.library,
         saved: {
@@ -320,7 +342,7 @@ describe('a video that may not play here', () => {
       room.unchecked.add(videoId(21));
       room.clients.add(socket(GUEST));
       await room.rehydrateVisibleMetadata();
-      assert.deepEqual(asked, [[...lists.queue, ...lists.review, ...lists.library].map(videoId)], 'not about what the library no longer shows');
+      assert.deepEqual(asked, [[...lists.queue, ...lists.review, ...lists.library, 20].map(videoId)], 'not about what the library no longer shows');
       assert.deepEqual(ids(room.state.queue), [20, 1].map(videoId));
       assert.deepEqual(ids(room.state.pendingSuggestions), [videoId(4)]);
       assert.deepEqual(ids(room.state.history), [21, 7].map(videoId));
@@ -384,9 +406,9 @@ describe('a video that may not play here', () => {
       assert.equal(asked.length, 2);
     });
 
-    it('is asked about once a day where it stays: as what a paused room would play next', async (t) => {
+    it('is asked about once a day where it stays: among the bans', async (t) => {
       t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-      const room = load({ saved: { currentTrack: track(3), queue: [track(3)], isPlaying: false } });
+      const room = load({ saved: { bannedVideos: [{ ...track(3), title: null }] } });
       const joins = async () => {
         for (let i = 0; i < 3; i++) await room.rehydrateVisibleMetadata();
         return asked.length;
@@ -396,7 +418,7 @@ describe('a video that may not play here', () => {
       assert.equal(await joins(), 1);
       t.mock.timers.tick(1);
       assert.equal(await joins(), 2);
-      assert.equal(room.state.currentTrack.videoId, videoId(3));
+      assert.deepEqual(ids(room.state.bannedVideos), [videoId(3)]);
     });
 
     it('is asked about when the Auto-DJ took it while nobody was there', async () => {
@@ -430,11 +452,11 @@ describe('a video that may not play here', () => {
       }
     });
 
-    it('that goes with the title after 28 days, whichever clean-up takes it', async () => {
+    it('that goes with the title after 13 days, whichever clean-up takes it', async () => {
       const title = raw.prepare('SELECT title FROM videos').pluck();
       for (const store of [db, dbAsync]) {
         lookedAt(1);
-        raw.prepare('UPDATE videos SET fetched_at = unixepoch() - ?').run(29 * 24 * 60 * 60);
+        raw.prepare('UPDATE videos SET fetched_at = unixepoch() - ?').run(13.1 * 24 * 60 * 60);
         store.runDailyCleanup();
         await waitFor(() => title.get() === null, { what: 'the clean-up' });
         assert.equal(checked(1), 0);

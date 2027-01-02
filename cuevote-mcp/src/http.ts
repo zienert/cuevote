@@ -8,8 +8,8 @@
 // connects to the WS server AS that user via a freshly minted session.
 //
 // SECURITY: never register ops/admin/read-only tools here. Binds to localhost;
-// nginx + Cloudflare sit in front. Do not flip on the public rollout until the
-// guardrails (Phase 3) land and the YouTube quota review is clear.
+// nginx + Cloudflare sit in front. Off unless CUEVOTE_PUBLIC_DJ is "on": only
+// with YouTube's written yes (config.ts, DEPLOYMENT.md section 9).
 import express, { type Request, type Response } from "express";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -21,7 +21,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { config } from "./config.js";
 import { CueVoteBridge } from "./wsClient.js";
 import { registerDjTools } from "./tools/dj.js";
-import { provider, finalizeAuthorization } from "./oauth/provider.js";
+import { provider, finalizeAuthorization, type Grant } from "./oauth/provider.js";
 import { registerGuard } from "./oauth/registerGuard.js";
 import { audit } from "./audit.js";
 import { mintSessionToken } from "./minter.js";
@@ -29,7 +29,7 @@ import { mintSessionToken } from "./minter.js";
 interface Session {
   transport: StreamableHTTPServerTransport;
   bridge: CueVoteBridge;
-  userId: string;
+  grantId: string;
   lastSeen: number;
 }
 const sessions = new Map<string, Session>();
@@ -39,8 +39,15 @@ const sessions = new Map<string, Session>();
 const SESSION_TTL_MS = Number(process.env.CUEVOTE_HTTP_SESSION_TTL_MS || 30 * 60 * 1000);
 const MAX_SESSIONS = Number(process.env.CUEVOTE_HTTP_MAX_SESSIONS || 1000);
 
-const userIdOf = (req: Request): string =>
-  (((req as Request & { auth?: AuthInfo }).auth?.extra?.userId as string) || "");
+// The approval behind the request's access token (verifyAccessToken).
+const grantOf = (req: Request): Partial<Grant> => (req as Request & { auth?: AuthInfo }).auth?.extra ?? {};
+
+// The session a request names, if it belongs to the same approval. After a new
+// one, the client starts a session that connects on the new one's behalf.
+function sessionOf(req: Request): Session | undefined {
+  const s = sessions.get(String(req.headers["mcp-session-id"]));
+  return s && s.grantId === grantOf(req).grantId ? s : undefined;
+}
 
 function rpcErr(res: Response, status: number, message: string): void {
   res.status(status).json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null });
@@ -57,15 +64,26 @@ const app = express();
 app.disable("x-powered-by");
 const issuerUrl = new URL(config.http.publicUrl);
 
+app.get("/health", (_req: Request, res: Response) => res.json({ status: "ok", public: config.http.isOn, sessions: sessions.size }));
+
+// Switched off, nothing else answers: nobody can connect an assistant, and one
+// connected before has no access. (Its approval lived in memory, so the restart
+// that switched the service off ended it as well.)
+if (!config.http.isOn) {
+  app.use((_req: Request, res: Response) => {
+    res.status(503).json({ error: "service_off", error_description: "CueVote does not connect AI assistants at the moment." });
+  });
+}
+
 // DNS-rebinding protection: when CUEVOTE_HTTP_ALLOWED_HOSTS is set, reject any
 // request whose Host header isn't in the allow-list. (The SDK's transport-level
 // option is deprecated in favor of external middleware.)
 //
-// Two paths are exempt because they are reached on localhost (Host 127.0.0.1),
-// never through the public proxy: /health (uptime/LB checks) and /oauth/finalize
-// (the cuevote-server calls it server-to-server; it stays protected by the
-// finalize secret, so skipping the host check costs no security).
-const HOST_CHECK_EXEMPT = new Set(["/health", "/oauth/finalize"]);
+// /health (uptime/LB checks) comes before it, and /oauth/finalize is exempt:
+// both are reached on localhost (Host 127.0.0.1), never through the public
+// proxy. The cuevote-server calls the second one server-to-server; it stays
+// protected by the finalize secret, so skipping the host check costs no security.
+const HOST_CHECK_EXEMPT = new Set(["/oauth/finalize"]);
 if (config.http.allowedHosts.length) {
   const allowed = new Set(config.http.allowedHosts.map((h) => h.split(":")[0]));
   app.use((req: Request, res: Response, next) => {
@@ -127,30 +145,25 @@ app.post("/oauth/finalize", express.json(), (req: Request, res: Response) => {
   }
 });
 
-app.get("/health", (_req: Request, res: Response) => res.json({ status: "ok", sessions: sessions.size }));
-
 // Every /mcp request must carry a valid OAuth access token.
 const bearer = requireBearerAuth({ verifier: provider, requiredScopes: [] });
 
 app.post("/mcp", bearer, express.json(), async (req: Request, res: Response) => {
-  const userId = userIdOf(req);
-  const sid = req.headers["mcp-session-id"] as string | undefined;
-
-  if (sid) {
-    const s = sessions.get(sid);
+  if (req.headers["mcp-session-id"]) {
+    const s = sessionOf(req);
     if (!s) return rpcErr(res, 404, "Unknown or expired session.");
-    if (s.userId !== userId) return rpcErr(res, 403, "Session does not belong to this user.");
     s.lastSeen = Date.now();
     await s.transport.handleRequest(req, res, req.body);
     return;
   }
 
   if (!isInitializeRequest(req.body)) return rpcErr(res, 400, "Initialize a session first.");
-  if (!userId) return rpcErr(res, 401, "No user associated with token.");
+  const { userId, grantId, approvedAt } = grantOf(req);
+  if (!userId || !grantId || !approvedAt) return rpcErr(res, 401, "No user associated with token.");
   if (sessions.size >= MAX_SESSIONS) return rpcErr(res, 503, "Too many active sessions; try again later.");
 
   // Bridge connects AS this user via a freshly minted WS session per connect.
-  const bridge = new CueVoteBridge(() => mintSessionToken(userId));
+  const bridge = new CueVoteBridge(() => mintSessionToken({ userId, grantId, approvedAt }));
   const server = new McpServer({ name: "cuevote-dj", version: "0.1.0" });
   registerDjTools(server, bridge); // DJ tools ONLY.
 
@@ -158,7 +171,7 @@ app.post("/mcp", bearer, express.json(), async (req: Request, res: Response) => 
     sessionIdGenerator: () => randomUUID(),
     enableJsonResponse: true,
     onsessioninitialized: (id: string) => {
-      sessions.set(id, { transport, bridge, userId, lastSeen: Date.now() });
+      sessions.set(id, { transport, bridge, grantId, lastSeen: Date.now() });
     },
   });
   transport.onclose = () => {
@@ -178,10 +191,8 @@ app.post("/mcp", bearer, express.json(), async (req: Request, res: Response) => 
 });
 
 async function handleSession(req: Request, res: Response): Promise<void> {
-  const sid = req.headers["mcp-session-id"] as string | undefined;
-  const s = sid ? sessions.get(sid) : undefined;
+  const s = sessionOf(req);
   if (!s) return rpcErr(res, 404, "Unknown or expired session.");
-  if (s.userId !== userIdOf(req)) return rpcErr(res, 403, "Session does not belong to this user.");
   s.lastSeen = Date.now();
   await s.transport.handleRequest(req, res);
 }
@@ -204,7 +215,7 @@ app.delete("/mcp", bearer, handleSession);
 const httpServer = app.listen(config.http.port, config.http.host, () => {
   const devActive = config.oauth.devUser && process.env.NODE_ENV !== "production";
   console.error(
-    `[cuevote-mcp:http] DJ MCP (OAuth) on ${config.http.publicUrl}/mcp — DJ tools only` +
+    `[cuevote-mcp:http] DJ MCP (OAuth) on ${config.http.publicUrl}/mcp — ${config.http.isOn ? "DJ tools only" : "switched off (CUEVOTE_PUBLIC_DJ)"}` +
       (devActive ? ` [DEV identity: ${config.oauth.devUser}]` : ""),
   );
   if (config.oauth.devUser && process.env.NODE_ENV === "production") {

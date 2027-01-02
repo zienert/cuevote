@@ -30,8 +30,8 @@ export const DATA = STATES.includes(PARAMS.get('data')) ? PARAMS.get('data') : '
 
 const LONG_TEXTS = new Set([
 	'lobby.terms', 'cookie.withdraw', 'cookie.withdrawnTitle', 'cookie.withdrawnBody', 'cookie.withdrawnAppleHost', 'lobby.listedNote', 'lobby.showHost',
-	'cookie.title', 'cookie.signInName', 'cookie.later', 'cookie.accept', 'cookie.load', 'join.youtubeTitle', 'join.accept',
-	'consent.box', 'consent.details', 'consent.autoplay', 'consent.withdraw', 'consent.changed', 'consent.agreeByJoining', 'consent.agreeByAccepting',
+	'cookie.title', 'cookie.signInName', 'cookie.later', 'cookie.accept', 'cookie.load', 'join.youtubeTitle', 'join.appleTitle', 'join.accept',
+	'consent.box', 'consent.details', 'consent.detailsIOSApp', 'consent.autoplay', 'consent.withdraw', 'consent.changed', 'consent.agreeByJoining', 'consent.agreeByAccepting',
 	'appleMusic.contentNotice', 'appleMusic.contentAccept',
 ]);
 export const withLongTexts = (t) => (PARAMS.has('long')
@@ -43,7 +43,7 @@ export const WORST_CHANNEL_NAME = 'Geburtstagsüberraschungsparty für Aleksandr
 
 // [title, artist]. YouTube titles end at 100 characters, Apple Music's
 // classical titles run longer. null: the field is missing, as after the
-// 28-day cleanup of YouTube metadata.
+// server's daily clean-up of old data from YouTube.
 export const WORST_SONGS = [
 	['Symphony No. 9 in D Minor, Op. 125 "Choral": IV. Finale. Presto – Allegro assai – Rezitativo (Ode to Joy)', 'Berliner Philharmoniker, Herbert von Karajan, Wiener Singverein, Gundula Janowitz & Walter Berry'],
 	['Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz', 'K'],
@@ -58,6 +58,8 @@ export const WORST_SONGS = [
 	['Intro', 'The xx'],
 	['Intro', 'The xx'],
 	['  Leading   and   trailing   spaces  ', 'dana'],
+	['Sommernachtstraum am Baggersee – das komplette Wohnzimmerkonzert mit allen Zugaben (Live-Mitschnitt in voller Länge)', 'Wohnzimmerkonzerte Niederrhein'],
+	['เพลงรักริมทะเลยามเย็น (มิวสิกวิดีโออย่างเป็นทางการ)', 'ดนตรีริมทะเล'],
 ];
 
 // Who suggested it: a long name, a short one, a guest, emoji first, a name
@@ -77,7 +79,7 @@ export const WORST_SUGGESTERS = [
 export const WORST_SCORES = [1284, 99, 12, 1, 0, 0, -1, -12, 3, 2, 1, 0, 0];
 
 // A picture that fails to load: the fallback has to show.
-const BROKEN_PICTURE = 'data:image/png;base64,AAAA';
+export const BROKEN_PICTURE = 'data:image/png;base64,AAAA';
 export const WORST_USER = { name: 'Christopher Alexander Montgomery III', picture: BROKEN_PICTURE };
 
 // [name, options] for the lobby's channel(): see __LobbyPreview.jsx.
@@ -85,12 +87,20 @@ export const WORST_CHANNELS = [
 	[WORST_CHANNEL_NAME, { listeners: 1284, thumb: 0, flag: 'de', mine: true, host: WORST_USER.name, track: WORST_SONGS[0] }],
 	['Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz', { provider: 'apple', listeners: 1, flag: 'de', mine: true, host: 'Aleksandra Wiśniewska-Kowalczyk' }],
 	['Jo', { active: false, flag: 'zz', host: 'K' }],
-	['週末カラオケパーティー！みんなで歌おう', { listeners: 12, thumb: 1, flag: 'jp', track: WORST_SONGS[4] }],
+	// Lines that older apps wrote for accounts without a name. None of them
+	// may show "null" or an empty "Hosted by".
+	['週末カラオケパーティー！みんなで歌おう', { listeners: 12, thumb: 1, flag: 'jp', track: WORST_SONGS[4], line: 'Hosted by null' }],
 	['سهرة الخميس مع الأصدقاء', { listeners: 3, thumb: 2, flag: 'sa', host: 'نور الهدى عبد الرحمن', track: WORST_SONGS[5] }],
-	['<b>Bold</b> &amp; **Beautiful** <script>alert(1)</script>', { listeners: 2, thumb: 3, track: WORST_SONGS[6] }],
-	['🦊🔥🎉', { provider: 'apple', listeners: 7 }],
+	['<b>Bold</b> &amp; **Beautiful** <script>alert(1)</script>', { listeners: 2, thumb: 3, track: WORST_SONGS[6], line: 'Hosted by undefined' }],
+	['🦊🔥🎉', { provider: 'apple', listeners: 7, line: 'Hosted by ' }],
 	['Party', { listeners: 5, thumb: 4, flag: 'gb', track: WORST_SONGS[2] }],
-	['Party', { listeners: 5, thumb: 4, flag: 'gb', track: WORST_SONGS[2] }],
+	['Party', { listeners: 5, thumb: 4, flag: 'gb', track: WORST_SONGS[2], line: 'null' }],
+	// A long title and one in Thai under their stills; a track without a
+	// picture and one whose picture does not load: both cards are plain.
+	['Wohnzimmer', { listeners: 8, thumb: 0, flag: 'de', track: WORST_SONGS[13] }],
+	['บ้านริมทะเล', { listeners: 4, thumb: 1, flag: 'th', track: WORST_SONGS[14] }],
+	['Kein Bild', { listeners: 2, thumb: false, flag: 'de', track: WORST_SONGS[13] }],
+	['Bild lädt nicht', { listeners: 2, thumb: BROKEN_PICTURE, flag: 'de', track: WORST_SONGS[14] }],
 	['Đêm Nhạc Trẻ Sài Gòn', { listeners: 12345, thumb: 5, flag: 'vn', isPublic: false, password: true, mine: true }],
 	['  Sam   Lee ', { provider: 'apple', isPublic: false, password: true, flag: 'us' }],
 ];

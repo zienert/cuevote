@@ -16,15 +16,12 @@
 // bar (Developer Policies III.C.2: the user starts the playback).
 import React from 'react';
 import PropTypes from 'prop-types';
-import { CalendarPlus, Headphones, Pencil } from 'lucide-react';
+import { CalendarPlus, Pencil } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
-import { Consent } from '../contexts/ConsentContext';
-import { CoverImage } from './CoverImage';
+import { ROW_STILL, VideoStill } from './VideoStill';
 import { Skeleton } from './Skeleton';
 import { isUnplanned } from '../utils/programme';
 import { isSameDay, programmeClock, programmeDay, programmeMoment } from './programmeFormat';
-
-const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
 // The heading of a group of the list, as the queue and the playlist view
 // write it: a label and, when there is one, how many rows follow.
@@ -243,36 +240,23 @@ BlockLine.propTypes = {
 };
 
 // One entry of a block: a row of the list as a title of the queue is one (the
-// same surface, the same cover, the same two sizes of text). Where the queue's
+// same surface, the same still, the same two sizes of text). Where the queue's
 // row has the votes, this one has the time the entry begins. Nothing in it can
 // be pressed: a block's order is fixed, and Play is in the player bar.
 function EntryRow({ item, isActive = false, id }) {
 	const { t, language } = Language.useLanguage();
-	const { hasConsent } = Consent.useConsent();
 	return (
 		<li
 			id={id}
 			aria-current={isActive ? 'true' : undefined}
-			className={`flex items-center gap-3 rounded-xl bg-card px-3 py-2 ${isActive
+			// The row is the container its still takes its width from, as in
+			// Track, and as high as a row there.
+			className={`flex min-h-[3.75rem] items-center gap-3 rounded-xl bg-card px-3 py-2 [container-type:inline-size] ${isActive
 				// What plays now: the green outline of the list's current title.
 				? 'ring-1 ring-inset ring-green-500 shadow-[0_0_14px_rgb(34_197_94/0.3)]'
 				: ''}`}
 		>
-			{!item.title ? (
-				<div className="skeleton h-12 w-12 flex-none rounded-lg bg-raised" aria-hidden="true" />
-			) : hasConsent ? (
-				<CoverImage
-					src={item.thumbnail ?? buildThumbnailUrl(item.videoId)}
-					fallbackSrc={buildThumbnailUrl(item.videoId)}
-					alt=""
-					className="h-12 w-12 flex-none rounded-lg"
-					loading="lazy"
-				/>
-			) : (
-				<div className="flex h-12 w-12 flex-none items-center justify-center rounded-lg bg-raised">
-					<Headphones size={20} className="text-ink-3" aria-hidden="true" />
-				</div>
-			)}
+			<VideoStill src={item.thumbnail || undefined} pending={!item.title} className={ROW_STILL} />
 			<div className="min-w-0 flex-1">
 				{item.title
 					? <p dir="auto" className="cv-bidi truncate text-[15px] font-medium leading-5 text-ink" title={item.title}>{item.title}</p>

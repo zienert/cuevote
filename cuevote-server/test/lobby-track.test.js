@@ -5,6 +5,7 @@
 // the room, never what it is playing. The list takes a loaded room from memory
 // and any other from the preview stored with it, so the track stays out of both.
 
+require('./helpers/no-network');
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

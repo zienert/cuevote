@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
-import React, { useRef, useEffect, useState } from "react";
+import React, { useCallback, useRef, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import PropTypes from "prop-types";
 import { ArrowDown, ArrowUp } from "lucide-react";
@@ -10,6 +10,10 @@ import { ChannelLibrary } from "./ChannelLibrary";
 import { ReorderList } from "./ReorderList";
 import { BlockGroup, ListHeading } from "./ProgrammeList";
 import { LegalLinks } from "./LegalLinks";
+import { OwnDataNote } from "./OwnDataNote";
+import { RemoteNote } from "./PlayerNotes";
+import { isAppleKey } from "../utils/trackKeys";
+import { deviceDetection } from "../utils/deviceDetection";
 
 export function PlaylistView({
     history,
@@ -20,6 +24,7 @@ export function PlaylistView({
     votesEnabled = true,
     onPreview,
     onDelete,
+    isOwner = false,
     onRecommend,
     onAdd,
     activeSuggestionId,
@@ -33,11 +38,23 @@ export function PlaylistView({
     programme = null,
     block = null,
     onEditProgramme,
+    // What the channel plays ('youtube' or 'apple'); without it the titles
+    // say so themselves.
+    provider,
+    // Whether this device has the channel's player. Where it has none (a
+    // phone's browser, a channel that shows its guests only the list), the
+    // list says so itself: RemoteNote.
+    showsPlayer = true,
 }) {
     const scrollRef = useRef(null);
     const [expandedTrackId, setExpandedTrackId] = useState(null);
     const [showJumpToNow, setShowJumpToNow] = useState(false);
     const [jumpDirection, setJumpDirection] = useState("down");
+    // Rows that ask to confirm a block or a removal right now. Their answers
+    // sit at the row's right edge, under the floating "Back to Now" button,
+    // so the button gives way while one is open.
+    const [confirmingRows, setConfirmingRows] = useState(0);
+    const noteConfirming = useCallback((open) => setConfirmingRows((count) => count + (open ? 1 : -1)), []);
     const { t } = Language.useLanguage();
 
     const handleToggleExpand = (trackId) => {
@@ -126,6 +143,15 @@ export function PlaylistView({
     const blockRuns = !!block?.entryPlays;
 
     const isLibrary = activeTab === "library";
+    // Not in an Apple Music channel: nothing there comes from YouTube.
+    const fromYouTube = provider ? provider !== "apple" : ![currentTrack, ...queue, ...history].some(track => isAppleKey(track?.videoId));
+    const hasRows = history.length > 0 || !!currentTrack || filteredQueue.length > 0 || !!block;
+    const saysRemote = fromYouTube && !showsPlayer;
+    // The video that plays, on YouTube: the way to all that YouTube's own
+    // player offers.
+    const watchUrl = saysRemote && currentTrack?.videoId
+        ? `https://www.youtube.com/watch?v=${encodeURIComponent(currentTrack.videoId)}`
+        : undefined;
 
     return (
         <div className="flex flex-col h-full bg-page text-ink relative">
@@ -133,6 +159,7 @@ export function PlaylistView({
                 <div className="flex-1 min-h-0">
                     <ChannelLibrary
                             history={history}
+                            provider={fromYouTube ? "youtube" : "apple"}
                             onAdd={onAdd}
                             onDelete={onLibraryDelete}
                             onPreview={onPreview}
@@ -141,6 +168,8 @@ export function PlaylistView({
                             suggestions={suggestions}
                             isFetchingSuggestions={isFetchingSuggestions}
                             queueVideoIds={queueVideoIds}
+                            isOwner={isOwner}
+                            onConfirmingChange={noteConfirming}
                         />
                 </div>
             ) : (
@@ -150,9 +179,11 @@ export function PlaylistView({
                 >
                     {/* data-room-list: see Queue. */}
                     <div data-room-list className="max-w-3xl mx-auto space-y-6 py-4 px-3 outline-none sm:px-4">
-                        {/* History */}
+                        {/* History. What was played steps back: the words and the
+                            rows' surface, not the pictures, which stay as YouTube
+                            made them (Track's `dimmed`). */}
                         {history.length > 0 && (
-                            <div className="space-y-1 opacity-60 transition-opacity duration-200 hover:opacity-100">
+                            <div className="group/played space-y-1">
                                 <div className="flex items-baseline gap-2 px-3 pb-1">
                                     <span className="text-[13px] font-medium text-ink-2">{t('playlist.history')}</span>
                                     <span className="text-[13px] tabular-nums text-ink-3">
@@ -169,6 +200,7 @@ export function PlaylistView({
                                         onVote={() => { }}
                                         onToggleExpand={() => handleToggleExpand(`hist-${track.id}-${i}`)}
                                         readOnly={true}
+                                        dimmed
                                         votesEnabled={votesEnabled}
                                         onRecommend={onRecommend}
                                         onAdd={onAdd}
@@ -178,6 +210,9 @@ export function PlaylistView({
                                         suggestions={suggestions}
                                         isFetchingSuggestions={isFetchingSuggestions}
                                         queueVideoIds={queueVideoIds}
+                                        safetyActions
+                                        isOwner={isOwner}
+                                        onConfirmingChange={noteConfirming}
                                     />
                                 ))}
                             </div>
@@ -210,11 +245,31 @@ export function PlaylistView({
                                     suggestions={suggestions}
                                     isFetchingSuggestions={isFetchingSuggestions}
                                     queueVideoIds={queueVideoIds}
+                                    safetyActions
+                                    isOwner={isOwner}
+                                    onConfirmingChange={noteConfirming}
                                 />
                             </div>
                         )}
                         {block && <BlockGroup programme={programme} block={block} onEdit={onEditProgramme} />}
                         </>)}
+
+                        {/* Two quiet lines right under the title that plays, which
+                            is what the list shows when it opens; its first row can
+                            be fifty titles further up.
+                            Without a player on this device the list says so, and
+                            why: a phone's or a tablet's browser gets none from
+                            CueVote, and elsewhere the host shows guests only the
+                            list.
+                            And the votes, who suggested a title and the times of a
+                            programme stand here next to titles and pictures from
+                            YouTube: the list says that they are CueVote's. */}
+                        {(saysRemote || (fromYouTube && hasRows)) && (
+                            <div className="space-y-2 px-3">
+                                {saysRemote && <RemoteNote reason={deviceDetection.isMobileWebBrowser() ? 'browser' : 'host'} videoUrl={watchUrl} />}
+                                {fromYouTube && hasRows && <OwnDataNote votes={votesEnabled} programme={!!block} />}
+                            </div>
+                        )}
 
                         {/* Queue */}
                         {filteredQueue.length > 0 ? (
@@ -239,6 +294,9 @@ export function PlaylistView({
                                         suggestions={suggestions}
                                         isFetchingSuggestions={isFetchingSuggestions}
                                         queueVideoIds={queueVideoIds}
+                                        safetyActions
+                                        isOwner={isOwner}
+                                        onConfirmingChange={noteConfirming}
                                     />
                                     </div>
                                 ))}
@@ -266,7 +324,7 @@ export function PlaylistView({
                 AppPromoFooter (~52px tall) — keep in sync if that footer's height changes.
                 The margin keeps it clear of the room's bar at the bottom of a phone.
                 It lies under the consent card (z-[100]), or it would hide that card's buttons. */}
-            {!isLibrary && showJumpToNow && currentTrack && !disableFloatingUI && createPortal(
+            {!isLibrary && showJumpToNow && currentTrack && !disableFloatingUI && confirmingRows === 0 && createPortal(
                 <div
                     className={`fixed ${appFooterPresent ? 'bottom-20' : 'bottom-6'} right-4 z-[90] animate-fadeIn sm:right-8`}
                     style={{ marginBottom: 'var(--bottom-bar-h, 0px)' }}
@@ -308,4 +366,6 @@ PlaylistView.propTypes = {
     programme: PropTypes.object,
     block: PropTypes.object,
     onEditProgramme: PropTypes.func,
+    provider: PropTypes.oneOf(["youtube", "apple"]),
+    showsPlayer: PropTypes.bool,
 };

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useCallback, useContext, useState, useEffect, useRef } from 'react';
 import { ConsentContext } from './ConsentContextValue.js';
-import { AGREEMENT, APPLE_CONSENT, YOUTUBE_CONSENT, askLater, asksLater, forgetWithdrawn, isOnRecord, isWithdrawal, justWithdrawn, knowsOlderTexts, putOnRecord, withdrawConsent } from '../utils/consent';
+import { AGREEMENT, APPLE_CONSENT, YOUTUBE_CONSENT, askLater, asksLater, forgetWithdrawn, isAnswer, isOnRecord, isWithdrawal, justWithdrawn, knowsOlderTexts, putOnRecord, withdrawConsent } from '../utils/consent';
 
 // Single export with inline functions so bundler cannot reorder and cause TDZ.
 export const Consent = {
@@ -65,9 +65,23 @@ export const Consent = {
 			// Withdrawn in another tab, or before "Back" brought this page out of
 			// the browser's memory just as it was left. A page that has loaded
 			// nothing of theirs stays, with what somebody writes in it.
-			const onStorage = (event) => { if (isWithdrawal(event) && loadedFor.current.size > 0) loadAnew(); };
+			// What was said in another tab holds for this browser: nobody is
+			// asked twice.
+			const takeOver = () => {
+				if (isOnRecord(AGREEMENT)) setHasAgreed(true);
+				if (isOnRecord(APPLE_CONSENT)) setHasAppleConsent(true);
+				if (!isOnRecord(YOUTUBE_CONSENT)) return;
+				setHasConsent(true);
+				setShowBanner(false);
+			};
+			const onStorage = (event) => {
+				if (isAnswer(event)) takeOver();
+				else if (isWithdrawal(event) && loadedFor.current.size > 0) loadAnew();
+			};
 			const onPageShow = ({ persisted }) => {
-				if (persisted && [...loadedFor.current].some((key) => !isOnRecord(key))) loadAnew();
+				if (!persisted) return;
+				if ([...loadedFor.current].some((key) => !isOnRecord(key))) loadAnew();
+				else takeOver();
 			};
 			window.addEventListener('storage', onStorage);
 			window.addEventListener('pageshow', onPageShow);
@@ -77,9 +91,14 @@ export const Consent = {
 			};
 		}, [stopLoading]);
 
+		// When somebody last agreed on this page, null before that. An account
+		// that signs in goes with an answer from just now, not with one of an
+		// earlier visit (SafetyProvider).
+		const [agreedAt, setAgreedAt] = useState(null);
 		const agree = () => {
 			putOnRecord(AGREEMENT);
 			setHasAgreed(true);
+			setAgreedAt(Date.now());
 		};
 		// A card that asks somebody who has not agreed yet says next to its
 		// button what else a press on it means: agreeing to the terms and the
@@ -107,7 +126,7 @@ export const Consent = {
 		// The card is open, or opens in a moment.
 		const isAsking = showBanner || (!hasConsent && asksOnItsOwn);
 		return (
-			<ConsentContext.Provider value={{ hasConsent, hasAgreed, isReturning, agree, showBanner, isAsking, giveConsent, askForConsent, postponeConsent, requestedOn, setShowBanner, hasAppleConsent, giveAppleConsent, canWithdraw, withdrawConsent: withdraw, withdrawn, closeWithdrawn }}>
+			<ConsentContext.Provider value={{ hasConsent, hasAgreed, agreedAt, isReturning, agree, showBanner, isAsking, giveConsent, askForConsent, postponeConsent, requestedOn, setShowBanner, hasAppleConsent, giveAppleConsent, canWithdraw, withdrawConsent: withdraw, withdrawn, closeWithdrawn }}>
 				{children}
 			</ConsentContext.Provider>
 		);

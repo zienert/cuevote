@@ -6,6 +6,7 @@ import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google';
 import { useLocation } from 'react-router-dom';
 import { Consent } from '../contexts/ConsentContext';
 import { GoogleSignInContext } from '../contexts/GoogleSignInContext';
+import { isIOSApp } from '../utils/nativeBridge';
 import { CookieConsent } from './CookieConsent';
 
 // Shows nothing: it only knows how to open Google's sign-in.
@@ -42,8 +43,8 @@ export function ConditionalGoogleOAuthProvider({ children }) {
 		opener.current?.();
 	}, []);
 
-	// An Apple channel has no welcome screen, and signing in with Google needs
-	// this consent (the button did nothing, 14.11.2026).
+	// Signing in with Google needs this consent, and the first screen of an
+	// Apple channel does not ask for it (the button did nothing, 14.11.2026).
 	const forSignIn = requestedOn === pathname;
 
 	return (
@@ -51,8 +52,9 @@ export function ConditionalGoogleOAuthProvider({ children }) {
 			{children}
 			{/* Beside the page, not around it: a consent given in the middle of
 			    something would build the whole page anew, and a half-written
-			    suggestion or an open dialog would be gone. */}
-			{hasConsent && clientId && (
+			    suggestion or an open dialog would be gone. Not in the iOS app: it
+			    signs in with Google itself (GoogleAuthButton). */}
+			{hasConsent && clientId && !isIOSApp() && (
 				<GoogleOAuthProvider clientId={clientId}>
 					<GoogleSignIn opener={opener} onSuccess={onSuccess} />
 				</GoogleOAuthProvider>

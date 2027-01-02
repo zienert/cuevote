@@ -307,7 +307,10 @@ describe('Database Module', () => {
       });
 
       const result = db.deleteUser(userId);
-      assert.equal(result, true);
+      assert.equal(result.user, true);
+      assert.equal(result.sessions, 1);
+      assert.equal(result.rooms, 1);
+      assert.equal(db.deleteUser(userId).user, false, 'a second deletion finds nothing');
 
       assert.equal(db.getUser(userId), undefined);
       assert.equal(db.getSession('gdpr-session'), undefined);
@@ -415,12 +418,12 @@ describe('Database Module', () => {
         db.updateLobbyPreview(id, preview);
       }
 
-      // Backdate the dormant room past the 28-day window via a second
+      // Backdate the dormant room past the 13-day window via a second
       // connection (the module doesn't expose raw SQL, deliberately).
       const Database = require('better-sqlite3');
       const raw = new Database(path.join(__dirname, 'cuevote.db'));
       raw.prepare('UPDATE rooms SET last_active_at = ? WHERE id = ?')
-        .run(Math.floor(Date.now() / 1000) - (29 * 24 * 60 * 60), 'preview-room-dormant');
+        .run(Math.floor(Date.now() / 1000) - (14 * 24 * 60 * 60), 'preview-room-dormant');
       raw.close();
 
       const count = db.cleanupStaleLobbyPreviews();

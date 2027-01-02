@@ -4,9 +4,9 @@ CueVote (the "Software") is licensed under the PolyForm Noncommercial License 1.
 
 The Software bundles or links to the open-source components listed below, each governed by its own license. Below the lists stand the copyright lines and the license texts that these licenses ask to keep, as each package ships them.
 
-This file is generated from `npx license-checker --production` and the installed packages by [`scripts/build-notices.mjs`](scripts/build-notices.mjs). Do not edit by hand — re-run the script after dependency changes.
+This file is generated from `npx license-checker --production`, the installed packages and the Android app's `build.gradle` by [`scripts/build-notices.mjs`](scripts/build-notices.mjs). Do not edit by hand — re-run the script after dependency changes.
 
-_Last generated: 2026-12-28_
+_Last generated: 2027-01-02_
 
 ---
 
@@ -50,13 +50,14 @@ _Last generated: 2026-12-28_
 
 ## Backend (`cuevote-server`)
 
-### Direct dependencies (7)
+### Direct dependencies (8)
 
 | Package | Version | License | Author | Source |
 | --- | --- | --- | --- | --- |
 | bcryptjs | 3.0.3 | BSD-3-Clause | Daniel Wirtz | [source](https://github.com/dcodeIO/bcrypt.js) |
 | better-sqlite3 | 12.6.2 | MIT | Joshua Wise | [source](https://github.com/WiseLibs/better-sqlite3) |
 | dotenv | 17.2.3 | BSD-2-Clause | — | [source](https://github.com/motdotla/dotenv) |
+| jose | 6.3.1 | MIT | Filip Skokan | [source](https://github.com/panva/jose) |
 | pino | 10.3.1 | MIT | Matteo Collina | [source](https://github.com/pinojs/pino) |
 | transliteration | 2.6.1 | MIT | — | [source](https://github.com/yf-hk/transliteration) |
 | ws | 8.23.4 | MIT | Einar Otto Stangvik | [source](https://github.com/websockets/ws) |
@@ -268,6 +269,30 @@ _Last generated: 2026-12-28_
 
 </details>
 
+---
+
+## Android app (`android-app`)
+
+### Direct dependencies (13)
+
+These come on top of the web app, which the Android app shows. The text of the Apache License 2.0 stands below, with the packages that ship it.
+
+| Library | Version | License | Author | Source |
+| --- | --- | --- | --- | --- |
+| androidx.activity:activity-ktx | 1.13.0 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/activity) |
+| androidx.appcompat:appcompat | 1.8.0 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/appcompat) |
+| androidx.constraintlayout:constraintlayout | 2.2.2 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/constraintlayout) |
+| androidx.core:core-ktx | 1.18.0 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/core) |
+| androidx.credentials:credentials-play-services-auth | 1.6.0 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/credentials) |
+| androidx.credentials:credentials | 1.6.0 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/credentials) |
+| androidx.lifecycle:lifecycle-runtime-ktx | 2.11.1 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/lifecycle) |
+| androidx.webkit:webkit | 1.18.0 | Apache-2.0 | The Android Open Source Project | [source](https://developer.android.com/jetpack/androidx/releases/webkit) |
+| com.google.android.gms:play-services-base | 18.5.0 | [Android Software Development Kit License](https://developer.android.com/studio/terms.html) | Google LLC | — |
+| com.google.android.libraries.identity.googleid:googleid | 1.2.1 | [Android Software Development Kit License](https://developer.android.com/studio/terms.html) | Google LLC | — |
+| com.google.android.material:material | 1.14.0 | Apache-2.0 | Google LLC | [source](https://github.com/material-components/material-components-android) |
+| com.google.zxing:core | 3.5.4 | Apache-2.0 | ZXing authors | [source](https://github.com/zxing/zxing) |
+| com.journeyapps:zxing-android-embedded | 4.3.0 | Apache-2.0 | ZXing authors, Journey Mobile | [source](https://github.com/journeyapps/zxing-android-embedded) |
+
 ## Notes on Dual-Licensed Packages
 
 The following packages offer a choice of licenses. CueVote elects the indicated license:
@@ -275,6 +300,16 @@ The following packages offer a choice of licenses. CueVote elects the indicated 
 - `dompurify@3.4.17` — offered as `(MPL-2.0 OR Apache-2.0)`, used under **Apache-2.0**
 - `expand-template@2.0.3` — offered as `(MIT OR WTFPL)`, used under **MIT**
 - `rc@1.2.8` — offered as `(BSD-2-Clause OR MIT OR Apache-2.0)`, used under **MIT**
+
+## Third-Party Branding
+
+The frontend shows YouTube's "Developed with YouTube" logo next to content from YouTube. The logo is not open source and is not covered by this project's license.
+
+| File | Source | Fetched | Terms |
+| --- | --- | --- | --- |
+| `cuevote-client/public/developed-with-youtube-sentence-case-light.png` | <https://developers.google.com/static/youtube/images/developed-with-youtube-sentence-case-light.png> | 2027-01-01 | YouTube branding, used under the YouTube API Services Branding Guidelines, not covered by this project's license |
+
+The file is YouTube's own, unchanged (SHA-256 `b0a3ef7015b44b4ecb579248409a6435692d0e01848b8da35e1b6e0462548794`).
 
 ---
 
@@ -1269,7 +1304,7 @@ SOFTWARE.
 
 </details>
 
-### MIT: js-tokens 4.0.0 and 37 more
+### MIT: js-tokens 4.0.0 and 38 more
 
 ~~~text
 js-tokens 4.0.0: Copyright (c) 2014, 2015, 2016, 2017, 2018 Simon Lydell
@@ -1285,6 +1320,7 @@ deep-extend 0.6.0: Copyright (c) 2013-2018, Viacheslav Lotsmanov
 end-of-stream 1.4.5: Copyright (c) 2014 Mathias Buus
 expand-template 2.0.3: Copyright (c) 2018 Lars-Magnus Skog
 fs-constants 1.0.0: Copyright (c) 2018 Mathias Buus
+jose 6.3.1: Copyright (c) 2018 Filip Skokan
 mkdirp-classic 0.5.3: Copyright (c) 2020 James Halliday (mail@substack.net) and Mathias Buus
 pino 10.3.1: Copyright (c) 2016-2025 Matteo Collina, David Mark Clements and the Pino contributors listed at <https://github.com/pinojs/pino#the-team> and in the README file.
 prebuild-install 7.1.3: Copyright (c) 2015 Mathias Buus

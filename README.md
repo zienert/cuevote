@@ -62,7 +62,7 @@ Whether you're hosting a house party, a dorm pre-drink, or just hanging out onli
 ### 🤖 AI & Automation (MCP)
 * **Model Context Protocol server:** CueVote ships an MCP server (`cuevote-mcp/`) so it can be driven from an AI assistant (Claude Desktop/Code, …).
     * *Ops console:* read-only insight (rooms, users, stats, retention health) + live moderation (skip, ban, approve, GDPR delete) for the operator, over SSH.
-    * *AI DJ:* an OAuth-protected remote mode ("Connect with CueVote") lets a user attach their AI to suggest songs, vote, and see what's playing — in their own name.
+    * *AI DJ:* an OAuth-protected remote mode ("Connect with CueVote") lets a user attach their AI to suggest songs, vote, and see what's playing — in their own name. Switched off until YouTube has agreed to it (`CUEVOTE_PUBLIC_DJ`).
 
 ### ⚖️ Legal & Privacy
 * **GDPR Compliant:** Users have full control to request account deletion and data removal directly within the app.

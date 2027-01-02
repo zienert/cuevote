@@ -10,6 +10,7 @@
 // because availability differs per country.
 // https://developer.apple.com/documentation/applemusicapi
 const { appleTrackKey, parseTrackKey, CATALOG_TYPE_BY_KIND } = require('./track-keys');
+const { isBlocked } = require('./video-rules');
 
 const API_BASE = 'https://api.music.apple.com/v1/catalog';
 const STOREFRONT = /^[a-z]{2}$/;
@@ -317,8 +318,8 @@ function namesEnough(track, telling) {
  * The search result a guest most likely meant: the title they typed, by the
  * artist they named (or the original artist), the original rather than a
  * remix, live or lyric video unless they asked for one, a music video rather
- * than the plain song. Ties keep Apple's order, music videos first. Returns
- * null without results.
+ * than the plain song. Ties keep Apple's order, music videos first. Never one
+ * that the operator blocked. Returns null without results.
  */
 function bestMatch(term, { videos = [], songs = [] } = {}) {
     const query = new Set(words(term));
@@ -326,7 +327,7 @@ function bestMatch(term, { videos = [], songs = [] } = {}) {
     const candidates = [
         ...songs.map((track, index) => ({ ...analyze(track, query), index, kind: 1 })),
         ...videos.map((track, index) => ({ ...analyze(track, query), index, kind: 0 })),
-    ].filter(c => namesEnough(c.track, telling));
+    ].filter(c => namesEnough(c.track, telling) && !isBlocked(c.track.videoId));
     if (candidates.length === 0) return null;
     const original = originalArtist(candidates);
     const plainSongs = new Set(candidates.filter(c => c.plain).map(c => c.song));

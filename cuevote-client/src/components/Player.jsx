@@ -4,7 +4,7 @@ import React from "react";
 import PropTypes from "prop-types";
 
 export const Player = React.memo(function Player({ playerContainerRef }) {
-  return <div ref={playerContainerRef} className="h-full w-full" />;
+  return <div ref={playerContainerRef} className="cv-player h-full w-full" />;
 });
 
 Player.displayName = "Player";

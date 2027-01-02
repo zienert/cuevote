@@ -54,10 +54,11 @@ function isAndroid() {
 }
 
 // A phone/tablet WEB browser (iOS or Android), not the native wrapper, not a TV.
-// These clients are forced into Venue Mode (vote/suggest only): in-browser video
-// playback & prelisten are unreliable and ToS-sensitive, so the full player lives
-// in the native app. iOS cannot sideload, so only Android sees the app-download
-// footer — that gating lives at the call site via isAndroid().
+// These clients are forced into Venue Mode (vote, suggest, and listen in to a
+// title): a phone's browser often blocks a video that starts by itself, as every
+// next title of a channel does, so the channel's player lives in the native app.
+// iOS cannot sideload, so only Android sees the app-download footer — that gating
+// lives at the call site via isAndroid().
 function isMobileWebBrowser() {
 	return (isIOS() || isAndroid()) && !isNativeApp();
 }

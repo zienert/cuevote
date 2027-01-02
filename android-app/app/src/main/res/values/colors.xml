@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CueVote's page color (the web app's theme-color). Shown behind the
+         system bars, at startup and behind the loading and offline screens. -->
+    <color name="cuevote_background">#090908</color>
+</resources>

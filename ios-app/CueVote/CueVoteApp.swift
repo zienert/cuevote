@@ -2,14 +2,13 @@ import SwiftUI
 
 @main
 struct CueVoteApp: App {
+    init() {
+        Self.excludeWebKitDataFromBackup()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .onAppear {
-                    // Keep Screen On (Wakefulness)
-                    UIApplication.shared.isIdleTimerDisabled = true
-                    Self.excludeWebKitDataFromBackup()
-                }
         }
     }
 

@@ -2,9 +2,23 @@
 // Copyright (c) 2026 Julian Zienert
 const { z } = require('zod');
 
-const LoginPayload = z.object({
-  token: z.string().min(1).max(4096),
-});
+// LOGIN carries one Google credential: an access token (web and iOS sign-in)
+// or an ID token (the Android app's sign-in through Credential Manager).
+const LoginPayload = z.union([
+  z.object({ token: z.string().min(1).max(4096) }),
+  z.object({ idToken: z.string().min(1).max(4096) }),
+  // Sign in with Apple through the iOS app (apple-sign-in.js). Apple sends
+  // the name only on the first sign-in, so it is optional.
+  z.object({
+    apple: z.object({
+      identityToken: z.string().min(1).max(8192),
+      authorizationCode: z.string().min(1).max(1024).optional(),
+      nonce: z.string().min(16).max(128),
+      givenName: z.string().max(100).optional(),
+      familyName: z.string().max(100).optional(),
+    }),
+  }),
+]);
 
 const ResumeSessionPayload = z.object({
   token: z.string().min(1).max(256),
@@ -26,7 +40,7 @@ const JoinRoomPayload = z.object({
   password: z.string().max(PASSWORD_MAX).optional(),
 });
 
-// Asked before joining: which consent the welcome screen needs.
+// Asked before joining: whether the first screen asks about YouTube.
 const RoomProviderPayload = z.object({
   roomId: z.string().min(1).max(200),
 });
@@ -205,6 +219,61 @@ const GuestSessionPayload = z.object({
   token: z.string().max(128).optional(),
 }).optional();
 
+// A report about a channel (by its id: from the lobby or from inside it), or
+// about a queue entry or the person who suggested it (by the entry's id; the
+// server looks up who that was, so a client never handles a person's id).
+// The note is cut to 300 characters when stored; this only turns away a flood.
+const REPORT_REASONS = ['illegal', 'hateful', 'sexual', 'violent', 'harassment', 'spam', 'other'];
+const ReportPayload = z.union([
+  z.object({
+    kind: z.literal('room'),
+    roomId: z.string().min(1).max(200),
+    reason: z.enum(REPORT_REASONS),
+    note: z.string().max(1000).optional(),
+  }),
+  z.object({
+    kind: z.enum(['track', 'person']),
+    trackId: z.string().min(1).max(100),
+    reason: z.enum(REPORT_REASONS),
+    note: z.string().max(1000).optional(),
+  }),
+]);
+
+// A block list travels as sealed tokens (moderation.sealId), never as ids.
+// A guest's device keeps its list and sends it after it has an identity; the
+// name is what the device shows in its own list.
+const SEALED_TOKEN_MAX = 200;
+const UnblockPayload = z.object({
+  token: z.string().min(1).max(SEALED_TOKEN_MAX),
+});
+const BlocksSyncPayload = z.object({
+  items: z.array(z.object({
+    token: z.string().min(1).max(SEALED_TOKEN_MAX),
+    name: z.string().max(200).nullish(),
+  })).max(300),
+});
+
+// An owner lifts a removal by the id of its row in their own list.
+const RemovalIdPayload = z.object({
+  removalId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+
+// A browser allowed YouTube or Apple, or took that back (migrations/020).
+const ConsentPayload = z.object({
+  id: z.string().uuid(),
+  to: z.enum(['youtube', 'apple']),
+  version: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  // In seconds before this message. A device's clock can be wrong, and our
+  // server was perhaps away at that moment.
+  givenAgo: z.number().int().nonnegative(),
+  withdrawnAgo: z.number().int().nonnegative().optional(),
+});
+
+// The version of the terms the person was shown (moderation.TERMS_VERSION).
+const AcceptTermsPayload = z.object({
+  version: z.number().int().positive().max(1000),
+});
+
 const WebSocketMessage = z.object({
   type: z.string().min(1).max(50),
   payload: z.any().optional(),
@@ -236,5 +305,11 @@ module.exports = {
   OtherVersionPayload,
   McpAuthorizePayload,
   GuestSessionPayload,
+  ReportPayload,
+  UnblockPayload,
+  BlocksSyncPayload,
+  RemovalIdPayload,
+  AcceptTermsPayload,
+  ConsentPayload,
   WebSocketMessage,
 };

@@ -33,7 +33,21 @@ html {
   /* No grey flash over a tapped element; every control has its own pressed
      look instead. */
   -webkit-tap-highlight-color: transparent;
-  -webkit-text-size-adjust: 100%;
+  /* Text follows the zoom: the iOS app scales the page (WKWebView pageZoom)
+     to the system text size, and WebKit sizes text with a percentage or
+     "none" here without that zoom, so text stayed small while boxes grew.
+     "auto" keeps the zoom. It does not inflate text in landscape either:
+     iOS Safari enlarges text only on a page shown zoomed out, and
+     width=device-width with initial-scale=1 (index.html) never is. */
+  -webkit-text-size-adjust: auto;
+}
+
+/* iOS zooms into a field whose text is smaller than 16px when it gets the
+   focus, and stays zoomed. On touch screens every field has at least 16px. */
+@media (pointer: coarse) {
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select) {
+    font-size: max(16px, 1em);
+  }
 }
 
 button,
@@ -101,6 +115,70 @@ button,
     text-align: match-parent;
   }
 
+  /* YouTube's logo in a row that may be narrower than the logo
+     (YouTubeLogo.jsx, `fit`). --word is the height of the word "YouTube" in
+     it: 20 px, as everywhere. The logo is 9.5385 times as wide and 1.1731
+     times as tall, so at 10.4839 % of the row's width it is as wide as the
+     row, and at 17.0492 px it is 20 px tall, which is YouTube's minimum. A
+     browser that does not know the row's width keeps the 20 px. */
+  .cv-logo-fit {
+    --word: 20px;
+  }
+
+  @supports (width: 1cqw) {
+    .cv-logo-fit {
+      --word: clamp(17.0492px, 10.4839cqw, 20px);
+    }
+  }
+
+  /* The lobby's cards (Lobby.jsx): as many columns as the design has (two,
+     three from 768 px, four from 1024 px), and fewer wherever a card would
+     get too narrow for its still. YouTube's Required Minimum Functionality
+     asks that a still which starts a video is at least 120 × 70 px. At 16:9
+     that is 125 px of width, and a card is wider than its still by its
+     padding (--pad, the card's p-3 and sm:p-5) and its border. Padding and
+     gap grow with the text, so this holds at every text size. */
+  .cv-lobby-grid {
+    --cols: 2;
+    --gap: 0.75rem;
+    --pad: 0.75rem;
+    display: grid;
+    gap: var(--gap);
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, max(calc(127px + 2 * var(--pad)), calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) - 0.1px))), 1fr)
+    );
+    container-type: inline-size;
+  }
+
+  @media (min-width: 640px) {
+    .cv-lobby-grid {
+      --gap: 1.25rem;
+      --pad: 1.25rem;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .cv-lobby-grid {
+      --cols: 3;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .cv-lobby-grid {
+      --cols: 4;
+    }
+  }
+
+  /* Where two cards do not fit side by side, the tile that creates a channel
+     is a low row as wide as the cards, not a picture of four to three. */
+  @container (max-width: calc(253.9px + 3.75rem)) {
+    .cv-lobby-grid > .cv-lobby-create {
+      aspect-ratio: auto;
+      min-height: 6rem;
+    }
+  }
+
   /* A message (Toast.jsx). In a channel it lies over the header, or, where
      that does not show, over the bar at the lower edge, and is never taller
      than that: YouTube allows nothing over its player, which begins right
@@ -143,6 +221,12 @@ button,
     max-height: calc(var(--message-room) - var(--edge) - 0.5rem);
   }
 
+  /* YouTube allows nothing in front of its player. While a page or a window
+     of the app lies over it, it is hidden (RoomBody.jsx, isCovered). */
+  .cv-covered .cv-player {
+    visibility: hidden;
+  }
+
   /* A window too low for the header, the player's 200 px and this bar with an
      answer in it: the bar scrolls with the room, not over the video. Its
      tallest answer is a request that waits, with the sentence on another
@@ -154,9 +238,11 @@ button,
   }
 
   /* The buttons of the lobby and the room: one height, one radius, a small
-     step down when pressed. */
+     step down when pressed. A button whose words need two lines (large text)
+     grows with them: set another height with min-h-*, and with h-* only where
+     the words never wrap. */
   .cv-btn {
-    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-[background-color,border-color,color,opacity,transform] duration-150 ease-cv active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-1.5 text-center text-sm font-medium transition-[background-color,border-color,color,opacity,transform] duration-150 ease-cv active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
   }
 
   /* In the forced colours of a system all grounds are the same: without a
@@ -193,6 +279,13 @@ button,
      keeps the first form. */
   .cv-place {
     container-type: size;
+  }
+
+  /* While somebody types on a small phone, the header makes way (data-tight in
+     RoomBody.jsx) and the place begins at the top of the screen. In the iPhone
+     app that is under the status bar: the note begins below it. */
+  [data-tight] .cv-place {
+    padding-top: var(--sat);
   }
 
   .cv-place-pad {
@@ -423,7 +516,59 @@ body,
   animation: cover-in 0.25s ease-out;
 }
 
+/* Sheets (Sheet.jsx): up from the bottom edge on a phone on the drawer curve,
+   a card that settles in the middle on a wider screen. Transitions, not
+   keyframes, so a sheet closed while it is still opening turns back from
+   where it is. It leaves faster than it came. */
+.cv-scrim {
+  opacity: 0;
+  transition: opacity 250ms var(--ease-out);
+}
+
+.cv-scrim[data-open] {
+  opacity: 1;
+  transition-duration: 300ms;
+}
+
+.cv-sheet {
+  transform: translate3d(0, 100%, 0);
+  transition: transform 250ms var(--ease-drawer);
+}
+
+.cv-sheet[data-open] {
+  transform: none;
+  transition-duration: 500ms;
+}
+
+@media (min-width: 640px) {
+  .cv-sheet {
+    opacity: 0;
+    transform: scale(0.96);
+    transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+  }
+
+  .cv-sheet[data-open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: 200ms;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .cv-sheet,
+  .cv-sheet[data-open] {
+    transform: none;
+    transition: opacity 200ms var(--ease-out);
+  }
+
+  .cv-sheet {
+    opacity: 0;
+  }
+
+  .cv-sheet[data-open] {
+    opacity: 1;
+  }
+
   .animate-fadeIn {
     animation-name: cover-in;
   }

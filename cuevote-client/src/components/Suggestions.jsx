@@ -3,16 +3,18 @@
 import React from 'react';
 import { Plus, Headphones, Check } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
-import { deviceDetection } from '../utils/deviceDetection';
-import { CoverImage } from './CoverImage';
+import { VideoStill } from './VideoStill';
+import { RequestAction as Action } from './RequestParts';
 
-const buildThumbnailUrl = (videoId) => `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-
-// Videos related to a title. Without `onAdd` this viewer cannot add titles
-// now (the queue window of a programme): the videos show without the plus.
+// Videos related to a title: a strip of stills with their titles. A still
+// from YouTube stays as it is (VideoStill.jsx): nothing lies on it, and a
+// video that is added keeps its picture in full color. So what can be done
+// with a video stands under its words: listen in, and add it. A press on the
+// still listens in too, where that is allowed; elsewhere it does nothing.
+// Without `onAdd` this viewer cannot add titles now (the queue window of a
+// programme): the videos show without the plus.
 export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 	const { t } = Language.useLanguage();
-	const mobile = deviceDetection.isMobile();
 
 	// Local state to track added videos to prevent duplicates/spam
 	const [addedIds, setAddedIds] = React.useState(new Set());
@@ -31,76 +33,50 @@ export function Suggestions({ suggestions, onAdd, onPreview, queueVideoIds }) {
 	};
 
 	return (
-		<>
-		<div className="flex gap-4 overflow-x-auto pb-4 px-1 scroll-smooth snap-x snap-mandatory custom-scrollbar">
+		<ul className="custom-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-1 pb-3">
 			{suggestions.map((video) => {
 				const isAdded = queueVideoIds?.has(video.videoId);
+				const still = <VideoStill src={video.thumbnail || undefined} className="w-full" />;
 				return (
-					<div
-						key={video.videoId}
-						className={`group relative flex-shrink-0 w-40 snap-start bg-white/5 rounded-xl overflow-hidden hover:bg-white/10 transition-colors duration-150 ${onAdd ? 'cursor-pointer' : 'cursor-default'} border border-white/5 ${isAdded ? 'opacity-50 grayscale' : ''}`}
-						onClick={(e) => !isAdded && handleAdd(e, video.videoId)}
-					>
-						{/* Thumbnail */}
-						<div className="aspect-video w-full overflow-hidden relative">
-							<CoverImage
-								src={video.thumbnail ?? buildThumbnailUrl(video.videoId)}
-								fallbackSrc={buildThumbnailUrl(video.videoId)}
-								alt={video.title}
-								className="w-full h-full"
-								loading="lazy"
-							/>
-							{/* Overlay Icons */}
-							{!isAdded && (onPreview || onAdd) && (
-								<div className={`absolute inset-0 transition-opacity flex items-center justify-center gap-3 ${mobile
-									? "opacity-100 bg-black/30"
-									: "opacity-0 group-hover:opacity-100 bg-black/60"
-									}`}>
-									{onPreview && (
-										<button
-											onClick={(e) => {
-												e.stopPropagation();
-												onPreview(video);
-											}}
-											className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-[background-color,transform] duration-150 ease-cv active:scale-95"
-											title={t('track.preview')}
-										>
-											<Headphones size={20} />
-										</button>
-									)}
-									{onAdd && (
-										<button
-											onClick={(e) => handleAdd(e, video.videoId)}
-											className="p-2 rounded-full bg-accent hover:bg-[#fb8b3c] text-accent-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95"
-											title={t('track.add')}
-										>
-											<Plus size={20} />
-										</button>
-									)}
-								</div>
-							)}
-							{isAdded && (
-								<div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-[1px]">
-									<div className="bg-accent text-accent-ink rounded-full p-1 animate-in fade-in zoom-in-90 duration-200 ease-cv">
-										<Check size={20} strokeWidth={3} />
-									</div>
-								</div>
-							)}
-						</div>
-
-						{/* Info */}
-						<div className="p-3">
-							<h4 className="text-white text-xs font-bold line-clamp-2 leading-tight mb-1 whitespace-normal h-8" title={video.title}>
-								{video.title}
-							</h4>
-							<p className="text-orange-400/80 text-[10px] truncate font-medium">
-								{video.artist}
+					// The row's click opens and closes the row: not from in here.
+					// 152 px wide: on a phone of 390 px the third still shows its
+					// edge, which says that the strip goes on.
+					<li key={video.videoId} className="flex w-[9.5rem] flex-none snap-start flex-col" onClick={(e) => e.stopPropagation()}>
+						{onPreview ? (
+							// The button under the words does the same and says so:
+							// this one is for the pointer and the finger alone.
+							<button
+								type="button"
+								tabIndex={-1}
+								aria-hidden="true"
+								onClick={() => onPreview(video)}
+								className="block w-full cursor-pointer"
+							>
+								{still}
+							</button>
+						) : still}
+						<h4 dir="auto" title={video.title} className="cv-bidi mt-2 line-clamp-2 break-words text-[13px] font-medium leading-[18px] text-ink">
+							{video.title}
+						</h4>
+						<p dir="auto" className="cv-bidi mb-2 mt-0.5 truncate text-xs leading-4 text-ink-2">
+							{video.artist}
+						</p>
+						{/* At the card's foot: the buttons of a strip stand in one
+						    line, whether a title has one line or two. */}
+						{isAdded ? (
+							<p className="mt-auto flex h-9 items-center gap-1.5 text-[13px] font-medium text-ink-2 animate-in fade-in duration-200 motion-reduce:animate-none">
+								<Check size={16} className="flex-none text-accent" aria-hidden="true" />
+								<span className="min-w-0 truncate">{t('suggest.added')}</span>
 							</p>
-						</div>
-					</div>
+						) : (onPreview || onAdd) && (
+							<div className="mt-auto flex h-9 items-center gap-2">
+								{onPreview && <Action icon={Headphones} label={t('track.preview')} onClick={() => onPreview(video)} />}
+								{onAdd && <Action icon={Plus} label={t('track.add')} tone="accept" onClick={(e) => handleAdd(e, video.videoId)} />}
+							</div>
+						)}
+					</li>
 				);
 			})}
-		</div>
-		</>
+		</ul>
 	);
 }

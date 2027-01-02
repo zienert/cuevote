@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["B6JB588HC3.com.cuevote.app"],
+        "components": [
+          { "/": "/room/*/*", "exclude": true, "comment": "Only the channel page itself." },
+          { "/": "/room/?*", "comment": "A channel opens in the iOS app." }
+        ]
+      }
+    ]
+  }
+}

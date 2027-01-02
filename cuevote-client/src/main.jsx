@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Julian Zienert
 import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { WebSocketProvider } from './contexts/WebSocketProvider.jsx';
+import { SafetyProvider } from './contexts/SafetyProvider.jsx';
+import { SignInProvider } from './contexts/SignInProvider.jsx';
 import './index.css'
 import { Lobby } from './components/Lobby.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
@@ -30,40 +32,48 @@ import { ConditionalGoogleOAuthProvider } from './components/ConditionalGoogleOA
 import { MobileRedirectGuard } from './components/MobileRedirectGuard.jsx';
 // ... previous imports
 
+// While #root is empty, the apps take the page for one whose script did not
+// come, and load it again (WebView.swift, MainActivity.kt).
 createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
     <Consent.ConsentProvider>
-      <Language.LanguageProvider>
+      <Language.LanguageProvider><ErrorBoundary>
         <BrowserRouter>
           <MobileRedirectGuard>
             <ConditionalGoogleOAuthProvider>
               <WebSocketProvider>
-                <Routes>
-                  {import.meta.env.DEV && AndroidVenuePreview ? (
-                    <Route path="/__android-preview" element={<Suspense fallback={null}><AndroidVenuePreview /></Suspense>} />
-                  ) : null}
-                  {import.meta.env.DEV && AppleMusicLab ? (
-                    <Route path="/__apple-music-lab" element={<Suspense fallback={null}><AppleMusicLab /></Suspense>} />
-                  ) : null}
-                  {import.meta.env.DEV && LobbyPreview ? (
-                    <Route path="/__lobby-preview" element={<Suspense fallback={null}><LobbyPreview /></Suspense>} />
-                  ) : null}
-                  {import.meta.env.DEV && RoomPreview ? (
-                    <Route path="/__room-preview" element={<Suspense fallback={null}><RoomPreview /></Suspense>} />
-                  ) : null}
-                  {import.meta.env.DEV && ProgrammePreview ? (
-                    <Route path="/__programme-preview" element={<Suspense fallback={null}><ProgrammePreview /></Suspense>} />
-                  ) : null}
-                  <Route path="/room/:roomId" element={<Suspense fallback={<SpinnerScreen />}><App /></Suspense>} />
-                  <Route path="/legal" element={<Suspense fallback={<SpinnerScreen />}><LegalPage /></Suspense>} />
-                  <Route path="/connect-ai" element={<Suspense fallback={<SpinnerScreen />}><ConnectAI /></Suspense>} />
-                  <Route path="/" element={<Lobby />} />
-                </Routes>
+                <SafetyProvider>
+                  <SignInProvider>
+                    <Routes>
+                      {import.meta.env.DEV && AndroidVenuePreview ? (
+                        <Route path="/__android-preview" element={<Suspense fallback={null}><AndroidVenuePreview /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && AppleMusicLab ? (
+                        <Route path="/__apple-music-lab" element={<Suspense fallback={null}><AppleMusicLab /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && LobbyPreview ? (
+                        <Route path="/__lobby-preview" element={<Suspense fallback={null}><LobbyPreview /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && RoomPreview ? (
+                        <Route path="/__room-preview" element={<Suspense fallback={null}><RoomPreview /></Suspense>} />
+                      ) : null}
+                      {import.meta.env.DEV && ProgrammePreview ? (
+                        <Route path="/__programme-preview" element={<Suspense fallback={null}><ProgrammePreview /></Suspense>} />
+                      ) : null}
+                      <Route path="/room/:roomId" element={<Suspense fallback={<SpinnerScreen />}><App /></Suspense>} />
+                      <Route path="/legal" element={<Suspense fallback={<SpinnerScreen />}><LegalPage /></Suspense>} />
+                      <Route path="/connect-ai" element={<Suspense fallback={<SpinnerScreen />}><ConnectAI /></Suspense>} />
+                      <Route path="/" element={<Lobby />} />
+                      {/* A mistyped or old link: an empty page would look to the apps like one whose script did not come. */}
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                  </SignInProvider>
+                </SafetyProvider>
               </WebSocketProvider>
             </ConditionalGoogleOAuthProvider>
           </MobileRedirectGuard>
         </BrowserRouter>
-      </Language.LanguageProvider>
+      </ErrorBoundary></Language.LanguageProvider>
     </Consent.ConsentProvider>
   </ErrorBoundary>,
 )

@@ -7,8 +7,8 @@ import PropTypes from "prop-types";
  * Skeleton — a neutral placeholder bar with the light of everything that is
  * still loading (`.skeleton` in index.css).
  *
- * Used while a value (e.g. a track title that was cleared after YouTube's
- * 28-day metadata retention limit) is being re-fetched fresh on join.
+ * Used while a value (e.g. a track title that the server's daily clean-up of
+ * old data from YouTube removed) is being fetched again.
  * Language-neutral by design: it signals "loading" without any text, so it
  * never renders a stale value or the literal string "null".
  */

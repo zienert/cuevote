@@ -41,14 +41,15 @@ const isFromApple = (src) => /^https:\/\/[^/]+\.mzstatic\.com\//.test(src);
  * will not come.
  *
  * `className` sizes and shapes the box, `imgClassName` goes to the picture.
- * `fallbackSrc` is tried once when `src` fails.
+ * `onFail` is told when the picture cannot be loaded. No other address is
+ * tried then: a picture from YouTube has the one address the server sent.
  */
-export function CoverImage({ src, fallbackSrc, alt = "", className = "", imgClassName = "", loading }) {
+export function CoverImage({ src, alt = "", className = "", imgClassName = "", loading, onFail }) {
 	// What happened, and for which picture: a row can be handed another one.
-	const [seen, setSeen] = useState({ src, url: src, phase: "loading" });
+	const [seen, setSeen] = useState({ src, phase: "loading" });
 	const { hasConsent, hasAppleConsent } = Consent.useConsent();
 	const allowed = isFromApple(src) ? hasAppleConsent : hasConsent;
-	const now = seen.src === src ? seen : { src, url: src, phase: "loading" };
+	const now = seen.src === src ? seen : { src, phase: "loading" };
 	const image = useRef(null);
 	const box = useRef(null);
 	const [onScreen, setOnScreen] = useState(false);
@@ -57,9 +58,9 @@ export function CoverImage({ src, fallbackSrc, alt = "", className = "", imgClas
 	useLayoutEffect(() => {
 		const element = image.current;
 		if (now.phase === "loading" && element && element.complete && element.naturalWidth > 0) {
-			setSeen({ src, url: now.url, phase: "instant" });
+			setSeen({ src, phase: "instant" });
 		}
-	}, [src, now.url, now.phase]);
+	}, [src, now.phase]);
 
 	const onLoad = () => {
 		if (now.phase === "loading") setSeen({ ...now, phase: "loaded" });
@@ -71,8 +72,8 @@ export function CoverImage({ src, fallbackSrc, alt = "", className = "", imgClas
 		if (now.phase === "loaded") setSeen({ ...now, phase: "instant" });
 	};
 	const onError = () => {
-		if (fallbackSrc && now.url !== fallbackSrc) setSeen({ src, url: fallbackSrc, phase: "loading" });
-		else setSeen({ ...now, phase: "failed" });
+		setSeen({ ...now, phase: "failed" });
+		onFail?.();
 	};
 
 	const waiting = allowed && now.phase === "loading";
@@ -91,7 +92,7 @@ export function CoverImage({ src, fallbackSrc, alt = "", className = "", imgClas
 			{!failed && (
 				<img
 					ref={image}
-					src={now.url}
+					src={src}
 					alt={alt}
 					loading={loading}
 					onLoad={onLoad}
@@ -106,9 +107,9 @@ export function CoverImage({ src, fallbackSrc, alt = "", className = "", imgClas
 
 CoverImage.propTypes = {
 	src: PropTypes.string.isRequired,
-	fallbackSrc: PropTypes.string,
 	alt: PropTypes.string,
 	className: PropTypes.string,
 	imgClassName: PropTypes.string,
 	loading: PropTypes.oneOf(["lazy", "eager"]),
+	onFail: PropTypes.func,
 };

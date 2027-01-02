@@ -4,8 +4,9 @@
 // The suggestions that wait for the owner's approval: each video once, the
 // newest MAX_WAITING, and MAX_PER_PERSON of one person. Only the owner sees
 // them, so nothing may tell a guest that somebody else suggested the same
-// video before.
+// video before, or that the owner blocks them.
 
+require('./helpers/no-network');
 const { describe, it, before, beforeEach, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -189,6 +190,116 @@ describe('The suggestions that wait for approval', () => {
       assert.deepEqual(await suggest(room, '15'), [ADDED], 'which only YouTube can tell');
       assert.equal(room.state.pendingSuggestions, before);
       assert.deepEqual(await suggest(room, '16'), [SUBMITTED]);
+    });
+
+    describe('without those of somebody the owner blocks, which nobody could decide on', () => {
+      before(() => db.addBlock(OWNER.id, FIRST.id));
+      after(() => db.removeBlock(OWNER.id, FIRST.id));
+
+      // What the owner is shown: whose suggestion of which video.
+      const shown = (room) => {
+        const ws = { readyState: 1, user: OWNER, bufferedAmount: 0, blocks: new Set([FIRST.id]), blockSig: 'x', send(data) { this.got = JSON.parse(data).payload; } };
+        room.addClient(ws);
+        room.removeClient(ws);
+        return ws.got.pendingSuggestions.map((t) => [t.videoId, t.suggestedByGuestTag]);
+      };
+
+      it('they do not fill the list, and make way in a full one', async () => {
+        const theirs = Array.from({ length: MAX_WAITING - 1 }, (_, n) => track(`b${n}`));
+        const room = newRoom({ pendingSuggestions: [...theirs, track(videoId(1), OWNER)] });
+        for (const n of [20, 21]) assert.deepEqual(await suggest(room, link(n)), [SUBMITTED]);
+        assert.deepEqual(waiting(room), [[videoId(1), OWNER.id], [videoId(20), SECOND.id], [videoId(21), SECOND.id]]);
+      });
+
+      it('they do not keep out the same video from somebody else', async () => {
+        const room = newRoom({ pendingSuggestions: [track(videoId(1))] });
+        for (let time = 0; time < 2; time++) assert.deepEqual(await suggest(room, link(1)), [SUBMITTED]);
+        assert.deepEqual(waiting(room), [[videoId(1), FIRST.id], [videoId(1), SECOND.id]], 'what waited stays, in case the owner unblocks them');
+        assert.deepEqual(shown(room), [[videoId(1), SECOND.guestTag]]);
+      });
+
+      it('nor does a guest they block who has signed in since, with what waits from before', async () => {
+        const visitor = require('../guest').userFromId('blocked-and-signed-in');
+        db.addBlock(OWNER.id, visitor.id);
+        const room = newRoom({ pendingSuggestions: [track(videoId(1), visitor), track(videoId(2), SECOND)] });
+        room.mergeIdentity(visitor.id, 'account-of-the-guest', 'Account');
+        for (const n of [1, 2]) assert.deepEqual(await suggest(room, link(n)), [SUBMITTED]);
+        assert.deepEqual(waiting(room), [[videoId(1), 'account-of-the-guest'], [videoId(2), SECOND.id], [videoId(1), SECOND.id]]);
+        db.removeBlock(OWNER.id, visitor.id);
+      });
+
+      it('nor what that guest suggests next, while the open pages of the owner hide it', async () => {
+        const moderation = require('../moderation');
+        const guest = require('../guest');
+        const visitor = guest.userFromId('blocked-then-signs-in');
+        db.addBlock(OWNER.id, visitor.id);
+        const room = newRoom({ pendingSuggestions: [] });
+        const account = { id: 'account-of-that-guest', name: 'Account' };
+        const page = join(room, { ...OWNER });
+        const open = new Set([page]); // every page, also in the lobby
+        moderation.init({ rooms: new Map([[room.id, room]]), clients: open });
+        moderation.loadBlocks(page);
+        moderation.guestSignedIn(visitor.id, account.id);
+        const seen = (ws) => { ws.news(); room.sendStateTo(ws); return ws.news().at(-1)[1].payload.pendingSuggestions.map((t) => t.videoId); };
+        try {
+          for (let time = 0; time < 2; time++) assert.deepEqual(await suggest(room, link(1), account), [SUBMITTED]);
+          assert.deepEqual([waiting(room), seen(page)], [[[videoId(1), account.id]], []]);
+          assert.deepEqual(await suggest(room, link(1)), [SUBMITTED]);
+          assert.deepEqual(waiting(room), [[videoId(1), account.id], [videoId(1), SECOND.id]]);
+          assert.deepEqual(seen(page), [videoId(1)], 'the one of somebody else is there');
+
+          // So it is while that page is in the lobby: it hides the account
+          // when it comes back in.
+          room.state.pendingSuggestions = [];
+          room.removeClient(page);
+          assert.deepEqual(await suggest(room, link(1), account), [SUBMITTED]);
+          assert.deepEqual(await suggest(room, link(1)), [SUBMITTED]);
+          room.addClient(page);
+          assert.deepEqual([waiting(room), seen(page)], [[[videoId(1), account.id], [videoId(1), SECOND.id]], [videoId(1)]]);
+
+          // A page that came later shows the account: then its suggestion counts.
+          room.state.pendingSuggestions = [];
+          assert.deepEqual(await suggest(room, link(2), account), [SUBMITTED]);
+          const later = join(room, { ...OWNER });
+          open.add(later);
+          moderation.loadBlocks(later);
+          assert.deepEqual([seen(page), seen(later)], [[], [videoId(2)]]);
+          assert.deepEqual(await suggest(room, link(2)), [SUBMITTED]);
+          assert.deepEqual(waiting(room), [[videoId(2), account.id]]);
+        } finally {
+          moderation.init({ rooms: new Map(), clients: new Set() });
+          db.removeBlock(OWNER.id, visitor.id);
+        }
+      });
+
+      it('a new one of theirs gets the answer of any other, and is not kept', async () => {
+        const room = newRoom({ pendingSuggestions: [track(videoId(1), SECOND)] });
+        for (const n of [1, 2]) assert.deepEqual(await suggest(room, link(n), FIRST), [SUBMITTED]);
+        assert.deepEqual(waiting(room), [[videoId(1), SECOND.id]]);
+        const full = newRoom({ pendingSuggestions: fullList() });
+        const before = full.state.pendingSuggestions;
+        assert.deepEqual(await suggest(full, link(3), FIRST), [SUBMITTED]);
+        assert.equal(full.state.pendingSuggestions, before, 'it pushes nothing out of a full list');
+      });
+
+      it('and they hear that they have enough waiting when anybody would', async () => {
+        const answersTo = async (person) => {
+          const room = newRoom({ pendingSuggestions: [track(videoId(1), { id: 'guest-3', name: 'Guest' }), ...listOf(person, 3)] });
+          const answers = [];
+          for (const n of [1, 30, 30, 31, 32, 33, 34, 35, 36, 37, 30]) answers.push(...await suggest(room, link(n), person));
+          return { room, answers };
+        };
+        const { room, answers } = await answersTo(FIRST);
+        assert.deepEqual(answers, (await answersTo(SECOND)).answers);
+        assert.deepEqual(answers, [...Array(9).fill(SUBMITTED), ENOUGH, ENOUGH]);
+        const { room: another } = await answersTo(FIRST);
+        another.scrubDeletedUser(FIRST.id);
+        assert.equal(another.notKept.size, 0, 'nothing is left of a deleted account');
+        db.removeBlock(OWNER.id, FIRST.id);
+        assert.deepEqual(await suggest(room, link(37), FIRST), [SUBMITTED], 'what was not kept no longer counts');
+        assert.deepEqual(waiting(room).slice(-1), [[videoId(37), FIRST.id]]);
+        db.addBlock(OWNER.id, FIRST.id);
+      });
     });
   });
 

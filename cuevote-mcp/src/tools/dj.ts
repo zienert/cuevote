@@ -30,6 +30,10 @@ const VERSION_REASONS: Record<string, string> = {
   NOT_EMBEDDABLE: "The music video plays only on YouTube itself, so this is another version of the song.",
 };
 
+// YouTube wants its data and a service's own numbers told apart (Developer
+// Policies III.E.4.h), so what an assistant reads says whose they are.
+const OWN_NUMBERS = "Votes and listeners are counted by CueVote, not by YouTube.";
+
 interface Track {
   id?: string;
   videoId?: string;
@@ -43,7 +47,7 @@ export function queueTable(queue: Track[], current?: Track | null): string {
   const upcoming = upcomingTracks(queue, current);
   if (upcoming.length === 0) return "(queue empty)";
   const rows = upcoming.map((t, i) => [i + 1, t.title ?? "—", t.artist ?? "—", t.score ?? 0, t.id ?? ""]);
-  return table(["#", "title", "artist", "score", "trackId"], rows);
+  return `${table(["#", "title", "artist", "CueVote votes", "trackId"], rows)}\n${OWN_NUMBERS}`;
 }
 
 function nowPlayingLine(state: any): string {
@@ -71,7 +75,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
           r.is_protected ? "🔒" : "",
           r.currentTrack?.title ?? "—",
         ]);
-        return ok(`${list.length} room(s):\n\n` + table(["id", "name", "👥", "pw", "now playing"], rows));
+        return ok(`${list.length} room(s):\n\n${table(["id", "name", "CueVote listeners", "pw", "now playing"], rows)}\n${OWN_NUMBERS}`);
       })(),
   );
 
@@ -115,7 +119,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
     "cv_get_queue",
     {
       title: "Show the queue",
-      description: "List the upcoming tracks (with vote scores) in the joined room.",
+      description: "List the upcoming tracks in the joined room, with the votes they have on CueVote (not a YouTube number).",
       inputSchema: {},
     },
     () =>
@@ -217,7 +221,7 @@ export function registerDjTools(server: McpServer, bridge: CueVoteBridge): void 
         audit("cv_vote", { userId: bridge.user?.id, roomId: bridge.roomId, trackId, vote, ok: res.ok });
         if (!res.ok) return fail(`Vote rejected: ${res.error}`);
         const t = (res.state?.queue ?? []).find((x: Track) => x.id === trackId);
-        return ok(`Voted ${vote} on ${trackId}.` + (t ? ` New score: ${t.score ?? 0}.` : ""));
+        return ok(`Voted ${vote} on ${trackId}.` + (t ? ` New score on CueVote: ${t.score ?? 0}.` : ""));
       })(),
   );
 

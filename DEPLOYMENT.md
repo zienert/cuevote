@@ -12,7 +12,7 @@ sudo apt update && sudo apt upgrade -y
 ```
 
 ### Install Core Dependencies
-Use `curl` to set up the Node.js 18+ repository (Debian 12/Bookworm example):
+Use `curl` to set up the Node.js 20 repository (Debian 12/Bookworm example):
 ```bash
 sudo apt install -y curl git build-essential python3 nginx
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
@@ -63,11 +63,18 @@ NODE_ENV=production
 ACTIVE_CHANNEL_DAYS=60
 # LOG_LEVEL=info
 #
+# Google ID tokens from the apps must carry a one-time nonce from this server.
+# Set a date only if pages that sign in with the web client's own ID tokens
+# without a nonce are still open somewhere: until that date such tokens are
+# accepted, after it they are refused. Unset: refused from now on.
+# GOOGLE_WEB_NONCE_REQUIRED_FROM=2027-02-01
+#
 # The YouTube Data API quota per day; YouTube resets it at midnight Pacific
 # Time. Searches have a pot of their own (default 100 calls a day); every other
 # call shares the daily units (default 10000, a metadata lookup costs 1).
 # Searches stop when their pot is spent; links and playback checks keep
-# working. Set these only if Google granted the project more.
+# working until the daily units are spent as well. Set these only if Google
+# granted the project more.
 # YOUTUBE_SEARCH_DAILY_CALLS=100
 # YOUTUBE_DAILY_UNITS=10000
 #
@@ -85,6 +92,26 @@ ACTIVE_CHANNEL_DAYS=60
 # ADMIN_TOKEN=generate_a_long_random_secret
 # ADMIN_PORT=8081
 # ADMIN_HOST=127.0.0.1
+#
+# Report notification. Set it at the release and try it out (section 10,
+# "Reports need somebody who hears of them"): while it is unset, the server
+# tells nobody that a report came in. A new report sends one POST
+# with JSON {event: "report", id, kind, reason, openReports, hiddenFromLobby,
+# text}. When somebody reports the same thing again as breaking the law, that
+# reason takes the place of their first one, and the message has it as
+# "replaces". At most one message a minute: reports that arrive within that
+# minute are sent together as {event: "reports", count, hiddenFromLobby, text},
+# with nowIllegal for how many earlier ones now say that it breaks the law. When
+# 2000 reports of guests and new accounts are open, the server refuses more of
+# them and says so at most once an hour, unless your decisions cleared half of
+# them since: as {event: "reports_full", openUnverified, text}, or as
+# reportsFull: true in the message about reports that wait too. A restart
+# drops what is still waiting, and a call that fails is logged, not repeated.
+# list_reports has every report the app confirmed. No names, ids, notes or
+# channel names. Works with Slack-style incoming webhooks (they read "text").
+# http or https only; redirects are refused. The URL itself is a secret: keep
+# it out of logs and the repo.
+# REPORT_WEBHOOK_URL=https://hooks.example.com/your-secret-path
 #
 # Public remote DJ MCP (cuevote-mcp/DESIGN-remote-dj.md). MCP_SESSION_SECRET
 # enables the localhost internal "mint a WS session for a user" route used by
@@ -105,6 +132,27 @@ ACTIVE_CHANNEL_DAYS=60
 # APPLE_MUSIC_TEAM_ID=ABCDE12345
 # APPLE_MUSIC_KEY_ID=FGHIJ67890
 # APPLE_MUSIC_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_FGHIJ67890.p8
+#
+# Sign in with Apple (iOS app). Required for every iOS release: without it the
+# iOS app shows no sign-in at all, since App Review refuses an app whose only
+# sign-in is Google (Guideline 4.8); people can still take part as guests. Off
+# unless the first four are set; while off, the app shows no sign-in button and
+# the server refuses Apple sign-ins. The web and Android clients do not use
+# it. The key
+# is a separate key with "Sign in with Apple" enabled (Keys), stored like the
+# MusicKit key. APPLE_BUNDLE_ID is the iOS app's bundle ID; APPLE_SERVICES_ID
+# only for a later sign-in on the website. Refresh tokens are stored encrypted
+# with a key derived from this private key. After a key change, set
+# APPLE_SIWA_PREVIOUS_KEY_PATH to the old key file until a start has moved the
+# stored tokens to the new key ("Changing the Sign in with Apple key" in
+# section 5). See "Sign in with Apple and universal links (required for the
+# iOS app)" in section 5.
+# APPLE_TEAM_ID=ABCDE12345
+# APPLE_SIWA_KEY_ID=KLMNO12345
+# APPLE_SIWA_PRIVATE_KEY_PATH=/etc/cuevote/AuthKey_KLMNO12345.p8
+# APPLE_BUNDLE_ID=com.cuevote.app
+# APPLE_SERVICES_ID=com.cuevote.web
+# APPLE_SIWA_PREVIOUS_KEY_PATH=/etc/cuevote/AuthKey_PQRST67890.p8
 ```
 
 The file holds keys, so only the server user may read it (the server does the
@@ -177,10 +225,15 @@ From the next rotation onwards, log files are bounded automatically.
 
 > **The MCP audit log is separate.** `cuevote-mcp` writes `mcp-audit.log`
 > directly rather than through PM2, so `pm2-logrotate` does not touch it. It
-> rotates itself (`CUEVOTE_AUDIT_MAX_BYTES`, default 10 MB × `CUEVOTE_AUDIT_KEEP`,
-> default 5). Raise the retention if you want a longer window on OAuth client
-> registrations — that log is the only record of which DJ clients were ever
-> registered, since the registry itself is in-memory and empty after a restart.
+> rotates itself each month and at `CUEVOTE_AUDIT_MAX_BYTES` (default 10 MB),
+> keeps at most `CUEVOTE_AUDIT_KEEP` old files (default 13), and deletes an old
+> file once its first entry is a year old: no entry is kept longer than a year,
+> as the privacy policy says. That year is also the longest record of which DJ
+> clients were ever registered, since the registry itself is in-memory and
+> empty after a restart. Accounts appear in it only as a keyed reference; the
+> key is `CUEVOTE_AUDIT_KEY` or `mcp-audit.log.key` next to the log (mode 0600,
+> made on first use). Keep that file where the log is; never copy it into the
+> repo or a ticket. See `cuevote-mcp/README.md` (Security notes).
 
 Nginx access logs are rotated automatically by the Debian default `logrotate` config (`/etc/logrotate.d/nginx`, daily, 14 days kept) — no extra setup needed.
 
@@ -230,7 +283,10 @@ Paste the following configuration (replace `your-domain.com`):
 ```nginx
 server {
     listen 80;
-    server_name your-domain.com; # Replace with your actual domain
+    # Replace with your actual domain. Both hosts: the iOS app's universal
+    # links and ALLOWED_ORIGINS cover the apex and www, and Apple fetches the
+    # association file from each without following a redirect.
+    server_name your-domain.com www.your-domain.com;
 
     # Security: Point root to the built artifacts directory (dist)
     # ensuring source files are not exposed.
@@ -255,7 +311,8 @@ server {
     # CSP: lock script/connect/frame sources to first-party + the third
     # parties CueVote actually uses (Google OAuth, YouTube IFrame Player,
     # gstatic for the player JS). Tighten further once you can confirm
-    # nothing inline survives the build.
+    # nothing inline survives the build. In the iOS app YouTube's player
+    # comes from youtube-nocookie.com (PRIVACY_PLAYER in utils/youtubePlayer.js).
     # Apple Music channels (section 5, "Apple Music") add: MusicKit from
     # js-cdn.music.apple.com, the catalog API, cover art from *.mzstatic.com,
     # streams, licences and play reports from *.itunes.apple.com, and blob:
@@ -263,7 +320,7 @@ server {
     # from audio-ssl and video-ssl.itunes.apple.com, hence that host in
     # media-src. Checked against music videos and songs in Chrome on macOS
     # (Nov. 2026).
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com https://apis.google.com https://www.youtube.com https://www.gstatic.com https://js-cdn.music.apple.com; frame-src https://www.youtube.com https://accounts.google.com; img-src 'self' data: https://*.ytimg.com https://*.googleusercontent.com https://*.mzstatic.com; media-src 'self' blob: https://*.itunes.apple.com; worker-src 'self' blob:; connect-src 'self' wss: https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com https://api.music.apple.com https://*.itunes.apple.com https://*.mzstatic.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com https://apis.google.com https://www.youtube.com https://www.gstatic.com https://js-cdn.music.apple.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://accounts.google.com; img-src 'self' data: https://*.ytimg.com https://*.googleusercontent.com https://*.mzstatic.com; media-src 'self' blob: https://*.itunes.apple.com; worker-src 'self' blob:; connect-src 'self' wss: https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com https://api.music.apple.com https://*.itunes.apple.com https://*.mzstatic.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
     # Permissions-Policy: deny everything CueVote does not use. QR
     # scanning runs in the native Android/iOS shells, not the web client.
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
@@ -286,6 +343,19 @@ server {
         proxy_pass http://localhost:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    # Universal links for the iOS app. Apple's CDN fetches this file from
+    # both hosts in the app's entitlements (apex and www): HTTPS, no
+    # redirect, JSON. Exact match, so /.well-known/acme-challenge/ stays as
+    # it is. The file comes with the client build (public/.well-known/).
+    # If www has a server block of its own that redirects to the apex, copy
+    # this location (with the root line above) into that block, before its
+    # redirect.
+    location = /.well-known/apple-app-site-association {
+        types { }
+        default_type application/json;
+        try_files $uri =404;
     }
 
     # Proxy WebSocket connections
@@ -372,12 +442,120 @@ An Apple channel plays only while the owner's player can play: with no player
 for 15 s it holds its position and waits (guests see that), and goes on when
 the player is back. After deploying a new client, reload the host's tab.
 
+### Sign in with Apple and universal links (required for the iOS app)
+
+Set this up before any iOS release. The iOS app offers Sign in with Apple next
+to Google only while the server has the `APPLE_*` values. Without them it
+shows no sign-in at all, because App Review refuses an app whose only sign-in
+is another company's (App Store Review Guideline 4.8); people can still take
+part as guests. Universal links let the
+app open channel links (`/room/<id>`) directly. The web and Android clients
+work without any of this.
+
+1. In Apple Developer: the App ID of the iOS app (`APPLE_BUNDLE_ID`) has the
+   capabilities Sign in with Apple and Associated Domains. Create a key with
+   Sign in with Apple enabled for that App ID (Keys) and download it once.
+2. Copy the key like the MusicKit key (step 1 above) and set `APPLE_TEAM_ID`,
+   `APPLE_SIWA_KEY_ID`, `APPLE_SIWA_PRIVATE_KEY_PATH` and `APPLE_BUNDLE_ID`
+   (section 3). Restart the server: the log shows no `[Apple]` warning.
+3. Add the `apple-app-site-association` location from the server block above.
+   If the bundle ID or team changes, change `appIDs` in
+   `cuevote-client/public/.well-known/apple-app-site-association` too.
+4. Check both hosts:
+   `curl -sI https://your-domain.com/.well-known/apple-app-site-association`
+   and the same for `www.` answer `200` with `application/json`, no redirect.
+   Apple's CDN caches the file; after a change,
+   `https://app-site-association.cdn-apple.com/a/v1/your-domain.com` shows
+   what Apple has.
+5. Forward Apple's server-to-server notifications to Node inside the `server`
+   block, next to `/health`:
+
+```nginx
+    # Sign in with Apple: Apple's server-to-server notifications (account
+    # deleted at Apple, consent revoked, relay mail on or off). Exact match,
+    # so nothing else under /api/ reaches Node. 127.0.0.1: Node listens on IPv4.
+    location = /api/apple/server-notifications {
+        client_max_body_size 64k;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+```
+
+   Cloudflare must let Apple's POST through: no challenge, Bot Fight Mode or
+   rate limit on this path. `sudo nginx -t`, reload, and check:
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' -d '{}' https://your-domain.com/api/apple/server-notifications`
+   prints `400` (`404`: the `APPLE_*` values or the location are missing;
+   `403` or a challenge page: Cloudflare blocks it).
+6. In Apple Developer, Certificates, Identifiers & Profiles → Identifiers →
+   the App ID of the iOS app → Sign in with Apple → Edit (Configure): set
+   Server-to-Server Notification Endpoint to
+   `https://your-domain.com/api/apple/server-notifications` (for CueVote:
+   `https://cuevote.com/api/apple/server-notifications`) and save.
+7. Same place → Services → Sign in with Apple for Email Communication →
+   Configure → Email Sources: add the address, or the domain, that mail to
+   account holders is sent from. Whoever hides their address gets a relay
+   address of Apple, and Apple returns mail to it from any sender that is not
+   listed there. The table shows whether the sender passes SPF.
+
+Apple's notifications: `account-delete` (the person deleted their Apple
+account) erases the CueVote account of that Apple ID as a deletion in the app
+does; `consent-revoked` (they stopped using Sign in with Apple with CueVote)
+ends every session of the account, also of an AI assistant they connected, and
+drops its stored refresh token, and the account stays until they sign in again
+or delete it; `email-disabled` and `email-enabled` store whether Apple forwards
+mail to their private relay address. The log names the type and what was done,
+never an id. Without the endpoint Apple cannot tell the server: an account
+deleted at Apple stays in CueVote.
+
+Deleting an account revokes its Apple refresh token at Apple: the token waits,
+still encrypted, in the table `apple_revocations` and is tried at once. When
+Apple does not confirm, it is tried again after 1 min, 5 min, 30 min, 2 h and
+12 h, then daily, and at every start of the server. A try that fails 29 days or
+more after the deletion is the last: the token goes, with an error in the log,
+so none is kept longer than 30 days. The log says how many went through, and
+warns when a deleted Apple account had no token to revoke (the app sent no
+sign-in code, or Apple gave no token). While the `APPLE_*` values are missing,
+nothing is revoked and every start warns how many tokens wait.
+
+**Before an iOS release**, on the production server:
+
+1. Steps 1 to 6 above are done, and the checks of steps 4 and 5 pass.
+2. The start of the server logs no `[Apple]` warning or error.
+3. On a device with the release build: Sign in with Apple works, and deleting
+   that test account in the app logs `Revoked 1 Sign in with Apple token(s) of
+   deleted accounts`.
+4. The site's `Content-Security-Policy` lets the app's YouTube player in
+   (section 10).
+
+**Changing the Sign in with Apple key.** The stored refresh tokens are
+encrypted with a key derived from the private key, so the server needs the old
+key once to move them to the new one:
+
+1. In Apple Developer, create a new key with Sign in with Apple enabled for the
+   same App ID (Keys) and download it. Copy it next to the old one (step 2
+   above); keep the old file.
+2. Set `APPLE_SIWA_KEY_ID` and `APPLE_SIWA_PRIVATE_KEY_PATH` to the new key and
+   `APPLE_SIWA_PREVIOUS_KEY_PATH` to the old key file (section 3). Restart the
+   server.
+3. The log says `Encrypted <n> stored Sign in with Apple token(s) again under
+   the current key` (nothing when none were stored). A warning that tokens
+   `open with neither` key means the previous key path names the wrong file:
+   correct it and restart.
+4. Remove `APPLE_SIWA_PREVIOUS_KEY_PATH`, restart, and delete the old key file.
+   Revoke the old key in Apple Developer only after this step.
+
+If the key was changed without `APPLE_SIWA_PREVIOUS_KEY_PATH`, every start
+warns that tokens open with neither key, and deletions cannot revoke them.
+They wait in `apple_revocations` (up to 30 days) and go through at the first
+start with the old key set as previous key.
+
 ## 6. SSL Setup (Optional but Recommended)
 
 install certbot:
 ```bash
 sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d your-domain.com
+sudo certbot --nginx -d your-domain.com -d www.your-domain.com
 ```
 
 ## 7. Firewall Setup (UFW)
@@ -490,11 +668,16 @@ The **public** "AI DJ" endpoint (`cuevote-mcp/src/http.ts`, served at
 `mcp.cuevote.com`) lets any CueVote user connect an AI assistant via OAuth. See
 `cuevote-mcp/DESIGN-remote-dj.md`. This is **separate** from the stdio ops MCP.
 
-> ⚠️ **Gate the public flip on the YouTube quota review.** Steps 1–3 stand the
-> service up bound to **localhost only** (not reachable from the internet) — safe
-> to do anytime. Only Step 4 (nginx vhost) + Step 5 (Cloudflare DNS) actually
-> expose it; do those **only once the quota review is green**, since a public
-> AI-suggest channel raises YouTube Search-API usage.
+> ⚠️ **Switched off until YouTube has agreed.** YouTube's Developer Policies
+> (III.I.15) forbid an API service of one's own for its data. Whether an
+> assistant that reads a channel's queue and suggests videos is one, only YouTube
+> can say: the application for more quota asks it. Until there is a written yes,
+> `CUEVOTE_PUBLIC_DJ` stays unset. The service then answers `/health` only (so
+> deploys still check it), and everything else with 503; nobody can connect an
+> assistant, and none connected before has access. This switch does not touch the
+> operator's own stdio MCP. To switch it on: set `CUEVOTE_PUBLIC_DJ=on`, restart
+> the service, and take the sentence "switched off" out of the privacy policy
+> (`legalContent.js`, AI DJ, English and Dutch).
 
 **1. Server env** (`cuevote-server/.env`) — then restart the server:
 ```ini
@@ -511,6 +694,7 @@ pm2 restart cuevote-server
 **2. Remote-MCP env** (`cuevote-mcp/.env`, the file `setup-mcp.sh` also writes;
 a re-run of it changes only its three admin keys and keeps these):
 ```ini
+# CUEVOTE_PUBLIC_DJ=on                      # only with YouTube's written yes, see above
 CUEVOTE_HTTP_HOST=127.0.0.1
 CUEVOTE_HTTP_PORT=8082
 CUEVOTE_PUBLIC_URL=https://mcp.cuevote.com
@@ -528,12 +712,12 @@ CUEVOTE_WS_ORIGIN=https://cuevote.com
 cd /var/www/cuevote/cuevote-mcp && npm run build   # ensure dist/http.js is current
 pm2 start dist/http.js --name cuevote-mcp-dj
 pm2 save
-curl -fsS http://127.0.0.1:8082/health             # -> {"status":"ok",...}
+curl -fsS http://127.0.0.1:8082/health             # -> {"status":"ok","public":false,...}
 ```
 The consent page is already served at `https://cuevote.com/connect-ai` by the
 existing SPA (no nginx change needed for it).
 
-**4. nginx vhost — PUBLIC EXPOSURE (quota-gated).** `sudo nano /etc/nginx/sites-available/cuevote-mcp`:
+**4. nginx vhost — PUBLIC EXPOSURE (serves only with the switch on).** `sudo nano /etc/nginx/sites-available/cuevote-mcp`:
 ```nginx
 server {
     listen 80;
@@ -555,7 +739,7 @@ sudo nginx -t && sudo systemctl restart nginx
 sudo certbot --nginx -d mcp.cuevote.com            # TLS
 ```
 
-**5. Cloudflare — PUBLIC EXPOSURE (quota-gated).** Add a DNS record for `mcp`
+**5. Cloudflare — PUBLIC EXPOSURE (serves only with the switch on).** Add a DNS record for `mcp`
 pointing at the VPS and **orange-cloud it** (proxied) so the origin IP stays
 hidden, like the apex domain.
 
@@ -608,6 +792,209 @@ from a dead server:
 A rollback restores the server, not the branch: `origin/main` still points at the
 bad commit, and the next run of this script will deploy it again. Revert or fix
 main before re-running.
+
+**New legal texts carry the day they go live.** When a release changes something
+important in a tab of the legal page, set the date of that tab in
+`cuevote-client/src/constants/legalDates.js` to the day of the deploy, and say in
+`consent.changed` what is new. A small fix keeps the date, or everybody would be
+asked again for it. Every visitor is asked once again only when the date is later
+than the one they agreed to. So two such releases cannot go live on the same day.
+
+**The YouTube player of the iPhone app needs an address of its own.** It comes
+from `https://www.youtube-nocookie.com`. When `curl -sI https://cuevote.com/`
+shows a `Content-Security-Policy`, its `frame-src` has to name that address
+before the deploy, as in the example in section 5: the app shows the published
+page, and the player in it stays empty without it. A
+`Content-Security-Policy-Report-Only` blocks nothing.
+
+**Reports need somebody who hears of them.** People can report from the day this
+version is live, and the app promises them a review. The server sends the
+operator a message only when `REPORT_WEBHOOK_URL` is set (section 3): without it
+a report waits in the database and nobody notices. So this belongs to the
+release:
+
+1. Put `REPORT_WEBHOOK_URL` into `cuevote-server/.env` on the server, before the
+   deploy that brings reports.
+2. After the deploy, open the site in a private window and report one of your
+   own channels without signing in.
+3. A message has to arrive within a minute. If none does, look for `[Report]` in
+   the server's log: it says that the webhook answered with an error, could not
+   be reached, or that the URL is not valid. If the log has only the report
+   itself, the variable is missing or the server has not been restarted since.
+4. Look at the test report on the server and close it. The message has its
+   number:
+
+   ```bash
+   cd /var/www/cuevote/cuevote-server
+   node scripts/operator.js report <number>
+   read -rs ADMIN_TOKEN    # paste it from cuevote-server/.env
+   curl -fsS -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+     -d '{"status":"resolved","resolution":"test"}' http://127.0.0.1:8081/admin/reports/<number>/resolve
+   ```
+
+**Mail to abuse@cuevote.com has a deadline.** The Terms promise that an intimate
+picture or video is gone from CueVote at the latest 48 hours after a mail with
+the details they ask for, also on weekends and holidays. So before those Terms
+go live:
+
+1. Write to the address from an account that it has never had mail from. The
+   message has to land in the inbox, not in spam.
+2. In that mailbox, add a rule that mail to this address never goes to spam, and
+   turn on notifications for it on your phone.
+3. Look into it every day, or have somebody do it while you are away.
+
+When such a mail comes, run this on the server and paste the link to the video:
+
+```bash
+node /var/www/cuevote/cuevote-server/scripts/block-video.js
+```
+
+The video leaves every channel at once. Then write to the person that it is
+gone. Try the command once after the deploy, with a video of your own; it says
+how to allow it again.
+
+**An AI as operator needs a contract first.** The tools for operators in
+`cuevote-mcp` name nobody, but what they print goes to the provider of the AI
+that runs them: channel names, video titles, reasons and pseudonyms, which are
+personal data for whoever can match them. Before you use them, have a contract
+with that provider that covers this (a data processing agreement, which plans
+for private use do not have), and name the provider in section 3 of the privacy
+policy, in both languages. Until then, use the admin API and
+`scripts/operator.js` on the server. Run that script yourself in any case: it
+prints names and mail addresses. `scripts/block-video.js` prints them only to
+somebody who typed the link at a terminal. To an AI that calls it, it prints the
+command that shows them.
+
+**A decision about a person or a channel has to reach them.** Once its reports
+are decided, a channel is back in the lobby. To keep one out, there are two
+commands, each with its way back, as tools of the MCP server and in the admin
+API (`POST /admin/rooms/<id>/…` with `{"reason": "…"}`, one of the reasons of a
+report):
+
+| Command | Effect | Back with |
+|---|---|---|
+| `unlist_channel` (`unlist`) | not in the lobby; everybody with the link still gets in | `relist_channel` (`relist`) |
+| `close_channel` (`close`) | everybody in it leaves, and nobody gets in, not its owner either | `reopen_channel` (`reopen`) |
+
+Neither deletes anything. Both work for channels that nobody has open, and hold
+after a restart. An unused channel that is closed stays for 184 days before the
+daily clean-up may remove it.
+
+A private channel can have a programme: videos its host planned for a set time.
+`get_live_room` shows them. `stop_programme` ends it (without a reason:
+`POST /admin/rooms/<id>/stop-programme`): the block that runs stops at once, and
+one that is still to come does not start. There is no way back. The host keeps
+the list and can plan the next programme; closing the channel or a ban prevents
+that. A ban also ends the programmes in all channels of that person.
+
+One video or song can be blocked in every channel, after a notice or an order
+that names it. On the server, `node scripts/block-video.js` in `cuevote-server`
+asks for the link, blocks it and prints the mail to whoever had it (with
+`--undo`, it allows it again). `block_video` does it as well (`POST
+/admin/videos/block` with `{"video": "<link or id>", "reason": "…"}`): nobody
+can suggest it, the Auto-DJ and programmes leave it out, and it leaves every
+queue, also in channels that nobody has open. The answer names the accounts that
+had it in a queue, a programme or a report, by pseudonym, for the mail to them
+(below). `unblock_video` (`POST /admin/videos/unblock` with `{"video": "…"}`)
+allows it again, and `list_blocked_videos` (`GET /admin/videos/blocked`) shows
+what is blocked. A copy has an id of its own and has to be blocked as well.
+
+When software keeps a channel out of the lobby, because of reports or a word in
+its name, the app tells the owner by itself. What a person decided, you tell
+them by mail. The AI tools show no names, addresses or notes, so there is a
+command on the server for that. It only reads the database, sends nothing and
+writes no log:
+
+```bash
+cd /var/www/cuevote/cuevote-server
+node scripts/operator.js ban P-1a2b3c4d     # or the number of the report
+node scripts/operator.js channel <channel id>
+node scripts/operator.js programme <channel id>
+node scripts/operator.js video <video id> P-1a2b3c4d   # as the answer to the block says
+node scripts/operator.js report 17
+node scripts/operator.js account            # asks for a mail address
+```
+
+`ban`, `channel` and `programme` print the address and the mail in English and
+Dutch, with the date and the name filled in, and the reason where one is
+stored; what you saw, you write yourself. `video` does the same for whoever had
+a blocked video: those whom the answer to the block names, and those whom a
+report names. A host can end a programme too, and nothing says who did: send
+that mail only after you stopped it yourself. `report` shows who and what a report is about, never who sent it.
+`account` finds the account of somebody who asks for its deletion by mail. It
+says how they prove that the account is theirs, because an address may have
+belonged to somebody else before. Then it prints the call that deletes the
+account and the pseudonym that the tool `gdpr_delete_user` takes.
+
+**Migrations do not roll back.** The new server applies its migrations when it
+starts (step 5), and a rollback runs the previous code on the database as the
+new version left it. Migrations only add tables and columns, so the previous
+code keeps working on it. For migration 013 (reports, bans, blocks, channel
+removals, rules acceptance), a rollback to an earlier version leaves:
+
+* its tables and rows in place: the old code neither shows nor applies them,
+  so reports wait, bans and blocks have no effect, and nobody is asked to
+  accept the rules until the next forward deploy;
+* after an account deletion under the old code, the moderation rows about that
+  person: reports about them (with their shown name and the reporter's note),
+  a ban under their plain account id, blocks others set on them and their
+  removals from other people's channels. The users row, sessions and own
+  channels go as before; their own blocks and the removals from their own
+  channels go with them (foreign keys);
+* after a channel deletion under the old code, its id and name in the reports
+  that were filed in it.
+
+The next start of a version with 013 clears those rows before it serves
+anything, as an account deletion does: decided reports about such an account go,
+open ones get their date (they wait for your decision, at most 30 days from that
+start), and, where it finds the account, the reports it filed go; a ban, a block
+or a removal against it stays only as a keyed-hash marker. Reports filed in a
+channel that is gone lose its id and name; a report about the channel itself
+keeps them. It logs counts only. Reports a deleted person filed that no other
+row ties to them wait for the normal retention (30 days once decided, 90 days
+open). So keep a rollback past 013 short: until the next forward deploy, those
+rows stay.
+
+For migration 014 (sign-in identities, Sign in with Apple), a rollback to an
+earlier version leaves:
+
+* its tables in place: `user_identities` (which Google or Apple sign-in opens
+  which account, with Apple's refresh token encrypted and a keyed hash of the
+  address the provider reported), `apple_nonces` (hashes
+  of used sign-in nonces, useless minutes later) and `apple_revocations`. The
+  old code has no Sign in with Apple, so new Apple sign-ins fail until the next
+  forward deploy, and the old code answers Apple's server-to-server
+  notifications with 404, so those sent meanwhile may be lost. Google
+  accounts made under the old code get their identity row at their first
+  sign-in after it;
+* after an account deletion under the old code, no identity rows: they go with
+  the users row (foreign key), address hashes included, and the trigger of 014
+  puts an Apple refresh token into `apple_revocations`, still encrypted. The
+  old code never revokes it.
+
+The next start of a version with 014 removes identity rows whose account is
+gone (a users row deleted with foreign keys off, for example by hand in the
+sqlite3 shell), queueing their Apple tokens first, clears used nonces, and then
+tries every waiting Apple token at Apple. It logs counts only. A token Apple
+has not confirmed 29 days after the deletion is given up with an error in the
+log, so keep a rollback past 014 short too.
+
+For migration 017 (one channel out of the lobby, or closed), a rollback leaves
+the decisions in the database, and the old code does not know them: such a
+channel is in the lobby again, a closed one opens for everybody, and the old
+clean-up deletes a closed one that was never used after a week. The next start
+of a version with 017 applies them again. The same goes for migration 018 (one
+video or song blocked in every channel): the old code plays it again.
+
+Migration 019 (the daily renewal of the stored videos) marks a channel whose
+library is empty only because its last videos are gone from YouTube. The old
+code does not know the mark, and its daily clean-up deletes such a channel when
+nobody has used it for a week. Nothing brings it back. Of migration 020 (proofs
+of consent) the proofs stay, but nobody notes a new consent or a withdrawal. So
+keep a rollback past 019 short too.
+
+Once 013, 014 or one from 017 to 020 has run on the server, never edit it again:
+a change goes into a new migration.
 
 Consequences worth knowing:
 

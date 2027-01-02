@@ -147,6 +147,13 @@ export const Language = {
 		useEffect(() => {
 			writeStored('cuevote_language', selected);
 		}, [selected]);
+		// The page names the language of its words, for screen readers and for a
+		// browser that offers to translate: English while it stands in for a
+		// language that did not load.
+		const spoken = translations && !translations[shown] ? 'en' : shown;
+		useEffect(() => {
+			document.documentElement.lang = spoken;
+		}, [spoken]);
 		// Picking a language whose chunk failed earlier reloads the page. A second
 		// import() in the same page cannot retry: the browser keeps the failed
 		// module for the page's lifetime and hands back the same error without

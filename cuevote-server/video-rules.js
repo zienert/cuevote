@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Julian Zienert
 //
-// The videos that play in no channel, whatever its host allows. YouTube tells
-// which ones in its answer to videos.list, parts status, contentDetails and
-// snippet:
+// The videos that play in no channel, whatever its host allows. The operator
+// blocked some of them everywhere (migrations/018), songs of Apple Music too.
+// YouTube tells which others in its answer to videos.list, parts status,
+// contentDetails and snippet:
 //
 // - The owner allows no player on other sites.
 // - It has an age limit. The player on another site shows some of these to
@@ -16,11 +17,32 @@
 //
 // The videos table notes which videos were looked at (migrations/015).
 
+// The track keys (track-keys.js) the operator blocked. db.js fills it at the
+// start and keeps it.
+const blocked = new Set();
+
+/** Whether the operator blocked this video or song everywhere. */
+const isBlocked = (key) => blocked.has(key);
+
 const isForKids = (item) => !!item.status && item.status.madeForKids === true;
 const isLive = (item) => ['live', 'upcoming'].includes(item.snippet && item.snippet.liveBroadcastContent);
 
+// Upload states of a video that is gone for good.
+const GONE_UPLOADS = new Set(['deleted', 'failed', 'rejected']);
+
+/** Whether a video is gone though YouTube's answer still has it: it is private, or nothing came of its upload. */
+function isGone(item) {
+    const status = item.status || {};
+    return status.privacyStatus === 'private' || GONE_UPLOADS.has(status.uploadStatus);
+}
+
 /** Why a video of YouTube's answer never plays here, or null if it may. */
 function refusalOf(item) {
+    return isBlocked(item.id) ? 'blocked' : refusalByYouTube(item);
+}
+
+/** The same by YouTube's answer alone: what the operator blocked, they may allow again. */
+function refusalByYouTube(item) {
     const status = item.status || {};
     const rating = (item.contentDetails && item.contentDetails.contentRating) || {};
     if (status.embeddable === false) return 'not_embeddable';
@@ -39,4 +61,15 @@ function parseDuration(iso) {
     return part(1) * 86400 + part(2) * 3600 + part(3) * 60 + part(4);
 }
 
-module.exports = { isForKids, isLive, parseDuration, refusalOf };
+/**
+ * The address of a video's picture, from the snippet of YouTube's answer. The
+ * medium one has the shape of the video (320 x 180). The one called high is 4:3
+ * with black bars: the page would have to cut them off, and YouTube allows
+ * nobody to alter a picture. It is only for a video without the other.
+ */
+function thumbnailOf(snippet) {
+    const { medium, high, default: small } = (snippet && snippet.thumbnails) || {};
+    return medium?.url || high?.url || small?.url;
+}
+
+module.exports = { blocked, isBlocked, isForKids, isGone, isLive, parseDuration, refusalByYouTube, refusalOf, thumbnailOf };

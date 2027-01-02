@@ -10,9 +10,10 @@
 // pacing searches per identity stops one person, not a crowd of made-up
 // guests. So the day's count is the guard. Searches stop, owners' included,
 // once the day's calls reach the pot, or once YouTube answers a search with
-// quotaExceeded. Lookups keep links, the Auto-DJ and playback checks working;
-// they are counted and never refused here. Cache hits and links are no
-// searches.
+// quotaExceeded. Lookups keep links, the Auto-DJ and playback checks working
+// then. They stop once the day's units are spent, or once YouTube answers one
+// of them with quotaExceeded: its terms allow no attempt to go beyond a quota.
+// Cache hits and links are no searches.
 
 const { BUDGETS, createTokenBuckets } = require('./limits');
 
@@ -30,8 +31,9 @@ function quotaDay(ms) {
     return `${part.year}-${part.month}-${part.day}`;
 }
 
-/** Whether a YouTube Data API answer says the quota is used up. */
+/** Whether a YouTube Data API answer, read or as text, says the quota is used up. */
 function isQuotaExceeded(body) {
+    if (typeof body === 'string') return body.includes('"quotaExceeded"');
     const errors = body && body.error && body.error.errors;
     return Array.isArray(errors) && errors.some((e) => e && e.reason === 'quotaExceeded');
 }
@@ -43,7 +45,7 @@ const count = (value) => (Number.isInteger(value) && value > 0 ? value : 0);
  * returns what `save` was last given ({ day, searches, units, searchesOut }),
  * so a restart keeps the day's count. `onLimit(kind, used)` runs once a day
  * per kind: 'searches' when the first search is turned away, 'units' when the
- * lookups reach the day's units (YouTube refuses the next ones, not we).
+ * lookups reach the day's units.
  */
 function createYouTubeQuota({
     searchCalls = DEFAULT_SEARCH_CALLS,
@@ -126,12 +128,38 @@ function createYouTubeQuota({
             tell('searches', searches);
         },
 
-        /** A metadata lookup (videos.list) goes out: counted, never refused. */
-        noteLookup() {
+        /**
+         * A metadata lookup (videos.list) is about to go out: counted. Throws
+         * once the day's units are spent, and then nothing may go out until
+         * the reset: whoever asks goes on as without an answer from YouTube.
+         */
+        startLookup() {
             rollOver();
+            if (units >= dailyUnits) throw Object.assign(new Error('The lookups of the day are spent'), { quotaIsOut: true });
             units += LOOKUP_UNITS;
             store();
             if (units >= dailyUnits) tell('units', units);
+        },
+
+        /**
+         * YouTube answered a lookup with quotaExceeded: the day's units are
+         * spent, whatever was counted here, and no more go out until the reset.
+         */
+        lookupsRanOut() {
+            rollOver();
+            tell('units', units);
+            units = dailyUnits;
+            store();
+        },
+
+        /**
+         * How many lookups the day has left for work that can wait until
+         * tomorrow (youtube-renewal.js), when this share of its units is to
+         * stay free for what people do now.
+         */
+        lookupsLeft(keptFree = 0) {
+            rollOver();
+            return Math.max(0, Math.floor((dailyUnits * (1 - keptFree) - units) / LOOKUP_UNITS));
         },
 
         /** Searches and lookup units counted since the last midnight Pacific Time. */

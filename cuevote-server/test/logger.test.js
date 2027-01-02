@@ -36,3 +36,19 @@ it('says why something failed', () => {
   assert.equal(line.msg, 'Failed to handle message');
   assert.equal(line.err.message, 'the reason');
 });
+
+it('says it also when the error stands behind the text, and nothing else the error holds', () => {
+  const [failed, coded, named, counted, listed] = logged(`
+    const token = Object.assign(new Error('Token used too late'), { payload: { email: 'somebody@example.test' } });
+    logger.error('[LOGIN FAILURE] Error Details:', token);
+    logger.warn('Saving failed', Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' }));
+    logger.warn('Lookup failed:', 'quotaExceeded', undefined);
+    logger.info('Played %d of %d', 3, 7);
+    logger.info('State: %j', { a: 1 });
+  `);
+  assert.equal(failed.msg, '[LOGIN FAILURE] Error Details: Token used too late');
+  assert.ok(!JSON.stringify(failed).includes('somebody@example.test'));
+  assert.equal(coded.msg, 'Saving failed SQLITE_BUSY database is locked');
+  assert.equal(named.msg, 'Lookup failed: quotaExceeded');
+  assert.deepEqual([counted.msg, listed.msg], ['Played 3 of 7', 'State: {"a":1}']);
+});

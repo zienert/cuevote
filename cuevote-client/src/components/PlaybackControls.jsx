@@ -8,12 +8,24 @@ import { Language } from '../contexts/LanguageContext';
 import { useLatestRef } from '../hooks/useLatestRef';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { VersionNote } from "./VersionNote";
+import { YouTubeLogo } from "./YouTubeLogo";
+import { SyncNote, SyncNoteButton } from "./PlayerNotes";
+import { Skeleton } from "./Skeleton";
 import { VERSION_NOTE_MS, versionReason } from "../utils/otherVersion";
 import { remToPx } from "../utils/remToPx";
 
 // How long the bar shows by itself in cinema mode, when the title changes or
 // somebody has touched it.
 const SHOWN_MS = 3000;
+// How long it takes to slide out there (duration-300 below).
+const SLIDE_MS = 300;
+// How long the note about the shared playback stays open where it closes by
+// itself: in cinema mode, where the bar stays with it and a TV has nobody at a
+// mouse to close it, and everywhere when it opened by itself. Time to read
+// five sentences from a sofa.
+const SYNC_NOTE_MS = 30000;
+// How long that note takes to open (duration-200 below), and a frame.
+const SYNC_OPENS_MS = 220;
 
 export function PlaybackControls({
   isPlaying,
@@ -51,12 +63,34 @@ export function PlaybackControls({
   // Shown in cinema mode too, without fading out: the Play button is the
   // next thing to press (a block that waits to be switched on).
   stayShown = false,
+  // How high the strip is that brings the bar back in cinema mode, in pixels.
+  // The video ends above it.
+  edge = 0,
+  // A YouTube channel. Cinema mode has no header, so there the bar carries
+  // YouTube's logo, next to the title it names, and the logo leaves with it.
+  showYouTubeAttribution = false,
+  // This device plays the video of a YouTube channel: the bar is what is
+  // always next to the player, so it opens the note about what CueVote does
+  // with that video (SyncNote). `inProgramme`: a programme runs.
+  syncNote = false,
+  inProgramme = false,
+  // A number that grows each time the note should open by itself, because
+  // something just happened that it explains (the player went back to the
+  // channel's position). It opens as if the sign had been pressed, without
+  // the focus, and closes by itself.
+  syncCalls = 0,
+  // No title plays, but one is on its way (the server asks YouTube about a
+  // stored video): placeholders, not the words for an empty queue.
+  titleComes = false,
+  // One line everyone at this device should read now, as a strip along the
+  // bar's upper edge (a StatusBar). The bar grows by it.
+  notice = null,
 }) {
   const [isHovered, setIsHovered] = useState(false);
   const [tempVisible, setTempVisible] = useState(false);
   const hideTimeoutRef = useRef(null);
   const progressBarRef = useRef(null);
-  const overlayRef = useRef(null);
+
   const isHoveredRef = useRef(false);
   const { t, language } = Language.useLanguage();
   // The title plays in another version than its music video. The bar says so
@@ -86,9 +120,82 @@ export function PlaybackControls({
   useLayoutEffect(() => {
     if (!saysWhy && !opensWhy) return;
     const closed = noteRef.current ? noteRef.current.scrollHeight - noteRef.current.clientHeight : 0;
-    if (footerRef.current.offsetHeight + closed > room) setTightPlace(place);
+    // Without the note about the shared playback: it closes when this opens.
+    if (footerRef.current.offsetHeight - (syncRef.current?.offsetHeight ?? 0) + closed > room) setTightPlace(place);
   }, [saysWhy, opensWhy, place, room]);
   const saysWhyRef = useLatestRef(saysWhy);
+
+  // The note about the shared playback opens inside the bar as well, from the
+  // sign after the title's second line, and the next title starts closed. The
+  // bar grows by it only as far as the player keeps its room: `bare` is the
+  // bar's height without the note, and what the note has more than `room`
+  // leaves, it scrolls. With room for less than two lines the bar does not
+  // offer it.
+  const [syncFor, setSyncFor] = useState(null);
+  const [syncSettledFor, setSyncSettledFor] = useState(null);
+  // The call that opened it (`syncCalls`), 0 after a press: what opens by
+  // itself also closes by itself.
+  const [syncCall, setSyncCall] = useState(0);
+  // The words are in the page only while the note is open or closes. What
+  // opens is a status, so a screen reader says them once, when they come,
+  // also to whoever opened it by hand.
+  const [syncThere, setSyncThere] = useState(false);
+  const [seenCalls, setSeenCalls] = useState(syncCalls);
+  const syncId = useId();
+  const syncRef = useRef(null);
+  const [bare, setBare] = useState(0);
+  const syncRoom = room - bare;
+  const opensSync = syncNote && !!currentTrack && syncRoom >= remToPx(3.5);
+  const syncOpen = opensSync && syncFor === currentTrack.id;
+  // Its scrollbar, where it needs one, shows once it is open: while it opens,
+  // every note is higher than its room.
+  const syncSettled = syncOpen && syncSettledFor === currentTrack.id;
+  const trackId = currentTrack?.id;
+  useEffect(() => {
+    if (!syncOpen) return undefined;
+    const settled = setTimeout(() => setSyncSettledFor(trackId), SYNC_OPENS_MS);
+    return () => clearTimeout(settled);
+  }, [syncOpen, trackId]);
+  useEffect(() => {
+    if (!syncOpen || !(isCinemaMode || syncCall)) return undefined;
+    // Not from under somebody who is in it, with the keyboard or with the
+    // pointer on its link: then it waits as long again.
+    const closes = setInterval(() => {
+      const note = syncRef.current;
+      if (note?.contains(document.activeElement)) return;
+      if (window.matchMedia('(hover: hover)').matches && note?.matches(':hover')) return;
+      setSyncFor(null);
+    }, SYNC_NOTE_MS);
+    return () => clearInterval(closes);
+  }, [syncOpen, isCinemaMode, syncCall]);
+  useEffect(() => {
+    if (syncOpen || !syncThere) return undefined;
+    const gone = setTimeout(() => setSyncThere(false), SYNC_OPENS_MS);
+    return () => clearTimeout(gone);
+  }, [syncOpen, syncThere]);
+  const waitsForTitle = titleComes && !currentTrack;
+  const openSync = (call) => {
+    setSyncSettledFor(null);
+    setSyncCall(call);
+    setSyncThere(true);
+    setSyncFor(currentTrack.id);
+    // One of the two notes at a time: the bar has room for one.
+    setNoteFor(null);
+  };
+  const toggleSync = () => {
+    if (syncOpen) setSyncFor(null);
+    else openSync(0);
+  };
+  // A call opens it for the title that plays, where the bar offers it. Open
+  // from an earlier call, its time starts again. Opened by hand, it stays
+  // as it is and waits for a hand.
+  if (syncCalls !== seenCalls) {
+    setSeenCalls(syncCalls);
+    if (syncCalls > seenCalls && opensSync) {
+      if (!syncOpen) openSync(syncCalls);
+      else if (syncCall) setSyncCall(syncCalls);
+    }
+  }
 
   // Function to show controls temporarily (e.g. on video start or mouse leave).
   // Longer where the bar gives the reason for another version: two sentences
@@ -144,13 +251,18 @@ export function PlaybackControls({
 
 
   // Calculate visibility before using it in effects
-  const shouldShow = (!isCinemaMode || isHovered || tempVisible || stayShown) && canShowControls;
+  const shouldShow = (!isCinemaMode || isHovered || tempVisible || stayShown || syncOpen) && canShowControls;
 
-  // Notify parent of visibility changes
+  // Notify parent of visibility changes. A bar that hides slides out first, and
+  // the video takes its place once it is gone: nothing may lie over the player.
   useEffect(() => {
-    if (onVisibilityChange) {
-      onVisibilityChange(shouldShow);
+    if (!onVisibilityChange) return undefined;
+    if (shouldShow) {
+      onVisibilityChange(true);
+      return undefined;
     }
+    const gone = setTimeout(() => onVisibilityChange(false), SLIDE_MS);
+    return () => clearTimeout(gone);
   }, [shouldShow, onVisibilityChange]);
 
   // Handle window blur (e.g. clicking into iframe) as a "leave" event
@@ -210,10 +322,11 @@ export function PlaybackControls({
     if (!footerRef.current) return;
 
     const updateHeight = () => {
-      if (footerRef.current && onHeightChange) {
-        // Rounded up: rounded down, it would lie over the video's last pixels.
-        onHeightChange(Math.ceil(footerRef.current.getBoundingClientRect().height));
-      }
+      if (!footerRef.current) return;
+      const height = footerRef.current.getBoundingClientRect().height;
+      // Rounded up: rounded down, it would lie over the video's last pixels.
+      if (onHeightChange) onHeightChange(Math.ceil(height));
+      setBare(Math.ceil(height - (syncRef.current?.getBoundingClientRect().height ?? 0)));
     };
 
     // Initial measure
@@ -233,24 +346,32 @@ export function PlaybackControls({
 
       {isCinemaMode && (
         <div
-          ref={overlayRef}
-          className="fixed bottom-0 left-0 w-full h-2 z-[60] bg-transparent"
+          className="fixed bottom-0 left-0 z-[60] flex w-full items-center justify-center bg-black"
+          style={{ height: `${edge}px` }}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
           onTouchStart={handleTouchInteraction}
-        />
+        >
+          <span aria-hidden="true" className="h-1 w-12 rounded-full bg-white/25" />
+        </div>
       )}
       <footer
         ref={footerRef}
         inert={isGone}
         style={lower ? { bottom: `${-lower}px` } : undefined}
-        className={`w-full bg-page/95 backdrop-blur-md border-t border-line px-4 pt-3 flex flex-col gap-3 select-none md:px-6 ${docked
+        className={`w-full bg-page/95 backdrop-blur-md border-t border-line px-4 pt-3 flex flex-col gap-3 select-none md:px-6 [container-type:inline-size] ${docked
           ? 'relative flex-none pb-3 group-data-[tight]/room:hidden'
           : `fixed bottom-0 left-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-[70] transition-transform duration-300 ease-cv ${shouldShow ? 'translate-y-0' : 'translate-y-full'}`}`}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         onTouchStart={handleTouchInteraction}
+        // A remote control or a keyboard reaches its buttons while it is away.
+        onFocus={activateTemporaryVisibility}
       >
+        {/* A strip along the upper edge, as wide as the bar. */}
+        {notice && (
+          <div className="-mx-4 -mt-3 animate-in fade-in duration-200 motion-reduce:animate-none md:-mx-6">{notice}</div>
+        )}
         {/* Progress Bar. The owner seeks on it: the area that takes the
             pointer reaches above and below the line, which is too thin to hit
             with a finger, and takes no room in the layout. */}
@@ -274,8 +395,11 @@ export function PlaybackControls({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 flex-1 min-w-0">
+        {/* With less than 15rem inside the bar (a narrow phone with large
+            text) the buttons on the right move to a line of their own:
+            next to them the title would keep a few letters at most. */}
+        <div className="flex items-center justify-between gap-x-3 gap-y-2 [@container(max-width:14.99rem)]:flex-wrap">
+          <div className="flex items-center gap-3 flex-1 min-w-0 [@container(max-width:14.99rem)]:basis-full">
             {onPlayPause && (
               <button
                 onClick={(event) => {
@@ -292,9 +416,17 @@ export function PlaybackControls({
             )}
 
             <div className="flex-1 min-w-0">
+              {/* A title is on its way: two placeholders, as high as the two
+                  lines they stand for. */}
+              {waitsForTitle && (
+                <>
+                  <Skeleton className="my-0.5 h-4 w-44 max-w-full" />
+                  <Skeleton className="my-1 h-3 w-28 max-w-[60%]" />
+                </>
+              )}
               {/* The title leads. That it is playing shows in the bar itself:
                   the pause button and the line that fills. */}
-              <h3 dir="auto" className="cv-bidi truncate text-[15px] font-medium leading-5 text-ink" title={currentTrack?.title || undefined}>
+              <h3 dir="auto" className={`cv-bidi truncate text-[15px] font-medium leading-5 text-ink ${waitsForTitle ? "hidden" : ""}`} title={currentTrack?.title || undefined}>
                 {currentTrack
                   ? (currentTrack.title || t('playlist.nowPlaying'))
                   : t('playlist.queueEmpty')}
@@ -302,7 +434,7 @@ export function PlaybackControls({
               {/* Another version, and no room for the reason: two words after
                   the channel. Long names leave them their place, or nobody
                   would know. The bar is as high as that of any title. */}
-              <div className={saysItShort ? "flex" : undefined}>
+              <div className={waitsForTitle ? "hidden" : saysItShort || opensSync ? "flex items-center" : undefined}>
                 <p dir="auto" className="cv-bidi min-w-0 truncate text-[13px] leading-5 text-ink-2">
                   {currentTrack
                     ? [currentTrack.artist, activeChannel].filter(Boolean).join(' · ')
@@ -313,6 +445,9 @@ export function PlaybackControls({
                     <span aria-hidden="true">{' · '}</span>{t('track.otherVersion')}
                   </span>
                 )}
+                {/* What CueVote does with this video: the sign opens the note
+                    in the bar, below. */}
+                {opensSync && <SyncNoteButton open={syncOpen} controls={syncId} onToggle={toggleSync} className="ms-2" />}
               </div>
               {/* Another version: said under the title and the channel, which
                   stay as they are. In cinema mode the reason stands here in
@@ -326,6 +461,7 @@ export function PlaybackControls({
                   onClick={(event) => {
                     event.stopPropagation();
                     setNoteFor(noteOpen ? null : currentTrack.id);
+                    setSyncFor(null);
                   }}
                   className="cv-hit flex max-w-full items-center gap-1 rounded-md text-left text-[12px] leading-[20px] text-ink-3 transition-colors duration-150 hover:text-ink-2"
                 >
@@ -339,7 +475,10 @@ export function PlaybackControls({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-ink-2 flex-shrink-0">
+          <div className="flex items-center gap-1 text-ink-2 flex-shrink-0 [@container(max-width:14.99rem)]:ml-auto">
+            {/* In a bar under 44rem it takes a line of its own, below. A low
+                window (a phone on its side) has no height for that line. */}
+            {isCinemaMode && showYouTubeAttribution && <YouTubeLogo className="-my-1.5 [@media(min-height:500px)]:[@container(max-width:43.99rem)]:hidden" />}
             {showVolume && (
               <button
                 onClick={(event) => {
@@ -378,6 +517,8 @@ export function PlaybackControls({
                 title={t('playlist.upNext')}
                 aria-label={t('playlist.upNext')}
                 aria-expanded={!isQueueMinimized}
+                // The bar has more than one button that opens something.
+                data-room-list-button=""
               >
                 <ListMusic size={18} />
                 {upcomingCount > 0 && (
@@ -404,6 +545,8 @@ export function PlaybackControls({
           </div>
         </div>
 
+        {isCinemaMode && showYouTubeAttribution && <YouTubeLogo className="-my-1.5 ms-auto hidden [@media(min-height:500px)]:[@container(max-width:43.99rem)]:block" />}
+
         {/* The reason opens inside the bar, which grows by it: nothing may
             lie over the player. Closed, it takes no room, not even the gap.
             The 4 px around it are for the ring of the focus on its link. */}
@@ -411,6 +554,29 @@ export function PlaybackControls({
           <div id={noteId} className={`-mx-1 -mt-3 grid transition-[grid-template-rows] duration-200 ease-cv motion-reduce:transition-none ${noteOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
             <div ref={noteRef} className="min-h-0 overflow-hidden px-1" inert={!noteOpen}>
               <VersionNote versionOf={versionOf} className={`pb-1 pt-3 ${onPlayPause ? "md:ml-14" : ""}`} />
+            </div>
+          </div>
+        )}
+
+        {/* The note about the shared playback opens the same way. A TV's
+            remote follows no link: the sentence there ends with where the
+            video is. */}
+        {syncNote && (
+          <div ref={syncRef} id={syncId} role="status" className={`-mx-1 -mt-3 grid transition-[grid-template-rows] duration-200 ease-cv motion-reduce:transition-none ${syncOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+            <div
+              className={`custom-scrollbar min-h-0 overscroll-contain px-1 ${syncSettled ? "overflow-y-auto" : "overflow-hidden"}`}
+              style={Number.isFinite(syncRoom) ? { maxHeight: `${Math.max(0, syncRoom)}px` } : undefined}
+              inert={!syncOpen}
+            >
+              {(syncOpen || syncThere) && <SyncNote
+                expanded
+                linked={!deviceDetection.isTV()}
+                videoUrl={currentTrack?.videoId ? `https://www.youtube.com/watch?v=${encodeURIComponent(currentTrack.videoId)}` : undefined}
+                inProgramme={inProgramme}
+                // As wide as its sentences, so that Arabic and Hebrew ones
+                // stay under the title they belong to.
+                className={`w-fit max-w-[min(42rem,100%)] pb-1 pt-3 ${onPlayPause ? "md:ml-14 md:max-w-[min(42rem,calc(100%-3.5rem))]" : ""}`}
+              />}
             </div>
           </div>
         )}
@@ -444,4 +610,11 @@ PlaybackControls.propTypes = {
   docked: PropTypes.bool,
   showVolume: PropTypes.bool,
   stayShown: PropTypes.bool,
+  edge: PropTypes.number,
+  showYouTubeAttribution: PropTypes.bool,
+  syncNote: PropTypes.bool,
+  inProgramme: PropTypes.bool,
+  syncCalls: PropTypes.number,
+  titleComes: PropTypes.bool,
+  notice: PropTypes.node,
 };

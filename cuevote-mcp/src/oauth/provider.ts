@@ -34,17 +34,23 @@ const PENDING_TTL = 600; // 10m
 const now = (): number => Math.floor(Date.now() / 1000);
 const newToken = (): string => randomBytes(32).toString("hex");
 
-interface AuthCode {
-  clientId: string;
+// One approval by a person. Every key that goes back to it carries these, also
+// after renewals: the server refuses an approval older than the account
+// (minter.ts), and endGrant() drops the keys of one approval together.
+export interface Grant {
   userId: string;
+  grantId: string;
+  approvedAt: number; // seconds
+}
+interface AuthCode extends Grant {
+  clientId: string;
   codeChallenge: string;
   redirectUri: string;
   scopes: string[];
   expiresAt: number;
 }
-interface TokenRec {
+interface TokenRec extends Grant {
   clientId: string;
-  userId: string;
   scopes: string[];
   expiresAt: number;
 }
@@ -103,11 +109,17 @@ const clientsStore: OAuthRegisteredClientsStore = {
   },
 };
 
-function issueTokens(clientId: string, userId: string, scopes: string[], grant: string): OAuthTokens {
+function issueTokens(
+  clientId: string,
+  { userId, grantId, approvedAt }: Grant,
+  scopes: string[],
+  grant: string,
+): OAuthTokens {
   const access = newToken();
   const refresh = newToken();
-  accessTokens.set(access, { clientId, userId, scopes, expiresAt: now() + ACCESS_TTL });
-  refreshTokens.set(refresh, { clientId, userId, scopes, expiresAt: now() + REFRESH_TTL });
+  const rec = { clientId, userId, grantId, approvedAt, scopes };
+  accessTokens.set(access, { ...rec, expiresAt: now() + ACCESS_TTL });
+  refreshTokens.set(refresh, { ...rec, expiresAt: now() + REFRESH_TTL });
   audit("oauth_token_issued", {
     clientId,
     clientName: clients.get(clientId)?.client_name,
@@ -125,10 +137,30 @@ function issueTokens(clientId: string, userId: string, scopes: string[], grant: 
   };
 }
 
-function createCode(p: Omit<AuthCode, "expiresAt">): string {
+// Made as the person approves, so this is the time of the approval.
+function createCode(p: Omit<AuthCode, "expiresAt" | "grantId" | "approvedAt">): string {
   const code = newToken();
-  codes.set(code, { ...p, expiresAt: now() + CODE_TTL });
+  codes.set(code, { ...p, grantId: randomUUID(), approvedAt: now(), expiresAt: now() + CODE_TTL });
   return code;
+}
+
+/**
+ * Drops every key of one approval, also those from before a renewal: the
+ * server has no account for it any more.
+ */
+export function endGrant(grantId: string): void {
+  let clientId = "";
+  let keys = 0;
+  for (const store of [accessTokens, refreshTokens]) {
+    for (const [token, rec] of store) {
+      if (rec.grantId !== grantId) continue;
+      store.delete(token);
+      clientId = rec.clientId;
+      keys++;
+    }
+  }
+  if (!keys) return;
+  audit("oauth_grant_ended", { clientId, clientName: clients.get(clientId)?.client_name, reason: "no_account", keys });
 }
 
 // The host the consent page shows as the place the code is sent. authorize()
@@ -229,7 +261,7 @@ export const provider: OAuthServerProvider = {
     if (!rec || rec.clientId !== client.client_id || rec.expiresAt < now()) throw new InvalidGrantError("Invalid or expired authorization grant.");
     if (redirectUri && redirectUri !== rec.redirectUri) throw new InvalidGrantError("Invalid or expired authorization grant.");
     codes.delete(authorizationCode); // single use
-    return issueTokens(client.client_id, rec.userId, rec.scopes, "authorization_code");
+    return issueTokens(client.client_id, rec, rec.scopes, "authorization_code");
   },
 
   async exchangeRefreshToken(client, refreshToken, scopes) {
@@ -237,7 +269,7 @@ export const provider: OAuthServerProvider = {
     if (!rec || rec.clientId !== client.client_id || rec.expiresAt < now()) throw new InvalidGrantError("Invalid or expired authorization grant.");
     refreshTokens.delete(refreshToken); // rotate: the old refresh token is single-use
     const grantScopes = scopes && scopes.length ? scopes.filter((s) => rec.scopes.includes(s)) : rec.scopes;
-    return issueTokens(client.client_id, rec.userId, grantScopes, "refresh_token");
+    return issueTokens(client.client_id, rec, grantScopes, "refresh_token");
   },
 
   async verifyAccessToken(token): Promise<AuthInfo> {
@@ -248,7 +280,7 @@ export const provider: OAuthServerProvider = {
       clientId: rec.clientId,
       scopes: rec.scopes,
       expiresAt: rec.expiresAt,
-      extra: { userId: rec.userId },
+      extra: { userId: rec.userId, grantId: rec.grantId, approvedAt: rec.approvedAt } satisfies Grant,
     };
   },
 

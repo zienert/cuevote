@@ -2,42 +2,50 @@
 // Copyright (c) 2026 Julian Zienert
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from "react-router-dom";
-import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { Users, Sparkles, UserRound, AlertCircle, CircleAlert, X, LogOut, Search, Lock, Globe, ChevronLeft, ChevronRight, ChevronDown, Flag } from "lucide-react";
 import { useWebSocketContext } from "../hooks/useWebSocketContext";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useJoinRetry, JOIN_REFUSALS } from "../hooks/useJoinRetry";
 import { Consent } from '../contexts/ConsentContext';
 import { Language } from '../contexts/LanguageContext';
-import { dangerousHtml } from '../utils/sanitizeHtml';
+import { DeleteAccountForm } from './DeleteAccountForm';
 import { LanguageSwitcherExports } from './LanguageSwitcher';
 const { LanguageSwitcher, languages } = LanguageSwitcherExports;
-import { GoogleAuthButton } from './GoogleAuthButton';
+import { SignInButton } from './SignInButton';
+import { useSignIn } from '../hooks/useSignIn';
 import { GoogleGIcon } from './GoogleGIcon';
-import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
+import { YouTubeLogo } from './YouTubeLogo';
+import { OwnDataNote } from './OwnDataNote';
+import { VideoStill } from './VideoStill';
 import { channelLanguages, getFlagEmoji, hasFlag } from '../constants/channelLanguages';
 import { formatCount } from '../utils/numbers';
 import { Avatar } from './Avatar';
 
 import { LoadingScreen } from './LoadingScreen';
+import { BusyLabel } from './Spinner';
 import { StatusBar } from './PlayerStatus';
 import { textDirection } from './programmeFormat';
 import { SegmentedControl } from './SegmentedControl';
 import { Toggle } from './Toggle';
 import { LegalLinks } from './LegalLinks';
 import { ConsentWithdrawn } from './ConsentWithdrawn';
-import { displayName, isSignedIn } from '../utils/participation';
+import { displayName, isSignedIn, lobbyNoticeText, participationErrorKey, serverText } from '../utils/participation';
 import { programmeErrorKey } from '../utils/programme';
+import { useSafety } from '../hooks/useSafety';
+import { TextWithName } from './TextWithName';
+import { leaveSheets, useAnySheetOpen, useSheetHistory } from '../hooks/useSheetHistory';
 import { DEVELOPER_TOKEN_URL } from '../utils/musicKit';
 import { forgetChannelPassword, keepChannelPassword } from '../utils/channelPassword';
 import { deviceDetection } from '../utils/deviceDetection';
+import { setNativeQrButton } from '../utils/nativeBridge';
 
-function useLocalizedCountries(uiLanguage) {
+function useLocalizedCountries(uiLanguage, international) {
     return useMemo(() => {
         const displayNames = new Intl.DisplayNames([uiLanguage, 'en'], { type: 'region' });
         const enDisplayNames = new Intl.DisplayNames(['en'], { type: 'region' });
         return channelLanguages.map(lang => {
             if (lang.code === 'international') {
-                return { ...lang, label: 'International', search: 'international' };
+                return { ...lang, label: international, search: `${international}\tinternational`.toLowerCase() };
             }
             const localized = displayNames.of(lang.code) || lang.code;
             const english = enDisplayNames.of(lang.code) || lang.code;
@@ -47,22 +55,36 @@ function useLocalizedCountries(uiLanguage) {
                 search: `${localized}\t${english}`.toLowerCase(),
             };
         });
-    }, [uiLanguage]);
+    }, [uiLanguage, international]);
 }
 
+// The windows over the lobby. One that is taller than the screen, as on a phone
+// on its side or with large text, scrolls as a room's do (Header.jsx).
+const WINDOW = "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200";
+const WINDOW_CARD = "my-auto min-w-0 w-full bg-card border border-line rounded-2xl p-[min(1.5rem,7.5vw)] shadow-2xl scale-100 animate-in zoom-in-95 duration-200";
+
 // Where the arrow keys can stand below the grid (see focusedIndex): on the
-// two entries of the footer, and under them on the note that the consent is
+// entries of the footer, and under them on the note that the consent is
 // withdrawn, while it is open.
 const INDEX_TERMS = -20;
-const INDEX_WITHDRAW = -21;
-const INDEX_NOTE = -22;
+const INDEX_PRIVACY = -21;
+const INDEX_WITHDRAW = -22;
+const INDEX_NOTE = -23;
+const FOOTER_ENTRIES = { [INDEX_TERMS]: 'terms', [INDEX_PRIVACY]: 'privacy', [INDEX_WITHDRAW]: 'withdraw' };
 
 export function Lobby() {
     const navigate = useNavigate();
-    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, clearMessage, state, reconnectAttempt, forceReconnect, roomChangeWaits, forgetJoin } = useWebSocketContext();
+    const { sendMessage, subscribe, lastMessage, isConnected, lastError, lastErrorCode, user, handleLoginSuccess, handleLogout, state, reconnectAttempt, forceReconnect, roomChangeWaits, forgetJoin } = useWebSocketContext();
+    const { mode: signInMode, openSignIn } = useSignIn();
+    // The iOS app without Sign in with Apple offers no sign-in (SignInProvider.jsx).
+    const appOffersNoSignIn = signInMode === 'none' || signInMode === 'pending';
+    // Then a note stands in the header where the sign-in button would be. When
+    // the text is large, it moves onto a line of its own instead of being
+    // squeezed next to the wordmark.
+    const signInNote = signInMode === 'none' && !isSignedIn(user);
     const { hasConsent, showBanner, isAsking, askForConsent, canWithdraw, withdrawConsent, withdrawn, closeWithdrawn } = Consent.useConsent();
     const { t, language, setLanguage } = Language.useLanguage();
-    const localizedCountries = useLocalizedCountries(language);
+    const localizedCountries = useLocalizedCountries(language, t('lobby.international'));
     const [rooms, setRooms] = useState([]);
     const [failedThumbnails, setFailedThumbnails] = useState(new Set());
 
@@ -110,21 +132,16 @@ export function Lobby() {
     if (signInBarClosed && !waitsForSignIn) setSignInBarClosed(false);
 
     // Native Bridge: Sync QR Button State (LOBBY ONLY)
+    // The apps draw the QR button above the page, so it would cover the
+    // buttons of a sheet or dialog: it hides while one is open.
+    const sheetOpen = useAnySheetOpen();
     useEffect(() => {
         // The scanner needs no consent. Its button would only lie over the card
-        // that asks for one.
-        const showQR = !isAsking;
+        // that asks for one, or over an open sheet.
+        const showQR = !isAsking && !sheetOpen;
 
-        const sendBridgeMessage = () => {
-            // iOS Bridge
-            if (window.webkit?.messageHandlers?.toggleQRButton) {
-                window.webkit.messageHandlers.toggleQRButton.postMessage(showQR);
-            }
-            // Android Bridge
-            if (window.CueVoteAndroid?.toggleQRButton) {
-                window.CueVoteAndroid.toggleQRButton(showQR);
-            }
-        };
+        // Android and iOS app, every generation (see nativeBridge.js).
+        const sendBridgeMessage = () => setNativeQrButton(showQR);
 
         // Send immediately
         sendBridgeMessage();
@@ -136,14 +153,13 @@ export function Lobby() {
 
         return () => {
             // Cleanup: Hide button when leaving Lobby
-            if (window.webkit?.messageHandlers?.toggleQRButton) window.webkit.messageHandlers.toggleQRButton.postMessage(false);
-            if (window.CueVoteAndroid?.toggleQRButton) window.CueVoteAndroid.toggleQRButton(false);
+            setNativeQrButton(false);
 
             clearTimeout(t1);
             clearTimeout(t2);
             clearTimeout(t3);
         };
-    }, [isAsking]);
+    }, [isAsking, sheetOpen]);
 
 
 
@@ -163,6 +179,17 @@ export function Lobby() {
     // Creation State
     const [isCreatingRoom, setIsCreatingRoom] = useState(false);
     const [newRoomName, setNewRoomName] = useState("");
+    // The new channel was sent and the server has not answered yet. The dialog
+    // stays open with every entry until it has. In a ref too: two presses can
+    // come before the next render.
+    const [creating, setCreating] = useState(false);
+    const creatingRef = useRef(false);
+    // Why there is no channel yet: a name with a word that is not allowed is
+    // marked at the name, everything else stands above the buttons (a text key).
+    const [nameRefused, setNameRefused] = useState(false);
+    const [createError, setCreateError] = useState(null);
+    const safety = useSafety();
+    const userRef = useLatestRef(user);
     const [isPrivate, setIsPrivate] = useState(true);
     const [createPassword, setCreatePassword] = useState("");
     const [languageFlag, setLanguageFlag] = useState('international');
@@ -211,7 +238,6 @@ export function Lobby() {
     // Profile Modal State (GDPR)
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-    const [deleteConfirmationText, setDeleteConfirmationText] = useState("");
 
     // View State
     const [channelType, setChannelType] = useState('public'); // 'public' | 'private'
@@ -223,6 +249,7 @@ export function Lobby() {
     // looks, and nothing is ringed before anyone has pointed at anything.
     const [keyboardFocus, setKeyboardFocus] = useState(() => deviceDetection.isTV());
     const [columns, setColumns] = useState(4);
+    const [grid, setGrid] = useState(null);
     const isScrolling = useRef(false);
     // Default to 4 for lg screens
     const [searchQuery, setSearchQuery] = useState("");
@@ -236,6 +263,29 @@ export function Lobby() {
     const INDEX_PROFILE = -11;
     const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
     const [languageMenuIndex, setLanguageMenuIndex] = useState(0);
+    // Back closes these before it leaves the page, as it does a sheet:
+    // the Android app answers its back button with the page's history
+    // (useSheetHistory). The account deletion is a step inside the profile dialog.
+    useSheetHistory(isCreatingRoom, () => setIsCreatingRoom(false));
+    useSheetHistory(showPasswordModal, () => closePasswordPrompt());
+    useSheetHistory(showProfileModal, () => {
+        setShowProfileModal(false);
+        setShowDeleteConfirm(false);
+    });
+    useSheetHistory(showProfileModal && showDeleteConfirm, () => setShowDeleteConfirm(false));
+    // The lists that drop down here count as sheets too: Back closes them
+    // first, and the apps' QR button gives way while one is open, because it
+    // would lie over their rows. The country list belongs to the new-channel
+    // dialog and shows only for a public channel.
+    useSheetHistory(isCreatingRoom && !isPrivate && languageFlagOpen, () => {
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
+    });
+    useSheetHistory(filterFlagOpen, () => {
+        setFilterFlagOpen(false);
+        setFilterFlagSearch("");
+    });
+    useSheetHistory(languageMenuOpen, () => setLanguageMenuOpen(false));
 
     // Pagination State
     const [currentPage, setCurrentPage] = useState(1);
@@ -251,10 +301,30 @@ export function Lobby() {
     */
 
     // "My channels" lists the account's. Once that is signed out, by hand or
-    // because it was deleted on another device, the page shows the public ones.
+    // because it was deleted on another device, the page shows the public ones,
+    // and its profile closes, with the deletion in it.
     useEffect(() => {
-        if (!isSignedIn(user)) setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+        if (isSignedIn(user)) return;
+        setChannelType((type) => (type === 'my_channels' ? 'public' : type));
+        setShowProfileModal(false);
+        setShowDeleteConfirm(false);
     }, [user]);
+
+    // What was typed for a new channel is the account's too: name and password
+    // do not wait for whoever signs in next on this device.
+    const accountId = isSignedIn(user) ? user.id : null;
+    useEffect(() => {
+        setIsCreatingRoom(false);
+        setNewRoomName("");
+        setNameRefused(false);
+        setCreateError(null);
+        setCreatePassword("");
+        setShowHost(false);
+        setProvider('youtube');
+        setLanguageFlag('international');
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
+    }, [accountId]);
 
     // Handle Messages
     useEffect(() => {
@@ -268,23 +338,9 @@ export function Lobby() {
             if (lastMessage.type === "ROOM_LIST") {
                 setRooms(lastMessage.payload);
                 setHasList(true);
-            } else if (lastMessage.type === "ROOM_CREATED") {
-                // Auto-share only for private channels (is_public === 0)
-                navigate(`/room/${lastMessage.payload.id}`, { state: { showShareOnLoad: !lastMessage.payload.is_public } });
-                clearMessage(); // Clear message to avoid loop
             }
         }
-    }, [lastMessage, navigate, clearMessage]);
-
-    // Handle Delete Account Success (GDPR)
-    useEffect(() => {
-        if (lastMessage && lastMessage.type === "DELETE_ACCOUNT_SUCCESS") {
-            handleLogout();
-            setShowProfileModal(false);
-            setShowDeleteConfirm(false);
-            // navigate('/'); // Already in lobby or will be redirected
-        }
-    }, [lastMessage, handleLogout]);
+    }, [lastMessage]);
 
     // Dismiss password modal if room no longer exists
     useEffect(() => {
@@ -306,18 +362,28 @@ export function Lobby() {
     }, [state, passwordRoomId, showPasswordModal, navigate]);
 
 
-    // Handle column resize
+    // How many columns the cards stand in, for the arrow keys. The stylesheet
+    // decides it (.cv-lobby-grid): as many as the design has, and fewer where
+    // a card would get too narrow for its still. So the grid itself is asked;
+    // before it is there, the design's number for this window stands in.
     useEffect(() => {
         const updateColumns = () => {
-            if (window.innerWidth >= 1024) setColumns(4);
+            const tracks = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter((track) => parseFloat(track) > 0).length : 0;
+            if (tracks) setColumns(tracks);
+            else if (window.innerWidth >= 1024) setColumns(4);
             else if (window.innerWidth >= 768) setColumns(3);
             else setColumns(2);
         };
 
         updateColumns();
         window.addEventListener('resize', updateColumns);
-        return () => window.removeEventListener('resize', updateColumns);
-    }, []);
+        const watch = grid && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateColumns) : null;
+        watch?.observe(grid);
+        return () => {
+            window.removeEventListener('resize', updateColumns);
+            watch?.disconnect();
+        };
+    }, [grid]);
 
     // Filter rooms based on search and language flag
     const filteredRooms = useMemo(() => {
@@ -371,20 +437,35 @@ export function Lobby() {
 
     const visibleRooms = filteredRooms.slice(roomSliceStart, roomSliceEnd);
 
+    // Creating a channel takes an account: offers the sign-in, or says how.
+    const askToSignIn = () => {
+        if (signInMode === 'choice') {
+            openSignIn();
+        } else if (appOffersNoSignIn) {
+            alert(`${t('auth.unavailableInApp')} ${t('auth.guestsCanJoin')}`);
+        } else if (!hasConsent) {
+            // Signing in needs Google's script: ask for it first.
+            askForConsent();
+        } else {
+            alert(t('lobby.loginToCreate'));
+        }
+    };
+
     const handleCreateRoomClick = () => {
         if (!isSignedIn(user)) {
-            // Signing in needs Google's script: ask for it first.
-            if (!hasConsent) {
-                askForConsent();
-            } else {
-                alert(t('lobby.loginToCreate'));
-            }
+            askToSignIn();
             return;
         }
         setIsCreatingRoom(true);
+        setCreateError(null);
         setIsPrivate(true);
+        setLanguageFlag('international');
         setCreatePassword("");
         setShowHost(false);
+        // The dialog may have closed (Cancel, X, Escape or Back) while its
+        // country list was open; the list must not open again by itself.
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
     };
 
     const handleRoomClick = (room) => {
@@ -403,6 +484,10 @@ export function Lobby() {
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (isCreatingRoom || showPasswordModal || showProfileModal || showDeleteConfirm) return;
+            // A sheet or dialog on top (report, rules, channel menu) owns the
+            // keyboard: Enter must not open the channel behind it, nor "/"
+            // jump to the search.
+            if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
 
             // Language Menu Navigation
             if (languageMenuOpen) {
@@ -446,7 +531,7 @@ export function Lobby() {
                     e.preventDefault();
                     document.activeElement.blur();
                     // Go to right-most filter
-                    if (user) setFocusedIndex(-4); // My Channels
+                    if (isSignedIn(user)) setFocusedIndex(-4); // My Channels
                     else setFocusedIndex(-1); // Private
                 }
                 if (e.key === 'ArrowUp') {
@@ -458,7 +543,8 @@ export function Lobby() {
             }
 
             // The arrow keys move the ring, the Tab key moves the browser's own
-            // focus. Enter belongs to the one that moved last.
+            // focus. Enter belongs to the one that moved last: on the report
+            // button of a card it opens the report sheet, not the channel.
             if (e.key.startsWith('Arrow')) document.activeElement.blur();
             else if (e.key === 'Enter' && document.activeElement.matches('a[href], button')) return;
             if (e.key.startsWith('Arrow') || e.key === 'Enter') setKeyboardFocus(true);
@@ -475,9 +561,9 @@ export function Lobby() {
 
                 // Filter Navigation
                 else if (focusedIndex === -2) setFocusedIndex(-1); // Public -> Private
-                else if (focusedIndex === -1 && user) setFocusedIndex(-4); // Private -> My Channels
-                else if (focusedIndex === -1 && !user) {
-                    // Private -> Search (if no My Channels)
+                else if (focusedIndex === -1 && isSignedIn(user)) setFocusedIndex(-4); // Private -> My Channels
+                else if (focusedIndex === -1 && !isSignedIn(user)) {
+                    // Private -> Search (if no My Channels; a guest has none)
                     document.getElementById('channel-search')?.focus();
                     setFocusedIndex(-3);
                 }
@@ -486,8 +572,9 @@ export function Lobby() {
                     document.getElementById('channel-search')?.focus();
                     setFocusedIndex(-3);
                 }
-                // Footer: Terms -> Withdraw (only while there is a consent)
-                else if (focusedIndex === INDEX_TERMS && canWithdraw) setFocusedIndex(INDEX_WITHDRAW);
+                // Footer: Terms -> Privacy -> Withdraw (only while there is a consent)
+                else if (focusedIndex === INDEX_TERMS) setFocusedIndex(INDEX_PRIVACY);
+                else if (focusedIndex === INDEX_PRIVACY && canWithdraw) setFocusedIndex(INDEX_WITHDRAW);
                 else if (focusedIndex >= 0) setFocusedIndex(prev => Math.min(prev + 1, totalItems - 1));
             } else if (e.key === 'ArrowLeft') {
                 e.preventDefault();
@@ -495,8 +582,9 @@ export function Lobby() {
                 if (focusedIndex === INDEX_PROFILE) setFocusedIndex(INDEX_LANGUAGE);
                 else if (focusedIndex === INDEX_LANGUAGE) { /* Stop at Language (Leftmost) */ }
 
-                // Footer: Withdraw -> Terms
-                else if (focusedIndex === INDEX_WITHDRAW) setFocusedIndex(INDEX_TERMS);
+                // Footer: Withdraw -> Privacy -> Terms
+                else if (focusedIndex === INDEX_WITHDRAW) setFocusedIndex(INDEX_PRIVACY);
+                else if (focusedIndex === INDEX_PRIVACY) setFocusedIndex(INDEX_TERMS);
 
                 // Filter Navigation
                 else if (focusedIndex === -1) setFocusedIndex(-2); // Private -> Public
@@ -514,7 +602,7 @@ export function Lobby() {
                     setFocusedIndex(-1);
                 }
                 // Footer -> Note, the last stop
-                else if (focusedIndex === INDEX_TERMS || focusedIndex === INDEX_WITHDRAW) {
+                else if (FOOTER_ENTRIES[focusedIndex]) {
                     if (noteOpen) setFocusedIndex(INDEX_NOTE);
                 }
                 else if (focusedIndex === INDEX_NOTE) { /* stay */ }
@@ -533,7 +621,7 @@ export function Lobby() {
 
                 // Note -> Footer -> Grid End
                 else if (focusedIndex === INDEX_NOTE) setFocusedIndex(INDEX_TERMS);
-                else if (focusedIndex === INDEX_TERMS || focusedIndex === INDEX_WITHDRAW) setFocusedIndex(Math.max(totalItems - 1, 0));
+                else if (FOOTER_ENTRIES[focusedIndex]) setFocusedIndex(Math.max(totalItems - 1, 0));
 
                 // Filters -> Search
                 else if (focusedIndex === -1 || focusedIndex === -2 || focusedIndex === -4) {
@@ -559,7 +647,8 @@ export function Lobby() {
                     setLanguageMenuIndex(idx >= 0 ? idx : 0);
                 }
                 else if (focusedIndex === INDEX_PROFILE) {
-                    if (user) setShowProfileModal(true);
+                    // A guest has a user object too, but no profile: sign in.
+                    if (isSignedIn(user)) setShowProfileModal(true);
                     else {
                         // Trigger Google Login
                         // Since Google button is handled via SDK/Button click, we might need a simulated click or ref
@@ -571,6 +660,7 @@ export function Lobby() {
                 else if (focusedIndex === -1) setChannelType('private');
                 else if (focusedIndex === -4) setChannelType('my_channels');
                 else if (focusedIndex === INDEX_TERMS) navigate('/legal');
+                else if (focusedIndex === INDEX_PRIVACY) navigate('/legal?tab=privacy');
                 else if (focusedIndex === INDEX_WITHDRAW) { if (canWithdraw) withdrawConsent(); }
                 else if (focusedIndex === INDEX_NOTE) closeWithdrawn();
                 else if (focusedIndex >= 0 && focusedIndex < totalItems) {
@@ -655,7 +745,7 @@ export function Lobby() {
             document.getElementById('lobby-language-switcher')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else if (focusedIndex === INDEX_PROFILE) {
             document.getElementById('lobby-profile-section')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        } else if (focusedIndex === INDEX_TERMS || focusedIndex === INDEX_WITHDRAW) {
+        } else if (FOOTER_ENTRIES[focusedIndex]) {
             document.getElementById('lobby-footer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -700,32 +790,77 @@ export function Lobby() {
         if (!showPasswordModal || sentPasswordRef.current === undefined) return;
         const again = refusal.code === "SERVER_BUSY" && joinRetry.schedule(refusal.retryAfter, sendPasswordJoin);
         if (again) setPasswordError("retrying");
-        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : refusal.message || "");
+        else setPasswordError(refusal.code === "PASSWORD_REQUIRED" ? "wrong" : serverText(refusal, t));
     });
     useEffect(() => subscribe((message) => {
-        if (message.type === "error" && JOIN_REFUSALS.includes(message.code)) handleJoinRefusalRef.current(message);
+        // Somebody the owner removed is told so here, too, and that a channel
+        // is closed.
+        if (message.type === "error" && [...JOIN_REFUSALS, "REMOVED_FROM_ROOM", "ROOM_CLOSED"].includes(message.code)) handleJoinRefusalRef.current(message);
     }), [subscribe, handleJoinRefusalRef]);
 
     // The create dialog. The lobby lists public channels, and private ones
     // with a password: everyone sees those, and their host may add their name.
     // A private channel without a password is not listed, so nothing is asked.
-    // The name as the server writes it (hostLine in its index.js).
-    const hostName = [...(user?.name || '').trim()].slice(0, 100).join('');
+    // The name as the server writes it (hostLine in its index.js): none for an
+    // account whose name nobody else sees.
+    const hostName = user?.name_hidden ? '' : [...(user?.name || '').trim()].slice(0, 100).join('');
     const isListed = !isPrivate || createPassword !== '';
     const canShowHost = isListed && hostName !== '';
 
-    const submitCreateRoom = (e) => {
-        e.preventDefault();
-        if (!newRoomName.trim()) return;
-        // Signed out while this window was open: the account was deleted on
-        // another device, or the session has ended.
-        if (!isSignedIn(user)) {
-            setIsCreatingRoom(false);
-            alert(t('lobby.loginToCreate'));
+    const waitForChannel = useCallback((waiting) => {
+        creatingRef.current = waiting;
+        setCreating(waiting);
+    }, []);
+    // The answer to a new channel: the channel opens, or the dialog says why
+    // not. A channel that was created opens even when its dialog was closed
+    // meanwhile, so that nobody has one without knowing.
+    const handleCreateAnswerRef = useLatestRef((message) => {
+        if (message.type === "ROOM_CREATED") {
+            const { id, is_public: isPublic } = message.payload;
+            // Auto-share only for private channels (is_public === 0)
+            leaveSheets((onSheet) => navigate(`/room/${id}`, { replace: onSheet, state: { showShareOnLoad: !isPublic } }));
             return;
         }
+        // No answer to this: a join that goes again by itself, and a server
+        // that restarts, where the next connection brings the button back.
+        if (message.type !== "error" || !creatingRef.current || message.code === "SERVER_BUSY" || message.code === "SERVER_RESTARTING") return;
+        waitForChannel(false);
+        if (message.code === "TEXT_NOT_ALLOWED") setNameRefused(true);
+        // The rules open over the dialog (SafetyProvider).
+        else if (message.code !== "TERMS_REQUIRED") setCreateError(participationErrorKey(message.code) || "errors.failed");
+    });
+    useEffect(() => subscribe((message) => handleCreateAnswerRef.current(message)), [subscribe, handleCreateAnswerRef]);
 
-        sendMessage({
+    // The connection was lost before the answer came, and is back.
+    useEffect(() => {
+        if (!isConnected || !creatingRef.current) return;
+        waitForChannel(false);
+        setCreateError("errors.failed");
+    }, [isConnected, waitForChannel]);
+
+    // Signed out while this window, or the terms over it, was open: the
+    // account was deleted on another device, or the session has ended.
+    const canStillCreate = () => {
+        if (isSignedIn(userRef.current)) return true;
+        setIsCreatingRoom(false);
+        askToSignIn();
+        return false;
+    };
+
+    // The first channel waits for the terms; after "Agree" it is created.
+    const submitCreateRoom = (e) => {
+        e.preventDefault();
+        if (creatingRef.current || !newRoomName.trim()) return;
+        if (!canStillCreate()) return;
+        safety.requireTerms(createRoomNow);
+    };
+
+    const createRoomNow = () => {
+        if (!canStillCreate()) return;
+        setNameRefused(false);
+        setLanguageFlagOpen(false);
+        setCreateFlagSearch("");
+        const sent = sendMessage({
             type: "CREATE_ROOM",
             payload: {
                 name: newRoomName,
@@ -738,15 +873,8 @@ export function Lobby() {
                 provider: appleMusicAvailable ? provider : 'youtube'
             }
         });
-        setIsCreatingRoom(false);
-        setNewRoomName("");
-        setProvider('youtube');
-        setIsPrivate(true);
-        setCreatePassword("");
-        setShowHost(false);
-        setLanguageFlag('international');
-        setLanguageFlagOpen(false);
-        setCreateFlagSearch("");
+        waitForChannel(sent);
+        setCreateError(sent ? null : "errors.notSent");
     };
 
     const submitPasswordJoin = (e) => {
@@ -758,10 +886,6 @@ export function Lobby() {
         sendPasswordJoin();
     };
 
-    const handleDeleteAccount = () => {
-        sendMessage({ type: "DELETE_ACCOUNT", payload: {} });
-    };
-
     // Marked by the arrow keys (see keyboardFocus).
     const isFocused = (index) => keyboardFocus && focusedIndex === index;
     const pointAt = (index) => {
@@ -769,7 +893,9 @@ export function Lobby() {
         if (keyboardFocus) setKeyboardFocus(false);
         if (focusedIndex !== index) setFocusedIndex(index);
     };
-    const createLabel = isSignedIn(user) ? t('lobby.createChannel') : t('lobby.loginToCreate');
+    const createLabel = isSignedIn(user)
+        ? t('lobby.createChannel')
+        : t(appOffersNoSignIn ? 'auth.unavailableInApp' : 'lobby.loginToCreate');
     // "Everywhere": on a phone a quiet line icon, so that the cards keep the
     // eye; from a tablet up the blue globe, a little light on the black page.
     const worldMark = (size, className = '') => (
@@ -779,28 +905,33 @@ export function Lobby() {
         </>
     );
     const tabClass = (active, index) =>
-        `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors duration-150 sm:flex-none ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
+        `cv-hit flex h-9 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 text-sm font-medium transition-colors duration-150 sm:flex-none sm:px-3 ${active ? 'bg-raised text-ink' : 'text-ink-2 hover:text-ink'} ${isFocused(index) ? 'relative z-10 text-ink ring-2 ring-accent' : ''}`;
     const avatar = (size) => <Avatar picture={user.picture} name={displayName(user, t)} className={size} />;
     // A channel whose host wants to be named carries the line "Hosted by
     // <name>"; say it in the reader's language. Anything else a channel carries
-    // there shows as it is. Most channels carry none ('' or null).
+    // there shows as it is. Most channels carry none ('' or null), and one that
+    // an older app created for an account without a name has none either:
+    // "Hosted by null", "Hosted by undefined" or "Hosted by " with nothing
+    // after it.
     const hostLine = (description) => {
-        const host = /^Hosted by (.+)$/.exec(description || '');
-        return host ? t('lobby.hostedBy', { name: host[1] }) : description;
+        const text = typeof description === 'string' ? description.trim() : '';
+        if (!text || text === 'null' || text === 'undefined') return null;
+        const host = /^Hosted by(?:\s+(.*))?$/.exec(text);
+        if (!host) return { text };
+        const name = (host[1] ?? '').trim();
+        if (!name || name === 'null' || name === 'undefined') return null;
+        return { name };
     };
 
     return (
         <div className="min-h-screen bg-page text-ink flex flex-col items-center px-4 sm:px-8 pt-[calc(1.5rem+env(safe-area-inset-top))] sm:pt-[calc(2rem+env(safe-area-inset-top))] pb-[calc(2rem+max(env(safe-area-inset-bottom),var(--consent-note-h,0px)))]">
 
 
-            <header className="relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4">
-                <div className="flex items-center gap-2 sm:gap-4">
-                    <div className="flex flex-col">
-                        <h1 className="text-[1.75rem] font-bold leading-8 tracking-tight text-accent">
-                            CueVote
-                        </h1>
-                        <YouTubeBrandSubtitle className="mt-0.5 whitespace-nowrap" />
-                    </div>
+            <header className={`relative z-50 mb-8 flex w-full max-w-5xl items-center justify-between gap-2 sm:mb-10 sm:gap-4 flex-wrap gap-y-3 ${isSignedIn(user) ? 'sm:flex-nowrap' : ''}`}>
+                <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-4">
+                    <h1 className="text-[1.75rem] font-bold leading-8 tracking-tight text-accent">
+                        CueVote
+                    </h1>
 
                     {/* Language Switcher */}
                     <LanguageSwitcher
@@ -816,10 +947,11 @@ export function Lobby() {
                 </div>
 
                 {/* Mobile User Profile (Visible only on small screens). The
-                    sign-in button gives way when its words are long (Polish,
-                    Hungarian, Arabic): it shortens instead of pushing the page
-                    wider than the screen. */}
-                <div className={`sm:hidden ${isSignedIn(user) ? 'flex-none' : 'min-w-0'}`}>
+                    sign-in button says "Sign in" beside Google's logo: the
+                    longer "Sign in with Google" does not fit on a phone in
+                    most languages. Where even that does not fit (large text, a
+                    very narrow phone) the button moves to a row of its own. */}
+                <div className={`sm:hidden ${isSignedIn(user) ? 'ms-auto flex-none' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`}>
                     {isSignedIn(user) ? (
                         <button
                             onClick={() => setShowProfileModal(true)}
@@ -829,9 +961,12 @@ export function Lobby() {
                             {avatar('h-9 w-9')}
                         </button>
                     ) : (
-                        <GoogleAuthButton
+                        <SignInButton
                             onLoginSuccess={handleLoginSuccess}
-                            render={(performLogin, disabled) => (
+                            renderNote={() => (
+                                <p className="ms-auto max-w-[10.5rem] text-end text-xs leading-4 text-ink-3">{t('auth.unavailableInApp')}</p>
+                            )}
+                            render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button-mobile"
                                     type="button"
@@ -841,10 +976,11 @@ export function Lobby() {
                                         performLogin();
                                     }}
                                     onClick={performLogin}
+                                    title={kind === 'google' ? t('lobby.signInGoogle') : undefined}
                                     className={`cv-hit flex h-9 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-raised px-2.5 text-xs font-medium text-ink transition-[background-color,transform] duration-150 ease-cv active:scale-95 ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : 'hover:bg-[#2b2927]'} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                 >
-                                    <GoogleGIcon className="h-3.5 w-3.5 flex-none" />
-                                    <span className="truncate">{t('lobby.signInGoogle')}</span>
+                                    {kind === 'google' && <GoogleGIcon className="h-3.5 w-3.5 flex-none" />}
+                                    <span className="truncate">{t('auth.signIn')}</span>
                                 </button>
                             )}
                         />
@@ -852,7 +988,7 @@ export function Lobby() {
                 </div>
 
                 {/* Desktop User Profile */}
-                <div className="hidden min-w-0 sm:block" id="lobby-profile-section">
+                <div className={`hidden sm:block ${isSignedIn(user) ? 'min-w-0' : signInNote ? 'min-w-[7rem] flex-[1_1_7rem]' : 'ms-auto min-w-0'}`} id="lobby-profile-section">
                     {isSignedIn(user) ? (
                         <button
                             id="lobby-auth-button"
@@ -861,19 +997,24 @@ export function Lobby() {
                             title={t('header.profileSettings')}
                         >
                             {avatar('h-8 w-8')}
-                            <span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink-2 transition-colors duration-150 group-hover:text-ink">{t('lobby.welcome')}, {displayName(user, t)}</span>
+                            <span dir="auto" className="cv-bidi min-w-0 truncate text-sm font-medium text-ink-2 transition-colors duration-150 group-hover:text-ink">{displayName(user, t) ? `${t('lobby.welcome')}, ${displayName(user, t)}` : t('lobby.welcome')}</span>
                         </button>
                     ) : (
-                        <GoogleAuthButton
+                        <SignInButton
                             onLoginSuccess={handleLoginSuccess}
-                            render={(performLogin, disabled) => (
+                            renderNote={() => (
+                                <p className="ms-auto max-w-[18rem] text-end text-sm leading-5 text-ink-3">
+                                    {t('auth.unavailableInApp')} {t('auth.guestsCanJoin')}
+                                </p>
+                            )}
+                            render={(performLogin, disabled, kind) => (
                                 <button
                                     id="lobby-auth-button"
                                     onClick={performLogin}
                                     className={`cv-btn cv-btn-quiet rounded-full ${disabled && !isFocused(INDEX_PROFILE) ? 'opacity-60' : ''} ${isFocused(INDEX_PROFILE) ? 'ring-2 ring-accent' : ''}`}
                                 >
-                                    <GoogleGIcon className="h-4 w-4" />
-                                    {t('lobby.signInGoogle')}
+                                    {kind === 'google' && <GoogleGIcon className="h-4 w-4" />}
+                                    {kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}
                                 </button>
                             )}
                         />
@@ -900,7 +1041,7 @@ export function Lobby() {
                         <span className="text-sm font-medium">
                             {String(lastErrorCode || '').startsWith('PROGRAMME_')
                                 ? `${t('programme.notSaved')}: ${t(programmeErrorKey(lastErrorCode))}`
-                                : lastError}
+                                : serverText({ code: lastErrorCode, message: lastError }, t)}
                         </span>
                     </div>
                 </div>
@@ -953,26 +1094,52 @@ export function Lobby() {
                         </div>
                     </div>
 
-                    {/* Filters: three equal tabs on a phone, as wide as their words above that */}
-                    <div className="flex w-full gap-1 rounded-xl border border-line bg-card p-1 sm:w-fit">
+                    {/* Filters: three equal tabs on a phone, as wide as their words
+                        above that. Words that do not fit beside each other (large
+                        text) take a second row: a page wider than the screen would
+                        push the windows out of it. YouTube's logo stands at the end
+                        of their row, right above the channels and away from the
+                        wordmark; on a phone it takes the next row. It ends where
+                        the channels end: its free room on that side is the page's.
+                        That next row is what the logo fits into: on a window
+                        narrower than the logo (a phone at 200 % zoom) it is as
+                        wide as the channels, down to the smallest YouTube
+                        allows, and its free room on both sides is the page's.
+                        What still has no room sticks out at the start, where it
+                        makes no page wider. */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <div className="flex w-full flex-wrap gap-1 rounded-xl border border-line bg-card p-1 sm:w-fit">
                         <button onClick={() => setChannelType('public')} className={tabClass(channelType === 'public', -2)}>
                             <Globe size={16} className="max-sm:hidden" /> {t('lobby.public')}
                         </button>
                         <button onClick={() => setChannelType('private')} className={tabClass(channelType === 'private', -1)}>
                             <Lock size={16} className="max-sm:hidden" /> {t('lobby.private')}
                         </button>
-                        {user && (
+                        {isSignedIn(user) && (
                             <button onClick={() => setChannelType('my_channels')} className={tabClass(channelType === 'my_channels', -4)}>
                                 <UserRound size={16} className="max-sm:hidden" /> {t('lobby.myChannels')}
                             </button>
                         )}
                     </div>
+                    <div className="flex justify-end max-sm:w-full max-sm:[container-type:inline-size] sm:ms-auto">
+                        <YouTubeLogo fit className="-my-1 me-[calc(var(--word)*-0.6)]" />
+                    </div>
+                    </div>
                 </div>
+
+                {/* Why others do not find one of these channels. */}
+                {channelType === 'my_channels' && !showConnectingOverlay && filteredRooms.filter((room) => room.lobbyNotice).map((room) => (
+                    <p key={room.id} dir="auto" className="cv-bidi mb-4 max-w-3xl text-sm leading-relaxed text-ink-2">{lobbyNoticeText(room.name, room.lobbyNotice, t)}</p>
+                ))}
 
                 {showConnectingOverlay || !hasList ? (
                     <LoadingScreen embedded isOnline={isOnline} message={t('lobby.connecting')} reconnectAttempt={reconnectAttempt} onForceReconnect={forceReconnect} />
-                ) : (
-                    <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
+                ) : (<>
+                    {/* How many devices are connected stands on the cards, next
+                        to titles and pictures from YouTube: the list says first
+                        that this number is CueVote's. */}
+                    {visibleRooms.length > 0 && <OwnDataNote about="devices" className="mb-3" />}
+                    <div ref={setGrid} className="cv-lobby-grid">
                         {/* Create Room Button - Only on First Page */}
                         {showCreateButton && (
                             <button
@@ -983,20 +1150,19 @@ export function Lobby() {
                                 }}
                                 onMouseEnter={() => pointAt(0)}
                                 onMouseMove={() => pointAt(0)}
-                                className={`group order-first relative aspect-[4/3] w-full scroll-mb-24 scroll-mt-56 rounded-2xl border border-accent bg-card transition-[background-color,box-shadow,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(0) ? "ring-4 ring-accent" : "ring-2 ring-accent/50"} ${isSignedIn(user) ? "cursor-pointer hover:bg-raised" : "cursor-not-allowed"}`}
+                                className={`cv-lobby-create group order-first relative flex aspect-[4/3] w-full flex-col self-stretch items-center justify-center gap-3 scroll-mb-24 scroll-mt-56 rounded-2xl border border-accent bg-card px-2 py-2 sm:gap-4 sm:p-5 transition-[background-color,box-shadow,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(0) ? "ring-4 ring-accent" : "ring-2 ring-accent/50"} ${isSignedIn(user) ? "cursor-pointer hover:bg-raised" : "cursor-not-allowed"}`}
                                 title={createLabel}
                             >
                                 {/* The lobby's one lit tile: an orange outline, the icon in
                                     orange, the words in ink. The cookie banner below carries
                                     the cookie, so the tile keeps its sparkles in every state.
                                     Reached with the arrow keys (TV remote) the outline
-                                    doubles in width. */}
-                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-2 py-3 sm:gap-4 sm:p-5">
-                                    <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
-                                    <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
-                                        {createLabel}
-                                    </span>
-                                </div>
+                                    doubles in width. Every tile grows when its words
+                                    need more room (large text, a very narrow phone). */}
+                                <Sparkles className="h-7 w-7 flex-none text-accent sm:h-8 sm:w-8" strokeWidth={1.75} aria-hidden="true" />
+                                <span className="max-w-full hyphens-auto text-center text-sm font-medium text-ink [overflow-wrap:anywhere] sm:text-base">
+                                    {createLabel}
+                                </span>
                             </button>
                         )}
 
@@ -1013,8 +1179,39 @@ export function Lobby() {
                             // If create button is shown, first room is index 1.
                             // If not, first room is index 0.
                             const actualIndex = showCreateButton ? i + 1 : i;
-                            const host = hostLine(channel.description);
-                            const hasThumbnail = channel.currentTrack?.thumbnail && hasConsent && !failedThumbnails.has(channel.currentTrack.thumbnail);
+                            // The video that plays: its still as YouTube made it
+                            // (VideoStill.jsx), with its title and its channel on
+                            // YouTube under it. Not without the consent to load from
+                            // YouTube, and not a picture that did not load: such a
+                            // card is plain, as one without a video is.
+                            const playing = channel.currentTrack;
+                            const hasThumbnail = !!playing?.thumbnail && hasConsent && !failedThumbnails.has(playing.thumbnail);
+                            const hosted = hostLine(channel.description);
+                            // Every card names where its channel's videos come from,
+                            // YouTube's as Apple's, in the same words and the same
+                            // look: the lobby shows both side by side, and each
+                            // card that shows something of YouTube's says so itself
+                            // (YouTube's Developer Policies, III.F.2.b). Plain
+                            // words, never translated; the logo with its link
+                            // stands once, at the filters.
+                            const source = channel.provider === 'apple' ? 'Apple Music' : 'YouTube';
+                            const sourceLook = "flex-none font-semibold text-orange-400";
+                            // Report this channel: shown on a touch screen, on hover
+                            // or focus with a mouse. Not on one's own channels.
+                            const reportButton = channelType !== 'my_channels' && !channel.isMine ? (place) => (
+                                <button
+                                    type="button"
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        safety.openReport({ kind: 'room', roomId: channel.id, name: channel.name });
+                                    }}
+                                    aria-label={t('safety.reportChannelNamed', { name: channel.name })}
+                                    title={t('safety.reportChannelNamed', { name: channel.name })}
+                                    className={`cv-hit flex items-center justify-center rounded-lg transition-[opacity,background-color,color] duration-150 ease-cv focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 ${place}`}
+                                >
+                                    <Flag size={15} aria-hidden="true" />
+                                </button>
+                            ) : null;
 
                             return (
                                 <div
@@ -1026,38 +1223,60 @@ export function Lobby() {
                                     }}
                                     onMouseEnter={() => pointAt(actualIndex)}
                                     onMouseMove={() => pointAt(actualIndex)}
-                                    className={`group relative aspect-[4/3] w-full cursor-pointer scroll-mb-24 scroll-mt-56 overflow-hidden rounded-2xl border bg-card text-left transition-[border-color,transform] duration-150 ease-cv active:scale-[0.98] ${isFocused(actualIndex)
+                                    // A card with a still is as high as the still and its
+                                    // words need; the plain cards of its row grow with it.
+                                    className={`group relative flex w-full cursor-pointer flex-col self-stretch scroll-mb-24 scroll-mt-56 rounded-2xl border bg-card text-left transition-[border-color,transform] duration-150 ease-cv active:scale-[0.98] ${hasThumbnail ? "" : "aspect-[4/3]"} ${isFocused(actualIndex)
                                         ? "z-10 border-transparent ring-2 ring-accent"
                                         : "border-line hover:border-ink/25"
                                         }`}
                                 >
-                                    <div className="absolute inset-0">
-                                        {hasThumbnail ? (
-                                            <>
-                                                <img
-                                                    src={channel.currentTrack.thumbnail}
-                                                    alt=""
-                                                    className="h-full w-full object-cover"
-                                                    onError={() => setFailedThumbnails(prev => new Set(prev).add(channel.currentTrack.thumbnail))}
-                                                />
-                                                {/* The words sit at the bottom: darker there, the picture clearer above. */}
-                                                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/55 to-black/30 transition-opacity duration-150 group-hover:opacity-90" />
-                                            </>
-                                        ) : null}
-                                        {/* Apple channels never send a thumbnail, so a warm glow
-                                            from the label's corner fills the card instead. */}
-                                        {channel.provider === 'apple' && (
+                                    {/* Apple channels never send a thumbnail, so a warm glow
+                                        from the label's corner fills the card instead. */}
+                                    {channel.provider === 'apple' && (
+                                        <div className="absolute inset-0 overflow-hidden rounded-[15px]">
                                             <div className="absolute inset-0 bg-[radial-gradient(130%_100%_at_0%_0%,rgba(249,115,22,0.22),transparent_60%)]" />
-                                        )}
-                                    </div>
+                                        </div>
+                                    )}
 
-                                    <div className="absolute inset-0 z-10 flex flex-col p-3 sm:p-5">
-                                        {/* The source in words, set like the rest of the card: Apple
-                                            allows its badges and icon only as links to Apple Music,
-                                            and the name stays "Apple Music" in every language. */}
-                                        {channel.provider === 'apple' && (
-                                            <span className="text-xs font-semibold text-orange-400">
-                                                Apple Music
+                                    {/* On a plain card the report button has the corner. */}
+                                    {!hasThumbnail && reportButton?.("absolute right-2 top-2 z-20 h-8 w-8 bg-black/35 text-white/75 backdrop-blur-sm hover:bg-black/55 hover:text-white")}
+
+                                    <div className="relative z-10 flex flex-1 flex-col p-3 sm:p-5">
+                                        {hasThumbnail ? (
+                                            // The still stands in the card as in a frame, as far
+                                            // from its edge as the words are. Nothing lies on it:
+                                            // no shade, no label, no button.
+                                            <div className="min-w-0 pb-3 sm:pb-4">
+                                                <VideoStill
+                                                    src={playing.thumbnail}
+                                                    className="w-full"
+                                                    onFail={() => setFailedThumbnails(prev => new Set(prev).add(playing.thumbnail))}
+                                                />
+                                                {playing.title && (
+                                                    <p dir="auto" title={playing.title} className="cv-bidi mt-2 line-clamp-2 break-words text-[13px] font-medium leading-[18px] text-ink">
+                                                        {playing.title}
+                                                    </p>
+                                                )}
+                                                {/* The source leads the line and keeps its place;
+                                                    a long name of the video's channel is what
+                                                    gets cut. */}
+                                                <p className="mt-0.5 flex min-w-0 items-baseline text-xs leading-4">
+                                                    <span className={sourceLook}>{source}</span>
+                                                    {playing.artist && (
+                                                        <>
+                                                            <span aria-hidden="true" className="flex-none whitespace-pre text-ink-3">{' · '}</span>
+                                                            <span dir="auto" className="cv-bidi min-w-0 truncate text-ink-2">{playing.artist}</span>
+                                                        </>
+                                                    )}
+                                                </p>
+                                            </div>
+                                        ) : (
+                                            // The source in words, set like the rest of the card: Apple
+                                            // allows its badges and icon only as links to Apple Music,
+                                            // and the name stays "Apple Music" in every language. The
+                                            // line also keeps a long name from under the report button.
+                                            <span className={`min-h-6 text-xs ${sourceLook}`}>
+                                                {source}
                                             </span>
                                         )}
 
@@ -1069,15 +1288,22 @@ export function Lobby() {
                                             {/* The host, where they chose to be named: one line, and none
                                                 on a phone, where the card has no room for it. Most cards
                                                 have none, and the name stands right above the numbers. */}
-                                            {host && <p dir="auto" className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">{host}</p>}
+                                            {hosted && (
+                                                <p dir="auto" className="cv-bidi mt-0.5 line-clamp-1 text-sm text-ink-2 max-sm:hidden">
+                                                    {hosted.text ?? <TextWithName text={t('lobby.hostedBy')} name={hosted.name} />}
+                                                </p>
+                                            )}
 
-                                            <div className="mt-2 flex items-center justify-between gap-2 text-xs font-medium text-ink-2 sm:mt-3">
+                                            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-medium text-ink-2 sm:mt-3">
                                                 <div className="flex items-center gap-1.5 tabular-nums">
                                                     <Users size={14} className="text-ink-3" /> <span>{formatCount(channel.listeners, language)} {t('lobby.live')}</span>
                                                 </div>
-                                                <div className="flex items-center gap-2">
+                                                <div className="ms-auto flex items-center gap-2">
+                                                    {/* Beside a still the report button stands here, with
+                                                        the card's other small signs. */}
+                                                    {hasThumbnail && reportButton?.("-my-2 h-7 w-7 text-ink-3 hover:bg-raised hover:text-ink")}
                                                     {channel.is_protected && <Lock size={14} className="text-ink-2" />}
-                                                    <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || 'International'}>
+                                                    <span className="flex h-4 items-center text-sm leading-none" title={localizedCountries.find(l => l.code === channel.language_flag)?.label || t('lobby.international')}>
                                                         {/* The globe also for a country the lobby has no flag for. */}
                                                         {hasFlag(channel.language_flag)
                                                             ? getFlagEmoji(channel.language_flag)
@@ -1091,7 +1317,7 @@ export function Lobby() {
                             );
                         })}
                     </div>
-                )
+                </>)
                 }
 
                 {/* Pagination Controls */}
@@ -1107,7 +1333,7 @@ export function Lobby() {
                             </button>
 
                             <div className="text-sm font-medium tabular-nums text-ink-2">
-                                Page <span className="text-ink">{currentPage}</span> of <span className="text-ink">{totalPages}</span>
+                                <span className="text-ink">{currentPage}</span> / <span className="text-ink">{totalPages}</span>
                             </div>
 
                             <button
@@ -1125,14 +1351,11 @@ export function Lobby() {
             {/* Create Room Modal */}
             {
                 isCreatingRoom && (
-                    // On a screen lower than the dialog (a phone with its keyboard
-                    // open, large text) the layer scrolls: nothing is cut off.
-                    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-                      <div className="flex min-h-full items-center justify-center p-4">
-                        <div className="bg-card border border-line rounded-2xl w-full max-w-md p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-semibold text-ink">{t('lobby.createNewChannel')}</h3>
-                                <button onClick={() => setIsCreatingRoom(false)} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                    <div className={WINDOW}>
+                        <div className={`${WINDOW_CARD} max-w-md`}>
+                            <div className="flex justify-between items-center gap-3 mb-6">
+                                <h3 className="min-w-0 text-xl font-semibold text-ink [overflow-wrap:anywhere]">{t('lobby.createNewChannel')}</h3>
+                                <button onClick={() => setIsCreatingRoom(false)} aria-label={t('header.close')} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
@@ -1144,13 +1367,18 @@ export function Lobby() {
                                         <input
                                             type="text"
                                             value={newRoomName}
-                                            onChange={(e) => setNewRoomName(e.target.value.slice(0, 100))}
+                                            onChange={(e) => {
+                                                setNewRoomName(e.target.value.slice(0, 100));
+                                                setNameRefused(false);
+                                            }}
+                                            aria-invalid={nameRefused || undefined}
                                             placeholder={t('lobby.channelNamePlaceholder')}
                                             maxLength={100}
                                             className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none focus:border-accent transition-colors duration-150"
                                             autoFocus
                                         />
-                                        <div className="flex justify-end mt-1">
+                                        <div className="flex justify-end gap-3 mt-1">
+                                            {nameRefused && <span role="alert" className="mr-auto text-xs text-red-400">{t('errors.textNotAllowed')}</span>}
                                             <span className={`text-xs ${newRoomName.length >= 100 ? 'text-red-500 font-bold' : 'text-ink-3'}`}>
                                                 {newRoomName.length}/100
                                             </span>
@@ -1182,6 +1410,7 @@ export function Lobby() {
                                         <p id="create-privacy-label" className="block text-sm font-medium text-ink-2 mb-1.5">{t('lobby.privacy')}</p>
                                         <SegmentedControl
                                             labelledBy="create-privacy-label"
+                                            wrap
                                             value={isPrivate ? 'private' : 'public'}
                                             onChange={(choice) => {
                                                 if (choice === 'public') {
@@ -1208,7 +1437,7 @@ export function Lobby() {
                                                         <span className="text-lg">{getFlagEmoji(languageFlag)}</span>
                                                         <input
                                                             type="text"
-                                                            className="flex-1 bg-transparent text-ink text-sm focus:outline-none placeholder:text-ink-3"
+                                                            className="min-w-0 flex-1 bg-transparent text-ink text-sm focus:outline-none placeholder:text-ink-3"
                                                             placeholder={t('lobby.searchCountries')}
                                                             value={createFlagSearch}
                                                             onChange={(e) => setCreateFlagSearch(e.target.value)}
@@ -1224,11 +1453,11 @@ export function Lobby() {
                                                         onClick={() => { setLanguageFlagOpen(true); setCreateFlagSearch(""); }}
                                                         className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink text-left flex items-center justify-between hover:border-ink/25 transition-colors duration-150"
                                                     >
-                                                        <span className="flex items-center gap-2">
+                                                        <span className="flex min-w-0 items-center gap-2">
                                                             <span className="text-lg">{getFlagEmoji(languageFlag)}</span>
-                                                            <span>{localizedCountries.find(l => l.code === languageFlag)?.label || 'International'}</span>
+                                                            <span className="min-w-0 [overflow-wrap:anywhere]">{localizedCountries.find(l => l.code === languageFlag)?.label || t('lobby.international')}</span>
                                                         </span>
-                                                        <svg className="w-4 h-4 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                                                        <svg className="w-4 h-4 shrink-0 text-ink-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
                                                     </button>
                                                 )}
                                                 {languageFlagOpen && (
@@ -1243,7 +1472,7 @@ export function Lobby() {
                                                                 className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 hover:bg-raised transition-colors duration-150 ${languageFlag === lang.code ? 'text-accent font-medium bg-accent/10' : 'text-ink'}`}
                                                             >
                                                                 <span className="text-base">{lang.emoji}</span>
-                                                                <span>{lang.label}</span>
+                                                                <span className="min-w-0 [overflow-wrap:anywhere]">{lang.label}</span>
                                                             </button>
                                                         ))}
                                                     </div>
@@ -1255,11 +1484,13 @@ export function Lobby() {
                                     {isPrivate && (
                                         <div className="animate-in fade-in slide-in-from-top-2 duration-200">
                                             <label className="block text-sm font-medium text-ink-2 mb-1.5">{t('lobby.passwordOptional')}</label>
+                                            {/* 72: the server refuses a longer one. */}
                                             <input
                                                 type="text"
                                                 value={createPassword}
                                                 onChange={(e) => setCreatePassword(e.target.value)}
                                                 placeholder={t('lobby.passwordPlaceholder')}
+                                                maxLength={72}
                                                 className="w-full bg-page border border-line rounded-xl px-4 py-3 text-ink placeholder:text-ink-3 focus:outline-none focus:border-accent transition-colors duration-150"
                                             />
                                         </div>
@@ -1288,38 +1519,40 @@ export function Lobby() {
 
                                 </div>
 
-                                <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-line mt-6">
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsCreatingRoom(false)}
-                                        className="cv-btn cv-btn-ghost"
-                                    >
-                                        {t('lobby.cancel')}
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={!newRoomName.trim()}
-                                        className="cv-btn cv-btn-accent px-5 font-semibold"
-                                    >
-                                        {t('lobby.createChannel')}
-                                    </button>
+                                <div className="pt-4 border-t border-line mt-6">
+                                    {createError && <p role="alert" className="mb-3 text-sm text-red-400">{t(createError)}</p>}
+                                    <div className="flex flex-wrap justify-end gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsCreatingRoom(false)}
+                                            className="cv-btn cv-btn-ghost h-auto min-h-10 py-2"
+                                        >
+                                            {t('lobby.cancel')}
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            disabled={creating || !newRoomName.trim()}
+                                            className="cv-btn cv-btn-accent h-auto min-h-10 px-5 py-2 font-semibold"
+                                        >
+                                            <BusyLabel busy={creating}>{t('lobby.createChannel')}</BusyLabel>
+                                        </button>
+                                    </div>
                                 </div>
                             </form>
                         </div>
-                      </div>
                     </div >
                 )
             }
 
             {
                 showPasswordModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-                        <div className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200">
-                            <div className="flex justify-between items-center mb-6">
-                                <h3 className="text-xl font-semibold text-ink flex items-center gap-2">
-                                    <Lock size={18} className="text-ink-2" /> Private Channel
+                    <div className={WINDOW}>
+                        <div className={`${WINDOW_CARD} max-w-sm`}>
+                            <div className="flex justify-between items-center gap-3 mb-6">
+                                <h3 className="min-w-0 text-xl font-semibold text-ink flex items-center gap-2 [overflow-wrap:anywhere]">
+                                    <Lock size={18} className="shrink-0 text-ink-2" /> {t('app.privateChannel')}
                                 </h3>
-                                <button onClick={closePasswordPrompt} className="text-ink-3 hover:text-ink transition-colors duration-150">
+                                <button onClick={closePasswordPrompt} aria-label={t('header.close')} className="shrink-0 text-ink-3 hover:text-ink transition-colors duration-150">
                                     <X size={24} />
                                 </button>
                             </div>
@@ -1344,7 +1577,7 @@ export function Lobby() {
 
                                 <button
                                     type="submit"
-                                    className="cv-btn cv-btn-accent mt-2 h-11 w-full font-semibold"
+                                    className="cv-btn cv-btn-accent mt-2 h-auto min-h-11 w-full py-2 font-semibold"
                                 >
                                     {t('lobby.unlockJoin')}
                                 </button>
@@ -1358,17 +1591,20 @@ export function Lobby() {
             {
                 showProfileModal && (
                     <div
-                        className="fixed inset-0 z-[50] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
-                        onClick={() => setShowProfileModal(false)}
+                        className={WINDOW}
+                        onClick={() => { setShowProfileModal(false); setShowDeleteConfirm(false); }}
                     >
                         <div
-                            className="bg-card border border-line rounded-2xl w-full max-w-sm p-6 shadow-2xl scale-100 animate-in zoom-in-95 duration-200"
+                            className={`${WINDOW_CARD} max-w-sm`}
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="flex flex-col items-center mb-6">
                                 <Avatar picture={user?.picture} name={displayName(user, t)} className="mb-4 h-20 w-20" textClassName="text-3xl" />
-                                <h3 className="text-xl font-semibold text-ink">{displayName(user, t)}</h3>
-                                <p className="text-sm text-ink-2">{user?.email}</p>
+                                {/* An account made with Sign in with Apple may have no name and,
+                                    with a hidden address, no address the server shows. */}
+                                <h3 dir="auto" className="cv-bidi text-xl font-semibold text-ink">{displayName(user, t) || t('auth.yourAccount')}</h3>
+                                {user?.email && <p className="text-sm text-ink-2 [overflow-wrap:anywhere]">{user.email}</p>}
+                                {user?.name_hidden && <p dir="auto" className="cv-bidi mt-3 text-sm leading-relaxed text-ink-2">{t('safety.nameHidden')}</p>}
                             </div>
 
                             {!showDeleteConfirm ? (
@@ -1378,7 +1614,7 @@ export function Lobby() {
                                             handleLogout();
                                             setShowProfileModal(false);
                                         }}
-                                        className="cv-btn cv-btn-quiet h-11 w-full"
+                                        className="cv-btn cv-btn-quiet h-auto min-h-11 w-full py-2"
                                     >
                                         <LogOut size={18} /> {t('lobby.signOut')}
                                     </button>
@@ -1393,47 +1629,7 @@ export function Lobby() {
                                     </div>
                                 </div>
                             ) : (
-                                <div className="text-center animate-in fade-in slide-in-from-bottom-2">
-                                    <h4 className="text-lg font-bold text-red-500 mb-2">{t('lobby.deleteAccountConfirm')}</h4>
-                                    <p className="text-sm text-ink-2 mb-4 leading-relaxed" dangerouslySetInnerHTML={dangerousHtml(t('lobby.deleteAccountWarning'))} />
-
-                                    <div className="mb-6">
-                                        <label className="block text-xs text-ink-2 mb-2 font-medium">
-                                            {t('lobby.deleteAccountType')} <span className="text-ink font-semibold select-none">{t('lobby.deleteAccountPhrase')}</span> {t('lobby.deleteAccountToConfirm')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={deleteConfirmationText}
-                                            onChange={(e) => setDeleteConfirmationText(e.target.value)}
-                                            className="w-full bg-page border border-line rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-red-500/50 transition-colors duration-150 placeholder:text-ink-3"
-                                            placeholder={t('lobby.deleteAccountType') + "..."}
-                                            autoFocus
-                                        />
-                                    </div>
-
-                                    <div className="flex gap-3">
-                                        <button
-                                            onClick={() => {
-                                                setShowDeleteConfirm(false);
-                                                setDeleteConfirmationText("");
-                                            }}
-                                            className="cv-btn cv-btn-quiet flex-1"
-                                        >
-                                            {t('lobby.cancel')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                handleDeleteAccount();
-                                                // Modal will close via useEffect on success
-                                                setDeleteConfirmationText("");
-                                            }}
-                                            disabled={deleteConfirmationText !== t('lobby.deleteAccountPhrase')}
-                                            className="flex-1 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold transition-colors shadow-lg shadow-red-900/20 disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500 disabled:shadow-none"
-                                        >
-                                            {t('lobby.delete')}
-                                        </button>
-                                    </div>
-                                </div>
+                                <DeleteAccountForm onCancel={() => setShowDeleteConfirm(false)} />
                             )}
                         </div>
                     </div>
@@ -1442,7 +1638,7 @@ export function Lobby() {
 
             <footer id="lobby-footer" className="mt-12 w-full max-w-5xl">
                 <LegalLinks
-                    marked={isFocused(INDEX_TERMS) ? 'terms' : isFocused(INDEX_WITHDRAW) ? 'withdraw' : null}
+                    marked={isFocused(focusedIndex) ? FOOTER_ENTRIES[focusedIndex] ?? null : null}
                 />
             </footer>
 

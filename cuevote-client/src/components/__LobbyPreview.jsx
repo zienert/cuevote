@@ -4,7 +4,8 @@
 // main.jsx, not bundled in production). Renders the real Lobby without a
 // backend: a mock socket answers LIST_ROOMS with YouTube and Apple Music
 // channels, and the create dialog's Apple Music check is answered locally.
-// A channel created here is added to the mock list instead of opening a room.
+// A channel created here is added to the mock list instead of opening a room:
+// after a moment, as the real server answers, the lobby starts anew with it.
 // Arrow keys and Enter drive the same focus a TV remote does.
 //
 // Query parameters:
@@ -39,6 +40,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } fro
 import { Lobby } from './Lobby';
 import { CookieConsent } from './CookieConsent';
 import { WebSocketContext } from '../contexts/WebSocketContext';
+import { SafetyProvider } from '../contexts/SafetyProvider';
 import { ConsentContext } from '../contexts/ConsentContextValue';
 import { Consent } from '../contexts/ConsentContext';
 import { LanguageContext } from '../contexts/LanguageContextValue';
@@ -55,12 +57,16 @@ if (new URLSearchParams(window.location.search).has('offline')) {
 // What the lobby gives every channel it creates.
 const COLOR = 'from-gray-700 to-black';
 
-// Stage-light stand-ins for video thumbnails.
-function thumbnail(base, glowA, glowB) {
-	const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">'
+// Stage-light stand-ins for video thumbnails, in the two shapes the server
+// sends: YouTube's 320 × 180 picture, and (`old`) the 480 × 360 one of a title
+// stored before, which has the same picture between two black bars.
+function thumbnail(base, glowA, glowB, old = false) {
+	const [width, height, top] = old ? [480, 360, 45] : [320, 180, 0];
+	const picture = `x="0" y="${top}" width="${width}" height="${height - 2 * top}"`;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
 		+ `<defs><radialGradient id="a" cx="22%" cy="18%" r="75%"><stop offset="0" stop-color="${glowA}"/><stop offset="1" stop-color="${glowA}" stop-opacity="0"/></radialGradient>`
 		+ `<radialGradient id="b" cx="82%" cy="80%" r="70%"><stop offset="0" stop-color="${glowB}"/><stop offset="1" stop-color="${glowB}" stop-opacity="0"/></radialGradient></defs>`
-		+ `<rect width="480" height="360" fill="${base}"/><rect width="480" height="360" fill="url(#a)"/><rect width="480" height="360" fill="url(#b)"/></svg>`;
+		+ `<rect width="${width}" height="${height}" fill="#000"/><rect ${picture} fill="${base}"/><rect ${picture} fill="url(#a)"/><rect ${picture} fill="url(#b)"/></svg>`;
 	return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
@@ -70,19 +76,20 @@ const HOSTS = new URLSearchParams(window.location.search).get('hosts');
 // Shaped like the server's ROOM_LIST entries. Apple channels and channels with
 // a password never carry a track there, so they never have a thumbnail. The
 // host's line is there only where the host turned it on: an active channel
-// sends '' without it, a sleeping one null.
+// sends '' without it, a sleeping one null. `line`: that text as an older app
+// left it. `thumb: false`: a track whose picture the server does not have.
 function channel(id, name, {
 	provider = 'youtube', listeners = 0, active = listeners > 0, thumb = null, flag = 'international',
-	isPublic = true, password = false, mine = false, host = null, track = ['Preview', 'Preview'],
+	isPublic = true, password = false, mine = false, host = null, track = ['Preview', 'Preview'], line,
 } = {}) {
 	const named = HOSTS === 'none' ? null : host || (HOSTS === 'all' ? 'Alex' : null);
 	return {
 		id,
 		name,
-		description: named ? `Hosted by ${named}` : (active ? '' : null),
+		description: line === undefined || HOSTS ? (named ? `Hosted by ${named}` : (active ? '' : null)) : line,
 		color: COLOR,
 		listeners,
-		currentTrack: thumb && provider !== 'apple' && !password ? { thumbnail: thumb, title: track[0], artist: track[1] } : null,
+		currentTrack: thumb !== null && provider !== 'apple' && !password ? { thumbnail: thumb || null, title: track[0], artist: track[1] } : null,
 		is_protected: password,
 		isActive: active,
 		language_flag: flag,
@@ -95,7 +102,7 @@ function channel(id, name, {
 const DEMO_CHANNELS = [
 	channel('yt-rooftop', 'Rooftop Saturday', { listeners: 14, thumb: thumbnail('#1a0b2e', '#ff6a3d', '#6b2bd9'), flag: 'de', host: 'Mia', track: ['Blinding Lights', 'The Weeknd'] }),
 	channel('am-late', 'Late Night Vibes', { provider: 'apple', listeners: 6, mine: true }),
-	channel('yt-kitchen', 'WG-Party Küche', { listeners: 9, thumb: thumbnail('#120d0a', '#ef4444', '#f97316'), flag: 'at', mine: true, track: ['As It Was', 'Harry Styles'] }),
+	channel('yt-kitchen', 'WG-Party Küche', { listeners: 9, thumb: thumbnail('#120d0a', '#ef4444', '#f97316', true), flag: 'at', mine: true, track: ['As It Was', 'Harry Styles'] }),
 	channel('yt-indie', 'Indie Dinner Party', { listeners: 3, thumb: thumbnail('#0b1d2e', '#2dd4bf', '#1e3a8a'), flag: 'fr', track: ['Dance Monkey', 'Tones and I'] }),
 	channel('yt-lofi', 'Lo-fi Study Session with Friends', { listeners: 2, thumb: thumbnail('#10151f', '#f59e0b', '#be185d'), flag: 'nl', host: 'Noor', track: ['Sunflower', 'Post Malone & Swae Lee'] }),
 	channel('am-brunch', 'Sunday Brunch Jazz', { provider: 'apple', listeners: 1, flag: 'it' }),
@@ -107,7 +114,7 @@ const DEMO_CHANNELS = [
 ];
 
 const THUMBS = DEMO_CHANNELS.map((entry) => entry.currentTrack?.thumbnail).filter(Boolean);
-const withThumb = (options) => ({ ...options, thumb: options.thumb === undefined ? null : THUMBS[options.thumb % THUMBS.length] });
+const withThumb = (options) => ({ ...options, thumb: options.thumb === undefined ? null : typeof options.thumb === 'number' ? THUMBS[options.thumb % THUMBS.length] : options.thumb });
 
 // The channels per ?data: the worst case, none, one, a busy evening's list.
 const CHANNELS = {
@@ -138,6 +145,7 @@ export default function LobbyPreview() {
 	const [listType, setListType] = useState(null);
 	const [lastMessage, setLastMessage] = useState(null);
 	const [connected, setConnected] = useState(!connection);
+	const [created, setCreated] = useState(0);
 
 	useEffect(() => {
 		if (listType) setLastMessage({ type: 'ROOM_LIST', payload: listFor(channels, listType) });
@@ -148,21 +156,25 @@ export default function LobbyPreview() {
 			setListType(message.payload?.type || 'public');
 		} else if (message.type === 'CREATE_ROOM') {
 			const p = message.payload;
-			setChannels((current) => [
-				channel(`new-${current.length}`, p.name, {
-					provider: p.provider,
-					listeners: 1,
-					flag: p.languageFlag,
-					isPublic: !p.isPrivate,
-					password: Boolean(p.isPrivate && p.password),
-					mine: true,
-					// As the server does: the host's line only if asked for.
-					host: p.showHost ? HOST.name : null,
-				}),
-				...current,
-			]);
+			setTimeout(() => {
+				setChannels((current) => [
+					channel(`new-${current.length}`, p.name, {
+						provider: p.provider,
+						listeners: 1,
+						flag: p.languageFlag,
+						isPublic: !p.isPrivate,
+						password: Boolean(p.isPrivate && p.password),
+						mine: true,
+						// As the server does: the host's line only if asked for.
+						host: p.showHost ? HOST.name : null,
+					}),
+					...current,
+				]);
+				setCreated((n) => n + 1);
+			}, 900);
 		}
-	}, []);
+		return connected;
+	}, [connected]);
 
 	const socket = useMemo(() => ({
 		state: null,
@@ -255,7 +267,9 @@ export default function LobbyPreview() {
 		<LanguageContext.Provider value={longLanguage}>
 			<ConsentContext.Provider value={consent}>
 				<WebSocketContext.Provider value={socket}>
-					<Lobby />
+					<SafetyProvider>
+						<Lobby key={created} />
+					</SafetyProvider>
 					{banner && <CookieConsent onAccept={consent.giveConsent} onLater={consent.postponeConsent} forSignIn={banner === 'for sign-in'} />}
 					<DataToggle many="200 channels" />
 				</WebSocketContext.Provider>

@@ -5,6 +5,7 @@ import PropTypes from "prop-types";
 import { CheckCircle, Send, Clock, Lock, Search } from "lucide-react";
 import { Language } from '../contexts/LanguageContext';
 import { useLatestRef } from '../hooks/useLatestRef';
+import { isAnnouncement, serverText } from '../utils/participation';
 import { Spinner } from './Spinner';
 import { VERSION_NOTE_MS, versionReason } from '../utils/otherVersion';
 
@@ -117,8 +118,9 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
 
     // Delegate everything to server (Validation, Search, Metadata). The room
     // answers false when it did not send the entry (it says why itself): then
-    // no answer will come.
-    if (onSongSuggested(input, options) === false) {
+    // no answer will come. Where the rules come first, the entry goes out
+    // after "Agree", and the form waits for its answer from then on.
+    if (onSongSuggested(input, { ...options, onSent: () => setIsSubmittingSuggestion(true) }) === false) {
       setIsSubmittingSuggestion(false);
     }
 
@@ -174,7 +176,8 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
 
     // An error that arrives while an entry is on its way answers it.
     if (serverMessage?.type === "error" && isSubmittingRef.current) {
-      const text = serverError || serverMessage.message || "";
+      // The room's words come first: it knows when guests can suggest again.
+      const text = serverError || serverText(serverMessage, t);
       if (serverMessage.otherVersionOf) {
         setOffer({ link: serverMessage.otherVersionOf, text });
       } else {
@@ -189,7 +192,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
       setIsSubmittingSuggestion(false); // Stop spinning/disabled
     }
 
-    if (serverMessage?.type === "info" || serverMessage?.type === "success") {
+    if ((serverMessage?.type === "info" && !isAnnouncement(serverMessage)) || serverMessage?.type === "success") {
       // "Submitted" waits for the host's approval and says so. "Added" shows
       // as the green check alone.
       clearTimeout(doneTimer.current);
@@ -197,7 +200,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
       staysOpen.current = false;
       const version = !askedForVersion.current && versionReason(serverMessage.versionOf, t) ? serverMessage.versionOf : null;
       setVersionOf(version);
-      setInfoMessage(serverMessage.type === "info" ? serverMessage.message : "");
+      setInfoMessage(serverMessage.type === "info" ? serverText(serverMessage, t) : "");
       setSubmissionSuccess(true);
       setSongSuggestion("");
       setOffer(null);
@@ -279,6 +282,7 @@ export function SuggestSongForm({ onSongSuggested, onShowSuggest, serverError, s
         <input
           ref={inputRef}
           type="text"
+          data-suggest-input=""
           value={songSuggestion}
           onChange={handleInputChange}
           onFocus={keepOpen}

@@ -12,11 +12,13 @@ let down = null;
 
 /**
  * Whether the on-screen keyboard has taken its part of the window away, as it
- * does in the Android app: somebody types, and the window only got lower.
+ * does in the apps: somebody types, and the window only got lower. In a page
+ * that the iPhone app zooms for larger text, the width rounds to one pixel more
+ * or less then.
  */
 export function isKeyboardUp() {
 	const { innerWidth: width, innerHeight: height } = window;
-	if (down?.width === width && height < down.height && isTyping()) return true;
+	if (down && Math.abs(down.width - width) <= 1 && height < down.height && isTyping()) return true;
 	down = { width, height };
 	return false;
 }

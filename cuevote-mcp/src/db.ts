@@ -25,21 +25,26 @@ export function getDb(): Database.Database {
 // Mirror the server's defaults (db.js / cleanup constants).
 const _activeDaysEnv = Number(process.env.ACTIVE_CHANNEL_DAYS);
 const ACTIVE_DAYS = Number.isFinite(_activeDaysEnv) && _activeDaysEnv > 0 ? _activeDaysEnv : 60;
-const RETENTION_DAYS = 28;
+export const RETENTION_DAYS = 13; // METADATA_DAYS in the server's cleanup-helpers.js
 const nowS = (): number => Math.floor(Date.now() / 1000);
 
 export type RoomFilter = "active" | "public" | "private" | "all";
 
+// Only what the tools print. What names people stays out of this process: the
+// owner, the channel's name and its description ("Hosted by …").
 export interface RoomListItem {
   id: string;
-  name: string;
-  owner_id: string;
-  owner_name: string | null;
   is_public: number;
-  password: string | null;
+  is_protected: number;
+  unlisted_reason: string | null;
+  unlisted_at: number | null;
+  closed_reason: string | null;
+  closed_at: number | null;
   last_active_at: number;
-  created_at: number;
 }
+
+const ROOM_COLUMNS = `id, is_public, password IS NOT NULL AS is_protected, last_active_at,
+              unlisted_reason, unlisted_at, closed_reason, closed_at`;
 
 export function listRooms(filter: RoomFilter, limit: number): RoomListItem[] {
   const db = getDb();
@@ -47,27 +52,26 @@ export function listRooms(filter: RoomFilter, limit: number): RoomListItem[] {
   let where = "1=1";
   const params: unknown[] = [];
   if (filter === "active") {
-    where = "r.last_active_at > ?";
+    where = "last_active_at > ?";
     params.push(threshold);
   } else if (filter === "public") {
-    where = "r.is_public = 1";
+    where = "is_public = 1";
   } else if (filter === "private") {
-    where = "r.is_public = 0";
+    where = "is_public = 0";
   }
   return db
     .prepare(
-      `SELECT r.id, r.name, r.owner_id, u.name AS owner_name, r.is_public,
-              r.password, r.last_active_at, r.created_at
-         FROM rooms r LEFT JOIN users u ON r.owner_id = u.id
+      `SELECT ${ROOM_COLUMNS}
+         FROM rooms
         WHERE ${where}
-        ORDER BY r.last_active_at DESC
+        ORDER BY last_active_at DESC
         LIMIT ?`,
     )
     .all(...params, limit) as RoomListItem[];
 }
 
 export interface RoomDetail {
-  room: Record<string, unknown> & { owner_name: string | null };
+  room: RoomListItem & { language_flag: string | null; created_at: number };
   historyCount: number;
   snapshot: unknown;
   snapshotAgeS: number | null;
@@ -77,17 +81,10 @@ export function getRoom(roomId: string): RoomDetail | null {
   const db = getDb();
   const room = db
     .prepare(
-      `SELECT r.*, u.name AS owner_name
-         FROM rooms r LEFT JOIN users u ON r.owner_id = u.id
-        WHERE r.id = ?`,
+      `SELECT ${ROOM_COLUMNS}, language_flag, created_at FROM rooms WHERE id = ?`,
     )
     .get(roomId) as RoomDetail["room"] | undefined;
   if (!room) return null;
-
-  // Don't carry the bcrypt password hash around; expose only a boolean flag.
-  const anyRoom = room as Record<string, unknown>;
-  anyRoom.is_protected = !!anyRoom.password;
-  delete anyRoom.password;
 
   const hc = db
     .prepare(`SELECT COUNT(*) AS c FROM room_history WHERE room_id = ?`)
@@ -128,33 +125,6 @@ export function getRoomHistory(roomId: string, limit: number): HistoryItem[] {
         LIMIT ?`,
     )
     .all(roomId, limit) as HistoryItem[];
-}
-
-export interface UserDetail {
-  user: {
-    id: string;
-    email: string;
-    name: string | null;
-    role: string | null;
-    created_at: number;
-  };
-  ownedRooms: number;
-  activeSessions: number;
-}
-
-export function findUser(key: string): UserDetail | null {
-  const db = getDb();
-  const user = db
-    .prepare(`SELECT id, email, name, role, created_at FROM users WHERE id = ? OR email = ?`)
-    .get(key, key) as UserDetail["user"] | undefined;
-  if (!user) return null;
-  const rc = db
-    .prepare(`SELECT COUNT(*) AS c FROM rooms WHERE owner_id = ?`)
-    .get(user.id) as { c: number };
-  const sc = db
-    .prepare(`SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?`)
-    .get(user.id, nowS()) as { c: number };
-  return { user, ownedRooms: rc.c, activeSessions: sc.c };
 }
 
 export function platformStats(): Record<string, number> {

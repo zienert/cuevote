@@ -48,8 +48,8 @@ export const AppPromoFooter = () => {
 	// browser:true → works in the mobile browser; all rows work in the native app.
 	const features = [
 		{ icon: ThumbsUp, label: t('mobile.featVote'), browser: true },
+		{ icon: Headphones, label: t('mobile.featPrelisten'), browser: true },
 		{ icon: Video, label: t('mobile.featVideo'), browser: false },
-		{ icon: Headphones, label: t('mobile.featPrelisten'), browser: false },
 		{ icon: Crown, label: t('mobile.featHost'), browser: false },
 	];
 

@@ -12,8 +12,8 @@ import { deviceDetection } from "../utils/deviceDetection";
 // word breaks before it makes its button the wider one.
 const BUTTON = "cv-btn h-auto min-h-11 min-w-0 px-2 py-2 [overflow-wrap:anywhere]";
 
-// `forSignIn`: a sign-in button has opened the card, in a room too, because an
-// Apple channel has no welcome screen that asks for it.
+// `forSignIn`: a sign-in button has opened the card, in a room too, because the
+// first screen of an Apple channel does not ask for it.
 export function CookieConsent({ onAccept, onLater, forSignIn = false }) {
 	const { t } = Language.useLanguage();
 	const [allowed, setAllowed] = useState(false);

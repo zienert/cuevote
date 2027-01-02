@@ -9,7 +9,7 @@ import { audit } from "../audit.js";
 import { ok, fail, guard, table, duration, upcomingTracks, type ToolResult } from "../util.js";
 
 // Map an admin HTTP response to a clean tool result.
-function mapErr(r: AdminResponse): ToolResult | null {
+export function mapErr(r: AdminResponse): ToolResult | null {
   if (r.status === 0)
     return fail(
       `Cannot reach the admin API: ${r.json?.message ?? "connection failed"}. ` +
@@ -25,11 +25,14 @@ function mapErr(r: AdminResponse): ToolResult | null {
   return null;
 }
 
+// A person as the server names them to its operator (personTag in its db.js).
+// The tools take and print this, never an account id.
+export const personInput = z.string().regex(/^P-[0-9a-f]{8}$/, "a pseudonym like P-1a2b3c4d");
+
 interface Track {
   title?: string;
   artist?: string;
   score?: number;
-  suggestedByUsername?: string;
   id?: string;
   videoId?: string;
 }
@@ -44,13 +47,36 @@ function trackRows(list: Track[] | undefined): (string | number)[][] {
   ]);
 }
 
+// The programme of a channel: where its block stands and which videos it plays.
+// Not the name its host gave it: node scripts/operator.js programme <id> shows
+// that on the server. A channel that is not loaded has no titles.
+interface Programme {
+  phase: string;
+  startsAt: number;
+  items: { videoId: string; start: number; end: number | null; title?: string | null; artist?: string | null }[];
+}
+
+function programmeLines(p: Programme | null | undefined): string[] {
+  if (!p) return [];
+  const start = new Date(p.startsAt).toISOString().replace("T", " ").slice(0, 16);
+  const rows = p.items.map((item, i) => [
+    i + 1,
+    item.title ?? "—",
+    item.artist ?? "—",
+    item.videoId,
+    item.start ? duration(item.start) : "start",
+    item.end === null ? "end" : duration(item.end),
+  ]);
+  return ["", `Programme (${p.phase}, start ${start} UTC, ${p.items.length} video(s)):`, table(["#", "title", "artist", "videoId", "from", "to"], rows)];
+}
+
 export function registerAdminTools(server: McpServer): void {
   server.registerTool(
     "list_active_rooms",
     {
       title: "List live (in-memory) rooms",
       description:
-        "Rooms currently loaded in the running server, with live listener counts " +
+        "Rooms currently loaded in the running server, by id, with live listener counts " +
         "and now-playing. Differs from list_rooms (which reads the DB).",
       inputSchema: {},
     },
@@ -63,7 +89,6 @@ export function registerAdminTools(server: McpServer): void {
         if (rooms.length === 0) return ok("No rooms are currently loaded in memory.");
         const rows = rooms.map((x) => [
           x.id,
-          x.name,
           x.listeners,
           x.isPlaying ? "▶" : "⏸",
           x.queueLength,
@@ -72,7 +97,7 @@ export function registerAdminTools(server: McpServer): void {
         ]);
         return ok(
           `${rooms.length} active room(s):\n\n` +
-            table(["id", "name", "👥", "play", "queue", "pend", "now playing"], rows),
+            table(["id", "👥", "play", "queue", "pend", "now playing"], rows),
         );
       })(),
   );
@@ -83,8 +108,9 @@ export function registerAdminTools(server: McpServer): void {
       title: "Get true live room state",
       description:
         "The real in-memory state of a room: queue with vote scores, now-playing, " +
-        "pending suggestions, banned videos and key settings. Falls back to the " +
-        "persisted snapshot if the room isn't currently loaded.",
+        "pending suggestions, banned videos, key settings and its programme (videos " +
+        "planned for a set time). Falls back to the persisted snapshot if the room " +
+        "isn't currently loaded.",
       inputSchema: { roomId: z.string().min(1).max(200) },
     },
     ({ roomId }) =>
@@ -93,20 +119,22 @@ export function registerAdminTools(server: McpServer): void {
         const e = mapErr(r);
         if (e) return e;
         if (r.json.active === false) {
-          const m = r.json.metadata ?? {};
           const snap = r.json.snapshot;
           return ok(
-            `Room ${roomId} is NOT loaded in memory.\n` +
-              `Name: ${m.name ?? "—"} · owner ${m.owner_id ?? "—"} · ${m.is_protected ? "protected" : "open"}\n` +
-              (snap
+            [
+              `Room ${roomId} is NOT loaded in memory. ` +
+                (r.json.metadata?.is_protected ? "It has a password." : "It has no password."),
+              snap
                 ? `Persisted snapshot: queue ${snap.queue?.length ?? 0}, now-playing "${snap.currentTrack?.title ?? "—"}", playing ${snap.isPlaying ? "yes" : "no"}.`
-                : "No persisted snapshot."),
+                : "No persisted snapshot.",
+              ...programmeLines(r.json.programme),
+            ].join("\n"),
           );
         }
         const s = r.json.state ?? {};
         const ct = s.currentTrack;
         const lines: string[] = [
-          `Room:        ${r.json.metadata?.name ?? roomId} (${roomId})`,
+          `Room:        ${roomId}`,
           `Listeners:   ${r.json.listeners}`,
           `Now playing: ${ct ? `${ct.title} — ${ct.artist} @ ${duration(s.progress)}` : "—"} ${s.isPlaying ? "▶" : "⏸"}`,
           `Settings:    mode=${s.suggestionMode} · votes=${s.votesEnabled ? "on" : "off"} · autoRefill=${s.autoRefill ? "on" : "off"} · maxQueue=${s.maxQueueSize} · musicOnly=${s.musicOnly ? "yes" : "no"}`,
@@ -125,6 +153,7 @@ export function registerAdminTools(server: McpServer): void {
         if ((s.bannedVideos ?? []).length) {
           lines.push("", `Banned (${s.bannedVideos.length}): ` + s.bannedVideos.map((b: Track) => b.title ?? b.videoId).join(", "));
         }
+        lines.push(...programmeLines(s.programme));
         return ok(lines.join("\n"));
       })(),
   );
@@ -232,19 +261,30 @@ export function registerAdminTools(server: McpServer): void {
       title: "GDPR delete a user (irreversible)",
       description:
         "Erase a user (GDPR Art. 17): DB rows + owned rooms + in-memory scrub. " +
-        "Use find_user first to confirm the id. Requires confirm:true.",
-      inputSchema: { userId: z.string().min(1).max(200), confirm: z.boolean() },
+        "Takes the person's pseudonym (P-…). For somebody who writes from their mail " +
+        "address, node scripts/operator.js account on the server finds it. " +
+        "Open reports about them stay until they are decided, at most 30 days; the " +
+        "answer says how many. Requires confirm:true.",
+      inputSchema: { person: personInput, confirm: z.boolean() },
     },
-    ({ userId, confirm }) =>
+    ({ person, confirm }) =>
       guard(async () => {
         if (!confirm) return fail("Refusing to delete: pass confirm:true to proceed.");
-        const r = await adminClient.gdprDelete(userId);
+        const r = await adminClient.gdprDelete(person);
         const e = mapErr(r);
         if (e) return e;
-        audit("gdpr_delete_user", { userId, ...r.json });
+        audit("gdpr_delete_user", { ...r.json });
+        const done = r.json.dbDeleted
+          ? `✓ GDPR-deleted ${person}.`
+          : `${person} was deleted before; nothing else was stored.`;
+        const kept = r.json.reportsKept
+          ? ` Open reports about them, or their channels, still stored: ${r.json.reportsKept}, ` +
+            `until ${new Date(r.json.reportsKeptUntil * 1000).toISOString().slice(0, 10)} at the latest. ` +
+            "Decide them (list_reports, resolve_report) and they go at once."
+          : " No reports about them are stored.";
         return ok(
-          `✓ GDPR-deleted user ${userId}. DB deleted: ${r.json.dbDeleted}, ` +
-            `rooms destroyed: ${r.json.destroyedRooms}, rooms scrubbed: ${r.json.scrubbedRooms}.`,
+          `${done} DB deleted: ${r.json.dbDeleted}, ` +
+            `rooms destroyed: ${r.json.destroyedRooms}, rooms scrubbed: ${r.json.scrubbedRooms}.${kept}`,
         );
       })(),
   );

@@ -139,7 +139,8 @@ function catalogue(data) {
 		const id = videoId(index);
 		items.push({ videoId: id, start: 0, end: null, ...(cuts[index] || null) });
 		const mayHaveOther = ['not_embeddable', 'age_restricted'].includes(status);
-		const check = { status: status || 'ok', duration, title, artist, thumbnail: still(index), ...(mayHaveOther && { mayHaveOther }) };
+		// Every sixth video has no picture: its row shows the empty box.
+		const check = { status: status || 'ok', duration, title, artist, thumbnail: index % 6 === 0 && index > 0 ? null : still(index), ...(mayHaveOther && { mayHaveOther }) };
 		if (status) checks.set(id, check);
 		else waiting.push([id, check]);
 	});
@@ -225,7 +226,8 @@ function project({ plan, checks, waiting, mode }) {
 				duration: check && check.duration > 0 ? check.duration : null,
 				length: entry.length,
 				startsAt: entry.startsAt,
-				// Not from the server: the preview's stand-in for the still.
+				// The still's address, which the server has to send with the
+				// entry: the editor and the room build none themselves.
 				thumbnail: check ? check.thumbnail : null,
 			};
 		}),
@@ -241,7 +243,7 @@ const QUEUE = [
 	videoId: videoId(900 + index),
 	title,
 	artist,
-	thumbnail: still(index + 3, 300, 300),
+	thumbnail: still(index + 3),
 	duration: 200,
 	score: [6, 4, 3, 1, 0][index],
 	suggestedByUsername: ['Mia', 'Lukas', 'Alex', 'Mia', 'Lukas'][index],

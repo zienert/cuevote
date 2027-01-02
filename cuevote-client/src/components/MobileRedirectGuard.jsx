@@ -10,7 +10,8 @@ import { MobileBlockPage } from './MobileBlockPage';
 // additionally gets the in-app download footer (AppPromoFooter).
 export const MobileRedirectGuard = ({ children }) => {
 	// FAST FAIL before hooks/sockets: detect the native wrapper so the app shell
-	// never flashes the block page inside the native app.
+	// never flashes the block page inside the native app. window.CueVoteAndroid
+	// is the Android bridge of any app version, or the iOS app's marker.
 	const [isWrapper, setIsWrapper] = React.useState(() => {
 		if (typeof window === 'undefined') return false;
 		const ua = navigator.userAgent || navigator.vendor || window.opera;

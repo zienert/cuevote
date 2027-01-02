@@ -4,7 +4,8 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { CalendarClock, Check, ChevronDown, ChevronLeft, CircleAlert, ListPlus, Lock, Trash2, WifiOff } from 'lucide-react';
 import { Language } from '../contexts/LanguageContext';
-import { YouTubeBrandSubtitle } from './YouTubeBrandSubtitle';
+import { YouTubeLogo } from './YouTubeLogo';
+import { OwnDataNote } from './OwnDataNote';
 import { BUTTONS_COLUMN, CUT_COLUMN, ProgrammeEntry } from './ProgrammeEntry';
 import { ReorderList } from './ReorderList';
 import { Skeleton } from './Skeleton';
@@ -495,26 +496,27 @@ function ProgrammeEditor({ programme, onSave, onFindOther, onItsWay, replaced, u
 			onKeyDown={onKeyDown}
 			className="fixed inset-0 z-[60] flex flex-col bg-page text-ink outline-none animate-in fade-in duration-200"
 		>
-			<div className="flex items-center gap-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
-				<button
-					type="button"
-					onPointerDown={noteBadPart}
-					onClick={close}
-					className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
-				>
-					<ChevronLeft size={18} aria-hidden="true" />
-					{t('header.back')}
-				</button>
-				<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
-				<div className="min-w-0 flex-1">
-					{/* The word about saving shares the line of the short title, so
-					    that on a narrow phone it never runs into the line below. */}
-					<div className="flex items-center justify-between gap-3">
+			{/* YouTube's logo ends the bar. Where the bar has no room for it
+			    beside the title (a phone), it takes a row of its own. */}
+			<div className="flex flex-wrap items-center gap-x-3 border-b border-line px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6">
+				<div className="flex min-w-0 grow basis-[17rem] items-center gap-3">
+					<button
+						type="button"
+						onPointerDown={noteBadPart}
+						onClick={close}
+						className="cv-hit -ml-1 flex h-10 flex-none items-center gap-1 rounded-lg pl-1 pr-3 text-sm font-medium text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+					>
+						<ChevronLeft size={18} aria-hidden="true" />
+						{t('header.back')}
+					</button>
+					<div className="h-5 w-px flex-none bg-line" aria-hidden="true" />
+					{/* The word about saving shares the line of the short title. */}
+					<div className="flex min-w-0 flex-1 items-center justify-between gap-3">
 						<h1 id={titleId} className="truncate text-base font-semibold text-ink">{t('programme.title')}</h1>
 						<SaveState state={saveState} />
 					</div>
-					<YouTubeBrandSubtitle />
 				</div>
+				<YouTubeLogo className="-my-1 ms-auto" />
 			</div>
 
 			<div className="custom-scrollbar flex-1 overflow-y-auto overscroll-contain px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6">
@@ -727,6 +729,9 @@ function ProgrammeEditor({ programme, onSave, onFindOther, onItsWay, replaced, u
 								</h2>
 								{!running && <CheckSummary checking={awaited || !!programme?.checking} skipped={skipped} unchecked={unchecked} total={rows.length} />}
 							</div>
+							{/* The begin times stand next to titles and pictures from
+							    YouTube: the run sheet says first that they are CueVote's. */}
+							<OwnDataNote about="programme" className="px-3 pb-3" />
 
 							{/* The heads of the run sheet's columns. A phone has no room for
 							    them, and its rows say what they hold. */}

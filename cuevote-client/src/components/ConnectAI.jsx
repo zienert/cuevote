@@ -10,8 +10,9 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { useWebSocketContext } from '../hooks/useWebSocketContext';
+import { useSafety } from '../hooks/useSafety';
 import { Language } from '../contexts/LanguageContext';
-import { GoogleAuthButton } from './GoogleAuthButton';
+import { SignInButton } from './SignInButton';
 import { GoogleGIcon } from './GoogleGIcon';
 import { deviceDetection } from '../utils/deviceDetection';
 import { isSignedIn } from '../utils/participation';
@@ -33,6 +34,7 @@ export function ConnectAI() {
   const redirectHost = params.get('redirect');
   const { t } = Language.useLanguage();
   const { user, isConnected, sendMessage, lastMessage, handleLoginSuccess, clearMessage } = useWebSocketContext();
+  const safety = useSafety();
   const [phase, setPhase] = useState('idle'); // idle | submitting | success | denied | error | handoff
   const [handoffHost, setHandoffHost] = useState('');
 
@@ -69,13 +71,17 @@ export function ConnectAI() {
     }
   }, [lastMessage, phase, inNativeWrapper, redirectHost]);
 
-  const approve = () => {
+  const sendApproval = () => {
     if (!handle || !user) return;
     clearMessage(); // drop any stale error so the effect only reacts to THIS request's reply
     setPhase('submitting');
     // Echo what this page displayed: the MCP issues a code only if it matches.
     sendMessage({ type: 'MCP_AUTHORIZE', payload: { handle, shownClient: clientName || '', shownHost: redirectHost || '' } });
   };
+
+  // The assistant suggests songs in this person's name, so they agree to the
+  // community rules first, like before a suggestion of their own.
+  const approve = () => safety.requireTerms(sendApproval);
 
   // If neither result nor error comes back, don't leave the button stuck.
   useEffect(() => {
@@ -85,13 +91,13 @@ export function ConnectAI() {
   }, [phase]);
 
   const Card = ({ children }) => (
-    <div className="min-h-screen bg-[#050505] text-neutral-100 flex items-center justify-center px-4 py-10">
+    <div className="min-h-screen bg-[#050505] text-neutral-100 flex items-center justify-center break-words px-4 py-10">
       <div className="w-full max-w-md">
         {/* CueVote brand wordmark — orange is the product's signature color. */}
         <h1 className="mb-5 text-center text-3xl font-bold tracking-tight text-orange-500">CueVote</h1>
         <div className="rounded-2xl border border-neutral-800 bg-neutral-900 p-7 shadow-2xl">
           <div className="mb-5 flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10">
+            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl border border-orange-500/30 bg-orange-500/10">
               <Sparkles className="h-5 w-5 text-orange-500" />
             </span>
             <h2 className="text-base font-semibold text-neutral-100">{t('connectAi.title')}</h2>
@@ -129,23 +135,24 @@ export function ConnectAI() {
     return <Card><p className="text-neutral-400">{t('connectAi.denied')}</p></Card>;
   }
 
-  // Not signed in yet → offer Google sign-in. A guest identity is not an
+  // Not signed in yet → offer Google sign-in (and Apple in the iOS app). A guest identity is not an
   // account: the grant is meant to let an AI act in a person's name, and the
   // server refuses to finalize one for a guest.
   if (!isSignedIn(user)) {
     return (
       <Card>
         <p className="mb-6 text-neutral-400">{t('connectAi.signInDesc')}</p>
-        <GoogleAuthButton
+        <SignInButton
           onLoginSuccess={handleLoginSuccess}
-          render={(login, disabled) => (
+          renderNote={() => <p className="text-sm text-neutral-400">{t('auth.unavailableInApp')}</p>}
+          render={(login, disabled, kind) => (
             // Without the consent for Google login asks for it.
             <button
               onClick={() => login()}
               className={`flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 font-medium text-neutral-900 transition hover:bg-neutral-200 ${disabled ? 'opacity-50' : ''}`}
             >
-              <GoogleGIcon className="h-5 w-5" />
-              {t('lobby.signInGoogle')}
+              {kind === 'google' && <GoogleGIcon className="h-5 w-5 flex-none" />}
+              {kind === 'google' ? t('lobby.signInGoogle') : t('auth.signIn')}
             </button>
           )}
         />
@@ -183,7 +190,7 @@ export function ConnectAI() {
       {phase === 'error' && (
         <p className="mb-4 rounded-lg border border-red-500/40 bg-red-950/40 px-3 py-2 text-sm text-red-300">{t('connectAi.error')}</p>
       )}
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <button
           onClick={() => setPhase('denied')}
           disabled={phase === 'submitting'}

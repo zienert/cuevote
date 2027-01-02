@@ -39,9 +39,26 @@ export function LegalPage() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }, [activeTab]);
 
+    // A link such as /legal?tab=privacy#delete-account lands on that section
+    // (app stores link there for account deletion, the app itself to
+    // /legal#content-rules).
+    const [hashTarget] = useState(() => window.location.hash.slice(1));
+    useEffect(() => {
+        if (!content || !hashTarget) return;
+        document.getElementById(hashTarget)?.scrollIntoView({ block: 'start' });
+    }, [content, hashTarget]);
+
     if (!content) {
         return <SpinnerScreen />;
     }
+
+    // Such a link lands below the note on which language is binding: the
+    // section it lands on repeats it.
+    const landingNote = (section) => section.id && section.id === hashTarget && currentLang !== 'en' && (
+        <div lang={currentLang} className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-6 italic">
+            {content.disclaimer}
+        </div>
+    );
 
     const tabs = [
         { id: 'terms', label: content.tabs.terms.label, icon: Scale, desc: content.tabs.terms.desc },
@@ -52,8 +69,12 @@ export function LegalPage() {
 
     const lastUpdated = inWords(LEGAL_DATES[activeTab], currentLang);
 
+    // In most languages only the frame is translated and the texts are English:
+    // each part names its own language, for screen readers.
+    const langOf = (part) => (content[part] === legalContent.en[part] ? 'en' : currentLang);
+
     return (
-        <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
+        <div lang={currentLang} className="min-h-screen bg-[#050505] text-white font-sans selection:bg-orange-500/30">
             {/* Ambient Background */}
             <div className="fixed inset-0 pointer-events-none overflow-hidden">
                 <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-orange-500/10 rounded-full blur-[120px]" />
@@ -81,7 +102,10 @@ export function LegalPage() {
             <main className="relative pt-[calc(8rem+env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))] px-6 max-w-7xl mx-auto">
                 {/* Hero Section */}
                 <div className="text-center mb-16 animate-in fade-in slide-in-from-bottom-4 duration-700">
-                    <h1 className="text-5xl md:text-7xl font-bold mb-6 tracking-tight bg-gradient-to-br from-white via-white to-neutral-500 bg-clip-text text-transparent">
+                    {/* Below 360 px the longest title word ("Transparencia", 300 px at
+                        text-5xl) does not fit and would widen the page; break-words
+                        keeps it inside on anything narrower still. */}
+                    <h1 className="text-5xl max-[359px]:text-4xl md:text-7xl break-words font-bold mb-6 tracking-tight bg-gradient-to-br from-white via-white to-neutral-500 bg-clip-text text-transparent">
                         {content.title}
                     </h1>
                     <p className="text-xl text-neutral-400 max-w-2xl mx-auto leading-relaxed">
@@ -91,7 +115,7 @@ export function LegalPage() {
 
                 <div className="flex flex-col lg:flex-row gap-12">
                     {/* Sidebar */}
-                    <div className="lg:w-1/4 lg:sticky lg:top-36 h-fit space-y-4">
+                    <div lang={langOf('tabs')} className="lg:w-1/4 lg:sticky lg:top-36 h-fit space-y-4">
                         {tabs.map(tab => (
                             <button
                                 key={tab.id}
@@ -103,21 +127,21 @@ export function LegalPage() {
                             >
                                 <div className={`absolute inset-0 bg-gradient-to-r from-orange-500/10 to-transparent opacity-0 transition-opacity duration-300 ${activeTab === tab.id ? 'opacity-100' : 'group-hover:opacity-100'}`} />
                                 <div className="relative flex items-center justify-between">
-                                    <div className="flex items-center gap-4">
-                                        <div className={`p-2.5 rounded-xl transition-colors ${activeTab === tab.id
+                                    <div className="flex min-w-0 items-center gap-4">
+                                        <div className={`flex-none p-2.5 rounded-xl transition-colors ${activeTab === tab.id
                                             ? 'bg-orange-500 text-white'
                                             : 'bg-white/5 text-neutral-400 group-hover:text-white'
                                             }`}>
                                             <tab.icon size={20} />
                                         </div>
-                                        <div>
+                                        <div className="min-w-0 [overflow-wrap:anywhere]">
                                             <div className={`font-bold text-sm transition-colors ${activeTab === tab.id ? 'text-white' : 'text-neutral-300 group-hover:text-white'}`}>
                                                 {tab.label}
                                             </div>
                                             <div className="text-[11px] text-neutral-500 font-medium uppercase tracking-wider mt-0.5">{tab.desc}</div>
                                         </div>
                                     </div>
-                                    {activeTab === tab.id && <ChevronRight size={16} className="text-orange-500" />}
+                                    {activeTab === tab.id && <ChevronRight size={16} className="flex-none text-orange-500" />}
                                 </div>
                             </button>
                         ))}
@@ -129,13 +153,20 @@ export function LegalPage() {
 
                             {/* Header */}
                             <div className="flex flex-col md:flex-row md:items-baseline justify-between gap-2 border-b border-white/5 pb-6 mb-8">
-                                <h2 className="text-2xl font-bold text-white">
+                                <h2 lang={langOf('tabs')} className="break-words text-2xl font-bold text-white">
                                     {tabs.find(t => t.id === activeTab)?.label}
                                 </h2>
                                 <span className="text-xs text-neutral-500 font-mono">{content.lastUpdated}: {lastUpdated}</span>
                             </div>
 
-                            <article className="prose prose-invert prose-neutral max-w-none prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
+                            <article lang={langOf(activeTab)} className="prose prose-invert prose-neutral max-w-none break-words prose-headings:font-bold prose-headings:text-white prose-p:text-neutral-400 prose-p:leading-relaxed prose-li:text-neutral-400 prose-strong:text-white prose-a:text-orange-500 hover:prose-a:text-orange-400">
+
+                                {/* Which language is binding, on every tab: a link straight to
+                                    the privacy tab (the stores' account-deletion link) shows it
+                                    too. */}
+                                <div lang={currentLang} className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-8 italic">
+                                    {content.disclaimer}
+                                </div>
 
                                 {activeTab === 'terms' && (
                                     <>
@@ -143,12 +174,9 @@ export function LegalPage() {
                                             {content.terms.intro}
                                         </p>
 
-                                        <div className="p-4 rounded-lg bg-neutral-800 border border-neutral-700 text-sm text-neutral-400 mb-8 italic">
-                                            {content.disclaimer}
-                                        </div>
-
                                         {content.terms.sections.map((section, idx) => (
-                                            <div key={idx} className="mb-6">
+                                            <div key={idx} id={section.id} className="mb-6 scroll-mt-32">
+                                                {landingNote(section)}
                                                 <h3>{section.title}</h3>
                                                 {section.content && <p dangerouslySetInnerHTML={dangerousHtml(section.content)} />}
                                                 {section.list && (
@@ -171,7 +199,8 @@ export function LegalPage() {
                                         </div>
 
                                         {content.privacy.sections.map((section, idx) => (
-                                            <div key={idx} className="mb-6">
+                                            <div key={idx} id={section.id} className="mb-6 scroll-mt-32">
+                                                {landingNote(section)}
                                                 <h3>{section.title}</h3>
                                                 {section.content && <p dangerouslySetInnerHTML={dangerousHtml(section.content)} />}
                                                 {section.intro && <p>{section.intro}</p>}

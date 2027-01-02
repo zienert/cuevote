@@ -18,6 +18,21 @@ export function roomPositionNow(progressRef, progressAtRef, running) {
 
 // How far from the room a device may play before it jumps there, in seconds.
 export const AWAY_S = 3;
+// And one that stood still, when it goes on: that jump breaks nothing off, and
+// without it the device would stay as far behind as the pause was long.
+export const AWAY_AT_START_S = 1;
+
+/**
+ * Whether somebody moved the video in the player itself since the last look,
+ * with YouTube's bar or a key: it went back, or on faster than the clock. A
+ * slow device only falls behind.
+ *
+ * @param {{ here: number, at: number }} look where the device was, and when
+ * @param {number} here where it is now, in seconds
+ */
+export const wasMovedHere = (look, here) =>
+	here < look.here - 1 || here - look.here > (Date.now() - look.at) / 1000 + AWAY_S;
+
 // No jump counts as slower than this: a lost connection is no slow device.
 const SLOWEST_S = 10;
 // Slow starts and jumps within this time may have met one gap in the connection.
@@ -55,12 +70,13 @@ export function sentTo(device, to, jumped) {
  * @param {number} here where the device is
  * @param {boolean} still paused by its viewer, or not playing yet: it moves
  *   along with the room, so that it goes on near it
+ * @param {number} away how far from the room a still device may stay
  * @returns {typeof NEW_DEVICE} to keep for the next look; jump: do it now
  */
-export function placeInRoom(device, room, here, still) {
+export function placeInRoom(device, room, here, still, away = AWAY_S) {
 	const { from, movedAt } = device;
 	let { cost, last, slowSince } = device;
-	if (still) return { ...device, from: null, jump: Math.abs(room - here) > AWAY_S };
+	if (still) return { ...device, from: null, jump: Math.abs(room - here) > away };
 	if (from) {
 		const since = (Date.now() - from.at) / 1000;
 		// Right after a jump the player still tells its old place. What the

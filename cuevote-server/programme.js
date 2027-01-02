@@ -14,7 +14,8 @@
 // comes from videos.list (readCheck) and stays in memory. The one exception is
 // the lengths, which are fixed when the block starts: see migrations/012.
 
-const { parseDuration, refusalOf } = require('./video-rules');
+const { MAX_METADATA_AGE_S } = require('./cleanup-helpers');
+const { isBlocked, isGone, parseDuration, refusalOf, thumbnailOf } = require('./video-rules');
 const { mayHaveOther } = require('./other-version');
 
 const LIMITS = Object.freeze({
@@ -37,8 +38,10 @@ const PLAYABLE = 'ok';
 const QUEUE_WINDOW_MS = 10 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
-// Upload states of a video that is gone for good.
-const GONE_UPLOADS = new Set(['deleted', 'failed', 'rejected']);
+// The daily cleanup clears the fixed lengths and the host's country this long
+// after the start (db.cleanupPastProgrammes): such a block is long over. A room
+// must not fix them again later than that.
+const KEEP_MS = MAX_METADATA_AGE_S * 1000;
 
 /**
  * An entry's id as the room's current track: the same while the block runs
@@ -65,25 +68,23 @@ function regionBlocked(restriction, region) {
  * country.
  */
 function readCheck(item, region) {
-    const status = item.status || {};
     const details = item.contentDetails || {};
     const snippet = item.snippet || {};
     const duration = parseDuration(details.duration);
 
     let reason = PLAYABLE;
-    if (status.privacyStatus === 'private' || GONE_UPLOADS.has(status.uploadStatus)) reason = 'missing';
+    if (isGone(item)) reason = 'missing';
     else if (refusalOf(item)) reason = refusalOf(item);
     else if (duration === 0) reason = 'live';
     else if (regionBlocked(details.regionRestriction, region)) reason = 'region_blocked';
 
-    const thumbnails = snippet.thumbnails || {};
     return {
         status: reason,
         duration,
         title: snippet.title || null,
         artist: snippet.channelTitle || null,
         channelId: snippet.channelId || null,
-        thumbnail: (thumbnails.high || thumbnails.default || {}).url || null,
+        thumbnail: thumbnailOf(snippet) || null,
         language: snippet.defaultAudioLanguage || snippet.defaultLanguage || null,
         ...(mayHaveOther({ ...item, snippet }, reason) && { mayHaveOther: true }),
     };
@@ -92,6 +93,27 @@ function readCheck(item, region) {
 /** The answer for a video videos.list did not return: deleted or private. */
 function missingCheck() {
     return { status: 'missing', duration: 0, title: null, artist: null, thumbnail: null };
+}
+
+/** The answer for a video the operator blocked: nobody has to ask YouTube. */
+function blockedCheck() {
+    return { ...missingCheck(), status: 'blocked' };
+}
+
+/**
+ * The lengths of a block that runs, without the videos the operator blocked
+ * since it began. The one that plays ends now, and those after it are skipped.
+ * What has played keeps its length, so that nothing after it moves. null: there
+ * is nothing to take out.
+ */
+function lengthsWithoutBlocked(programme, checks, now) {
+    if (!programme.lengths) return null;
+    const { phase, index, offset } = programmeAt(programme, checks, now);
+    if (phase !== 'running' || !programme.items.some((item, i) => i >= index && isBlocked(item.videoId))) return null;
+    return programme.lengths.map((length, i) => {
+        if (i < index || !isBlocked(programme.items[i].videoId)) return length;
+        return i === index ? Math.max(0, Math.floor(offset)) : 0;
+    });
 }
 
 /**
@@ -187,6 +209,19 @@ function entryTrack(programme, entry, check) {
  */
 function isUnplanned(programme) {
     return programme.endedAt != null && programme.endedAt < programme.startsAt;
+}
+
+/**
+ * Where the block of a stored programme stands, for a channel that is not
+ * loaded: upcoming, running or ended. A block that nobody was there for has no
+ * lengths (they are fixed when it starts in a loaded channel), so it counts as
+ * running: it goes on for the next one who joins, unless it is over by then.
+ */
+function storedPhase(programme, now) {
+    if (programme.endedAt == null && !programme.lengths && now >= programme.startsAt) {
+        return now - programme.startsAt < KEEP_MS ? 'running' : 'ended';
+    }
+    return programmeAt(programme, new Map(), now).phase;
 }
 
 /**
@@ -316,15 +351,19 @@ function programmeToRow(roomId, programme) {
 module.exports = {
     LIMITS,
     PLAYABLE,
+    KEEP_MS,
     entryTrackId,
     readCheck,
     missingCheck,
+    blockedCheck,
+    lengthsWithoutBlocked,
     entryLength,
     schedule,
     programmeAt,
     queueOpensAt,
     entryTrack,
     isUnplanned,
+    storedPhase,
     planProblem,
     projectProgramme,
     guestProgramme,

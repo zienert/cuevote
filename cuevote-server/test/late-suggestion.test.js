@@ -13,6 +13,7 @@
 // covers the one from another device on the real server. Apple rooms can only
 // be tested here: the real server has no Apple catalog without MusicKit keys.
 
+require('./helpers/no-network');
 const { describe, it, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');

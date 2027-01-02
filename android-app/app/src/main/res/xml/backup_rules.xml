@@ -7,4 +7,6 @@
 -->
 <full-backup-content>
     <exclude domain="root" path="app_webview" />
+    <!-- Whether the camera was refused on this device: means nothing on another. -->
+    <exclude domain="sharedpref" path="cuevote_camera.xml" />
 </full-backup-content>
