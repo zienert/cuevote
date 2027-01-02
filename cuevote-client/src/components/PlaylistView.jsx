@@ -313,8 +313,10 @@ export function PlaylistView({
 
                         {/* The last line of the list, also of an empty one: the terms,
                             and the way to withdraw a consent. Inside the list, above
-                            the room its padding keeps free for "Back to now". */}
-                        <LegalLinks newTab />
+                            the room its padding keeps free for "Back to now".
+                            The browser does not hold on to this line: it would
+                            push a row up that grows above it. */}
+                        <LegalLinks newTab className="[overflow-anchor:none]" />
                     </div>
                 </div>
             )}
