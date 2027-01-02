@@ -41,8 +41,13 @@ const rowLabel = "min-w-0 leading-snug break-words";
 // Report, block and remove are rare: the same button without a frame, so
 // that they do not compete with the row above. Their row is pulled out by
 // their padding: the first icon stands on the panel's edge, under the cover
-// and the stills.
-const safetyButton = `${actionBase} min-w-0 px-2 text-[13px] text-ink hover:bg-ink/10`;
+// and the stills. A label of several lines starts at that edge too.
+const safetyButton = `${actionBase} min-w-0 px-2 text-start text-[13px] text-ink hover:bg-ink/10`;
+// Block and Remove say whom they concern: the person who suggested the song
+// stands in their words by name ("Block Anna"). A long name is cut short, the
+// words around it never: they go to a second line. 200px is the room a phone
+// of 320 px has for the name at twice the text size.
+const namedLabel = `${rowLabel} cv-bidi [&>bdi]:inline-block [&>bdi]:max-w-[min(9rem,200px)] [&>bdi]:truncate [&>bdi]:align-bottom`;
 // The confirmation of a block or a removal stacks with Cancel at the bottom
 // when its labels do not fit in one row.
 const confirmButton = "cv-btn cv-btn-quiet h-auto min-h-11 min-w-0 flex-auto py-2 text-center leading-snug [overflow-wrap:anywhere]";
@@ -566,7 +571,10 @@ export function Track({
           )}
 
           {/* Rare and serious, so last and without a frame: always in sight,
-              and out of the way of the row above. */}
+              and out of the way of the row above. Report asks next whether
+              it is about the song or the person, so it carries no name. Block
+              and Remove concern the person who suggested the song and name
+              them; where no name is shown, they say in full whom they mean. */}
           {showSafety && (
             confirming ? (
               <div
@@ -607,7 +615,7 @@ export function Track({
                 </div>
               </div>
             ) : (
-              <div ref={safetyRowRef} onClick={onPanelPress} className="-mx-2 flex cursor-default flex-wrap">
+              <div ref={safetyRowRef} onClick={onPanelPress} className="-mx-2 flex cursor-default flex-wrap gap-x-2">
                 <button
                   onClick={() => safety.openReport({ kind: "entry", track })}
                   className={safetyButton}
@@ -619,22 +627,24 @@ export function Track({
                   <button
                     ref={blockRef}
                     onClick={() => setConfirming("block")}
-                    aria-label={t("safety.blockLabel")}
                     className={safetyButton}
                   >
                     <UserX size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                    <span className={rowLabel}>{t("safety.block")}</span>
+                    <span dir="auto" className={namedLabel}>
+                      {suggester ? <TextWithName text={t("safety.blockNamed")} name={suggester} /> : t("safety.blockLabel")}
+                    </span>
                   </button>
                 )}
                 {track.byPerson && isOwner && (
                   <button
                     ref={removeRef}
                     onClick={() => setConfirming("remove")}
-                    aria-label={t("safety.removeLabel")}
                     className={safetyButton}
                   >
                     <UserMinus size={16} className="flex-none text-ink-2" aria-hidden="true" />
-                    <span className={rowLabel}>{t("safety.remove")}</span>
+                    <span dir="auto" className={namedLabel}>
+                      {suggester ? <TextWithName text={t("safety.removeNamed")} name={suggester} /> : t("safety.removeLabel")}
+                    </span>
                   </button>
                 )}
               </div>
