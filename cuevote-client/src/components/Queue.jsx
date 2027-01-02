@@ -109,8 +109,9 @@ export function Queue({
 
       {/* The last line of the list, also of an empty one: the terms, and the
           way to withdraw a consent. Here and not in a menu of the header,
-          which would lie over the player. */}
-      {!isMinimized && <LegalLinks newTab className="!mt-6" />}
+          which would lie over the player. The browser does not hold on to
+          this line: it would push a row up that grows above it. */}
+      {!isMinimized && <LegalLinks newTab className="!mt-6 [overflow-anchor:none]" />}
     </div>
   );
 }

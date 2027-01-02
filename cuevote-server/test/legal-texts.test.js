@@ -78,16 +78,20 @@ describe('the legal texts', () => {
   it('call the buttons what the app calls them', () => {
     const phrases = {
       en: (says) => ({
-        terms: [`tap ${says('safety.report')},`, `use ${says('safety.reportChannel')} in`, `use ${says('safety.report')} in the app`, `tap ${says('safety.block')}.`],
+        terms: [`tap ${says('safety.report')},`, `use ${says('safety.reportChannel')} in`, `use ${says('safety.report')} in the app`, `tap ${says('safety.blockAction')}.`],
         privacy: [`choose ${says('lobby.deleteAccount')} and`, `“${says('connectAi.title')}” page`, `use “${says('cookie.withdraw')}” at`],
       }),
       nl: (says) => ({
-        terms: [`tik op ${says('safety.report')},`, `gebruik ${says('safety.reportChannel')} in`, `ook ${says('safety.report')} in de app`, `tik op ${says('safety.block')}.`],
+        terms: [`tik op ${says('safety.report')},`, `gebruik ${says('safety.reportChannel')} in`, `ook ${says('safety.report')} in de app`, `tik op ${says('safety.blockAction')}.`],
         privacy: [`kies ${says('lobby.deleteAccount')} en`, `pagina “${says('connectAi.title')}”`, `u “${says('cookie.withdraw')}” aan`],
       }),
     };
     for (const [language, content] of Object.entries({ en, nl })) {
-      for (const [name, list] of Object.entries(phrases[language](words[language]))) {
+      // The button under a song names the person ("Block Anna"), or says
+      // whom it means. The word that the texts use has to be in both.
+      const says = words[language];
+      for (const button of ['safety.blockNamed', 'safety.blockLabel']) assert.ok(says(button).toLowerCase().includes(says('safety.blockAction').toLowerCase()), `${language}: ${says(button)}`);
+      for (const [name, list] of Object.entries(phrases[language](says))) {
         const all = bare(content[name].sections.flatMap((section) => pieces(section).map(([, html]) => html)).join(' ')).toLowerCase();
         for (const phrase of list) assert.ok(all.includes(phrase.toLowerCase()), `${language}, ${name}: ${phrase}`);
       }
